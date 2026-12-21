@@ -26,8 +26,8 @@ fn each_command_shows_its_help_with_its_help_option() {
     for path in [
         &[][..],
         &["init"],
-        &["identity"],
-        &["identity", "confirm"],
+        &["registry"],
+        &["registry", "confirm"],
         &["sync"],
     ] {
         let mut flagged = path.to_vec();
@@ -101,7 +101,7 @@ fn the_help_as_json_describes_the_command_and_its_options() {
             "intlify lint",
             "intlify check",
             "intlify init",
-            "intlify identity",
+            "intlify registry",
             "intlify sync",
             "intlify import",
             "intlify status"
@@ -195,7 +195,7 @@ fn global_options_go_before_or_after_the_command() {
     assert!(app.join("intlify.config.json").is_file());
     let update = json_of(&intlify(
         dir.path(),
-        &["--json", "--cwd=app", "identity", "update"],
+        &["--json", "--cwd=app", "registry", "update"],
     ));
     assert_eq!(update["registry"]["counts"]["allocated"], 1);
     let sync = intlify(

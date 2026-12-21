@@ -63,10 +63,10 @@ fn top_level_help_says_which_commands_are_not_available_yet() {
     if cfg!(feature = "experimental") {
         assert!(init.ends_with("Create the configuration file and an empty identity registry"));
         // What to run after init is the help of init.
-        assert!(!help.contains("identity update"), "{help}");
+        assert!(!help.contains("registry update"), "{help}");
         assert!(run(&["init", "--help"])
             .stdout
-            .contains("Then, after editing UI text, run intlify identity update."));
+            .contains("Then, after editing UI text, run intlify registry update."));
     } else {
         assert!(init.ends_with("(not available yet)."), "{init}");
         assert!(!help.contains("Translate (experimental):"));
@@ -496,16 +496,16 @@ fn unknown_command_is_reported_in_details() {
 }
 
 // A release builds the default features, which leave the experimental
-// identity commands out.
+// registry commands out.
 #[cfg(not(feature = "experimental"))]
 #[test]
-fn identity_is_an_unknown_command_without_the_experimental_feature() {
-    let result = run(&["identity", "init", "--reporter=json"]);
+fn registry_is_an_unknown_command_without_the_experimental_feature() {
+    let result = run(&["registry", "init", "--reporter=json"]);
     let json = json_stdout(&result);
 
     assert_eq!(result.exit_code, 2);
     assert_eq!(json["errors"][0]["code"], "unknown_command");
-    assert_eq!(json["errors"][0]["details"]["command"], "identity");
+    assert_eq!(json["errors"][0]["details"]["command"], "registry");
 }
 
 #[test]

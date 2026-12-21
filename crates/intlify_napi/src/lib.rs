@@ -183,7 +183,7 @@ pub fn untranslated(env: Env, config: String, profile: Option<String>) -> Result
 
 /// Update the registry in a development session, and describe what changed.
 /// An edit that needs an explicit decision fails with the reason and the
-/// `intlify identity confirm` command that settles it, and nothing is
+/// `intlify registry confirm` command that settles it, and nothing is
 /// written. The command names this configuration file by its absolute path
 /// and the profile, so it reads them from any directory.
 #[napi]

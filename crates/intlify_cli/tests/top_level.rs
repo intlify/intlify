@@ -25,7 +25,7 @@ fn stopped(dir: &Path, file: &str, edit: impl FnOnce(&str) -> String) -> (BuildF
     let path = dir.join(file);
     let source = edit(&fs::read_to_string(&path).unwrap());
     fs::write(&path, &source).unwrap();
-    let update = intlify_cli::run(["identity", "update"], dir);
+    let update = intlify_cli::run(["registry", "update"], dir);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let config = read_config(&dir.join("intlify.config.json"), None).unwrap();
     let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();

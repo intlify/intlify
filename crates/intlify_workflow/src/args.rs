@@ -480,15 +480,15 @@ mod tests {
     fn the_words_name_the_deepest_command() {
         assert_eq!(run("sync").command.name(), "intlify sync");
         assert_eq!(
-            run("identity update").command.name(),
-            "intlify identity update"
+            run("registry update").command.name(),
+            "intlify registry update"
         );
-        assert_eq!(run("identity").command.name(), "intlify identity");
+        assert_eq!(run("registry").command.name(), "intlify registry");
         // The value of an option is not a command's word, though it may be
         // spelled like one.
         assert_eq!(
-            run("identity --profile update init").command.name(),
-            "intlify identity init"
+            run("registry --profile update init").command.name(),
+            "intlify registry init"
         );
         assert_eq!(run("--config sync status").command.name(), "intlify status");
     }
@@ -505,7 +505,7 @@ mod tests {
             assert_eq!(given.value(&PROFILE), Some("web"), "{line}");
         }
         assert_eq!(
-            pairs(&run("identity --json update --cwd app")),
+            pairs(&run("registry --json update --cwd app")),
             [("json", "true"), ("cwd", "app")]
         );
     }
@@ -641,7 +641,7 @@ mod tests {
     fn options_given_each_time_are_kept_in_order() {
         assert_eq!(
             pairs(&run(
-                "identity confirm --continue a:1:2 --from x --allocate b:3:4 --reason why"
+                "registry confirm --continue a:1:2 --from x --allocate b:3:4 --reason why"
             )),
             [
                 ("continue", "a:1:2"),
@@ -655,14 +655,14 @@ mod tests {
     #[test]
     fn help_anywhere_before_the_end_of_options_wins() {
         assert_eq!(help("sync --help"), "intlify sync");
-        assert_eq!(help("-h identity update"), "intlify identity update");
+        assert_eq!(help("-h registry update"), "intlify registry update");
         assert_eq!(
-            help("identity update --bogus -h"),
-            "intlify identity update"
+            help("registry update --bogus -h"),
+            "intlify registry update"
         );
-        assert_eq!(help("identity --help"), "intlify identity");
+        assert_eq!(help("registry --help"), "intlify registry");
         // The command named before a word that names nothing.
-        assert_eq!(help("identity bogus --help"), "intlify identity");
+        assert_eq!(help("registry bogus --help"), "intlify registry");
         assert_eq!(help("init --target-locale --help"), "intlify init");
         assert_eq!(
             misuse("sync -- --help"),
@@ -694,21 +694,21 @@ mod tests {
         for (line, message) in [
             ("init now", "Unexpected argument now for intlify init."),
             (
-                "identity update init",
-                "Unexpected argument init for intlify identity update.",
+                "registry update init",
+                "Unexpected argument init for intlify registry update.",
             ),
             ("sync 'a", "Unexpected argument ''\\''a' for intlify sync."),
             (
-                "identity bogus",
-                "Unknown command bogus for intlify identity.",
+                "registry bogus",
+                "Unknown command bogus for intlify registry.",
             ),
             (
-                "identity uptade",
-                "Unknown command uptade for intlify identity. Did you mean update?",
+                "registry uptade",
+                "Unknown command uptade for intlify registry. Did you mean update?",
             ),
             (
-                "identity conf",
-                "Unknown command conf for intlify identity. Did you mean confirm?",
+                "registry conf",
+                "Unknown command conf for intlify registry. Did you mean confirm?",
             ),
             ("sync -", "Unexpected argument - for intlify sync."),
         ] {
@@ -742,8 +742,8 @@ mod tests {
                 "Unknown option --reporter for intlify sync. Did you mean --json?",
             ),
             (
-                "identity update --continue a:1:2",
-                "Unknown option --continue for intlify identity update. It is an option of intlify identity confirm.",
+                "registry update --continue a:1:2",
+                "Unknown option --continue for intlify registry update. It is an option of intlify registry confirm.",
             ),
             (
                 "init --profile web",

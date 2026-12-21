@@ -157,12 +157,12 @@ pub const FAMILIES: [Explanation; 11] = [
     explained(
         "authoring-identity-update-required",
         "A new or moved message has no ID in the registry yet.",
-        "Run `intlify identity update`, or start the dev server with `devUpdates`.",
+        "Run `intlify registry update`, or start the dev server with `devUpdates`.",
     ),
     explained(
         "authoring-identity-conflict",
         "Several IDs compete for one message, or the registry conflicts with the sources.",
-        "Undo the edit that caused it, or choose with the `intlify identity confirm` commands the update prints.",
+        "Undo the edit that caused it, or choose with the `intlify registry confirm` commands the update prints.",
     ),
     explained(
         "authoring-resource-limit",

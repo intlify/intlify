@@ -366,7 +366,7 @@ mod tests {
                 "  written over an existing configuration file or registry. --config names the\n",
                 "  file to create.\n",
                 "\n",
-                "  Then, after editing UI text, run intlify identity update. To translate, run\n",
+                "  Then, after editing UI text, run intlify registry update. To translate, run\n",
                 "  intlify sync, fill each candidate in .intlify/work-set.json, and run intlify\n",
                 "  import; intlify status shows what is left to translate. Then build.\n",
             )
@@ -376,9 +376,9 @@ mod tests {
     #[test]
     fn the_help_of_a_group_lists_its_commands_without_its_label_below_it() {
         assert_eq!(
-            help_of(&["identity"]),
+            help_of(&["registry"]),
             concat!(
-                "Usage: intlify identity <command> [options]\n",
+                "Usage: intlify registry <command> [options]\n",
                 "\n",
                 "Keep the project's identity registry (experimental)\n",
                 "\n",
@@ -391,19 +391,19 @@ mod tests {
                 "  --config, --cwd, --help, --json, --profile, --version (see intlify --help)\n",
                 "\n",
                 "Examples:\n",
-                "    intlify identity update\n",
+                "    intlify registry update\n",
             )
         );
-        assert!(help_of(&["identity", "update"])
+        assert!(help_of(&["registry", "update"])
             .contains("\n\nUpdate the identity registry from the sources\n\nGlobal Options:\n"));
     }
 
     #[test]
     fn the_help_of_confirm_shows_each_choice_and_how_they_are_read() {
         assert_eq!(
-            help_of(&["identity", "confirm"]),
+            help_of(&["registry", "confirm"]),
             concat!(
-                "Usage: intlify identity confirm <choice>... [options]\n",
+                "Usage: intlify registry confirm <choice>... [options]\n",
                 "\n",
                 "Choose IDs for the declarations an update stopped at, and update\n",
                 "\n",
@@ -420,8 +420,8 @@ mod tests {
                 "  --config, --cwd, --help, --json, --profile, --version (see intlify --help)\n",
                 "\n",
                 "Examples:\n",
-                "    intlify identity confirm --continue <PLACE> --from <ID>\n",
-                "    intlify identity confirm --allocate <PLACE> --reason <TEXT>\n",
+                "    intlify registry confirm --continue <PLACE> --from <ID>\n",
+                "    intlify registry confirm --allocate <PLACE> --reason <TEXT>\n",
                 "\n",
                 "Notes:\n",
                 "  A choice is --continue <PLACE> --from <ID>, --allocate <PLACE>, or --restore\n",
@@ -445,7 +445,7 @@ mod tests {
                 "\n",
                 "Translate (experimental):\n",
                 "  init      Create the configuration file and an empty identity registry\n",
-                "  identity  Keep the project's identity registry\n",
+                "  registry  Keep the project's identity registry\n",
                 "  sync      Write the untranslated messages to a work set\n",
                 "  import    Import the filled work set into the Store\n",
                 "  status    Show each message and the state of its translations\n",
@@ -496,16 +496,16 @@ mod tests {
             ["--config", "--cwd", "--help", "--json", "--version"]
         );
         assert_eq!(init["globalOptions"][2]["short"], "-h");
-        let identity = json(find(&["identity"]).unwrap());
+        let identity = json(find(&["registry"]).unwrap());
         assert_eq!(
             identity["commands"],
             json!([
-                { "path": "intlify identity init", "summary": "Create an empty identity registry" },
-                { "path": "intlify identity update", "summary": "Update the identity registry from the sources" },
-                { "path": "intlify identity confirm", "summary": "Choose IDs for the declarations an update stopped at, and update" },
+                { "path": "intlify registry init", "summary": "Create an empty identity registry" },
+                { "path": "intlify registry update", "summary": "Update the identity registry from the sources" },
+                { "path": "intlify registry confirm", "summary": "Choose IDs for the declarations an update stopped at, and update" },
             ])
         );
-        let confirm = json(find(&["identity", "confirm"]).unwrap());
+        let confirm = json(find(&["registry", "confirm"]).unwrap());
         assert_eq!(
             names(&confirm["options"]),
             [

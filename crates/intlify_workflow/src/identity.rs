@@ -361,8 +361,8 @@ fn changed_since_init(members: &str, options: Option<&[String]>) -> String {
     let options = options.unwrap_or_default();
     format!(
         "if {members} changed since the registry was made, put the old value back; otherwise remove the {STATE_DIR} directory beside the configuration file, then run `{}` and `{}`{same}, which give every message a new ID, so no translation in {STORE_DIR} applies any more",
-        intlify_line("identity init", options),
-        intlify_line("identity update", options),
+        intlify_line("registry init", options),
+        intlify_line("registry update", options),
     )
 }
 
@@ -405,17 +405,17 @@ impl fmt::Display for IdentityFailure {
         match self {
             Self::Uninitialized(dir) => write!(
                 f,
-                "no identity registry is kept in {}; run `intlify identity init` first",
+                "no identity registry is kept in {}; run `intlify registry init` first",
                 dir.display()
             ),
             Self::AlreadyInitialized(dir) => write!(
                 f,
-                "an identity registry is already kept in {}; use `intlify identity update`",
+                "an identity registry is already kept in {}; use `intlify registry update`",
                 dir.display()
             ),
             Self::Occupied(dir) => write!(
                 f,
-                "{} is there but holds no registry, so nothing was written: another `intlify init` or `intlify identity init` may be making one in it; otherwise remove it and run the command again",
+                "{} is there but holds no registry, so nothing was written: another `intlify init` or `intlify registry init` may be making one in it; otherwise remove it and run the command again",
                 dir.display()
             ),
             Self::State(failure) => write!(
@@ -496,12 +496,12 @@ impl IdentityFailure {
             Self::Uninitialized(dir) => format!(
                 "no identity registry is kept in {}; run `{}` first",
                 dir.display(),
-                intlify_line("identity init", options)
+                intlify_line("registry init", options)
             ),
             Self::AlreadyInitialized(dir) => format!(
                 "an identity registry is already kept in {}; use `{}`",
                 dir.display(),
-                intlify_line("identity update", options)
+                intlify_line("registry update", options)
             ),
             Self::Unresolved(items) => unresolved_report(items, options, choices),
             Self::Inventory(failure) => inventory_refused(failure, Some(options)),
@@ -674,7 +674,7 @@ pub fn settlement(
         })
         .collect();
     let words = |command: &str| -> Vec<String> {
-        let mut words: Vec<String> = ["intlify", "identity", command]
+        let mut words: Vec<String> = ["intlify", "registry", command]
             .into_iter()
             .map(str::to_owned)
             .collect();
@@ -1510,7 +1510,7 @@ mod tests {
         assert!(report.starts_with("1 declaration(s) need an ID chosen, so nothing was updated:\n"));
         assert!(report.ends_with(concat!(
             "\nTo give each declaration a new ID, run:\n",
-            "  intlify identity confirm --allocate src/app.ts:3:7\n",
+            "  intlify registry confirm --allocate src/app.ts:3:7\n",
             "A new ID starts without translations.\n",
             "Otherwise, undo the edit."
         )));
@@ -1523,7 +1523,7 @@ mod tests {
             &[],
             &[],
         );
-        assert!(!report.contains("intlify identity confirm"));
+        assert!(!report.contains("intlify registry confirm"));
         assert!(report.starts_with(
             "1 ID(s) lost their declarations in a way the update cannot settle, so nothing was updated:\n"
         ));
@@ -1560,11 +1560,11 @@ mod tests {
         assert!(report.starts_with("2 declaration(s) need an ID chosen, so nothing was updated:\n"));
         assert!(report.contains(concat!(
             "To keep the candidate ID(s), run:\n",
-            "  intlify identity confirm --continue src/app.ts:3:7 --from 0a1b",
+            "  intlify registry confirm --continue src/app.ts:3:7 --from 0a1b",
             " --continue src/app.ts:9:2 --from 2c3d\n",
             "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n",
             "To give each declaration a new ID instead, run:\n",
-            "  intlify identity confirm --allocate src/app.ts:3:7 --allocate src/app.ts:9:2\n",
+            "  intlify registry confirm --allocate src/app.ts:3:7 --allocate src/app.ts:9:2\n",
             "A new ID starts without translations.\n",
             "Otherwise, undo the edit."
         )));
@@ -1582,10 +1582,10 @@ mod tests {
         );
         assert!(report.contains(concat!(
             "To keep a candidate ID, choose one for each declaration and run:\n",
-            "  intlify identity confirm --continue <place> --from <ID> ...\n",
+            "  intlify registry confirm --continue <place> --from <ID> ...\n",
             "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n",
             "To give each declaration a new ID instead, run:\n",
-            "  intlify identity confirm --allocate src/app.ts:3:7\n",
+            "  intlify registry confirm --allocate src/app.ts:3:7\n",
             "A new ID starts without translations.\n",
         )));
     }
@@ -1602,7 +1602,7 @@ mod tests {
         );
         assert!(report.contains(concat!(
             "To keep the candidate ID(s) and give the other declarations new IDs, run:\n",
-            "  intlify identity confirm --continue src/app.ts:3:7 --from 0a1b",
+            "  intlify registry confirm --continue src/app.ts:3:7 --from 0a1b",
             " --allocate src/app.ts:9:2\n"
         )));
     }
@@ -1630,7 +1630,7 @@ mod tests {
         ));
         assert!(report.contains(concat!(
             "To keep the candidate ID(s), run:\n",
-            "  intlify identity confirm --continue src/app.ts:5:1 --from 4e5f",
+            "  intlify registry confirm --continue src/app.ts:5:1 --from 4e5f",
             " --continue src/app.ts:9:2 --from 2c3d\n"
         )));
         let commands: Vec<&str> = report
@@ -1649,7 +1649,7 @@ mod tests {
             &[choice("src/app.ts:3:7", ChoiceKind::Allocate)],
         );
         assert!(
-            alone.contains("To update without it, run:\n  intlify identity update --profile web\n")
+            alone.contains("To update without it, run:\n  intlify registry update --profile web\n")
         );
         let others = unresolved_report(
             &[stopped(place(3, 7, "'a'"), vec![])],
@@ -1660,7 +1660,7 @@ mod tests {
             ],
         );
         assert!(others.contains(
-            "To confirm the other choices, run:\n  intlify identity confirm --allocate src/app.ts:5:1\n"
+            "To confirm the other choices, run:\n  intlify registry confirm --allocate src/app.ts:5:1\n"
         ));
     }
 
@@ -1701,7 +1701,7 @@ mod tests {
             &[],
         );
         assert!(report.contains(
-            "  intlify identity confirm --config conf/intlify.config.json --continue src/app.ts:3:7 --from 0a1b\n"
+            "  intlify registry confirm --config conf/intlify.config.json --continue src/app.ts:3:7 --from 0a1b\n"
         ));
     }
 
@@ -1713,7 +1713,7 @@ mod tests {
         )]);
         let options = ["--profile".to_owned(), "web".to_owned()];
         assert!(failure.report(&options).contains(
-            "  intlify identity confirm --profile web --continue src/app.ts:3:7 --from 0a1b\n"
+            "  intlify registry confirm --profile web --continue src/app.ts:3:7 --from 0a1b\n"
         ));
     }
 
@@ -2079,14 +2079,14 @@ mod tests {
         );
         assert!(
             report.contains(concat!(
-                "  intlify identity confirm --continue=-app.ts:3:7 --from 0a1b",
+                "  intlify registry confirm --continue=-app.ts:3:7 --from 0a1b",
                 " --allocate=-app.ts:9:2\n"
             )),
             "{report}"
         );
         assert!(
             report.contains(
-                "  intlify identity confirm --allocate=-app.ts:3:7 --allocate=-app.ts:9:2\n"
+                "  intlify registry confirm --allocate=-app.ts:3:7 --allocate=-app.ts:9:2\n"
             ),
             "{report}"
         );
@@ -2105,7 +2105,7 @@ mod tests {
         );
         assert!(
             report.contains(concat!(
-                "  intlify identity confirm --continue 'src/my app.ts:3:7' --from 0a1b",
+                "  intlify registry confirm --continue 'src/my app.ts:3:7' --from 0a1b",
                 " '--allocate=-my app.ts:9:2'\n"
             )),
             "{report}"
@@ -2558,7 +2558,7 @@ mod tests {
             report.contains("The choice for src/app.ts:6:22 was not taken"),
             "{report}"
         );
-        assert!(report.contains("To update without it, run:\n  intlify identity update\n"));
+        assert!(report.contains("To update without it, run:\n  intlify registry update\n"));
     }
 
     #[test]
@@ -2806,7 +2806,7 @@ mod tests {
             "{shown}"
         );
         // Shown alone, the failure cannot name the configuration.
-        let unnamed = "`intlify identity init` and `intlify identity update` for the same configuration and profile";
+        let unnamed = "`intlify registry init` and `intlify registry update` for the same configuration and profile";
         assert!(shown.ends_with(&hint(context_members, unnamed)), "{shown}");
         let shown = owner.to_string();
         assert!(shown.starts_with("the kept registry does not fit this project: the kept registry belongs to another owner or scope"), "{shown}");
@@ -2818,7 +2818,7 @@ mod tests {
             "--profile".to_owned(),
             "web".to_owned(),
         ];
-        let named = "`intlify identity init --config 'my app/intlify.config.json' --profile web` and `intlify identity update --config 'my app/intlify.config.json' --profile web`";
+        let named = "`intlify registry init --config 'my app/intlify.config.json' --profile web` and `intlify registry update --config 'my app/intlify.config.json' --profile web`";
         for (failure, members) in [(&context, context_members), (&owner, owner_members)] {
             let report = failure.report(&options);
             assert!(report.ends_with(&hint(members, named)), "{report}");
@@ -2826,7 +2826,7 @@ mod tests {
             assert!(
                 report.ends_with(&hint(
                     members,
-                    "`intlify identity init` and `intlify identity update`"
+                    "`intlify registry init` and `intlify registry update`"
                 )),
                 "{report}"
             );
@@ -2858,7 +2858,7 @@ mod tests {
         );
         assert!(
             report.contains(
-                "  intlify identity confirm --config '/tmp/my project/intlify.config.json' --continue src/app.ts:3:7 --from 0a1b\n"
+                "  intlify registry confirm --config '/tmp/my project/intlify.config.json' --continue src/app.ts:3:7 --from 0a1b\n"
             ),
             "{report}"
         );

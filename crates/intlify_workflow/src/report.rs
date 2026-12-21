@@ -40,7 +40,7 @@ use crate::text::{count, sentence};
 /// command it suggests is given.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Context<'a> {
-    /// The words after `intlify`, as `identity update`.
+    /// The words after `intlify`, as `registry update`.
     pub(crate) words: &'a str,
     /// The directory of the configuration file.
     pub(crate) root: &'a Path,
@@ -51,7 +51,7 @@ pub(crate) struct Context<'a> {
     /// `--cwd` and `--config` as they were given, without `--profile`.
     pub(crate) located: &'a [String],
     /// The options only the command takes, as they were given, such as the
-    /// choices of `identity confirm`, which running it again repeats.
+    /// choices of `registry confirm`, which running it again repeats.
     pub(crate) own: &'a [String],
 }
 
@@ -448,8 +448,8 @@ pub(crate) fn identity_failure(
             "Only when {members} did not change, after removing the registry: every message gets a new ID, which no translation applies to"
         );
         failure
-            .then(Next::of("identity init", context.options, &when))
-            .then(Next::of("identity update", context.options, &when))
+            .then(Next::of("registry init", context.options, &when))
+            .then(Next::of("registry update", context.options, &when))
             .noting(&format!(
                 "If {members} changed since the registry was made, put the old value back."
             ))
@@ -461,7 +461,7 @@ pub(crate) fn identity_failure(
         )
         .with("path", context.path(dir))
         .then(Next::of(
-            "identity init",
+            "registry init",
             context.options,
             "To create an empty identity registry",
         )),
@@ -474,7 +474,7 @@ pub(crate) fn identity_failure(
         )
         .with("path", context.path(dir))
         .then(Next::of(
-            "identity update",
+            "registry update",
             context.options,
             "To update the registry that is there",
         )),
@@ -486,7 +486,7 @@ pub(crate) fn identity_failure(
             ),
         )
         .with("path", context.path(dir))
-        .noting("Another intlify init or intlify identity init may be making one in it; otherwise remove it and run the command again."),
+        .noting("Another intlify init or intlify registry init may be making one in it; otherwise remove it and run the command again."),
         IdentityFailure::State(state) => Failure::new(
             &reason::REGISTRY_UNREADABLE,
             &format!(
@@ -735,7 +735,7 @@ pub(crate) fn scaffold_failure(
         )
         .with("path", context.path(path))
         .then(Next::of(
-            "identity update",
+            "registry update",
             context.located,
             "To update the registry that is there",
         )),
@@ -815,7 +815,7 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
                 ),
             )
             .then(Next::of(
-                "identity update",
+                "registry update",
                 context.options,
                 "To give each new message an ID",
             ));
@@ -1158,7 +1158,7 @@ mod tests {
 
     #[test]
     fn a_usage_failure_names_its_option_and_the_help_to_read() {
-        let command = crate::table::find(&["identity", "update"]).unwrap();
+        let command = crate::table::find(&["registry", "update"]).unwrap();
         let mut misuse = Misuse::new(command, "Unknown option --bogus.".to_owned());
         misuse.reason = &reason::UNKNOWN_OPTION;
         misuse.option = Some("--bogus".to_owned());
@@ -1171,8 +1171,8 @@ mod tests {
                 "reason": "unknown_option",
                 "message": "Unknown option --bogus.",
                 "next": [{
-                    "command": "intlify identity update --help",
-                    "argv": ["intlify", "identity", "update", "--help"],
+                    "command": "intlify registry update --help",
+                    "argv": ["intlify", "registry", "update", "--help"],
                     "when": "To see what the command takes",
                 }],
                 "data": { "option": "--bogus", "suggestion": "--force" },
@@ -1191,7 +1191,7 @@ mod tests {
     #[test]
     fn a_configuration_failure_says_what_to_run() {
         let path = root().join("web.json");
-        within("identity update", |context| {
+        within("registry update", |context| {
             let missing = config_failure(
                 &ConfigFailure::Read(path.clone(), io::ErrorKind::NotFound),
                 context,
@@ -1266,8 +1266,8 @@ mod tests {
             assert_eq!(
                 commands(&required),
                 [
-                    "intlify identity update --cwd app --config web.json --profile app",
-                    "intlify identity update --cwd app --config web.json --profile=-web",
+                    "intlify registry update --cwd app --config web.json --profile app",
+                    "intlify registry update --cwd app --config web.json --profile=-web",
                 ]
             );
             assert_eq!(required.next[0].when, "To use the profile app");
@@ -1287,7 +1287,7 @@ mod tests {
     #[test]
     fn an_identity_failure_names_its_reason_and_how_to_recover() {
         let dir = root().join(".intlify").join("registry");
-        within("identity update", |context| {
+        within("registry update", |context| {
             let missing =
                 identity_failure(&IdentityFailure::Uninitialized(dir.clone()), context, &[]);
             assert_eq!(
@@ -1296,7 +1296,7 @@ mod tests {
             );
             assert_eq!(
                 commands(&missing),
-                ["intlify identity init --cwd app --config web.json --profile web"]
+                ["intlify registry init --cwd app --config web.json --profile web"]
             );
             let exists = identity_failure(
                 &IdentityFailure::AlreadyInitialized(dir.clone()),
@@ -1306,7 +1306,7 @@ mod tests {
             assert_eq!(exists.reason.name, "registry_exists");
             assert_eq!(
                 commands(&exists),
-                ["intlify identity update --cwd app --config web.json --profile web"]
+                ["intlify registry update --cwd app --config web.json --profile web"]
             );
             for (failure, name) in [
                 (IdentityFailure::Occupied(dir.clone()), "registry_occupied"),
@@ -1328,7 +1328,7 @@ mod tests {
                 identity_failure(&IdentityFailure::Occupied(dir.clone()), context, &[])
                     .note
                     .as_deref(),
-                Some("Another intlify init or intlify identity init may be making one in it; otherwise remove it and run the command again.")
+                Some("Another intlify init or intlify registry init may be making one in it; otherwise remove it and run the command again.")
             );
             let mismatch = identity_failure(
                 &IdentityFailure::Inventory(intlify_authoring::AdmissionFailure::BasisMismatch),
@@ -1338,8 +1338,8 @@ mod tests {
             assert_eq!(
                 commands(&mismatch),
                 [
-                    "intlify identity init --cwd app --config web.json --profile web",
-                    "intlify identity update --cwd app --config web.json --profile web",
+                    "intlify registry init --cwd app --config web.json --profile web",
+                    "intlify registry update --cwd app --config web.json --profile web",
                 ]
             );
             assert!(mismatch.next[0]
@@ -1359,7 +1359,7 @@ mod tests {
 
     #[test]
     fn each_failure_of_the_registry_has_its_reason() {
-        within("identity update", |context| {
+        within("registry update", |context| {
             for (failure, name) in [
                 (
                     IdentityFailure::State(intlify_local_host::host::StateFailure::Exists),
@@ -1440,7 +1440,7 @@ mod tests {
         let confirm = identity_failure(
             &IdentityFailure::Blocked(Vec::new(), Vec::new()),
             &Context {
-                words: "identity confirm",
+                words: "registry confirm",
                 root: &root,
                 config: &root.join("web.json"),
                 options: &options,
@@ -1451,7 +1451,7 @@ mod tests {
         );
         assert_eq!(
             commands(&confirm),
-            ["intlify identity confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile web"]
+            ["intlify registry confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile web"]
         );
     }
 
@@ -1462,7 +1462,7 @@ mod tests {
         let failure = config_failure(
             &ConfigFailure::ProfileRequired(vec!["app".to_owned(), "web".to_owned()]),
             &Context {
-                words: "identity confirm",
+                words: "registry confirm",
                 root: &root,
                 config: &root.join("web.json"),
                 options: &[],
@@ -1473,8 +1473,8 @@ mod tests {
         assert_eq!(
             commands(&failure),
             [
-                "intlify identity confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile app",
-                "intlify identity confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile web",
+                "intlify registry confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile app",
+                "intlify registry confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile web",
             ]
         );
     }
@@ -1525,7 +1525,7 @@ mod tests {
         let failure = identity_failure(
             &IdentityFailure::Unresolved(items),
             &Context {
-                words: "identity update",
+                words: "registry update",
                 root: &root(),
                 config: &root().join("web.json"),
                 options: &[],
@@ -1560,8 +1560,8 @@ mod tests {
         assert_eq!(
             commands(&failure),
             [
-                "intlify identity confirm --continue src/app.ts:3:25 --from 0a1b",
-                "intlify identity confirm --allocate src/app.ts:3:25",
+                "intlify registry confirm --continue src/app.ts:3:25 --from 0a1b",
+                "intlify registry confirm --allocate src/app.ts:3:25",
             ]
         );
         assert_eq!(
@@ -1583,7 +1583,7 @@ mod tests {
             identity_failure(
                 &IdentityFailure::Unresolved(several.clone()),
                 &Context {
-                    words: "identity update",
+                    words: "registry update",
                     root: &root(),
                     config: &root().join("web.json"),
                     options: &options,
@@ -1598,7 +1598,7 @@ mod tests {
             chosen.next[0].argv,
             [
                 "intlify",
-                "identity",
+                "registry",
                 "confirm",
                 "--profile",
                 "web",
@@ -1618,7 +1618,7 @@ mod tests {
         assert_eq!(refused.data["refused"], json!(["src/app.ts:3:25"]));
         assert_eq!(
             commands(&refused),
-            ["intlify identity update --profile web"]
+            ["intlify registry update --profile web"]
         );
         assert_eq!(
             refused.next[0].when,
@@ -1637,7 +1637,7 @@ mod tests {
         let crowded = identity_failure(
             &IdentityFailure::Unresolved(many),
             &Context {
-                words: "identity update",
+                words: "registry update",
                 root: &root(),
                 config: &root().join("web.json"),
                 options: &[],
@@ -1662,7 +1662,7 @@ mod tests {
                         .collect(),
                 ),
                 &Context {
-                    words: "identity update",
+                    words: "registry update",
                     root: &root(),
                     config: &root().join("web.json"),
                     options: &[],
@@ -1742,7 +1742,7 @@ mod tests {
             );
             assert_eq!(
                 commands(&registry),
-                ["intlify identity update --cwd app --config web.json"]
+                ["intlify registry update --cwd app --config web.json"]
             );
             for (failure, name) in [
                 (
@@ -1828,7 +1828,7 @@ mod tests {
             assert_eq!(update.reason.name, "identity_update_required");
             assert_eq!(
                 commands(&update),
-                ["intlify identity update --cwd app --config web.json --profile web"]
+                ["intlify registry update --cwd app --config web.json --profile web"]
             );
             let store = sync_failure(
                 &SyncError::Store(intlify_store::StoreFailure::Io(

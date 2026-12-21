@@ -1,15 +1,15 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The experimental `init`, `identity`, `sync`, `import` and `status`
+//! The experimental `init`, `registry`, `sync`, `import` and `status`
 //! commands, from command-line arguments to output text.
 //!
 //! `intlify init` writes what a project needs before its first update: the
 //! configuration file, an empty registry, and a section of `AGENTS.md` for
 //! coding agents; then it says what to do next.
-//! `intlify identity init` creates an empty registry where none is kept,
-//! `intlify identity update` updates it from the current sources, and
-//! `intlify identity confirm` takes the developer's explicit choices and
+//! `intlify registry init` creates an empty registry where none is kept,
+//! `intlify registry update` updates it from the current sources, and
+//! `intlify registry confirm` takes the developer's explicit choices and
 //! updates it in the same run: `--continue <place> --from <ID>` keeps an
 //! active ID through its edit, `--allocate <place>` gives the declaration a
 //! new ID, and `--restore <place> --from <ID>` gives a retired ID back to
@@ -229,9 +229,9 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
     };
     let operation = match command.path {
         ["init"] => return init(given, &config_path, &config, &context, reporter, terminal),
-        ["identity", "init"] => Operation::Init,
-        ["identity", "update"] => Operation::Update,
-        ["identity", "confirm"] => Operation::Confirm,
+        ["registry", "init"] => Operation::Init,
+        ["registry", "update"] => Operation::Update,
+        ["registry", "confirm"] => Operation::Confirm,
         ["sync"] => Operation::Sync,
         ["import"] => Operation::Import,
         _ => Operation::Status,
@@ -362,7 +362,7 @@ fn initialized_json(
         "warnings": [],
         "next": next_json(&[
             Next::of(
-                "identity update",
+                "registry update",
                 options,
                 "After adding the plugin to the Vite configuration, and after each edit of UI text",
             ),
@@ -436,7 +436,7 @@ fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> 
         ),
         (
             "After editing UI text, give each new message an ID".to_owned(),
-            vec![command("identity update")],
+            vec![command("registry update")],
         ),
         (
             "To translate, write the work set, fill each candidate in it, and import it".to_owned(),
@@ -453,7 +453,7 @@ fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> 
 
 /// The options `given` names that only its command takes, as words in the
 /// order given, for a command that runs it again: the choices of
-/// `identity confirm`, for one.
+/// `registry confirm`, for one.
 fn own_words(given: &Given) -> Vec<String> {
     let mut words = Vec::new();
     for (opt, value) in &given.options {
@@ -507,7 +507,7 @@ struct Named {
     reason: Option<String>,
 }
 
-/// The choices of `identity confirm`, in the order `given` names them: each
+/// The choices of `registry confirm`, in the order `given` names them: each
 /// `--continue` or `--restore` takes the `--from` after it, and each choice
 /// the `--reason` after it, if any.
 fn choices(given: &Given) -> Result<Vec<Choice>, String> {
@@ -614,7 +614,7 @@ fn execute(
                     "Created an empty identity registry in {STATE_DIR}\n{}",
                     text::next_steps(&[(
                         "After editing UI text, give each new message an ID".to_owned(),
-                        vec![intlify_line("identity update", options)],
+                        vec![intlify_line("registry update", options)],
                     )])
                 ),
             ),
@@ -853,7 +853,7 @@ fn execute_json(
                 "outcome": "created",
                 "warnings": [],
                 "next": next_json(&[Next::of(
-                    "identity update",
+                    "registry update",
                     options,
                     "To give each message in the sources an ID",
                 )]),
@@ -1133,10 +1133,10 @@ mod tests {
     use super::*;
     use crate::place::Place;
 
-    /// What `line` asks of `intlify identity confirm`: its choices, or the
+    /// What `line` asks of `intlify registry confirm`: its choices, or the
     /// usage error it makes.
     fn confirmed(line: &str) -> Result<Vec<Choice>, String> {
-        match args::read(&args(&format!("identity confirm {line}"))) {
+        match args::read(&args(&format!("registry confirm {line}"))) {
             Some(Ok(Asked::Run(given))) => choices(&given),
             Some(Err(misuse)) => Err(misuse.message),
             other => panic!("{line}: {other:?}"),
@@ -1147,18 +1147,18 @@ mod tests {
     fn misuse(line: &str) -> String {
         match args::read(&args(line)) {
             Some(Err(misuse)) => misuse.message,
-            Some(Ok(Asked::Run(given))) if given.command.path == ["identity", "confirm"] => {
+            Some(Ok(Asked::Run(given))) if given.command.path == ["registry", "confirm"] => {
                 choices(&given).unwrap_err()
             }
             other => panic!("{line}: {other:?}"),
         }
     }
 
-    /// What `test` gives in the context of `identity update`, run where the
+    /// What `test` gives in the context of `registry update`, run where the
     /// configuration file is, with no options.
     fn in_context<T>(test: impl FnOnce(&Context<'_>) -> T) -> T {
         test(&Context {
-            words: "identity update",
+            words: "registry update",
             root: Path::new("."),
             config: Path::new(DEFAULT_CONFIG),
             options: &[],
@@ -1175,7 +1175,7 @@ mod tests {
         };
         assert_eq!(
             own_words(&given(
-                "identity confirm --json --allocate src/a.ts:1:1 --reason=-why --profile web"
+                "registry confirm --json --allocate src/a.ts:1:1 --reason=-why --profile web"
             )),
             ["--allocate", "src/a.ts:1:1", "--reason=-why"]
         );
@@ -1201,7 +1201,7 @@ mod tests {
         )
         .unwrap();
         let output = run(
-            &args("identity confirm --allocate src/a.ts:1:1 --json"),
+            &args("registry confirm --allocate src/a.ts:1:1 --json"),
             dir.path(),
         )
         .unwrap();
@@ -1211,7 +1211,7 @@ mod tests {
             error["next"][0]["argv"],
             json!([
                 "intlify",
-                "identity",
+                "registry",
                 "confirm",
                 "--allocate",
                 "src/a.ts:1:1",
@@ -1323,78 +1323,78 @@ mod tests {
     #[test]
     fn a_usage_error_names_what_is_wrong() {
         for (line, message) in [
-            ("identity update --config", "Can't use --config without a value."),
-            ("identity update --config=", "Can't use --config without a value."),
-            ("identity update --profile a --profile b", "Can't use --profile twice."),
-            ("identity update --force", "Unknown option --force for intlify identity update."),
-            ("identity update init", "Unexpected argument init for intlify identity update."),
-            ("identity sync", "Unknown command sync for intlify identity."),
+            ("registry update --config", "Can't use --config without a value."),
+            ("registry update --config=", "Can't use --config without a value."),
+            ("registry update --profile a --profile b", "Can't use --profile twice."),
+            ("registry update --force", "Unknown option --force for intlify registry update."),
+            ("registry update init", "Unexpected argument init for intlify registry update."),
+            ("registry sync", "Unknown command sync for intlify registry."),
             (
-                "identity confirm",
+                "registry confirm",
                 "Can't confirm without a choice: give a --continue, --allocate or --restore.",
             ),
             (
-                "identity confirm --from 0a1b",
+                "registry confirm --from 0a1b",
                 "Can't use --from without a --continue or --restore before it.",
             ),
             (
-                "identity confirm --reason why",
+                "registry confirm --reason why",
                 "Can't use --reason without a choice before it.",
             ),
             (
-                "identity confirm --continue src/a.ts:1:2",
+                "registry confirm --continue src/a.ts:1:2",
                 "Can't use --continue src/a.ts:1:2 without a --from.",
             ),
             (
-                "identity confirm --restore src/a.ts:1:2",
+                "registry confirm --restore src/a.ts:1:2",
                 "Can't use --restore src/a.ts:1:2 without a --from.",
             ),
             (
-                "identity confirm --continue src/a.ts:1:2 --from 0a1b --from 2c3d",
+                "registry confirm --continue src/a.ts:1:2 --from 0a1b --from 2c3d",
                 "Can't use --from twice with --continue src/a.ts:1:2.",
             ),
             (
-                "identity confirm --allocate src/a.ts:1:2 --from 0a1b",
+                "registry confirm --allocate src/a.ts:1:2 --from 0a1b",
                 "Can't use --from with --allocate src/a.ts:1:2.",
             ),
             (
-                "identity confirm --continue src/a.ts:1:2 --from 0a1b --reason a --reason b",
+                "registry confirm --continue src/a.ts:1:2 --from 0a1b --reason a --reason b",
                 "Can't use --reason twice with --continue src/a.ts:1:2.",
             ),
-            ("identity confirm --allocate", "Can't use --allocate without a value."),
-            ("identity confirm --restore=", "Can't use --restore without a value."),
-            ("identity confirm --continue", "Can't use --continue without a value."),
+            ("registry confirm --allocate", "Can't use --allocate without a value."),
+            ("registry confirm --restore=", "Can't use --restore without a value."),
+            ("registry confirm --continue", "Can't use --continue without a value."),
             (
-                "identity confirm --continue= --from 0a1b",
+                "registry confirm --continue= --from 0a1b",
                 "Can't use --continue without a value.",
             ),
             (
-                "identity update --continue src/a.ts:1:2 --from 0a1b",
-                "Unknown option --continue for intlify identity update. It is an option of intlify identity confirm.",
+                "registry update --continue src/a.ts:1:2 --from 0a1b",
+                "Unknown option --continue for intlify registry update. It is an option of intlify registry confirm.",
             ),
             (
-                "identity update --allocate src/a.ts:1:2",
-                "Unknown option --allocate for intlify identity update. It is an option of intlify identity confirm.",
+                "registry update --allocate src/a.ts:1:2",
+                "Unknown option --allocate for intlify registry update. It is an option of intlify registry confirm.",
             ),
             (
-                "identity --continue src/a.ts:1:2 --from 0a1b",
-                "Unknown option --continue for intlify identity. It is an option of intlify identity confirm.",
+                "registry --continue src/a.ts:1:2 --from 0a1b",
+                "Unknown option --continue for intlify registry. It is an option of intlify registry confirm.",
             ),
         ] {
             assert_eq!(misuse(line), message, "{line}");
         }
-        let output = run(&args("identity update --force"), Path::new(".")).unwrap();
+        let output = run(&args("registry update --force"), Path::new(".")).unwrap();
         assert_eq!(output.exit_code, 2);
         assert_eq!(output.stdout, "");
         assert_eq!(
             output.stderr,
-            "Error: Unknown option --force for intlify identity update.\n\nTo see what the command takes, run:\n    intlify identity update --help\n"
+            "Error: Unknown option --force for intlify registry update.\n\nTo see what the command takes, run:\n    intlify registry update --help\n"
         );
         // A choice the confirmation cannot read is a usage error too.
-        let output = run(&args("identity confirm --from 0a1b"), Path::new(".")).unwrap();
+        let output = run(&args("registry confirm --from 0a1b"), Path::new(".")).unwrap();
         assert_eq!(
             output.stderr,
-            "Error: Can't use --from without a --continue or --restore before it.\n\nTo see what the command takes, run:\n    intlify identity confirm --help\n"
+            "Error: Can't use --from without a --continue or --restore before it.\n\nTo see what the command takes, run:\n    intlify registry confirm --help\n"
         );
     }
 
@@ -1486,7 +1486,7 @@ mod tests {
                 kind: ChoiceKind::Allocate,
                 reason: Some(reason.to_owned()),
             };
-            let mut line = args("identity confirm");
+            let mut line = args("registry confirm");
             line.extend(choice.options());
             match args::read(&line) {
                 Some(Ok(Asked::Run(given))) => {
@@ -1524,10 +1524,10 @@ mod tests {
     #[test]
     fn a_missing_configuration_fails_without_writing() {
         let dir = tempfile::tempdir().unwrap();
-        let output = run(&args("identity init"), dir.path()).unwrap();
+        let output = run(&args("registry init"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 2);
         assert!(output.stderr.contains("intlify.config.json"));
-        let error = error_of(&run(&args("identity init --json"), dir.path()).unwrap());
+        let error = error_of(&run(&args("registry init --json"), dir.path()).unwrap());
         assert_eq!(
             (error["status"].clone(), error["reason"].clone()),
             (json!("action_required"), json!("config_missing"))
@@ -1585,27 +1585,27 @@ mod tests {
     fn each_identity_command_has_its_own_help() {
         let help = |line: &str| run(&args(line), Path::new(".")).unwrap();
         for (line, usage) in [
-            ("identity --help", "Usage: intlify identity <command>"),
-            ("identity init --help", "Usage: intlify identity init"),
-            ("identity update -h", "Usage: intlify identity update"),
+            ("registry --help", "Usage: intlify registry <command>"),
+            ("registry init --help", "Usage: intlify registry init"),
+            ("registry update -h", "Usage: intlify registry update"),
             (
-                "identity confirm --help --allocate x",
-                "Usage: intlify identity confirm",
+                "registry confirm --help --allocate x",
+                "Usage: intlify registry confirm",
             ),
             ("sync --help", "Usage: intlify sync"),
             ("import --help", "Usage: intlify import"),
             ("init --help --nonsense", "Usage: intlify init"),
             (
-                "identity --profile init update --help",
-                "Usage: intlify identity update",
+                "registry --profile init update --help",
+                "Usage: intlify registry update",
             ),
             (
-                "identity --config init --help",
-                "Usage: intlify identity <command>",
+                "registry --config init --help",
+                "Usage: intlify registry <command>",
             ),
             (
-                "identity --profile --config init --help",
-                "Usage: intlify identity <command>",
+                "registry --profile --config init --help",
+                "Usage: intlify registry <command>",
             ),
         ] {
             let output = help(line);
@@ -1708,7 +1708,7 @@ mod tests {
                 "    plugins: [intlify({ devUpdates: true })]\n",
                 "  Write UI text in the source, as node_modules/intlify/README.md shows\n",
                 "  After editing UI text, give each new message an ID:\n",
-                "    intlify identity update\n",
+                "    intlify registry update\n",
                 "  To translate, write the work set, fill each candidate in it, and import it:\n",
                 "    intlify sync\n",
                 "    intlify import\n",
@@ -1724,7 +1724,7 @@ mod tests {
             again.stderr,
             "Error: Can't create the configuration file intlify.config.json. It is already there.\n\nEdit it, or remove it and the .intlify/registry directory beside it to start over.\n"
         );
-        let update = run(&args("identity update"), dir.path()).unwrap();
+        let update = run(&args("registry update"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
     }
 
@@ -1744,7 +1744,7 @@ mod tests {
         assert!(!output.stderr.contains("AGENTS.md"));
         for line in [
             "    plugins: [intlify({ config: \"web.json\", devUpdates: true })]\n",
-            "    intlify identity update --config web.json\n",
+            "    intlify registry update --config web.json\n",
             "    intlify sync --config web.json\n",
             "    intlify import --config web.json\n",
         ] {
@@ -1796,10 +1796,10 @@ mod tests {
             output.stderr,
             "Error: Unknown option --force for intlify init.\n\nTo see what the command takes, run:\n    intlify init --help\n"
         );
-        let output = run(&args("identity uptade"), Path::new(".")).unwrap();
+        let output = run(&args("registry uptade"), Path::new(".")).unwrap();
         assert_eq!(
             output.stderr,
-            "Error: Unknown command uptade for intlify identity. Did you mean update?\n\nTo see what the command takes, run:\n    intlify identity --help\n"
+            "Error: Unknown command uptade for intlify registry. Did you mean update?\n\nTo see what the command takes, run:\n    intlify registry --help\n"
         );
     }
 
@@ -1832,14 +1832,14 @@ mod tests {
     #[test]
     fn json_is_asked_for_before_or_after_the_command() {
         let dir = tempfile::tempdir().unwrap();
-        for line in ["--json identity init", "identity init --json=true"] {
+        for line in ["--json registry init", "registry init --json=true"] {
             let output = run(&args(line), dir.path()).unwrap();
             assert_eq!(error_of(&output)["reason"], "config_missing", "{line}");
         }
         for line in [
-            "identity init",
-            "identity init --json --no-json",
-            "identity init --json=false",
+            "registry init",
+            "registry init --json --no-json",
+            "registry init --json=false",
         ] {
             let output = run(&args(line), dir.path()).unwrap();
             assert!(output.stderr.starts_with("Error: "), "{line}");
@@ -1853,7 +1853,7 @@ mod tests {
             "Error: Unknown option --reporter for intlify sync. Did you mean --json?\n"
         ));
         // A reason that reads like the switch is still a reason.
-        let line = "identity confirm --allocate src/a.ts:1:1 --reason=--json";
+        let line = "registry confirm --allocate src/a.ts:1:1 --reason=--json";
         assert!(!args::wants_json(&args(line)));
     }
 
@@ -1912,18 +1912,18 @@ mod tests {
             error["data"],
             json!({ "option": "--jsn", "suggestion": "--json" })
         );
-        let error = error_of(&run(&args("identity uptade --json"), dir.path()).unwrap());
+        let error = error_of(&run(&args("registry uptade --json"), dir.path()).unwrap());
         assert_eq!(
             (error["reason"].clone(), error["data"]["suggestion"].clone()),
             (json!("unknown_command"), json!("update"))
         );
         let error =
-            error_of(&run(&args("identity confirm --from 0a1b --json"), dir.path()).unwrap());
+            error_of(&run(&args("registry confirm --from 0a1b --json"), dir.path()).unwrap());
         assert_eq!(
             (error["reason"].clone(), error["next"][0]["command"].clone()),
             (
                 json!("invalid_arguments"),
-                json!("intlify identity confirm --help")
+                json!("intlify registry confirm --help")
             )
         );
         let output = run(&args("sync --json=yes"), dir.path()).unwrap();
@@ -1932,9 +1932,9 @@ mod tests {
             .stderr
             .starts_with("Error: Can't use --json=yes. Use --json or --no-json.\n"));
         // Help is JSON too.
-        let output = run(&args("--json identity update --help"), dir.path()).unwrap();
+        let output = run(&args("--json registry update --help"), dir.path()).unwrap();
         let help = json_of(&output);
-        assert_eq!(help["path"], "intlify identity update");
+        assert_eq!(help["path"], "intlify registry update");
         assert_eq!(help["options"], json!([]));
     }
 
@@ -1971,7 +1971,7 @@ mod tests {
         assert_eq!(init["plugin"], "intlify({ devUpdates: true })");
         assert_eq!(
             commands(&init),
-            ["intlify identity update", "intlify sync", "intlify import"]
+            ["intlify registry update", "intlify sync", "intlify import"]
         );
         assert_eq!(init["warnings"], json!([]));
         let again = error("init --json");
@@ -1984,8 +1984,8 @@ mod tests {
         assert_eq!(early.exit_code, 2);
         let early = error_of(&early);
         assert_eq!(early["reason"], "identity_update_required");
-        assert_eq!(commands(&early), ["intlify identity update"]);
-        let update = json("--json identity update");
+        assert_eq!(commands(&early), ["intlify registry update"]);
+        let update = json("--json registry update");
         assert_eq!(update["outcome"], "updated");
         assert_eq!(
             update["registry"]["counts"],
@@ -1996,7 +1996,7 @@ mod tests {
             update["registry"]["changes"][0]["place"]["path"],
             "src/app.ts"
         );
-        let unchanged = json("identity update --json");
+        let unchanged = json("registry update --json");
         assert_eq!(
             (
                 unchanged["outcome"].clone(),
@@ -2079,13 +2079,13 @@ mod tests {
 
         // A warning names its reason and place.
         unit("'Team inbox'\n  heading.title = name");
-        let warned = json("identity update --json");
+        let warned = json("registry update --json");
         assert_eq!(warned["outcome"], "updated");
         assert_eq!(warned["warnings"][0]["reason"], "attribute-value-dynamic");
         assert_eq!(warned["warnings"][0]["place"]["line"], 4);
 
         unit("'Hello, ' + name");
-        let blocked = run(&args("identity update --json"), dir.path()).unwrap();
+        let blocked = run(&args("registry update --json"), dir.path()).unwrap();
         assert_eq!(blocked.exit_code, 1);
         let blocked = error_of(&blocked);
         assert_eq!(blocked["reason"], "blocking_diagnostics");
@@ -2121,7 +2121,7 @@ mod tests {
             .collect();
         assert_eq!(fields, ["schemaVersion", "profiles"]);
         assert_eq!(error["issues"][0]["reason"], "invalid_value");
-        let output = run(&args("identity init --json"), dir.path()).unwrap();
+        let output = run(&args("registry init --json"), dir.path()).unwrap();
         assert_eq!(error_of(&output)["reason"], "invalid_config");
     }
 
@@ -2172,9 +2172,9 @@ mod tests {
         assert_eq!(error["data"]["path"], ".intlify/registry");
         assert_eq!(
             error["next"][0]["argv"],
-            json!(["intlify", "identity", "init"])
+            json!(["intlify", "registry", "init"])
         );
-        let made = run(&args("identity init --json"), dir.path()).unwrap();
+        let made = run(&args("registry init --json"), dir.path()).unwrap();
         assert_eq!(
             json_of(&made),
             json!({
@@ -2182,17 +2182,17 @@ mod tests {
                 "outcome": "created",
                 "warnings": [],
                 "next": [{
-                    "command": "intlify identity update",
-                    "argv": ["intlify", "identity", "update"],
+                    "command": "intlify registry update",
+                    "argv": ["intlify", "registry", "update"],
                     "when": "To give each message in the sources an ID",
                 }],
             })
         );
-        let again = run(&args("identity init --json"), dir.path()).unwrap();
+        let again = run(&args("registry init --json"), dir.path()).unwrap();
         assert_eq!(again.exit_code, 1);
         let error = error_of(&again);
         assert_eq!(error["reason"], "registry_exists");
-        assert_eq!(error["next"][0]["command"], "intlify identity update");
+        assert_eq!(error["next"][0]["command"], "intlify registry update");
     }
 
     #[test]
@@ -2263,11 +2263,11 @@ mod tests {
         assert!(
             before
                 .stderr
-                .contains("To give each new message an ID, run:\n    intlify identity update\n"),
+                .contains("To give each new message an ID, run:\n    intlify registry update\n"),
             "{}",
             before.stderr
         );
-        quiet("identity update");
+        quiet("registry update");
         let status = run(&args("status"), dir.path()).unwrap();
         assert_eq!(status.exit_code, 0);
         // Piped, the table separates its cells with tabs.
@@ -2332,7 +2332,7 @@ mod tests {
         std::fs::write(&store, text).unwrap();
 
         unit("'Team inbox!'");
-        quiet("identity update");
+        quiet("registry update");
         let text = run(&args("status"), dir.path()).unwrap();
         assert!(
             text.stdout.ends_with("\tsource\tstale\n"),
@@ -2364,7 +2364,7 @@ mod tests {
 
         // It gives the warnings of the analysis too.
         unit("'Team inbox!'\n  heading.innerHTML = 'Read the <b>docs</b>'");
-        quiet("identity update");
+        quiet("registry update");
         let warned = run(&args("status"), dir.path()).unwrap();
         assert!(
             warned.stderr.contains("text-unfollowed"),
@@ -2393,7 +2393,7 @@ mod tests {
             output
         };
         quiet("init --project mail --target-locale ja --no-agents");
-        quiet("identity update");
+        quiet("registry update");
         quiet("sync");
         let path = dir.path().join(WORK_SET);
         let work = || -> serde_json::Value {
@@ -2442,7 +2442,7 @@ mod tests {
         // A message whose text changed is to translate again; what was filled
         // for its earlier text is dropped, and the sync says so.
         unit("'Save draft'");
-        quiet("identity update");
+        quiet("registry update");
         let changed = json_of(&run(&args("sync --json"), dir.path()).unwrap());
         assert_eq!(
             changed["workSet"],
@@ -2478,7 +2478,7 @@ mod tests {
         .unwrap();
         for line in [
             "init --project mail --target-locale ja --no-agents",
-            "identity update",
+            "registry update",
             "sync",
         ] {
             let output = run(&args(line), dir.path()).unwrap();
@@ -2568,7 +2568,7 @@ mod tests {
         .unwrap();
         for line in [
             "init --project mail --target-locale x-demo --no-agents",
-            "identity update",
+            "registry update",
             "sync",
         ] {
             let output = run(&args(line), dir.path()).unwrap();
@@ -2621,14 +2621,14 @@ mod tests {
         let output = |line: &str| run(&args(line), dir.path()).unwrap();
         let init = output("init --config web.json --project mail --target-locale ja --no-agents");
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
-        assert_eq!(output("identity update --config web.json").exit_code, 0);
+        assert_eq!(output("registry update --config web.json").exit_code, 0);
         assert_eq!(output("sync --config web.json").exit_code, 0);
 
         // Without a registry, each names the command that makes one for
         // the configuration it read.
         std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
         for line in [
-            "identity update --config web.json",
+            "registry update --config web.json",
             "sync --config web.json",
             "import --config web.json",
             "status --config web.json",
@@ -2637,13 +2637,13 @@ mod tests {
             assert_eq!(stopped.exit_code, 2, "{line}");
             assert!(
                 stopped.stderr.starts_with(
-                    "Error: Couldn't find the identity registry in .intlify/registry.\n\nTo create an empty identity registry, run:\n    intlify identity init --config web.json\n"
+                    "Error: Couldn't find the identity registry in .intlify/registry.\n\nTo create an empty identity registry, run:\n    intlify registry init --config web.json\n"
                 ),
                 "{line}: {}",
                 stopped.stderr
             );
         }
-        assert_eq!(output("identity init --config web.json").exit_code, 0);
+        assert_eq!(output("registry init --config web.json").exit_code, 0);
         // A registry made for another project is not this one's, even before
         // its first update.
         let config = dir.path().join("web.json");
@@ -2662,20 +2662,20 @@ mod tests {
             other.stderr
         );
         std::fs::write(&config, &text).unwrap();
-        let again = output("identity init --config web.json");
+        let again = output("registry init --config web.json");
         assert!(
             again.stderr.ends_with(
-                "To update the registry that is there, run:\n    intlify identity update --config web.json\n"
+                "To update the registry that is there, run:\n    intlify registry update --config web.json\n"
             ),
             "{}",
             again.stderr
         );
-        assert_eq!(output("identity update --config web.json").exit_code, 0);
+        assert_eq!(output("registry update --config web.json").exit_code, 0);
 
         // After the scope changed, sync and status say what an update says.
         std::fs::write(&config, text.replace("\"mail.web\"", "\"mail.other\"")).unwrap();
         for line in [
-            "identity update --config web.json",
+            "registry update --config web.json",
             "sync --config web.json",
             "status --config web.json",
         ] {
@@ -2686,10 +2686,10 @@ mod tests {
                     .stderr
                     .starts_with("Error: Can't use the identity registry for this project: ")
                     && stopped.stderr.contains(
-                        "    intlify identity init --config web.json\n"
+                        "    intlify registry init --config web.json\n"
                     )
                     && stopped.stderr.contains(
-                        "    intlify identity update --config web.json\n"
+                        "    intlify registry update --config web.json\n"
                     )
                     && stopped.stderr.ends_with(
                         "If `projectId` and `selectionScope` changed since the registry was made, put the old value back.\n"
@@ -2713,8 +2713,8 @@ mod tests {
             assert_eq!(
                 commands,
                 [
-                    "intlify identity init --config web.json",
-                    "intlify identity update --config web.json"
+                    "intlify registry init --config web.json",
+                    "intlify registry update --config web.json"
                 ],
                 "{line}"
             );
@@ -2729,7 +2729,7 @@ mod tests {
         )
         .unwrap();
         for line in [
-            "identity update --config web.json",
+            "registry update --config web.json",
             "sync --config web.json",
             "status --config web.json",
         ] {
@@ -2741,10 +2741,10 @@ mod tests {
                     .starts_with("Error: Failed to admit what the sources declare: ")
                     && stopped
                         .stderr
-                        .contains("    intlify identity init --config web.json\n")
+                        .contains("    intlify registry init --config web.json\n")
                     && stopped
                         .stderr
-                        .contains("    intlify identity update --config web.json\n"),
+                        .contains("    intlify registry update --config web.json\n"),
                 "{line}: {}",
                 stopped.stderr
             );
@@ -2762,7 +2762,7 @@ mod tests {
         .unwrap();
         let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
-        let text = run(&args("identity update"), dir.path()).unwrap();
+        let text = run(&args("registry update"), dir.path()).unwrap();
         assert_eq!(text.exit_code, 1);
         let warning = text
             .stderr
@@ -2778,7 +2778,7 @@ mod tests {
             "{}",
             text.stderr
         );
-        let error = error_of(&run(&args("identity update --json"), dir.path()).unwrap());
+        let error = error_of(&run(&args("registry update --json"), dir.path()).unwrap());
         assert_eq!(error["reason"], "blocking_diagnostics");
         let reasons = |key: &str| -> Vec<serde_json::Value> {
             error[key]
@@ -2792,7 +2792,7 @@ mod tests {
         assert_eq!(reasons("warnings"), [json!("text-unfollowed")]);
         assert_eq!(
             error["next"][0]["argv"],
-            json!(["intlify", "identity", "update"])
+            json!(["intlify", "registry", "update"])
         );
     }
 
@@ -2800,15 +2800,15 @@ mod tests {
     fn an_option_is_not_read_as_the_value_of_another() {
         for (line, message) in [
             (
-                "identity update --config --profile web",
+                "registry update --config --profile web",
                 "Can't use --config without a value.",
             ),
             (
-                "identity confirm --continue --from 0a1b",
+                "registry confirm --continue --from 0a1b",
                 "Can't use --continue without a value.",
             ),
             (
-                "identity confirm --allocate src/a.ts:1:2 --reason --profile web",
+                "registry confirm --allocate src/a.ts:1:2 --reason --profile web",
                 "Can't use --reason without a value.",
             ),
             (
@@ -2864,11 +2864,11 @@ mod tests {
         // What it suggests runs in the same directory.
         assert!(
             init.stderr
-                .contains("\n    intlify identity update --cwd apps/web\n"),
+                .contains("\n    intlify registry update --cwd apps/web\n"),
             "{}",
             init.stderr
         );
-        let update = run(&args("identity update --cwd apps/web"), dir.path()).unwrap();
+        let update = run(&args("registry update --cwd apps/web"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
         let sync = run(&args("sync --cwd=apps/web"), dir.path()).unwrap();
         assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
@@ -2882,7 +2882,7 @@ mod tests {
         // A usage error after the directory is chosen is one too, and names
         // no directory.
         let output = run(
-            &args("identity confirm --cwd apps/web --from 0a1b --json"),
+            &args("registry confirm --cwd apps/web --from 0a1b --json"),
             dir.path(),
         )
         .unwrap();
@@ -2891,7 +2891,7 @@ mod tests {
         assert_eq!(error["status"], "action_required");
         assert_eq!(
             error["next"][0]["argv"],
-            json!(["intlify", "identity", "confirm", "--help"])
+            json!(["intlify", "registry", "confirm", "--help"])
         );
         // A directory that is not there, or a file, is a usage error.
         for target in ["apps/none", "apps/web/src/app.ts"] {
@@ -2908,22 +2908,22 @@ mod tests {
     fn a_group_without_a_command_below_it_shows_its_help() {
         let dir = tempfile::tempdir().unwrap();
         for line in [
-            "identity",
-            "identity --config web.json",
-            "--profile web identity",
+            "registry",
+            "registry --config web.json",
+            "--profile web registry",
         ] {
             let output = run(&args(line), dir.path()).unwrap();
             assert_eq!(output.exit_code, 0, "{line}");
             assert!(
                 output
                     .stdout
-                    .starts_with("Usage: intlify identity <command> [options]\n"),
+                    .starts_with("Usage: intlify registry <command> [options]\n"),
                 "{line}: {}",
                 output.stdout
             );
         }
-        let output = run(&args("identity --json"), dir.path()).unwrap();
-        assert_eq!(json_of(&output)["path"], "intlify identity");
+        let output = run(&args("registry --json"), dir.path()).unwrap();
+        assert_eq!(json_of(&output)["path"], "intlify registry");
         // Nothing is read: no configuration is there.
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
@@ -2939,7 +2939,7 @@ mod tests {
         .unwrap();
         for line in [
             "init --project mail --target-locale ja --no-agents",
-            "identity update",
+            "registry update",
             "sync",
         ] {
             let output = run(&args(line), dir.path()).unwrap();
@@ -3210,7 +3210,7 @@ mod tests {
         let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
         std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
-        let output = run(&args("identity init"), dir.path()).unwrap();
+        let output = run(&args("registry init"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 0, "{}", output.stderr);
         assert_eq!(output.stdout, ".intlify/registry\n");
         assert!(
@@ -3231,7 +3231,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
-        let update = run(&args("identity update"), dir.path()).unwrap();
+        let update = run(&args("registry update"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
         let rows = update
             .stderr
@@ -3281,7 +3281,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!((init.exit_code, init.stdout.as_str()), (0, ""));
-        for line in ["identity update", "sync"] {
+        for line in ["registry update", "sync"] {
             let output = run_on(&args(line), dir.path(), terminal).unwrap();
             assert_eq!(
                 (output.exit_code, output.stdout.as_str()),
@@ -3312,7 +3312,7 @@ mod tests {
         assert!(!status.stdout.contains('\t'));
         // Nothing to translate: the sync writes no work set, and names none.
         let dir = project_of(0);
-        for line in ["init --project mail --no-agents", "identity update"] {
+        for line in ["init --project mail --no-agents", "registry update"] {
             assert_eq!(run(&args(line), dir.path()).unwrap().exit_code, 0, "{line}");
         }
         let sync = run(&args("sync"), dir.path()).unwrap();
@@ -3360,7 +3360,7 @@ mod tests {
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
         assert!(
             init.stderr
-                .contains("\n    intlify identity update --config 'web config.json'\n"),
+                .contains("\n    intlify registry update --config 'web config.json'\n"),
             "{}",
             init.stderr
         );
@@ -3378,7 +3378,7 @@ mod tests {
             "import { intent } from 'intlify'\nexport const save = intent('Save')\n",
         )
         .unwrap();
-        let update = run(&line("identity update"), dir.path()).unwrap();
+        let update = run(&line("registry update"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
         let sync = run(&line("sync"), dir.path()).unwrap();
         assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
@@ -3403,10 +3403,10 @@ mod tests {
         let suggested = init
             .stderr
             .split("\n    intlify ")
-            .find(|rest| rest.starts_with("identity update"))
+            .find(|rest| rest.starts_with("registry update"))
             .and_then(|rest| rest.lines().next())
             .unwrap();
-        assert_eq!(suggested, "identity update --config=-web.json");
+        assert_eq!(suggested, "registry update --config=-web.json");
         std::fs::create_dir(dir.path().join("src")).unwrap();
         std::fs::write(
             dir.path().join("src/app.ts"),
@@ -3437,8 +3437,8 @@ mod tests {
         )
         .unwrap();
         for line in [
-            "identity init --profile=-web",
-            "identity update --profile=-web",
+            "registry init --profile=-web",
+            "registry update --profile=-web",
         ] {
             let output = run(&args(line), dir.path()).unwrap();
             assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
