@@ -60,7 +60,8 @@ pub(crate) fn shown(items: &[String], all: &[String]) -> String {
 }
 
 /// What to run next: each command after what it does, at most `limit` of
-/// them.
+/// them. A placeholder, such as `<PLACE>`, is written as it is, to be
+/// replaced, as in the `command` of a JSON document.
 pub(crate) fn steps(next: &[Next], limit: usize) -> String {
     let mut out = String::new();
     for next in next.iter().take(limit) {
@@ -68,7 +69,7 @@ pub(crate) fn steps(next: &[Next], limit: usize) -> String {
             out,
             "{}, run:\n    {}",
             next.when,
-            crate::identity::shell_line(&next.argv)
+            crate::report::command_line(&next.argv)
         );
     }
     out
@@ -230,6 +231,24 @@ mod tests {
         assert_eq!(
             error(&noted, &words("intlify sync --json")),
             "Error: Couldn't read a.json.\n\nFix it.\n\nWarning: The sources have 1 diagnostic that stops nothing\n  src/a.ts:1:1  'a'\n    text-unfollowed: It is not followed.\n"
+        );
+    }
+
+    #[test]
+    fn a_command_to_run_keeps_a_placeholder_to_replace_as_it_is() {
+        let argv = [
+            "intlify",
+            "init",
+            "--project",
+            "<PROJECT>",
+            "--cwd",
+            "my app",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert_eq!(
+            steps(&[Next::words(argv, "To name it")], 2),
+            "To name it, run:\n    intlify init --project <PROJECT> --cwd 'my app'\n"
         );
     }
 
