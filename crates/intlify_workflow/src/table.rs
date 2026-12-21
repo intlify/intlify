@@ -339,7 +339,6 @@ pub(crate) const RESTORE: Opt = Opt {
     shared: false,
 };
 
-/// Every command, each group before the commands below it.
 /// The directory of a build's output.
 pub(crate) const DIR: Operand = Operand {
     name: "dir",
@@ -347,6 +346,7 @@ pub(crate) const DIR: Operand = Operand {
     summary: "The directory the build wrote its output to",
 };
 
+/// Every command, each group before the commands below it.
 pub(crate) const COMMANDS: [Command; 10] = [
     Command {
         path: &["init"],
