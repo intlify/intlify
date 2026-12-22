@@ -255,7 +255,7 @@ fn an_origin_call_can_be_the_receiver_itself() {
 fn only_the_standard_document_and_its_three_calls_are_origins() {
     // `document.getElementById()` is an origin, as `querySelector()` is. None
     // of the others has a known origin, so each is counted as outside the
-    // profile and left as written, with a warning at its text.
+    // profile and stops at its text.
     let text = "{\n  const document = { querySelector() { return {} } }\n  document.querySelector('#a').textContent = 'A'\n}\n\
                 window.document.querySelector('#b').textContent = 'B'\n\
                 document['querySelector']('#c').textContent = 'C'\n\

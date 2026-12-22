@@ -277,35 +277,93 @@ pub struct Explained {
     pub fix: String,
 }
 
-/// Write a diagnostic's place, then its reason on the next line, indented
-/// for a list: with what it is about, what it means and how to fix it,
-/// when it is explained.
-fn write_reported(
-    f: &mut fmt::Formatter<'_>,
-    place: &Place,
-    reason: &str,
-    explained: Option<&Explained>,
-) -> fmt::Result {
-    write!(f, "{place}\n    {reason}")?;
-    if let Some(explained) = explained {
-        if let Some(about) = &explained.about {
-            write!(f, " ({about})")?;
+/// One diagnostic as a reader is told of it: where it is, what it reports,
+/// and what that means.
+pub trait Reported {
+    /// Where it is.
+    fn place(&self) -> &Place;
+    /// Its code, or a sentence when it has none.
+    fn reason(&self) -> &str;
+    /// What the code means and how to fix it, when it is a code.
+    fn explained(&self) -> Option<&Explained>;
+}
+
+impl Reported for Blocking {
+    fn place(&self) -> &Place {
+        &self.place
+    }
+
+    fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    fn explained(&self) -> Option<&Explained> {
+        self.explained.as_ref()
+    }
+}
+
+impl Reported for Warning {
+    fn place(&self) -> &Place {
+        &self.place
+    }
+
+    fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    fn explained(&self) -> Option<&Explained> {
+        self.explained.as_ref()
+    }
+}
+
+/// Each kind of diagnostic of `items`, for a reader, one item each: its
+/// code, what it means and how to fix it, once, then each place it is
+/// reported at, indented by two spaces, one line each, with what it is
+/// about when it is about a parameter or a bound. A diagnostic reported
+/// as a sentence rather than a code is a kind of its own. Kinds come in the
+/// order of their first place, and places in the order given.
+pub fn grouped<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a T>) -> Vec<String> {
+    type Kind<'k> = (&'k str, Option<(&'k str, &'k str)>);
+    let mut kinds: Vec<(Kind<'a>, Vec<String>)> = Vec::new();
+    for item in items {
+        let explained = item.explained();
+        let kind = (
+            item.reason(),
+            explained.map(|explained| (explained.meaning.as_str(), explained.fix.as_str())),
+        );
+        let place = item.place();
+        let line = match explained.and_then(|explained| explained.about.as_deref()) {
+            Some(about) => format!("{}  ({about})  {}", place.location(), place.text),
+            None => place.to_string(),
+        };
+        let line = line.trim_end().to_owned();
+        match kinds.iter_mut().find(|(seen, _)| *seen == kind) {
+            Some((_, lines)) => lines.push(line),
+            None => kinds.push((kind, vec![line])),
         }
-        write!(f, ": {}\n    fix: {}", explained.meaning, explained.fix)?;
+    }
+    kinds
+        .into_iter()
+        .map(|((reason, explained), lines)| {
+            let mut out = match explained {
+                Some((meaning, fix)) => format!("{reason}: {meaning}\nfix: {fix}"),
+                None => reason.to_owned(),
+            };
+            for line in lines {
+                let _ = write!(out, "\n  {line}");
+            }
+            out
+        })
+        .collect()
+}
+
+/// Each line of each of `groups`, indented by two spaces, after a line
+/// break.
+fn listed(f: &mut fmt::Formatter<'_>, groups: &[String]) -> fmt::Result {
+    for line in groups.iter().flat_map(|group| group.lines()) {
+        write!(f, "\n  {line}")?;
     }
     Ok(())
-}
-
-impl fmt::Display for Blocking {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_reported(f, &self.place, &self.reason, self.explained.as_ref())
-    }
-}
-
-impl fmt::Display for Warning {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_reported(f, &self.place, &self.reason, self.explained.as_ref())
-    }
 }
 
 /// Why an operation did not complete.
@@ -448,18 +506,14 @@ impl fmt::Display for IdentityFailure {
                     "the sources have {} blocking diagnostic(s):",
                     items.len()
                 )?;
-                for item in items {
-                    write!(f, "\n  {item}")?;
-                }
+                listed(f, &grouped(items))?;
                 if !warnings.is_empty() {
                     write!(
                         f,
                         "\nwarning: the sources have {} diagnostic(s) that stop nothing:",
                         warnings.len()
                     )?;
-                    for warning in warnings {
-                        write!(f, "\n  {warning}")?;
-                    }
+                    listed(f, &grouped(warnings))?;
                 }
                 Ok(())
             }
@@ -1466,6 +1520,100 @@ mod tests {
         )
     }
 
+    /// An explanation of `meaning`, with one fix.
+    fn explained(meaning: &str) -> Explained {
+        Explained {
+            about: None,
+            meaning: meaning.to_owned(),
+            fix: "Fix it.".to_owned(),
+        }
+    }
+
+    #[test]
+    fn diagnostics_of_one_kind_are_listed_once_under_it_with_every_place() {
+        let warning = |line, reason: &str, explained: Option<Explained>| Warning {
+            place: place(line, 3, "'a'"),
+            reason: reason.to_owned(),
+            explained,
+        };
+        let mut about = Some(explained("It is extra."));
+        if let Some(explained) = about.as_mut() {
+            explained.about = Some("$size".to_owned());
+        }
+        let unit = Warning {
+            place: Place {
+                path: "src/b.ts".to_owned(),
+                line: 0,
+                column: 0,
+                text: String::new(),
+            },
+            reason: "code-b".to_owned(),
+            explained: Some(explained("It is b.")),
+        };
+        let groups = grouped(&[
+            warning(9, "code-a", Some(explained("It is a."))),
+            warning(2, "parameter-extra", about),
+            warning(4, "code-a", Some(explained("It is a."))),
+            // The same code with another meaning is another kind.
+            warning(5, "code-a", Some(explained("It is a, for ja."))),
+            warning(6, "a sentence", None),
+            unit,
+        ]);
+        assert_eq!(
+            groups,
+            [
+                "code-a: It is a.\nfix: Fix it.\n  src/app.ts:9:3  'a'\n  src/app.ts:4:3  'a'",
+                "parameter-extra: It is extra.\nfix: Fix it.\n  src/app.ts:2:3  ($size)  'a'",
+                "code-a: It is a, for ja.\nfix: Fix it.\n  src/app.ts:5:3  'a'",
+                "a sentence\n  src/app.ts:6:3  'a'",
+                "code-b: It is b.\nfix: Fix it.\n  src/b.ts:0:0",
+            ]
+        );
+        assert!(grouped::<Warning>(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_blocked_analysis_lists_each_kind_under_its_heading() {
+        let failure = IdentityFailure::Blocked(
+            vec![
+                Blocking {
+                    place: place(3, 7, "'Hi'"),
+                    reason: "code-a".to_owned(),
+                    explained: Some(explained("It is a.")),
+                },
+                Blocking {
+                    place: place(8, 7, "'Bye'"),
+                    reason: "code-a".to_owned(),
+                    explained: Some(explained("It is a.")),
+                },
+            ],
+            vec![Warning {
+                place: place(4, 3, "'b'"),
+                reason: "code-b".to_owned(),
+                explained: Some(explained("It is b.")),
+            }],
+        );
+        assert_eq!(
+            failure.to_string(),
+            concat!(
+                "the sources have 2 blocking diagnostic(s):\n",
+                "  code-a: It is a.\n",
+                "  fix: Fix it.\n",
+                "    src/app.ts:3:7  'Hi'\n",
+                "    src/app.ts:8:7  'Bye'\n",
+                "warning: the sources have 1 diagnostic(s) that stop nothing:\n",
+                "  code-b: It is b.\n",
+                "  fix: Fix it.\n",
+                "    src/app.ts:4:3  'b'",
+            )
+        );
+        let unwarned = IdentityFailure::Blocked(vec![], vec![]);
+        assert_eq!(
+            unwarned.to_string(),
+            "the sources have 0 blocking diagnostic(s):"
+        );
+    }
+
     #[test]
     fn every_unestablished_identity_names_its_place_and_reason() {
         let failure = IdentityFailure::Unresolved(vec![
@@ -1971,19 +2119,19 @@ mod tests {
         edit(
             dir.path(),
             "  draft.textContent = 'Draft'\n",
-            "  draft.textContent = 'Draft'\n  draft.title = draft.id\n",
+            "  draft.textContent = 'Draft'\n  draft.title = intent('Read the {#b}docs{/b}')\n",
         );
         let outcome = super::update(&config).unwrap();
         assert!(matches!(outcome.report, UpdateReport::Updated(_)));
         assert_eq!(
             outcome.warnings,
             [Warning {
-                place: place(10, 17, "draft.id"),
-                reason: "attribute-value-dynamic".to_owned(),
+                place: place(10, 24, "'Read the {#b}docs{/b}'"),
+                reason: "markup-not-assembled".to_owned(),
                 explained: Some(Explained {
                     about: None,
-                    meaning: "A value computed at run time is written to an attribute Intlify follows, and is left as written.".to_owned(),
-                    fix: "If it is UI text, write it as one message with `intent()`; otherwise keep it as written with `noIntent(value, reason)`.".to_owned(),
+                    meaning: "The message has markup, but it is only formatted to text, so the markup is never shown.".to_owned(),
+                    fix: "Assemble the message into nodes with `intentNodes()` from `intlify/dom`, or remove the markup.".to_owned(),
                 }),
             }]
         );

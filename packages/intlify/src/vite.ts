@@ -184,15 +184,16 @@ export default function intlify(
         return built(() => {
           const {
             code,
-            warnings: lines,
+            warnings: kinds,
+            warned: count,
             fallbacks
           } = native().catalogModule(config, profile, development, basis)
           if (development) {
-            warnedAbout = reportWarnings(devServer, lines, warnedAbout)
+            warnedAbout = reportWarnings(devServer, kinds, count, warnedAbout)
             fellBack = reportFallbacks(devServer, fallbacks, fellBack)
           } else {
-            if (lines.length > 0) {
-              this.warn(warned(lines))
+            if (kinds.length > 0) {
+              this.warn(warned(kinds, count))
             }
             if (fallbacks.length > 0) {
               this.info(fallingBack(fallbacks))

@@ -45,6 +45,7 @@ function plugin(
     catalogModule: vi.fn<NativeBinding['catalogModule']>(() => ({
       code: 'catalog',
       warnings: [],
+      warned: 0,
       fallbacks: []
     })),
     servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
@@ -120,6 +121,14 @@ function thrown(run: () => unknown): Error & { id?: string; loc?: unknown } {
 }
 
 const declared = { path: 'src/app.ts', line: 23, column: 22 }
+
+/** One kind of warning, as the binding gives it: its code with what it means, how to fix it, and two places. */
+const MARKUP =
+  "markup-not-assembled: It is text.\nfix: Assemble it.\n  src/app.ts:3:15  'Read {#b}this{/b}'\n  src/app.ts:9:15  'And {#b}that{/b}'"
+
+/** The same kind in a log entry, each line indented under the first. */
+const MARKUP_INDENTED =
+  "markup-not-assembled: It is text.\n  fix: Assemble it.\n    src/app.ts:3:15  'Read {#b}this{/b}'\n    src/app.ts:9:15  'And {#b}that{/b}'"
 const app = resolve(root, 'src/app.ts')
 /** The projects the tests wrote, removed after each test. */
 const written: string[] = []
@@ -561,7 +570,8 @@ describe('load', () => {
     const { native, hook } = plugin()
     native.catalogModule.mockImplementation(() => ({
       code: 'catalog',
-      warnings: ["src/app.ts:3:15  'label'  attribute-value-dynamic"],
+      warnings: [MARKUP],
+      warned: 2,
       fallbacks: []
     }))
     const warned: string[] = []
@@ -573,9 +583,7 @@ describe('load', () => {
     // One preparation gives the catalog and its warnings.
     expect(native.catalogModule).toHaveBeenCalledOnce()
     expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', false, basis)
-    expect(warned).toEqual([
-      "1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
-    ])
+    expect(warned).toEqual([`2 diagnostic(s) stop nothing:\n  ${MARKUP_INDENTED}`])
   })
 
   test('a build without such diagnostics warns of nothing', () => {
@@ -592,15 +600,14 @@ describe('load', () => {
     const { native, hook, logged } = plugin({}, 'serve')
     native.catalogModule.mockImplementation(() => ({
       code: 'catalog',
-      warnings: ["src/app.ts:3:15  'label'  attribute-value-dynamic"],
+      warnings: [MARKUP],
+      warned: 2,
       fallbacks: []
     }))
     hook('load')('\0virtual:intlify/locales')
     hook('load')('\0virtual:intlify/locales')
     expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', true, undefined)
-    expect(logged).toEqual([
-      "warn [intlify] 1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
-    ])
+    expect(logged).toEqual([`warn [intlify] 2 diagnostic(s) stop nothing:\n  ${MARKUP_INDENTED}`])
   })
 
   test('a build says what falls back to another locale, and warns of nothing for it', () => {
@@ -608,6 +615,7 @@ describe('load', () => {
     native.catalogModule.mockImplementation(() => ({
       code: 'catalog',
       warnings: [],
+      warned: 0,
       fallbacks: ['fr-CA falls back to fr for 3 messages', 'de-AT falls back to de for 1 message']
     }))
     const said: string[] = []
@@ -636,7 +644,12 @@ describe('load', () => {
   test('the dev server says what falls back once for the same list, and again when it changes', () => {
     const { native, hook, logged } = plugin({}, 'serve')
     const fallingBack = (fallbacks: string[]) => {
-      native.catalogModule.mockImplementation(() => ({ code: 'catalog', warnings: [], fallbacks }))
+      native.catalogModule.mockImplementation(() => ({
+        code: 'catalog',
+        warnings: [],
+        warned: 0,
+        fallbacks
+      }))
       hook('load')('\0virtual:intlify/locales')
     }
     fallingBack(['fr-CA falls back to fr for 2 messages'])
@@ -1031,26 +1044,35 @@ describe('reportUntranslated', () => {
 })
 
 describe('reportWarnings', () => {
-  test('a list is warned with one diagnostic per line, and becomes the reported list', () => {
+  test('a list is warned with each kind under the count, and becomes the reported list', () => {
     const { server, logged } = devServer()
-    expect(reportWarnings(server, ['a  one', 'b  two'], '')).toBe('a  one\n  b  two')
-    expect(logged).toEqual(['warn [intlify] 2 diagnostic(s) stop nothing:\n  a  one\n  b  two'])
+    const said = `3 diagnostic(s) stop nothing:\n  ${MARKUP_INDENTED}\n  page-text: Not read.\n  fix: Mark it.\n    index.html:1:8  'Inbox'`
+    expect(
+      reportWarnings(
+        server,
+        [MARKUP, "page-text: Not read.\nfix: Mark it.\n  index.html:1:8  'Inbox'"],
+        3,
+        ''
+      )
+    ).toBe(said)
+    expect(logged).toEqual([`warn [intlify] ${said}`])
   })
 
   test('the list already reported is not warned again', () => {
     const { server, logged } = devServer()
-    expect(reportWarnings(server, ['a  one'], 'a  one')).toBe('a  one')
+    const said = `2 diagnostic(s) stop nothing:\n  ${MARKUP_INDENTED}`
+    expect(reportWarnings(server, [MARKUP], 2, said)).toBe(said)
     expect(logged).toEqual([])
   })
 
   test('an empty list becomes the reported list without a warning', () => {
     const { server, logged } = devServer()
-    expect(reportWarnings(server, [], 'a  one')).toBe('')
+    expect(reportWarnings(server, [], 0, 'a  one')).toBe('')
     expect(logged).toEqual([])
   })
 
   test('before the dev server is configured, nothing is reported', () => {
-    expect(reportWarnings(undefined, ['a  one'], '')).toBe('')
+    expect(reportWarnings(undefined, [MARKUP], 2, '')).toBe('')
   })
 })
 

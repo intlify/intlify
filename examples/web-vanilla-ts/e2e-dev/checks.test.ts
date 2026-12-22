@@ -113,7 +113,7 @@ describe('a production build', () => {
       built
     )
     const warned = warnings.join('\n')
-    expect(warned).toContain('intlify.config.json:10:45  "ja"')
+    expect(warned).toContain('intlify.config.json:10:45  (messageFallback.ja)  "ja"')
     expect(warned).toContain('`coverage` requires a translation of each message into `ja`')
   }, 60_000)
 

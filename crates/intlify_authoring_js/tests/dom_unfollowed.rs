@@ -3,19 +3,19 @@
 
 //! Automatic UI beyond the first profile: `document.getElementById()` as an
 //! origin, `innerText` as a text sink, and text shown in a way the profile
-//! does not follow, which is left as written with a warning.
+//! does not follow, which stops the analysis where it is.
 //!
 //! Every expected range is found in the source text by searching for the
 //! bytes it covers, never read back from the analysis under test.
 
 mod support;
 
-use intlify_authoring::{OccurrenceRole, ReasonFamily};
-use intlify_authoring_js::{detail, Grammar};
+use intlify_authoring::{OccurrenceRole, ReasonFamily, UnitOutcome};
+use intlify_authoring_js::{detail, Grammar, UnitAnalysis};
 use support::{analyze_dom, analyze_dom_as, at, declared, diagnostics, expect, PRELUDE};
 
-/// The warnings `literals` of `text` give, each of `detail`, in order.
-fn warned(
+/// The diagnostics `literals` of `text` give, each of `detail`, in order.
+fn stopped(
     text: &str,
     detail: intlify_authoring::Detail,
     literals: &[&str],
@@ -30,6 +30,15 @@ fn warned(
             )
         })
         .collect()
+}
+
+/// Whether every diagnostic of `analysis` stops it, and some does.
+fn blocked(analysis: &UnitAnalysis) -> bool {
+    analysis.outcome() == UnitOutcome::Blocked
+        && analysis
+            .diagnostics()
+            .iter()
+            .all(intlify_authoring::Diagnostic::is_blocking)
 }
 
 #[test]
@@ -74,10 +83,10 @@ fn inner_text_is_a_text_sink_as_text_content_is() {
 }
 
 #[test]
-fn text_written_to_an_element_the_analysis_does_not_follow_is_warned_of() {
+fn text_written_to_an_element_the_analysis_does_not_follow_stops() {
     // A text sink of any receiver without a known origin, whatever is
-    // written; an attribute only with a literal, and only on what is found
-    // through the document.
+    // written; an attribute property only on what is found through the
+    // document, since objects that are no elements have these names too.
     let text = "export function render(element) {\n\
                 \x20 element.textContent = 'Shown'\n\
                 \x20 element.innerText = computed()\n\
@@ -88,22 +97,38 @@ fn text_written_to_an_element_the_analysis_does_not_follow_is_warned_of() {
                 \x20 page.title = 'Home'\n\
                 }\n";
     let analysis = analyze_dom(text);
+    let unsupported = ReasonFamily::AuthoringFormUnsupported;
     assert_eq!(
         diagnostics(&analysis),
-        warned(
-            text,
-            detail::receiver_unproven(),
-            &["'Shown'", "computed()", "'Logo'"]
-        )
+        [
+            expect(
+                unsupported,
+                detail::receiver_unproven(),
+                at(text, "'Shown'")
+            ),
+            expect(
+                unsupported,
+                detail::sink_value_dynamic(),
+                at(text, "computed()")
+            ),
+            expect(unsupported, detail::receiver_unproven(), at(text, "'Logo'")),
+            expect(
+                unsupported,
+                detail::attribute_value_dynamic(),
+                at(text, "describe()")
+            ),
+        ]
     );
+    assert!(blocked(&analysis));
     assert_eq!(declared(&analysis), []);
 }
 
 #[test]
-fn an_empty_literal_or_explicit_authoring_is_not_warned_of() {
+fn an_empty_literal_or_explicit_authoring_passes() {
     let text = format!(
         "{PRELUDE}export function render(element, label) {{\n\
          \x20 element.textContent = ''\n\
+         \x20 element.textContent += ''\n\
          \x20 element.innerHTML = ``\n\
          \x20 element.textContent = intent('Save')\n\
          \x20 element.innerText = noIntent(label, 'User name')\n\
@@ -112,6 +137,7 @@ fn an_empty_literal_or_explicit_authoring_is_not_warned_of() {
     );
     let analysis = analyze_dom(&text);
     assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(analysis.outcome(), UnitOutcome::Checked);
 }
 
 #[test]
@@ -124,7 +150,7 @@ fn markup_is_text_the_profile_does_not_follow() {
     let analysis = analyze_dom(text);
     assert_eq!(
         diagnostics(&analysis),
-        warned(
+        stopped(
             text,
             detail::text_unfollowed(),
             &[
@@ -134,6 +160,7 @@ fn markup_is_text_the_profile_does_not_follow() {
             ]
         )
     );
+    assert!(blocked(&analysis));
 }
 
 #[test]
@@ -153,7 +180,7 @@ fn a_text_node_or_an_insertion_is_text_the_profile_does_not_follow() {
     let analysis = analyze_dom(text);
     assert_eq!(
         diagnostics(&analysis),
-        warned(
+        stopped(
             text,
             detail::text_unfollowed(),
             &[
@@ -172,9 +199,9 @@ fn a_text_node_or_an_insertion_is_text_the_profile_does_not_follow() {
 }
 
 #[test]
-fn each_literal_an_insertion_shows_is_warned_of() {
-    // An empty literal shows no text, so the literals after it are still
-    // warned of, each at its own place.
+fn each_literal_an_insertion_shows_stops_at_its_own_place() {
+    // An empty literal shows no text, so the literals after it still stop,
+    // each at its own place.
     let text = "export function render() {\n\
                 \x20 document.body.append('', 'Hello', 'World')\n\
                 \x20 const list = document.querySelector('#list')\n\
@@ -183,7 +210,7 @@ fn each_literal_an_insertion_shows_is_warned_of() {
     let analysis = analyze_dom(text);
     assert_eq!(
         diagnostics(&analysis),
-        warned(
+        stopped(
             text,
             detail::text_unfollowed(),
             &["'Hello'", "'World'", "'First'", "'Second'"]
@@ -192,10 +219,10 @@ fn each_literal_an_insertion_shows_is_warned_of() {
 }
 
 #[test]
-fn an_attribute_sink_set_through_an_optional_call_is_warned_of() {
-    // An optional call is outside the profile, so it is not localized; on
-    // what is found through the document, its literal is warned of. An
-    // empty literal and what is not found through the document are not.
+fn an_attribute_sink_set_through_an_optional_call_stops() {
+    // An optional call is outside the profile, so it is not localized, and
+    // what it sets stops, on any receiver: only an element has
+    // `setAttribute()`. An empty literal sets no text.
     let text = "export function render(param) {\n\
                 \x20 document.body?.setAttribute('title', 'Hello')\n\
                 \x20 const field = document.querySelector('#name')\n\
@@ -207,12 +234,18 @@ fn an_attribute_sink_set_through_an_optional_call_is_warned_of() {
     let analysis = analyze_dom(text);
     assert_eq!(
         diagnostics(&analysis),
-        warned(
+        stopped(
             text,
             detail::text_unfollowed(),
-            &["'Hello'", "'Your name'", "'Name'"]
+            &[
+                "'Hello'",
+                "'Your name'",
+                "'Name'",
+                "'Not from the document'"
+            ]
         )
     );
+    assert!(blocked(&analysis));
     assert_eq!(declared(&analysis), []);
 }
 
@@ -228,7 +261,7 @@ fn the_title_an_aria_attribute_and_a_dialog_are_text_the_profile_does_not_follow
     let analysis = analyze_dom(text);
     assert_eq!(
         diagnostics(&analysis),
-        warned(
+        stopped(
             text,
             detail::text_unfollowed(),
             &[
@@ -243,7 +276,7 @@ fn the_title_an_aria_attribute_and_a_dialog_are_text_the_profile_does_not_follow
 }
 
 #[test]
-fn the_same_names_on_what_is_not_found_through_the_document_are_not_warned_of() {
+fn the_same_names_on_what_is_not_found_through_the_document_are_no_destination() {
     let text = "export function render(form) {\n\
                 \x20 const params = new URLSearchParams()\n\
                 \x20 params.append('locale', 'ja')\n\

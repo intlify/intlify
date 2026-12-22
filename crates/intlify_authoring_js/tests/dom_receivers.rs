@@ -8,7 +8,7 @@
 
 mod support;
 
-use intlify_authoring::{OccurrenceRole, ReasonFamily};
+use intlify_authoring::{OccurrenceRole, ReasonFamily, UnitOutcome};
 use intlify_authoring_js::{detail, Grammar, JsLimitKind};
 use support::{
     analyze_dom, analyze_dom_as, at, declared, diagnostics, dom_profile, expect, limits,
@@ -132,7 +132,8 @@ fn a_receiver_reached_only_through_data_is_outside_the_profile() {
                 const holder = { el: document.querySelector('#b') }\nholder.el.textContent = 'B'\n\
                 export function show(element) { element.textContent = 'C' }\n";
     let analysis = analyze_dom(text);
-    // Each is left as written, with a warning at its text.
+    // Each stops at its text, which would be left as written.
+    assert_eq!(analysis.outcome(), UnitOutcome::Blocked);
     assert_eq!(
         diagnostics(&analysis),
         ["'A'", "'B'", "'C'"].map(|literal| expect(
@@ -149,8 +150,8 @@ fn a_receiver_reached_only_through_data_is_outside_the_profile() {
 fn a_receiver_that_comes_back_from_a_call_has_no_known_origin() {
     // A call's result is not an origin call, whatever the callee returned,
     // so the literals assigned through one are outside the profile, and
-    // left as written with a warning. Inside `make` its own receiver is followed, and
-    // returning it ends that path.
+    // stop there. Inside `make` its own receiver is followed, and returning
+    // it ends that path.
     let text = "function make() {\n  const made = document.createElement('p')\n  made.textContent = 'Made'\n  return made\n}\n\
                 function find() { return document.querySelector('#found') }\n\
                 const first = make()\nfirst.textContent = 'First'\n\

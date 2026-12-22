@@ -355,10 +355,11 @@ mod tests {
         fs::write(
             dir.path().join("src/app.ts"),
             concat!(
+                "import { intent } from 'intlify'\n",
                 "export function render(name: string): void {\n",
                 "  const heading = document.querySelector('#heading')!\n",
                 "  heading.textContent = 'Hello, ' + name\n",
-                "  heading.append('Welcome')\n",
+                "  heading.title = intent('Read the {#b}docs{/b}')\n",
                 "}\n",
             ),
         )
@@ -385,7 +386,7 @@ mod tests {
                 .map(|warning| (warning.reason.as_str(), warning.place.location()))
                 .collect::<Vec<_>>(),
             [
-                ("text-unfollowed", "src/app.ts:4:18".to_owned()),
+                ("markup-not-assembled", "src/app.ts:5:26".to_owned()),
                 ("page-text", "index.html:1:8".to_owned()),
             ]
         );

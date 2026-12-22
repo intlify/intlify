@@ -114,7 +114,7 @@ export interface NativeBinding {
    * @param profile - The profile to use, or `null` when the file declares one.
    * @param development - Whether this is a development build.
    * @param basis - What the production build began from.
-   * @returns The module's code, the warnings, each with the place and text it is about and what it reports, and one line for each requested locale that shows messages in another.
+   * @returns The module's code, the warnings, one entry for each kind with what it means, how to fix it and each place it is at, how many diagnostics they are, and one line for each requested locale that shows messages in another.
    */
   catalogModule(
     config: string,
@@ -124,6 +124,7 @@ export interface NativeBinding {
   ): {
     readonly code: string
     readonly warnings: string[]
+    readonly warned: number
     readonly fallbacks: string[]
   }
   /**

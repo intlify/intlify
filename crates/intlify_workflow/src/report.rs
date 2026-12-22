@@ -23,8 +23,8 @@ use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
-    option_words, settlement, shell_line, Blocking, Choice, Explained, IdentityFailure, Settle,
-    Unestablished, Warning,
+    grouped, option_words, settlement, shell_line, Blocking, Choice, Explained, IdentityFailure,
+    Settle, Unestablished, Warning,
 };
 use crate::limits::CONFIRMATIONS;
 use crate::place::Place;
@@ -181,7 +181,10 @@ pub(crate) struct Failure {
     /// What the error says under its headline, for a reader: one item for
     /// each problem, which may take several lines.
     pub(crate) details: Vec<String>,
-    /// The warnings, for a reader.
+    /// Whether `details` are diagnostics, one item for each kind, which a
+    /// reader is shown whole.
+    pub(crate) grouped: bool,
+    /// The warnings, for a reader: one item for each kind.
     pub(crate) warned: Vec<String>,
     /// A sentence the error ends with, for a reader.
     pub(crate) note: Option<String>,
@@ -198,6 +201,7 @@ impl Failure {
             issues: Vec::new(),
             warnings: Vec::new(),
             details: Vec::new(),
+            grouped: false,
             warned: Vec::new(),
             note: None,
         }
@@ -854,8 +858,9 @@ pub(crate) fn identity_failure(
             .then(context.again(context.options, "After fixing each issue"));
             failure.issues = items.iter().map(blocking).collect();
             failure.warnings = warnings.iter().map(warning).collect();
-            failure.details = items.iter().map(detail).collect();
-            failure.warned = warnings.iter().map(detail).collect();
+            failure.details = grouped(items);
+            failure.grouped = true;
+            failure.warned = grouped(warnings);
             failure
         }
         IdentityFailure::Derive(..) | IdentityFailure::Host(_) => Failure::new(
@@ -2022,6 +2027,34 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[test]
+    fn a_blocked_command_shows_every_kind_of_its_diagnostics_whole() {
+        // More kinds than a list shows before it counts the rest.
+        let items: Vec<Blocking> = (1..=7)
+            .map(|kind| Blocking {
+                place: Place { line: kind, ..at() },
+                reason: format!("code-{kind}"),
+                explained: Some(Explained {
+                    about: None,
+                    meaning: "It is wrong.".to_owned(),
+                    fix: "Fix it.".to_owned(),
+                }),
+            })
+            .collect();
+        let failure = within("registry update", |context| {
+            identity_failure(&IdentityFailure::Blocked(items, Vec::new()), context, &[])
+        });
+        let shown = crate::text::error(&failure, &["intlify".to_owned(), "--json".to_owned()]);
+        for kind in 1..=7 {
+            assert!(
+                shown.contains(&format!("\n  code-{kind}: It is wrong.\n  fix: Fix it.\n")),
+                "{shown}"
+            );
+        }
+        assert!(!shown.contains("more; to see them all"), "{shown}");
+        assert_eq!(failure.issues.len(), 7);
     }
 
     #[test]

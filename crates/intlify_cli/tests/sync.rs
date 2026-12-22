@@ -526,9 +526,10 @@ fn every_text_a_state_may_show_is_listed_and_an_empty_branch_is_not() {
     let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 1);
     assert!(
-        update
-            .stderr
-            .contains("src/status.ts:36:32  detail\n    sink-value-dynamic"),
+        update.stderr.contains("\n  sink-value-dynamic: ")
+            && update
+                .stderr
+                .contains("\n    src/status.ts:36:32  detail\n"),
         "{}",
         update.stderr
     );
@@ -536,7 +537,8 @@ fn every_text_a_state_may_show_is_listed_and_an_empty_branch_is_not() {
 
 /// The text of an attribute sink is listed with the attribute as its usage,
 /// so whoever translates it knows where it is shown. A runtime value at an
-/// attribute sink is a warning where it is written, which stops nothing.
+/// attribute sink stops the identity update where it is written, as it does
+/// at `textContent`.
 #[test]
 fn an_attribute_text_is_listed_with_the_attribute_as_its_usage() {
     let dir = example_project();
@@ -567,11 +569,12 @@ fn an_attribute_text_is_listed_with_the_attribute_as_its_usage() {
 
     fs::write(&path, with("  clear.title = label()\n")).unwrap();
     let update = intlify(dir.path(), &["registry", "update"]);
-    assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    assert_eq!(update.exit_code, 1, "{}", update.stderr);
     assert!(
-        update
-            .stderr
-            .contains("src/search.ts:20:17  label()\n    attribute-value-dynamic"),
+        update.stderr.contains("\n  attribute-value-dynamic: ")
+            && update
+                .stderr
+                .contains("\n    src/search.ts:20:17  label()\n"),
         "{}",
         update.stderr
     );

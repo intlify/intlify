@@ -30,7 +30,7 @@ use crate::args::{self, Asked, Given, Misuse};
 use crate::config::read_config;
 use crate::help;
 use crate::identity::{
-    self, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
+    self, grouped, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
     UpdateOutcome, UpdateReport, Warning,
 };
 use crate::project::STATE_DIR;
@@ -937,10 +937,7 @@ fn listed_text(
             row
         })
         .collect();
-    let warning_block = text::warnings(
-        &warnings.iter().map(warning_text).collect::<Vec<_>>(),
-        &with_json(context),
-    );
+    let warning_block = text::warnings(&grouped(warnings), warnings.len());
     // On a terminal, the table and what follows it share the screen, so a
     // blank line parts them.
     let mut stderr = if terminal.stdout && !messages.is_empty() {
@@ -1358,14 +1355,7 @@ fn updated(
     match result {
         Ok(outcome) => {
             let mut receipt = reported(&outcome.report);
-            let warned = text::warnings(
-                &outcome
-                    .warnings
-                    .iter()
-                    .map(warning_text)
-                    .collect::<Vec<_>>(),
-                &with_json(context),
-            );
+            let warned = text::warnings(&grouped(&outcome.warnings), outcome.warnings.len());
             if !warned.is_empty() {
                 receipt.push('\n');
                 receipt.push_str(&warned);
@@ -1416,11 +1406,6 @@ fn reported(report: &UpdateReport) -> String {
             out
         }
     }
-}
-
-/// A warning, for a reader: its place, and what it reports.
-fn warning_text(warning: &Warning) -> String {
-    warning.to_string().replace("\n    ", "\n  ")
 }
 
 #[cfg(test)]
@@ -1556,13 +1541,18 @@ mod tests {
                     warnings: vec![
                         warning(
                             4,
-                            "attribute-value-dynamic",
-                            Some((None, "It is kept.", "Wrap it.")),
+                            "markup-not-assembled",
+                            Some((None, "It is text.", "Assemble it.")),
                         ),
                         warning(
                             9,
                             "parameter-extra",
                             Some((Some("$size"), "It is extra.", "Remove it.")),
+                        ),
+                        warning(
+                            10,
+                            "markup-not-assembled",
+                            Some((None, "It is text.", "Assemble it.")),
                         ),
                         warning(12, "the ja translation formats $count differently", None),
                     ],
@@ -1574,17 +1564,24 @@ mod tests {
         });
         assert_eq!(output.exit_code, 0);
         // Piped, standard output names the registry; what the update did and
-        // its warnings are on standard error.
+        // its warnings are on standard error, each kind once, with every
+        // place it is at.
         assert_eq!(output.stdout, ".intlify/registry\n");
         assert_eq!(
             output.stderr,
             concat!(
                 "The identity registry is up to date\n",
                 "\n",
-                "Warning: The project has 3 diagnostics that stop nothing\n",
-                "  src/search.ts:4:17  'record.name'\n    attribute-value-dynamic: It is kept.\n    fix: Wrap it.\n",
-                "  src/search.ts:9:17  'record.name'\n    parameter-extra ($size): It is extra.\n    fix: Remove it.\n",
-                "  src/search.ts:12:17  'record.name'\n    the ja translation formats $count differently\n",
+                "Warning: The project has 4 diagnostics that stop nothing\n",
+                "  markup-not-assembled: It is text.\n",
+                "  fix: Assemble it.\n",
+                "    src/search.ts:4:17  'record.name'\n",
+                "    src/search.ts:10:17  'record.name'\n",
+                "  parameter-extra: It is extra.\n",
+                "  fix: Remove it.\n",
+                "    src/search.ts:9:17  ($size)  'record.name'\n",
+                "  the ja translation formats $count differently\n",
+                "    src/search.ts:12:17  'record.name'\n",
             )
         );
     }
@@ -2373,11 +2370,15 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
 
         // A warning names its reason and place.
-        unit("'Team inbox'\n  heading.title = name");
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\nexport function render(): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n  heading.title = intent('Read the {#b}docs{/b}')\n}\n",
+        )
+        .unwrap();
         let warned = json("registry update --json");
         assert_eq!(warned["outcome"], "updated");
-        assert_eq!(warned["warnings"][0]["reason"], "attribute-value-dynamic");
-        assert_eq!(warned["warnings"][0]["place"]["line"], 4);
+        assert_eq!(warned["warnings"][0]["reason"], "markup-not-assembled");
+        assert_eq!(warned["warnings"][0]["place"]["line"], 5);
 
         unit("'Hello, ' + name");
         let blocked = run(&args("registry update --json"), dir.path()).unwrap();
@@ -2659,16 +2660,20 @@ mod tests {
         assert_eq!(result["usage"], "text-content");
 
         // It gives the warnings of the analysis too.
-        unit("'Team inbox!'\n  heading.innerHTML = 'Read the <b>docs</b>'");
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\nexport function render(): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox!'\n  heading.title = intent('Read the {#b}docs{/b}')\n}\n",
+        )
+        .unwrap();
         quiet("registry update");
         let warned = run(&args("status"), dir.path()).unwrap();
         assert!(
-            warned.stderr.contains("text-unfollowed"),
+            warned.stderr.contains("markup-not-assembled"),
             "{}",
             warned.stderr
         );
         let warned = json_of(&run(&args("status --json"), dir.path()).unwrap());
-        assert_eq!(warned["warnings"][0]["reason"], "text-unfollowed");
+        assert_eq!(warned["warnings"][0]["reason"], "markup-not-assembled");
     }
 
     #[test]
@@ -2851,7 +2856,8 @@ mod tests {
         assert_eq!(warning["place"]["path"], DEFAULT_CONFIG);
         let text = run(&args("status"), dir.path()).unwrap().stderr;
         assert!(
-            text.contains("fallback_unused (messageFallback.ja): "),
+            text.contains(&format!("    {DEFAULT_CONFIG}:"))
+                && text.contains("  (messageFallback.ja)  "),
             "{text}"
         );
     }
@@ -2864,7 +2870,7 @@ mod tests {
         std::fs::create_dir(dir.path().join("src")).unwrap();
         std::fs::write(
             dir.path().join("src/app.ts"),
-            format!("export function render(): void {{\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n{unit}}}\n"),
+            format!("import {{ intent }} from 'intlify'\nexport function render(): void {{\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n{unit}}}\n"),
         )
         .unwrap();
         for line in [
@@ -2877,14 +2883,22 @@ mod tests {
         dir
     }
 
-    /// Translate each message of the project in `dir` through the work set.
+    /// Translate each message of the project in `dir` through the work set,
+    /// keeping the markup `{#b}…{/b}` of a message that has it.
     fn translate_all(dir: &Path) {
         assert_eq!(run(&args("sync"), dir).unwrap().exit_code, 0);
         let path = dir.join(WORK_SET);
         let mut work: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         for item in work["items"].as_array_mut().unwrap() {
-            item["candidate"] = json!("受信トレイ");
+            let marked = item["source"]
+                .as_str()
+                .is_some_and(|source| source.contains("{#b}"));
+            item["candidate"] = json!(if marked {
+                "{#b}受信トレイ{/b}"
+            } else {
+                "受信トレイ"
+            });
         }
         std::fs::write(&path, work.to_string()).unwrap();
         let imported = run(&args("import"), dir).unwrap();
@@ -2945,7 +2959,7 @@ mod tests {
 
     #[test]
     fn a_status_check_fails_on_a_warning_of_the_analysis_and_not_of_the_configuration() {
-        let dir = checked_project("  heading.innerHTML = 'Read the <b>docs</b>'\n");
+        let dir = checked_project("  heading.title = intent('Read the {#b}docs{/b}')\n");
         translate_all(dir.path());
         let text = run(&args("status --check"), dir.path()).unwrap();
         assert_eq!(text.exit_code, 1);
@@ -2957,7 +2971,7 @@ mod tests {
         );
         let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
         assert_eq!(error["issues"], json!([]));
-        assert_eq!(error["warnings"][0]["reason"], "text-unfollowed");
+        assert_eq!(error["warnings"][0]["reason"], "markup-not-assembled");
         // Nothing to translate, so no sync to run.
         assert_eq!(error["next"], json!([]));
         // A fallback the configuration writes to no effect is a warning too,
@@ -2978,8 +2992,8 @@ mod tests {
         let text = run(&args("status --check"), dir.path()).unwrap();
         assert_eq!(text.exit_code, 0, "{}", text.stderr);
         assert!(
-            text.stderr
-                .contains("fallback_unused (coverage.defaultMode)"),
+            text.stderr.contains("fallback_unused: ")
+                && text.stderr.contains("  (coverage.defaultMode)  "),
             "{}",
             text.stderr
         );
@@ -3026,8 +3040,10 @@ mod tests {
         let text = run(&args("status --check"), dir.path()).unwrap();
         assert_eq!(text.exit_code, 1, "{}", text.stderr);
         assert!(
-            text.stderr
-                .contains("  index.html:1:1  it is not UTF-8 text\n    page-unread: "),
+            text.stderr.contains("\n  page-unread: ")
+                && text
+                    .stderr
+                    .contains("\n    index.html:1:1  it is not UTF-8 text\n"),
             "{}",
             text.stderr
         );
@@ -3046,8 +3062,14 @@ mod tests {
             let text = run(&args(line), dir.path()).unwrap();
             assert_eq!(text.exit_code, 1, "{line}");
             assert_eq!(
+                text.stderr.matches("\n  page-text: ").count(),
+                1,
+                "{line}: {}",
                 text.stderr
-                    .matches("  index.html:1:8  'Inbox'\n    page-text: ")
+            );
+            assert_eq!(
+                text.stderr
+                    .matches("\n    index.html:1:8  'Inbox'\n")
                     .count(),
                 1,
                 "{line}: {}",
@@ -3463,7 +3485,7 @@ mod tests {
         std::fs::create_dir(dir.path().join("src")).unwrap();
         std::fs::write(
             dir.path().join("src/app.ts"),
-            "export function render(name: string): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Hello, ' + name\n  heading.innerHTML = 'Read the <b>docs</b>'\n}\n",
+            "import { intent } from 'intlify'\nexport function render(name: string): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Hello, ' + name\n  heading.title = intent('Read the {#b}docs{/b}')\n}\n",
         )
         .unwrap();
         let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
@@ -3472,15 +3494,16 @@ mod tests {
         assert_eq!(text.exit_code, 1);
         let warning = text
             .stderr
-            .find("\nWarning: The project has 1 diagnostic that stops nothing\n  src/app.ts:4:23")
+            .find("\nWarning: The project has 1 diagnostic that stops nothing\n  markup-not-assembled: ")
             .expect("the warning follows the blocking diagnostics");
         assert!(
-            text.stderr[..warning].contains("sink-value-dynamic"),
+            text.stderr[..warning].contains("\n  sink-value-dynamic: ")
+                && text.stderr[..warning].contains("\n    src/app.ts:4:25  'Hello, ' + name\n"),
             "{}",
             text.stderr
         );
         assert!(
-            text.stderr[warning..].contains("text-unfollowed"),
+            text.stderr[warning..].contains("\n    src/app.ts:5:26  'Read the {#b}docs{/b}'\n"),
             "{}",
             text.stderr
         );
@@ -3495,7 +3518,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(reasons("issues"), [json!("sink-value-dynamic")]);
-        assert_eq!(reasons("warnings"), [json!("text-unfollowed")]);
+        assert_eq!(reasons("warnings"), [json!("markup-not-assembled")]);
         assert_eq!(
             error["next"][0]["argv"],
             json!(["intlify", "registry", "update"])

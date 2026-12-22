@@ -106,6 +106,31 @@ pub(crate) fn sink_attribute(name: &str) -> Option<Sink> {
     SINKS.into_iter().find(|sink| sink.attribute == Some(name))
 }
 
+/// The `aria-` attributes besides `aria-label` whose value is text a reader
+/// is told, each with the property that reflects it. The others hold a state
+/// or name an element, such as `aria-expanded` and `aria-controls`.
+const TOLD: [(&str, &str); 4] = [
+    ("ariaDescription", "aria-description"),
+    ("ariaPlaceholder", "aria-placeholder"),
+    ("ariaRoleDescription", "aria-roledescription"),
+    ("ariaValueText", "aria-valuetext"),
+];
+
+/// Whether a property assigned to shows text, though the profile localizes
+/// none there: markup, the text an element is replaced with, or an attribute
+/// a reader is told. Only elements and shadow roots have these names.
+pub(crate) fn shown_property(name: &str) -> bool {
+    matches!(name, "innerHTML" | "outerHTML" | "outerText")
+        || TOLD.iter().any(|(property, _)| *property == name)
+}
+
+/// Whether an attribute a `setAttribute` call names is one a reader is told,
+/// though the profile localizes none there. As at a sink, the name is
+/// compared as written.
+pub(crate) fn shown_attribute(name: &str) -> bool {
+    TOLD.iter().any(|(_, attribute)| *attribute == name)
+}
+
 /// A host global whose calls can start a proven DOM receiver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DomGlobal {
@@ -271,6 +296,28 @@ mod tests {
             None
         );
         assert_eq!(JsAuthoringProfile::default(), JsAuthoringProfile::new());
+    }
+
+    #[test]
+    fn text_is_shown_at_a_sink_or_at_a_name_outside_the_profile_and_never_at_both() {
+        for name in ["innerHTML", "outerHTML", "outerText", "ariaDescription"] {
+            assert!(shown_property(name), "{name}");
+        }
+        for (property, attribute) in TOLD {
+            assert!(shown_property(property), "{property}");
+            assert!(shown_attribute(attribute), "{attribute}");
+            assert_eq!(sink_property(property), None);
+            assert_eq!(sink_attribute(attribute), None);
+        }
+        for sink in SINKS {
+            assert!(!shown_property(sink.property), "{}", sink.property);
+            assert!(!sink.attribute.is_some_and(shown_attribute));
+        }
+        // A state, a reference, and another spelling show no text.
+        for name in ["aria-expanded", "aria-controls", "Aria-Description"] {
+            assert!(!shown_attribute(name), "{name}");
+        }
+        assert!(!shown_property("className"));
     }
 
     #[test]

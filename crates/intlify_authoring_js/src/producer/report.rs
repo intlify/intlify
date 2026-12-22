@@ -75,17 +75,6 @@ impl Reporter {
         self.record(Severity::Error, family, detail, location)
     }
 
-    /// Record one host warning, which stops nothing, at a range of the unit.
-    pub(crate) fn warn_at_range(
-        &mut self,
-        family: ReasonFamily,
-        detail: Detail,
-        range: ByteRange,
-    ) -> Result<(), ProducerFailure> {
-        let region = Region::new(self.source.clone(), range).map_err(|_| self.invariant())?;
-        self.record(Severity::Warning, family, detail, Location::Region(region))
-    }
-
     fn record(
         &mut self,
         severity: Severity,
@@ -200,44 +189,6 @@ mod tests {
             diagnostic.severity(),
             range,
         )
-    }
-
-    #[test]
-    fn a_host_warning_is_recorded_with_its_place_and_blocks_nothing() {
-        let mut reporter = reporter(1);
-        reporter
-            .warn_at_range(
-                ReasonFamily::AuthoringFormUnsupported,
-                detail::attribute_value_dynamic(),
-                range(7, 16),
-            )
-            .unwrap();
-        assert!(!reporter.blocks());
-        let diagnostics = reporter.into_diagnostics();
-        let reduced: Vec<_> = diagnostics.iter().map(reduced).collect();
-        assert_eq!(
-            reduced,
-            [(
-                Stage::HostDiscovery,
-                "authoring-form-unsupported",
-                Some("attribute-value-dynamic"),
-                Severity::Warning,
-                Some((7, 16))
-            )]
-        );
-    }
-
-    #[test]
-    fn a_host_warning_outside_the_unit_is_the_parser_failing() {
-        let mut reporter = reporter(1);
-        assert_eq!(
-            reporter.warn_at_range(
-                ReasonFamily::AuthoringFormUnsupported,
-                detail::attribute_value_dynamic(),
-                range(7, 99),
-            ),
-            Err(reporter.invariant())
-        );
     }
 
     #[test]

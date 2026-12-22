@@ -2124,10 +2124,10 @@ mod tests {
     }
 
     #[test]
-    fn a_build_keeps_the_warnings_of_its_analysis_and_leaves_the_value_as_written() {
+    fn a_build_keeps_the_warnings_of_its_analysis() {
         let app = APP.replace(
             "  save.textContent = 'Save'\n",
-            "  save.textContent = 'Save'\n  save.title = name\n",
+            "  save.textContent = 'Save'\n  save.title = intent('Read the {#b}docs{/b}')\n",
         );
         let (_dir, config) = project(&app);
         let build = prepare_for(&config, &BTreeMap::new(), Mode::Production).unwrap();
@@ -2139,12 +2139,11 @@ mod tests {
         assert_eq!(
             warnings,
             [(
-                "src/app.ts:11:16  name".to_owned(),
-                "attribute-value-dynamic"
+                "src/app.ts:11:23  'Read the {#b}docs{/b}'".to_owned(),
+                "markup-not-assembled"
             )]
         );
-        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
-        assert!(lowered.contains("  save.title = name\n"));
+        assert!(build.transform("src/app.ts", &app).unwrap().is_some());
     }
 
     fn project(app: &str) -> (tempfile::TempDir, ProjectConfig) {
@@ -2553,11 +2552,13 @@ mod tests {
             failure.place().map(Place::location),
             Some("src/app.ts:13:23".to_owned())
         );
+        // Its kind first, then where it is.
         let text = failure.to_string();
         assert!(
-            text.starts_with("the sources have 1 blocking diagnostic(s):\n  src/app.ts:13:23  "),
+            text.starts_with("the sources have 1 blocking diagnostic(s):\n  unclosed-expression: "),
             "{text}"
         );
+        assert!(text.contains("\n    src/app.ts:13:23  "), "{text}");
     }
 
     #[test]

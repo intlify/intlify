@@ -141,21 +141,23 @@ export function reportUntranslated(
  * Warn of the diagnostics that stop nothing, once for each list.
  *
  * @param server - The dev server, once it is configured.
- * @param lines - The warnings, one line each.
- * @param reported - The list last reported, joined as it was warned.
+ * @param kinds - The warnings, one entry for each kind of them.
+ * @param count - How many diagnostics they are.
+ * @param reported - The list last reported, as it was warned.
  * @returns The list reported now, which is `reported` when nothing was.
  */
 export function reportWarnings(
   server: DevServer | undefined,
-  lines: readonly string[],
+  kinds: readonly string[],
+  count: number,
   reported: string
 ): string {
-  const text = lines.join('\n  ')
+  const text = kinds.length > 0 ? warned(kinds, count) : ''
   if (server === undefined || text === reported) {
     return reported
   }
-  if (lines.length > 0) {
-    server.config.logger.warn(`[intlify] ${warned(lines)}`)
+  if (kinds.length > 0) {
+    server.config.logger.warn(`[intlify] ${text}`)
   }
   return text
 }
@@ -194,13 +196,16 @@ export function fallingBack(lines: readonly string[]): string {
 }
 
 /**
- * Say what the warnings are, for one log entry.
+ * Say what the warnings are, for one log entry: how many there are, then
+ * each kind, with what it means, how to fix it and each place it is at,
+ * every line indented under the first.
  *
- * @param lines - The warnings, one line each.
+ * @param kinds - The warnings, one entry for each kind of them.
+ * @param count - How many diagnostics they are.
  * @returns The text, without a prefix.
  */
-export function warned(lines: readonly string[]): string {
-  return `${lines.length} diagnostic(s) stop nothing:\n  ${lines.join('\n  ')}`
+export function warned(kinds: readonly string[], count: number): string {
+  return `${count} diagnostic(s) stop nothing:\n  ${kinds.join('\n').replaceAll('\n', '\n  ')}`
 }
 
 /**
