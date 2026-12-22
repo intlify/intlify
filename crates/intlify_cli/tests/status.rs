@@ -91,3 +91,125 @@ fn the_check_fails_on_text_in_index_html_until_it_is_marked_to_stay_as_written()
     let passed = intlify(dir.path(), &["status", "--check"]);
     assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
 }
+
+/// Request the Japanese of Japan in the project in `dir` too, with
+/// `members` written into the profile.
+fn request_regional(dir: &Path, members: &Value) {
+    let path = dir.join("intlify.config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let profile = &mut config["profiles"]["web-app"];
+    profile["requestedLocales"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("ja-JP"));
+    for (name, value) in members.as_object().unwrap() {
+        profile[name.as_str()] = value.clone();
+    }
+    fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+}
+
+#[test]
+fn the_check_passes_on_a_locale_that_falls_back_and_fails_where_a_translation_is_required() {
+    let order = json!({ "ja-JP": ["ja"] });
+    let allowed = example_project();
+    request_regional(
+        allowed.path(),
+        &json!({
+            "messageFallback": order,
+            "coverage": { "rules": [{ "requestedLocales": ["ja-JP"], "mode": "fallback-allowed" }] },
+        }),
+    );
+    let passed = intlify(allowed.path(), &["status", "--check"]);
+    assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
+    let messages = passed.stdout.lines().count() - 1;
+    assert_eq!(
+        passed.stderr,
+        format!(
+            "ja-JP falls back to ja for {messages} messages\nEvery message has a current translation or a fallback in each requested locale\n"
+        )
+    );
+    let rows: Vec<&str> = passed.stdout.lines().skip(1).collect();
+    assert!(
+        rows.iter()
+            .all(|row| row.ends_with("\tfallback ja (missing)")),
+        "{}",
+        passed.stdout
+    );
+    let listed = common::json_stdout(&intlify(allowed.path(), &["status", "--json"]));
+    assert_eq!(listed["summary"]["fallback"], messages);
+    assert_eq!(listed["summary"]["missing"], 0);
+    assert_eq!(listed["next"], json!([]));
+
+    // The source stands in the same way.
+    let source = example_project();
+    request_regional(
+        source.path(),
+        &json!({
+            "messageFallback": { "ja-JP": [{ "kind": "intent-source-locale" }] },
+            "coverage": { "defaultMode": "fallback-allowed", "rules": [{ "requestedLocales": ["ja", "ru"], "mode": "direct-required" }] },
+        }),
+    );
+    let shown = intlify(source.path(), &["status", "--check"]);
+    assert_eq!(shown.exit_code, 0, "{}", shown.stderr);
+    assert!(
+        shown
+            .stdout
+            .lines()
+            .skip(1)
+            .all(|row| row.ends_with("\tfallback en (missing)")),
+        "{}",
+        shown.stdout
+    );
+
+    // The same order without leave to use it changes nothing, and is
+    // reported where it is written.
+    let required = example_project();
+    request_regional(required.path(), &json!({ "messageFallback": order }));
+    let failed = intlify(required.path(), &["status", "--check", "--json"]);
+    assert_eq!(failed.exit_code, 1);
+    let error = error_of(&failed);
+    assert_eq!(error["issues"].as_array().unwrap().len(), messages);
+    assert_eq!(error["issues"][0]["locale"], "ja-JP");
+    assert_eq!(error["warnings"][0]["reason"], "fallback_unused");
+    assert_eq!(error["warnings"][0]["about"], "messageFallback.ja-JP");
+    assert_eq!(error["warnings"][0]["place"]["path"], "intlify.config.json");
+}
+
+#[test]
+fn each_problem_of_a_fallback_is_an_issue_that_names_its_member() {
+    let dir = example_project();
+    request_regional(
+        dir.path(),
+        &json!({
+            "messageFallback": { "ja-JP": ["ja-JP", "zh"], "fr": ["en"] },
+            "coverage": {
+                "defaultMode": "sometimes",
+                "rules": [{ "intentSurfaceClasses": ["checkout"], "mode": "fallback-allowed" }],
+            },
+        }),
+    );
+    let refused = intlify(dir.path(), &["status", "--json"]);
+    assert_eq!(refused.exit_code, 1);
+    let error = error_of(&refused);
+    assert_eq!(error["reason"], "invalid_config");
+    let fields: Vec<&str> = error["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| {
+            assert_eq!(issue["reason"], "invalid_value");
+            issue["field"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            "profiles.web-app.messageFallback.ja-JP",
+            "profiles.web-app.messageFallback.ja-JP",
+            "profiles.web-app.messageFallback.fr",
+            "profiles.web-app.coverage.defaultMode",
+            "profiles.web-app.coverage.rules.0.intentSurfaceClasses",
+            "profiles.web-app.coverage.rules.0.requestedLocales",
+        ]
+    );
+}

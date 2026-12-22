@@ -42,7 +42,11 @@ function plugin(
     localeModule: vi.fn<NativeBinding['localeModule']>(
       (_config, _profile, locale) => `module:${locale}`
     ),
-    catalogModule: vi.fn<NativeBinding['catalogModule']>(() => ({ code: 'catalog', warnings: [] })),
+    catalogModule: vi.fn<NativeBinding['catalogModule']>(() => ({
+      code: 'catalog',
+      warnings: [],
+      fallbacks: []
+    })),
     servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
     untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
@@ -557,7 +561,8 @@ describe('load', () => {
     const { native, hook } = plugin()
     native.catalogModule.mockImplementation(() => ({
       code: 'catalog',
-      warnings: ["src/app.ts:3:15  'label'  attribute-value-dynamic"]
+      warnings: ["src/app.ts:3:15  'label'  attribute-value-dynamic"],
+      fallbacks: []
     }))
     const warned: string[] = []
     const code = hook('load').call(
@@ -587,13 +592,61 @@ describe('load', () => {
     const { native, hook, logged } = plugin({}, 'serve')
     native.catalogModule.mockImplementation(() => ({
       code: 'catalog',
-      warnings: ["src/app.ts:3:15  'label'  attribute-value-dynamic"]
+      warnings: ["src/app.ts:3:15  'label'  attribute-value-dynamic"],
+      fallbacks: []
     }))
     hook('load')('\0virtual:intlify/locales')
     hook('load')('\0virtual:intlify/locales')
     expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', true, undefined)
     expect(logged).toEqual([
       "warn [intlify] 1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
+    ])
+  })
+
+  test('a build says what falls back to another locale, and warns of nothing for it', () => {
+    const { native, hook } = plugin()
+    native.catalogModule.mockImplementation(() => ({
+      code: 'catalog',
+      warnings: [],
+      fallbacks: ['fr-CA falls back to fr for 3 messages', 'de-AT falls back to de for 1 message']
+    }))
+    const said: string[] = []
+    hook('load').call(
+      {
+        info: (message: string) => said.push(`info ${message}`),
+        warn: (message: string) => said.push(`warn ${message}`)
+      },
+      '\0virtual:intlify/locales'
+    )
+    expect(said).toEqual([
+      'info fr-CA falls back to fr for 3 messages\n  de-AT falls back to de for 1 message\n  `intlify status` shows each'
+    ])
+  })
+
+  test('a build in which nothing falls back says nothing of it', () => {
+    const { hook } = plugin()
+    const said: string[] = []
+    hook('load').call(
+      { info: (message: string) => said.push(message) },
+      '\0virtual:intlify/locales'
+    )
+    expect(said).toEqual([])
+  })
+
+  test('the dev server says what falls back once for the same list, and again when it changes', () => {
+    const { native, hook, logged } = plugin({}, 'serve')
+    const fallingBack = (fallbacks: string[]) => {
+      native.catalogModule.mockImplementation(() => ({ code: 'catalog', warnings: [], fallbacks }))
+      hook('load')('\0virtual:intlify/locales')
+    }
+    fallingBack(['fr-CA falls back to fr for 2 messages'])
+    fallingBack(['fr-CA falls back to fr for 2 messages'])
+    fallingBack(['fr-CA falls back to fr for 1 message'])
+    // Nothing falls back any more, which is nothing to say.
+    fallingBack([])
+    expect(logged).toEqual([
+      'info [intlify] fr-CA falls back to fr for 2 messages\n  `intlify status` shows each',
+      'info [intlify] fr-CA falls back to fr for 1 message\n  `intlify status` shows each'
     ])
   })
 

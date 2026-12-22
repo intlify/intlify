@@ -7,12 +7,17 @@
 //! `usable`, so that one never refuses a translation another takes. What
 //! stands in for a translation that cannot be used is the planner's to say.
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
 use intlify_authoring::MessageProjection;
 use intlify_execution::{prepare, Kind};
 use intlify_planning::Requirement;
 use intlify_store::{CandidateFailure, Store, Unsupplied};
 use intlify_sync::SourceMessage;
 use intlify_target_web::refuses_locale;
+
+use crate::text::count;
 
 /// What judging the translations of a message needs of it.
 #[derive(Debug, Clone, Copy)]
@@ -136,6 +141,55 @@ pub(crate) fn tried_clause(tried: &[(String, TranslationProblem)]) -> String {
         .map(|(locale, problem)| format!("{locale}: {}", problem.clause(locale)))
         .collect();
     format!("; no fallback can be used ({})", each.join("; "))
+}
+
+/// What a requested locale shows in other locales, as one sentence without
+/// its period: how many messages, in which locales, the most used first, and
+/// how many have a translation that cannot be used rather than none.
+/// `fallbacks` has the locale each such message is shown in and why its
+/// translation cannot be used; `None` when there is none.
+pub(crate) fn fallback_line(
+    requested: &str,
+    fallbacks: &[(&str, &TranslationProblem)],
+) -> Option<String> {
+    let mut shown: BTreeMap<&str, usize> = BTreeMap::new();
+    for (locale, _) in fallbacks {
+        *shown.entry(*locale).or_default() += 1;
+    }
+    let mut shown: Vec<(&str, usize)> = shown.into_iter().collect();
+    // The sort is stable, so locales as often shown stay in name order.
+    shown.sort_by_key(|(_, messages)| std::cmp::Reverse(*messages));
+    let messages = count(fallbacks.len(), "message", "messages");
+    let mut line = match shown.as_slice() {
+        [] => return None,
+        [(locale, _)] => format!("{requested} falls back to {locale} for {messages}"),
+        several => format!(
+            "{requested} falls back for {messages}: {}",
+            several
+                .iter()
+                .map(|(locale, messages)| format!("{messages} to {locale}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    let having = |state: &str| {
+        fallbacks
+            .iter()
+            .filter(|(_, problem)| problem.as_str() == state)
+            .count()
+    };
+    let unusable: Vec<String> = [
+        (having("stale"), "a stale translation"),
+        (having("invalid"), "a translation that is not valid"),
+    ]
+    .into_iter()
+    .filter(|(messages, _)| *messages > 0)
+    .map(|(messages, what)| format!("{messages} with {what}"))
+    .collect();
+    if !unusable.is_empty() {
+        let _ = write!(line, " ({})", unusable.join(", "));
+    }
+    Some(line)
 }
 
 /// Why `intlify import` refuses a translation, as a clause.
@@ -277,6 +331,58 @@ mod tests {
                 ("x-demo".to_owned(), TranslationProblem::LocaleRefused),
             ]),
             "; no fallback can be used (fr: stale, as the message changed since it was translated; x-demo: not valid, as Intl does not accept x-demo as a locale)"
+        );
+    }
+
+    #[test]
+    fn a_line_says_how_many_messages_fall_back_and_where_to() {
+        let missing = TranslationProblem::Missing;
+        assert_eq!(fallback_line("fr-CA", &[]), None);
+        assert_eq!(
+            fallback_line("fr-CA", &[("fr", &missing)]).as_deref(),
+            Some("fr-CA falls back to fr for 1 message")
+        );
+        assert_eq!(
+            fallback_line("fr-CA", &[("fr", &missing), ("fr", &missing)]).as_deref(),
+            Some("fr-CA falls back to fr for 2 messages")
+        );
+        // The locale shown most comes first, then by name.
+        assert_eq!(
+            fallback_line(
+                "fr-CA",
+                &[
+                    ("de", &missing),
+                    ("en", &missing),
+                    ("fr", &missing),
+                    ("fr", &missing),
+                ]
+            )
+            .as_deref(),
+            Some("fr-CA falls back for 4 messages: 2 to fr, 1 to de, 1 to en")
+        );
+    }
+
+    #[test]
+    fn a_line_says_how_many_have_a_translation_that_cannot_be_used() {
+        let (missing, stale) = (TranslationProblem::Missing, TranslationProblem::Stale);
+        let invalid = TranslationProblem::Invalid("it is empty".to_owned());
+        let refused = TranslationProblem::LocaleRefused;
+        assert_eq!(
+            fallback_line("fr-CA", &[("fr", &stale), ("fr", &missing)]).as_deref(),
+            Some("fr-CA falls back to fr for 2 messages (1 with a stale translation)")
+        );
+        assert_eq!(
+            fallback_line(
+                "fr-CA",
+                &[
+                    ("fr", &stale),
+                    ("en", &stale),
+                    ("fr", &invalid),
+                    ("fr", &refused),
+                ]
+            )
+            .as_deref(),
+            Some("fr-CA falls back for 4 messages: 3 to fr, 1 to en (2 with a stale translation, 2 with a translation that is not valid)")
         );
     }
 

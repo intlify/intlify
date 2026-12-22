@@ -107,22 +107,25 @@ export interface NativeBinding {
    */
   servicesModule(): string
   /**
-   * Generate the module listing each locale's module, and list the
-   * diagnostics of the analysis that stop nothing, from one preparation of
-   * the project.
+   * Generate the module listing each locale's module, and list what the
+   * build reports and does not stop at, from one preparation of the project.
    *
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
    * @param development - Whether this is a development build.
    * @param basis - What the production build began from.
-   * @returns The module's code, and one line per warning: the place and text it is about, and what it reports.
+   * @returns The module's code, the warnings, each with the place and text it is about and what it reports, and one line for each requested locale that shows messages in another.
    */
   catalogModule(
     config: string,
     profile: string | null,
     development: boolean,
     basis?: BuildBasis
-  ): { readonly code: string; readonly warnings: string[] }
+  ): {
+    readonly code: string
+    readonly warnings: string[]
+    readonly fallbacks: string[]
+  }
   /**
    * Make the Release manifest of a production build.
    *

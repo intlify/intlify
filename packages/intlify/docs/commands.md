@@ -10,6 +10,21 @@ Every command above takes `--config <FILE>` (the configuration file, `intlify.co
 
 Without `--json`, a command writes what it did, its warnings and errors, and what to run next on standard error. On standard output it writes only what a script reads: the file or directory it wrote (`intlify.config.json`, `.intlify/registry`, `.intlify/work-set.json`, or `.intlify/store`) when standard output is not a terminal, and the table of `intlify status`, with a tab between its cells when standard output is not a terminal. An error starts with `Error:`, says what failed and why, and ends with the commands that recover, each after what it does; a warning starts with `Warning:`. A list shows five items, says how many more there are, and names the command that shows them all.
 
+## The states of a translation
+
+`intlify status` gives each message a state in each requested locale, as a build sees it:
+
+| State | What the locale has | What a build does |
+| --- | --- | --- |
+| `source` | The message as it is written | Shows it |
+| `translated` | A current translation | Shows it |
+| `fallback` | No translation a build can use, and leave to [fall back](./configuration.md#falling-back-to-another-locale) | Shows the definition in another locale |
+| `missing` | No translation | Stops |
+| `stale` | Only a translation made before the message changed | Stops |
+| `invalid` | A translation a build refuses, as when it was edited by hand | Stops |
+
+The table shows a `fallback` with the locale shown and what is wrong with the translation, as in `fallback fr (missing)`, and a line for each locale says how many of its messages fall back and where to. With `--json`, a message's `locales` holds each state, and its `fallbacks` holds, for each locale it falls back in, the `definitionLocale` it is shown in, and the `reason` and `message` of what is wrong with the translation. `intlify status --check` does not fail on a `fallback`, which the configuration allows; require a translation there to have it fail.
+
 ## Machine-readable output
 
 Every command above, `intlify status` among them, takes `--json`, before or after the command.

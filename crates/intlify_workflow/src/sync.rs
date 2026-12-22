@@ -206,6 +206,19 @@ impl LocaleState {
         }
     }
 
+    /// The state, for a reader: a fallback with the locale shown and what is
+    /// wrong with the translation.
+    #[must_use]
+    pub fn shown(&self) -> String {
+        match self {
+            Self::Fallback {
+                definition_locale,
+                problem,
+            } => format!("fallback {definition_locale} ({})", problem.as_str()),
+            state => state.as_str().to_owned(),
+        }
+    }
+
     /// Whether a build stops for want of a definition that a translation
     /// would supply. One into a locale `Intl` does not accept supplies none,
     /// unless another locale may stand in.

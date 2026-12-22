@@ -27,7 +27,7 @@ use intlify_authoring_identity::{
 use intlify_execution::{
     compare_translation, prepare as prepare_message, source_kinds, Kind, Unsupported,
 };
-use intlify_planning::{link, Link, Linked, Message, Outputs, Requirement, Unmet};
+use intlify_planning::{link, Linked, Message, Outputs, Requirement, StandIn, Unmet};
 use intlify_store::{Store, StoreFailure, StoreFile};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
@@ -50,7 +50,7 @@ use crate::project::{
 use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
 use crate::sources::{CapturedUnit, UnitKind};
 use crate::sync::{read_store, store_dir};
-use crate::translations::{tried_clause, usable, Judged, TranslationProblem};
+use crate::translations::{fallback_line, tried_clause, usable, Judged, TranslationProblem};
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
@@ -73,6 +73,7 @@ pub struct Build {
     locales: Vec<String>,
     modules: BTreeMap<String, String>,
     untranslated: Vec<Requirement>,
+    fallbacks: Vec<String>,
     places: BTreeMap<String, Place>,
     warnings: Vec<Warning>,
     /// What a production build's outputs carry; a development build has
@@ -638,7 +639,17 @@ fn prepare_with(
             usable(&store, &judged, locale)
         },
     );
-    let (linked, untranslated) = linked_in(mode, link, &places)?;
+    // A production build needs every requirement met; a development build
+    // shows what is not as source text.
+    let link = match mode {
+        Mode::Production => link
+            .complete()
+            .map_err(|unmet| unmet_failure(unmet, &places))?,
+        Mode::Development => link,
+    };
+    let fallbacks = fallback_lines(&config.requested_locales, &link.stand_ins);
+    let untranslated = requirements_of(link.unmet);
+    let linked = link.linked;
     let mut modules = locale_modules(&linked, &messages, &kinds, &places)?;
     warnings.extend(number_function_warnings(&linked, &messages, &places));
     let release = basis
@@ -652,6 +663,7 @@ fn prepare_with(
         locales: linked.locales,
         modules,
         untranslated,
+        fallbacks,
         places,
         warnings,
         release,
@@ -994,29 +1006,28 @@ fn outputs_by_declaration(inventory: &AuthoringInventory) -> BTreeMap<&Occurrenc
     outputs
 }
 
-/// The definitions of a build in `mode` from `link`, and the requirements a
-/// development build shows as source text. A production build needs every
-/// requirement met.
-fn linked_in(
-    mode: Mode,
-    link: Link<TranslationProblem>,
-    places: &BTreeMap<String, Place>,
-) -> Result<(Linked, Vec<Requirement>), BuildFailure> {
-    match mode {
-        Mode::Production => match link.complete() {
-            Ok(link) => Ok((link.linked, Vec::new())),
-            Err(unmet) => Err(unmet_failure(unmet, places)),
-        },
-        Mode::Development => {
-            let mut untranslated: Vec<Requirement> = link
-                .unmet
-                .into_iter()
-                .map(|unmet| unmet.requirement)
+/// The line of each of the `requested` locales that `stand_ins` meet
+/// requirements of, in their order.
+fn fallback_lines(requested: &[String], stand_ins: &[StandIn<TranslationProblem>]) -> Vec<String> {
+    requested
+        .iter()
+        .filter_map(|locale| {
+            let shown: Vec<(&str, &TranslationProblem)> = stand_ins
+                .iter()
+                .filter(|stand_in| stand_in.requirement.locale == *locale)
+                .map(|stand_in| (stand_in.definition_locale.as_str(), &stand_in.direct))
                 .collect();
-            untranslated.sort();
-            Ok((link.linked, untranslated))
-        }
-    }
+            fallback_line(locale, &shown)
+        })
+        .collect()
+}
+
+/// The requirements of `unmet`, in the order of their identities.
+fn requirements_of(unmet: Vec<Unmet<TranslationProblem>>) -> Vec<Requirement> {
+    let mut requirements: Vec<Requirement> =
+        unmet.into_iter().map(|unmet| unmet.requirement).collect();
+    requirements.sort();
+    requirements
 }
 
 /// The failure of a production build that leaves `unmet` requirements: each
@@ -1386,6 +1397,13 @@ impl Build {
     /// no translation is selected for them; always empty in production.
     pub fn untranslated(&self) -> &[Requirement] {
         &self.untranslated
+    }
+
+    /// What the build shows in another locale than the one requested, as the
+    /// configuration allows: one line for each requested locale that shows
+    /// any, in the configuration's order.
+    pub fn fallbacks(&self) -> &[String] {
+        &self.fallbacks
     }
 
     /// Where the message of `intent_id` is declared, for a reader.
@@ -3334,6 +3352,7 @@ mod tests {
             shown(["fr-CA", "fr", "fr"])
         );
         assert_eq!(shown_in(&build, &messages, "fr"), shown(["fr", "fr", "fr"]));
+        assert_eq!(build.fallbacks(), ["fr-CA falls back to fr for 2 messages"]);
         // The definition that stands in formats in its own locale: the
         // greeting may hold a number, which Canadian French shows as French
         // does.
@@ -3378,11 +3397,23 @@ mod tests {
             (unusable[0].locale.as_str(), &unusable[0].problem),
             ("fr", &TranslationProblem::Stale)
         );
+        // A development build shows the source for both, by its policy in one
+        // and for want of a translation in the other.
         let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
-        assert!(build
-            .locale_module("fr-CA")
-            .unwrap()
-            .contains("return \"Hello \""));
+        for locale in ["fr", "fr-CA"] {
+            let module = build.locale_module(locale).unwrap();
+            assert!(module.contains("return \"Hello \""), "{module}");
+        }
+        assert_eq!(
+            build.fallbacks(),
+            ["fr-CA falls back for 3 messages: 2 to fr, 1 to en (1 with a stale translation)"]
+        );
+        let untranslated: Vec<&str> = build
+            .untranslated()
+            .iter()
+            .map(|requirement| requirement.locale.as_str())
+            .collect();
+        assert_eq!(untranslated, ["fr"]);
     }
 
     #[test]
