@@ -770,10 +770,10 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
                 )
                 .and_then(|()| out.write_str(KEPT_TRANSLATIONS))
             }
-            Settle::Choose(command) => writeln!(
+            Settle::Choose { command, ids } => writeln!(
                 out,
-                "To keep a candidate ID, choose one for each declaration and run:\n  {} --continue <place> --from <ID> ...",
-                shell_line(command)
+                "To keep candidate IDs, write one in place of each <ID>, or --allocate <PLACE> for a declaration that keeps none, and run:\n  {}",
+                shell_line_but(command, ids)
             )
             .and_then(|()| out.write_str(KEPT_TRANSLATIONS)),
             Settle::Allocate { command, instead } => {
@@ -811,9 +811,15 @@ pub enum Settle {
         /// Whether it gives some declaration a new ID too.
         allocates: bool,
     },
-    /// Keep a candidate ID where a declaration has several: the command
-    /// that each `--continue <place> --from <ID>` choice follows.
-    Choose(Vec<String>),
+    /// Keep a candidate ID where a declaration has several.
+    Choose {
+        /// The command, which settles every declaration: `<ID>` where the
+        /// ID to keep is chosen, and a new ID for each declaration without
+        /// a candidate.
+        command: Vec<String>,
+        /// The index in `command` of each `<ID>`.
+        ids: Vec<usize>,
+    },
     /// Give each declaration a new ID.
     Allocate {
         /// The command.
@@ -917,7 +923,25 @@ pub fn settlement(
             allocates: offered != open.len(),
         });
     } else if offered > 0 {
-        steps.push(Settle::Choose(command.clone()));
+        // One run settles every declaration or none, so each has its choice
+        // in this command, whose IDs are left to choose.
+        let mut choose = command.clone();
+        let mut ids = Vec::new();
+        for (place, candidates) in &open {
+            let place = place.location();
+            if candidates.is_empty() {
+                choose.extend(option_words("--allocate", &place));
+            } else {
+                choose.extend(option_words("--continue", &place));
+                choose.push("--from".to_owned());
+                ids.push(choose.len());
+                choose.push("<ID>".to_owned());
+            }
+        }
+        steps.push(Settle::Choose {
+            command: choose,
+            ids,
+        });
     }
     let mut allocate = command;
     for (place, _) in &open {
@@ -932,9 +956,23 @@ pub fn settlement(
 
 /// `words` as one shell command line, each word quoted where it needs it.
 pub(crate) fn shell_line(words: &[String]) -> String {
+    shell_line_but(words, &[])
+}
+
+/// `words` as one shell command line, each word quoted where it needs it
+/// but those at the indexes `replaced`, such as `<ID>`, which are written
+/// as they are, to be replaced.
+pub(crate) fn shell_line_but(words: &[String], replaced: &[usize]) -> String {
     words
         .iter()
-        .map(|word| shell_word(word))
+        .enumerate()
+        .map(|(index, word)| {
+            if replaced.contains(&index) {
+                Cow::Borrowed(word.as_str())
+            } else {
+                shell_word(word)
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -1929,23 +1967,26 @@ mod tests {
     }
 
     #[test]
-    fn several_candidates_for_a_declaration_ask_for_a_choice() {
+    fn several_candidates_for_a_declaration_ask_for_a_choice_of_each_in_one_command() {
+        let several = || vec![candidate("0a1b", "'a'"), candidate("2c3d", "'b'")];
         let report = unresolved_report(
-            &[stopped(
-                place(3, 7, "'a'"),
-                vec![candidate("0a1b", "'a'"), candidate("2c3d", "'b'")],
-            )],
-            &[],
+            &[
+                stopped(place(3, 7, "'a'"), several()),
+                stopped(place(5, 1, "'c'"), vec![]),
+                stopped(place(9, 2, "'b'"), several()),
+            ],
+            &["--config".to_owned(), "a b.json".to_owned()],
             &[],
         );
         assert!(report.contains(concat!(
-            "To keep a candidate ID, choose one for each declaration and run:\n",
-            "  intlify registry confirm --continue <place> --from <ID> ...\n",
+            "To keep candidate IDs, write one in place of each <ID>, or --allocate <PLACE> for a declaration that keeps none, and run:\n",
+            "  intlify registry confirm --config 'a b.json' --continue src/app.ts:3:7 --from <ID>",
+            " --allocate src/app.ts:5:1 --continue src/app.ts:9:2 --from <ID>\n",
             "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n",
             "To give each declaration a new ID instead, run:\n",
-            "  intlify registry confirm --allocate src/app.ts:3:7\n",
+            "  intlify registry confirm --config 'a b.json' --allocate src/app.ts:3:7 --allocate src/app.ts:5:1 --allocate src/app.ts:9:2\n",
             "A new ID starts without translations.\n",
-        )));
+        )), "{report}");
     }
 
     #[test]
@@ -2047,7 +2088,11 @@ mod tests {
             &[],
             &[],
         );
-        assert!(report.contains("choose one for each declaration"));
+        // One of the two keeps it at most, and the other takes a new ID.
+        assert!(report.contains(concat!(
+            "or --allocate <PLACE> for a declaration that keeps none, and run:\n",
+            "  intlify registry confirm --continue src/app.ts:3:7 --from <ID> --continue src/app.ts:4:7 --from <ID>\n",
+        )));
     }
 
     #[test]

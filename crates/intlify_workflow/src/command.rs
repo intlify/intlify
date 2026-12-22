@@ -746,7 +746,7 @@ fn steps_after_init(config: &Path, warnings: &[Warning], options: &[String]) -> 
     }
     steps.extend([
         (
-            "Add the plugin to the Vite configuration (Vite and Vite+ only for now)".to_owned(),
+            "Add the plugin in vite.config.ts (Vite and Vite+ only for now)".to_owned(),
             vec![
                 "import intlify from 'intlify/vite'".to_owned(),
                 format!("plugins: [{}]", plugin_call(config)),
@@ -2358,7 +2358,7 @@ mod tests {
                 "Created an empty identity registry in .intlify/registry\n",
                 "\n",
                 "Next steps:\n",
-                "  Add the plugin to the Vite configuration (Vite and Vite+ only for now):\n",
+                "  Add the plugin in vite.config.ts (Vite and Vite+ only for now):\n",
                 "    import intlify from 'intlify/vite'\n",
                 "    plugins: [intlify({ devUpdates: true })]\n",
                 "  Write UI text in the source, as \"Getting started\" in this file shows:\n",

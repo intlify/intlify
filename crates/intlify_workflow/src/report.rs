@@ -23,7 +23,7 @@ use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
-    grouped, option_words, settlement, shell_line, About, Blocking, Choice, Explained,
+    grouped, option_words, settlement, shell_line_but, About, Blocking, Choice, Explained,
     IdentityFailure, Settle, Unestablished, Warning,
 };
 use crate::limits::CONFIRMATIONS;
@@ -146,18 +146,7 @@ impl Next {
     /// shell would split it, and each placeholder as it is, to be replaced.
     /// A word given as a value is quoted even when it reads as one.
     pub(crate) fn line(&self) -> String {
-        self.argv
-            .iter()
-            .enumerate()
-            .map(|(index, word)| {
-                if self.placeholders.contains(&index) {
-                    word.clone()
-                } else {
-                    shell_line(std::slice::from_ref(word))
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
+        shell_line_but(&self.argv, &self.placeholders)
     }
 
     /// The command as an entry of `next`: as one line for a shell, as its
@@ -986,14 +975,13 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
                     "To keep each candidate ID, which keeps its translations"
                 },
             ),
-            Settle::Choose(command) => Next::words(
-                command,
-                "To keep a candidate ID, which keeps its translations, give --continue <PLACE> --from <ID> for each declaration",
-            )
-            .word("--continue")
-            .placeholder("<PLACE>")
-            .word("--from")
-            .placeholder("<ID>"),
+            Settle::Choose { command, ids } => Next {
+                placeholders: ids,
+                ..Next::words(
+                    command,
+                    "To keep candidate IDs, which keeps their translations, with one in place of each <ID>, or with --allocate <PLACE> for a declaration that keeps none",
+                )
+            },
             Settle::Allocate { command, .. } => Next::words(
                 command,
                 "To give each declaration a new ID, which starts without translations",
@@ -2357,7 +2345,8 @@ mod tests {
             failure.next[1].when,
             "To give each declaration a new ID, which starts without translations"
         );
-        // Several candidates: one is chosen for each declaration.
+        // Several candidates: the command has the place of each declaration,
+        // and the ID to keep is chosen for each.
         let several = vec![Unestablished::Declaration(
             at(),
             "replaced".to_owned(),
@@ -2388,7 +2377,7 @@ mod tests {
                 "--profile",
                 "web",
                 "--continue",
-                "<PLACE>",
+                "src/app.ts:3:25",
                 "--from",
                 "<ID>"
             ]
@@ -2396,9 +2385,12 @@ mod tests {
         // Each placeholder is written as it is, to be replaced.
         assert_eq!(
             commands(&chosen)[0],
-            "intlify registry confirm --profile web --continue <PLACE> --from <ID>"
+            "intlify registry confirm --profile web --continue src/app.ts:3:25 --from <ID>"
         );
-        assert!(chosen.next[0].when.ends_with("for each declaration"));
+        assert_eq!(
+            chosen.next[0].when,
+            "To keep candidate IDs, which keeps their translations, with one in place of each <ID>, or with --allocate <PLACE> for a declaration that keeps none"
+        );
         // A refused choice is named, and the update runs without it.
         let refused = choose(&[Choice {
             place: "src/app.ts:3:25".to_owned(),

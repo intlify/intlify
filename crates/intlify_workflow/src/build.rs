@@ -301,7 +301,7 @@ impl fmt::Display for BuildFailure {
                     )?;
                 }
                 f.write_str(concat!(
-                    "\n\nTo write each translation to make to .intlify/work-set.json, run:",
+                    "\n\nTo list them in .intlify/work-set.json, each with a candidate to fill in, run:",
                     "\n    intlify sync",
                     "\nTo import the work set once each candidate is filled in MF2, run:",
                     "\n    intlify import"
@@ -3264,7 +3264,7 @@ mod tests {
                 "  src/app.ts:10:22  'Save'  in ja: missing\n",
                 "  src/app.ts:11:32  'Welcome'  in ja: missing\n",
                 "\n",
-                "To write each translation to make to .intlify/work-set.json, run:\n",
+                "To list them in .intlify/work-set.json, each with a candidate to fill in, run:\n",
                 "    intlify sync\n",
                 "To import the work set once each candidate is filled in MF2, run:\n",
                 "    intlify import",
@@ -3321,7 +3321,7 @@ mod tests {
                 "  src/app.ts:10:22  'Save'  in ja: missing\n",
                 "  src/app.ts:11:32  'Welcome'  in ja: stale, as the message changed since it was translated\n",
                 "\n",
-                "To write each translation to make to .intlify/work-set.json, run:\n",
+                "To list them in .intlify/work-set.json, each with a candidate to fill in, run:\n",
                 "    intlify sync\n",
                 "To import the work set once each candidate is filled in MF2, run:\n",
                 "    intlify import",
