@@ -88,7 +88,7 @@ A warning stops nothing. `noIntent(value, reason)` keeps text as written without
 | `intlify.config.json` | The configuration | Yes |
 | `.intlify/registry/` | The identity registry: each message's ID, and copies of the sources it was updated from | Yes |
 | `.intlify/store/` | The imported translations, one file for each locale | Yes |
-| `.intlify/work-set.json` | The work set `intlify sync` writes; a successful `intlify import` removes it | No |
+| `.intlify/work-set.json` | The work set `intlify sync` writes; `intlify import` removes it once it imports a translation from it | No |
 
 Intlify reads the source files under `src`, not HTML files: text in `index.html`, such as its `<title>`, is not localized. `intlify registry update`, `intlify status`, and a build warn of each run of it (`page-text`), unless its element, or one it is in, is marked `translate="no"`. A page that is there and not read, such as one larger than 1 MiB, one that is not UTF-8 text, or a link that leads out of the project, is warned of as such (`page-unread`), since its text is not checked. Write UI text from code, such as `document.title = intent('Inbox')`, and mark text that stays the same in every locale, such as a language's own name, with `translate="no"`.
 

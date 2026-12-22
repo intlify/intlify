@@ -471,7 +471,8 @@ pub(crate) const COMMANDS: [Command; 10] = [
         notes: &[
             "Every item of .intlify/work-set.json needs a valid candidate, but for an optional \
              one, which may be left empty; otherwise nothing is imported, and every problem is \
-             listed. An import that succeeds removes the work set.",
+             listed. The work set is removed once a translation is imported from it; with \
+             nothing filled, and nothing that has to be, it is kept.",
         ],
     },
     Command {
