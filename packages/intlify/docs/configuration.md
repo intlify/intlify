@@ -23,7 +23,7 @@
 | `profiles` | One profile under each ID. A command reads the only one, or the one `--profile` names. |
 | `projectId` | The project's ID, an identity: lowercase letters, digits, `.`, `_`, and `-`, starting and ending with a letter or a digit. The registry belongs to it. |
 | `selectionScope` | The part of the project the registry covers, an identity such as `mail.web`. |
-| `requestedLocales` | The locales the application is built for, the source locale among them. |
+| `requestedLocales` | The locales the application is built for, each named once, the source locale among them. |
 | `defaultRequestedLocale` | One of `requestedLocales`. Nothing else reads it yet. |
 | `defaultSourceLocale` | The locale UI text is written in. |
 | `messageFallback` | The locales to try, in order, in the place of a requested locale. Left out, there are none. |

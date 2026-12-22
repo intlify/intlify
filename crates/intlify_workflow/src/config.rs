@@ -15,6 +15,7 @@
 //! Every problem the file has is reported at once, each naming its member
 //! and what to write there, so that it can be fixed in one edit.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read};
@@ -653,12 +654,21 @@ impl Profile<'_> {
             ));
             return None;
         }
-        Some(
-            locales
-                .iter()
-                .filter_map(|item| item.as_str().map(str::to_owned))
-                .collect(),
-        )
+        let locales: Vec<String> = locales
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect();
+        let mut seen = BTreeSet::new();
+        if let Some(twice) = locales.iter().find(|locale| !seen.insert(locale.as_str())) {
+            problems.push(problem(
+                field,
+                format!(
+                    "profile `{id}`: `requestedLocales` holds \"{twice}\" twice: name each locale once"
+                ),
+            ));
+            return None;
+        }
+        Some(locales)
     }
 }
 
@@ -1073,6 +1083,7 @@ mod tests {
             ("requestedLocales", json!("en"), "profile `web-app`: `requestedLocales` is not a non-empty array: write the locales the application is built for, such as [\"en\", \"ja\"]".to_owned()),
             ("requestedLocales", json!(["en", 7]), format!("profile `web-app`: `requestedLocales` holds 7, which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\"")),
             ("requestedLocales", json!(["e n", "en", "ja_JP"]), format!("profile `web-app`: `requestedLocales` holds \"e n\", which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\"")),
+            ("requestedLocales", json!(["en", "ja", "en", "ja"]), "profile `web-app`: `requestedLocales` holds \"en\" twice: name each locale once".to_owned()),
             ("defaultRequestedLocale", json!("fr"), "profile `web-app`: `defaultRequestedLocale` is not one of `requestedLocales`: write one of \"en\", \"ja\"".to_owned()),
             ("defaultRequestedLocale", json!("e n"), format!("profile `web-app`: `defaultRequestedLocale` is not a locale: write the locale shown when none is chosen, one of `requestedLocales`, such as \"en\", as {LOCALE}")),
             ("defaultSourceLocale", json!(["en"]), "profile `web-app`: `defaultSourceLocale` is not a string: write the locale the UI text is written in, such as \"en\"".to_owned()),
