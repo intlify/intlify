@@ -28,15 +28,6 @@ pub(crate) trait SpanReporter {
         detail: Detail,
         span: Span,
     ) -> Result<(), ProducerFailure>;
-
-    /// Record one host warning, which stops nothing, at the source a span
-    /// addresses.
-    fn warn(
-        &mut self,
-        family: ReasonFamily,
-        detail: Detail,
-        span: Span,
-    ) -> Result<(), ProducerFailure>;
 }
 
 impl SpanReporter for Reporter {
@@ -57,16 +48,6 @@ impl SpanReporter for Reporter {
     ) -> Result<(), ProducerFailure> {
         let range = self.range(span)?;
         self.at_range(family, detail, range)
-    }
-
-    fn warn(
-        &mut self,
-        family: ReasonFamily,
-        detail: Detail,
-        span: Span,
-    ) -> Result<(), ProducerFailure> {
-        let range = self.range(span)?;
-        self.warn_at_range(family, detail, range)
     }
 }
 

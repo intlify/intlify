@@ -155,14 +155,14 @@ afterAll(async () => {
   rmSync(backup, { recursive: true, force: true })
 })
 
-/** The warning the build gives for the Russian seats, whose translation formats `$used` as a number. */
-// What the dev server says of a value computed at run time written to an
-// attribute: what it means, then how to fix it.
-const ATTRIBUTE_VALUE_DYNAMIC =
-  'A value computed at run time is written to an attribute Intlify follows, and is left as written.\n    fix: If it is UI text, write it as one message with `intent()`; otherwise keep it as written with `noIntent(value, reason)`.'
+// What the dev server says of a message whose markup is only formatted to
+// text: what it means, then how to fix it.
+const MARKUP_NOT_ASSEMBLED =
+  'markup-not-assembled: The message has markup, but it is only formatted to text, so the markup is never shown.\n  fix: Assemble the message into nodes with `intentNodes()` from `intlify/dom`, or remove the markup.'
 
+/** The warning the build gives for the Russian seats, whose translation formats `$used` as a number. */
 const SEATS =
-  "  src/members.ts:29:30  'Seats used: {$used}'\n    the ru translation formats $used with a numeric function, which the source leaves unannotated, so a call that gives it text fails in ru alone"
+  "  the ru translation formats $used with a numeric function, which the source leaves unannotated, so a call that gives it text fails in ru alone\n    src/members.ts:29:30  'Seats used: {$used}'"
 
 describe('before an edit', () => {
   let ja = ''
@@ -264,22 +264,22 @@ describe('after a source unit is created', () => {
   })
 })
 
-describe('after a value computed at run time is written in an attribute', () => {
+describe('after messages whose markup is only formatted to text are written', () => {
   let earlier = 0
 
   beforeAll(async () => {
     earlier = reloads
     writeFileSync(
       created,
-      "export function render(name: string): void {\n  const field = document.querySelector('#field')!\n  field.title = name\n}\n"
+      "import { intent } from 'intlify'\n\nexport function render(): string {\n  return intent('Created')\n}\n\nexport function help(): string {\n  return intent('Read the {#b}docs{/b}')\n}\n\nexport function more(): string {\n  return intent('Ask {#b}us{/b}')\n}\n"
     )
     await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
     await server.transformRequest('virtual:intlify/locales')
   })
 
-  test('the dev server warns of it at its place and still builds', () => {
+  test('the dev server warns of each kind once, at each place, and still builds', () => {
     expect(warnings.join('\n')).toContain(
-      `2 diagnostic(s) stop nothing:\n  src/created.ts:3:17  name\n    attribute-value-dynamic: ${ATTRIBUTE_VALUE_DYNAMIC}\n${SEATS}`
+      `3 diagnostic(s) stop nothing:\n  ${MARKUP_NOT_ASSEMBLED}\n    src/created.ts:8:17  'Read the {#b}docs{/b}'\n    src/created.ts:12:17  'Ask {#b}us{/b}'\n${SEATS}`
     )
   })
 })

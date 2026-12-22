@@ -74,11 +74,16 @@ pub(crate) fn steps(next: &[Next], limit: usize) -> String {
 }
 
 /// `failure` as an error for a reader: its headline, its details with the
-/// command `all` that shows them all, the commands that recover, the
-/// sentence it ends with, and the warnings it gave.
+/// command `all` that shows them all, or all of them when they are
+/// diagnostics, the commands that recover, the sentence it ends with, and
+/// the warnings it gave.
 pub(crate) fn error(failure: &Failure, all: &[String]) -> String {
     let mut out = format!("Error: {}\n", failure.message);
-    out.push_str(&shown(&failure.details, all));
+    if failure.grouped {
+        out.push_str(&indented(&failure.details));
+    } else {
+        out.push_str(&shown(&failure.details, all));
+    }
     if !failure.next.is_empty() || failure.note.is_some() {
         out.push('\n');
     }
@@ -88,24 +93,24 @@ pub(crate) fn error(failure: &Failure, all: &[String]) -> String {
     }
     if !failure.warned.is_empty() {
         out.push('\n');
-        out.push_str(&warnings(&failure.warned, all));
+        out.push_str(&warnings(&failure.warned, failure.warnings.len()));
     }
     out
 }
 
 /// The diagnostics that stop nothing, of the sources, the configuration,
-/// or the page, as a warning for a reader, with the command `all` that
-/// shows them all.
-pub(crate) fn warnings(warned: &[String], all: &[String]) -> String {
-    if warned.is_empty() {
+/// or the page, as a warning for a reader: how many there are, then each
+/// kind of them in `groups`, with every place.
+pub(crate) fn warnings(groups: &[String], diagnostics: usize) -> String {
+    if groups.is_empty() {
         return String::new();
     }
     let mut out = format!(
         "Warning: The project has {} that stop{} nothing\n",
-        count(warned.len(), "diagnostic", "diagnostics"),
-        if warned.len() == 1 { "s" } else { "" }
+        count(diagnostics, "diagnostic", "diagnostics"),
+        if diagnostics == 1 { "s" } else { "" }
     );
-    out.push_str(&shown(warned, all));
+    out.push_str(&indented(groups));
     out
 }
 
@@ -226,11 +231,24 @@ mod tests {
         assert_eq!(error(&bare, &[]), "Error: Couldn't read a.json.\n");
         let mut noted = Failure::new(&reason::IO_FAILED, "Couldn't read a.json.");
         noted.note = Some("Fix it.".to_owned());
-        noted.warned = vec!["src/a.ts:1:1  'a'\n  text-unfollowed: It is not followed.".to_owned()];
+        noted.warned = vec!["page-text: It is not read.\nfix: Read it.\n  index.html:1:1  'a'\n  index.html:2:1  'b'".to_owned()];
+        noted.warnings = vec![serde_json::json!({}), serde_json::json!({})];
         assert_eq!(
             error(&noted, &words("intlify sync --json")),
-            "Error: Couldn't read a.json.\n\nFix it.\n\nWarning: The project has 1 diagnostic that stops nothing\n  src/a.ts:1:1  'a'\n    text-unfollowed: It is not followed.\n"
+            "Error: Couldn't read a.json.\n\nFix it.\n\nWarning: The project has 2 diagnostics that stop nothing\n  page-text: It is not read.\n  fix: Read it.\n    index.html:1:1  'a'\n    index.html:2:1  'b'\n"
         );
+    }
+
+    #[test]
+    fn an_error_of_diagnostics_shows_every_kind_whole() {
+        let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, "Couldn't read the sources.");
+        failure.details = (1..=7)
+            .map(|n| format!("code-{n}: It is wrong.\nfix: Fix it.\n  src/a.ts:{n}:1  'a'"))
+            .collect();
+        failure.grouped = true;
+        let shown = error(&failure, &words("intlify registry update --json"));
+        assert!(shown.contains("  code-7: It is wrong.\n  fix: Fix it.\n    src/a.ts:7:1  'a'\n"));
+        assert!(!shown.contains("more; to see them all"), "{shown}");
     }
 
     #[test]
@@ -246,11 +264,16 @@ mod tests {
     }
 
     #[test]
-    fn warnings_say_how_many_stop_nothing() {
-        assert_eq!(warnings(&[], &[]), "");
+    fn warnings_say_how_many_stop_nothing_and_show_each_kind() {
+        assert_eq!(warnings(&[], 0), "");
+        // Two kinds, of three diagnostics.
         assert_eq!(
-            warnings(&["a".to_owned(), "b".to_owned()], &[]),
-            "Warning: The project has 2 diagnostics that stop nothing\n  a\n  b\n"
+            warnings(&["a\n  x".to_owned(), "b".to_owned()], 3),
+            "Warning: The project has 3 diagnostics that stop nothing\n  a\n    x\n  b\n"
+        );
+        assert_eq!(
+            warnings(&["a".to_owned()], 1),
+            "Warning: The project has 1 diagnostic that stops nothing\n  a\n"
         );
     }
 

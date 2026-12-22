@@ -22,13 +22,18 @@
 //! written, and the condition stays as it is. A branch of any other form
 //! makes the whole value dynamic.
 //!
-//! Nothing here is guessed. A receiver with no known origin, such as a
-//! parameter or `this.el`, is outside the profile and only counted. A
-//! receiver whose origin is known but whose evidence cannot be established
-//! is reported at each literal assigned to it, because silently leaving that
-//! text unlocalized would hide it. A proven sink assigned anything but a
-//! literal is reported too. An `intent()` or `noIntent()` on the right is
-//! explicit authoring, which that recognizer already read.
+//! Nothing here is guessed, and no known destination of UI text is left
+//! unlocalized without a word: what is written to one is a literal the
+//! analysis localizes there, explicit authoring, which its own recognizer
+//! already read, a value traced to it, or no text at all, and anything else
+//! is reported. A computed value is reported as one, whatever its receiver
+//! is. A literal is reported where its receiver is not proven: the origin
+//! is known and its evidence cannot be established, or the receiver has no
+//! known origin, such as a parameter or `this.el`. So is a value shown
+//! through a DOM API the profile localizes nothing at, such as `innerHTML`,
+//! `append()` or `document.title`. Only a write that may be no element's is
+//! left alone and counted: `title` and the other three attribute properties
+//! of a receiver with no known origin.
 
 mod flow;
 mod survey;
@@ -46,7 +51,10 @@ use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 use oxc_span::Span;
 
 use self::flow::{Root, Verdict};
-use self::survey::{key, Branch, Candidate, Key, Receiver, Survey, Tracking, Unestablished, Value};
+use self::survey::{
+    key, Branch, Candidate, Key, Receiver, Shown, Survey, Tracking, Unestablished, Unfollowed,
+    Value,
+};
 pub(crate) use self::traced::Traces;
 use crate::binding::IntrinsicSymbols;
 use crate::cooked::{settle, CookFailure, Cooked};
@@ -157,19 +165,17 @@ where
             written,
         )?;
     }
-    // Text shown in a way the profile does not follow stays as written; a
-    // warning says so, where it is.
-    for unfollowed in &survey.unfollowed {
-        let reason = if unfollowed.receiver {
-            detail::receiver_unproven()
-        } else {
-            detail::text_unfollowed()
+    for Unfollowed { span, inner, shown } in &survey.unfollowed {
+        // A declaration gives no text of its own, which its read says.
+        if declaration_reads.contains(&key(*inner)) {
+            continue;
+        }
+        let reason = match shown {
+            Shown::Text => detail::text_unfollowed(),
+            Shown::Descriptor => detail::sink_descriptor(),
+            Shown::Compound => detail::sink_compound_assignment(),
         };
-        reporter.warn(
-            ReasonFamily::AuthoringFormUnsupported,
-            reason,
-            unfollowed.span,
-        )?;
+        reporter.at(ReasonFamily::AuthoringFormUnsupported, reason, *span)?;
     }
     Ok(found)
 }
@@ -181,6 +187,8 @@ enum Evidence {
     Invalidated,
     Unestablished(Unestablished),
     Limit(JsLimitKind),
+    /// The receiver has no known origin.
+    Unknown,
 }
 
 fn evidence(
@@ -214,9 +222,13 @@ fn evidence(
         }
         Receiver::Unestablished(reason) => Evidence::Unestablished(reason),
         Receiver::AliasChain => Evidence::Limit(JsLimitKind::AliasChain),
+        Receiver::Unknown => Evidence::Unknown,
     }
 }
 
+/// Localize what one write shows, or report why it cannot be. What the value
+/// is comes first: one that is no literal is no message wherever it is
+/// written, so its receiver would add nothing to say.
 fn classify(
     candidate: &Candidate,
     evidence: Evidence,
@@ -226,55 +238,56 @@ fn classify(
 ) -> Result<(), ProducerFailure> {
     let unsupported = ReasonFamily::AuthoringFormUnsupported;
     let assignment = candidate.assignment;
-    let Evidence::Proven = evidence else {
-        // Only a literal the tracer could not prove is reported: it is UI
-        // text that would otherwise be left unlocalized without a word.
-        if !displays(&candidate.value) || candidate.compound {
-            return Ok(());
-        }
-        return match evidence {
-            Evidence::Invalidated => reporter.at(
-                unsupported,
-                detail::receiver_evidence_invalidated(),
-                assignment,
-            ),
-            Evidence::Unestablished(reason) => {
-                reporter.at(unsupported, reason.detail(), assignment)
-            }
-            Evidence::Limit(kind) => reporter.at(
-                ReasonFamily::AuthoringResourceLimit,
-                detail::limit(kind),
-                assignment,
-            ),
-            Evidence::Proven => Ok(()),
-        };
-    };
     if candidate.compound {
         return reporter.at(unsupported, detail::sink_compound_assignment(), assignment);
     }
     match &candidate.value {
-        Value::Literal { span, cooked } => {
-            display(*span, cooked, assignment, candidate.usage, reporter, found)
+        Value::Descriptor(span) => {
+            return reporter.at(unsupported, detail::sink_descriptor(), *span);
         }
-        Value::Conditional(branches) => {
-            for Branch { span, cooked } in branches {
-                display(*span, cooked, *span, candidate.usage, reporter, found)?;
-            }
-            Ok(())
-        }
-        Value::Descriptor(span) => reporter.at(unsupported, detail::sink_descriptor(), *span),
         // A declaration gives no text of its own, which its read says,
         // however it is wrapped.
-        Value::Dynamic { inner, .. } if declaration_reads.contains(&(inner.start, inner.end)) => {
-            Ok(())
+        Value::Dynamic { inner, .. } if declaration_reads.contains(&key(*inner)) => {
+            return Ok(());
         }
-        Value::Dynamic { span, .. } if candidate.usage == TEXT_CONTENT_USAGE => {
-            reporter.at(unsupported, detail::sink_value_dynamic(), *span)
-        }
-        // An attribute often shows data as it is, such as an `alt` text from
-        // a record, so its value is left as written, with a warning.
         Value::Dynamic { span, .. } => {
-            reporter.warn(unsupported, detail::attribute_value_dynamic(), *span)
+            let computed = if candidate.usage == TEXT_CONTENT_USAGE {
+                detail::sink_value_dynamic()
+            } else {
+                detail::attribute_value_dynamic()
+            };
+            return reporter.at(unsupported, computed, *span);
+        }
+        // An empty literal clears the text wherever it is written.
+        literal if !displays(literal) => return Ok(()),
+        Value::Literal { .. } | Value::Conditional(_) => {}
+    }
+    match evidence {
+        Evidence::Proven => match &candidate.value {
+            Value::Literal { span, cooked } => {
+                display(*span, cooked, assignment, candidate.usage, reporter, found)
+            }
+            Value::Conditional(branches) => {
+                for Branch { span, cooked } in branches {
+                    display(*span, cooked, *span, candidate.usage, reporter, found)?;
+                }
+                Ok(())
+            }
+            Value::Descriptor(_) | Value::Dynamic { .. } => Ok(()),
+        },
+        Evidence::Invalidated => reporter.at(
+            unsupported,
+            detail::receiver_evidence_invalidated(),
+            assignment,
+        ),
+        Evidence::Unestablished(reason) => reporter.at(unsupported, reason.detail(), assignment),
+        Evidence::Limit(kind) => reporter.at(
+            ReasonFamily::AuthoringResourceLimit,
+            detail::limit(kind),
+            assignment,
+        ),
+        Evidence::Unknown => {
+            reporter.at(unsupported, detail::receiver_unproven(), candidate.written)
         }
     }
 }
@@ -559,8 +572,7 @@ mod tests {
         let text = "const pay = document.querySelector('#pay')\npay.textContent = 'Pay\\x20now'\n\
                     element.textContent = 'Outside'\n";
         let (found, records) = found(text, &generous());
-        // The receiver with no known origin is left as written, with a
-        // warning.
+        // The receiver with no known origin stops at its text.
         assert_eq!(records, [("receiver-unproven", at(text, "'Outside'"))]);
         let [declared] = &found.declarations[..] else {
             panic!("one declaration");
@@ -967,13 +979,18 @@ mod tests {
                     field.className = 'Class'\n\
                     field.ariaDescription = 'Description'\n";
         let (found, records) = found(text, &generous());
-        // An optional call is outside the profile too, and its literal is
-        // warned of as text shown outside the profile.
+        // An attribute sink spelled in another case, set with more arguments
+        // or through an optional call is outside the profile too, and what
+        // it sets stops there as text shown outside the profile, as an
+        // attribute a reader is told does.
         assert_eq!(
             records,
             [
+                ("text-unfollowed", at(text, "'Spelled'")),
+                ("text-unfollowed", at(text, "'Extra'")),
                 ("text-unfollowed", at(text, "'Optional'")),
                 ("text-unfollowed", at(text, "'Optional receiver'")),
+                ("text-unfollowed", at(text, "'Description'")),
             ]
         );
         assert!(found.declarations.is_empty());
@@ -1005,7 +1022,7 @@ mod tests {
     }
 
     #[test]
-    fn a_value_computed_at_run_time_is_a_warning_at_an_attribute_and_blocks_at_text_content() {
+    fn a_value_computed_at_run_time_stops_at_an_attribute_as_at_text_content() {
         let text = "const field = document.querySelector('#field')\n\
                     field.title = record.name\n\
                     field.setAttribute('aria-label', label())\n\
@@ -1013,7 +1030,7 @@ mod tests {
                     field.alt = name || 'Logo'\n\
                     field.textContent = record.name\n";
         let (found, diagnostics) = recognized(text, &generous());
-        // The whole value is left as written: no branch of it is declared.
+        // No branch of the value is declared.
         assert!(found.declarations.is_empty());
         assert!(found.uses.is_empty());
         let records: Vec<(&str, Severity)> = diagnostics
@@ -1023,10 +1040,10 @@ mod tests {
         assert_eq!(
             records,
             [
-                ("attribute-value-dynamic", Severity::Warning),
-                ("attribute-value-dynamic", Severity::Warning),
-                ("attribute-value-dynamic", Severity::Warning),
-                ("attribute-value-dynamic", Severity::Warning),
+                ("attribute-value-dynamic", Severity::Error),
+                ("attribute-value-dynamic", Severity::Error),
+                ("attribute-value-dynamic", Severity::Error),
+                ("attribute-value-dynamic", Severity::Error),
                 ("sink-value-dynamic", Severity::Error),
             ]
         );
@@ -1123,7 +1140,10 @@ mod tests {
         let text = "export function render(field) {\n  field.title = 'Title'\n  \
                     field.setAttribute('alt', 'Alternative')\n  field.title = label\n}\n";
         let (found, records) = found(text, &generous());
-        assert_eq!(records, []);
+        // A property of this name may be no element's, such as a book's
+        // `title`, so it is only counted; only an element has
+        // `setAttribute()`, so what it sets stops.
+        assert_eq!(records, [("receiver-unproven", at(text, "'Alternative'"))]);
         assert!(found.declarations.is_empty());
         assert_eq!(found.outside_profile, 2);
     }
@@ -1206,6 +1226,7 @@ mod tests {
         let candidate = |receiver| Candidate {
             assignment: oxc_span::Span::new(1, 5),
             receiver,
+            written: oxc_span::Span::new(4, 5),
             value: Value::Dynamic {
                 span: oxc_span::Span::new(4, 5),
                 inner: oxc_span::Span::new(4, 5),

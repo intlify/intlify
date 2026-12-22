@@ -176,15 +176,18 @@ fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
         build.contains("the sources have 2 blocking diagnostic(s):"),
         "{build}"
     );
+    // Both places are under one kind, each with the markup it is about.
     for text in [&update, &build] {
+        assert_eq!(
+            text.matches("markup-element-missing: ").count(),
+            1,
+            "{text}"
+        );
         for site in [
             "intentNodes(help, elements)",
             "intentNodes(reply, elements)",
         ] {
-            assert!(
-                text.contains(&format!("{site}\n    markup-element-missing")),
-                "{text}"
-            );
+            assert!(text.contains(&format!("  ($strong)  {site}")), "{text}");
         }
     }
     fs::write(&elements, &mapping).unwrap();
@@ -207,17 +210,20 @@ fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
     );
     for text in [&update, &build] {
         assert!(
-            text.contains("src/help.ts") && text.contains("  elements.link\n    elements-written"),
+            text.contains("elements-written: ")
+                && text.contains("\n    src/help.ts:")
+                && text.contains("  elements.link"),
             "{text}"
         );
     }
 }
 
-/// A value computed at run time in an attribute is shown as written. The
-/// update warns of it, at its place, and goes on; the build leaves it as it
-/// is.
+/// A value computed at run time in an attribute cannot be one message, so
+/// it stops the update and the build where it is written, as at
+/// `textContent`. Kept as written with `noIntent()`, it passes, and the
+/// build warns only of what stops nothing.
 #[test]
-fn a_value_computed_at_run_time_in_an_attribute_is_a_warning_that_stops_nothing() {
+fn a_value_computed_at_run_time_in_an_attribute_stops_until_it_is_kept() {
     let dir = example_project();
     edit(
         dir.path(),
@@ -225,43 +231,56 @@ fn a_value_computed_at_run_time_in_an_attribute_is_a_warning_that_stops_nothing(
         "  save.textContent = 'Save'\n  save.title = name\n",
     );
     let result = identity(dir.path(), "update");
-    assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    assert!(
-        result.stderr.starts_with("Updated the identity registry"),
-        "{}",
-        result.stderr
-    );
+    assert_eq!(result.exit_code, 1, "{}", result.stderr);
     let (line, column) = place(dir.path(), "name\n");
-    // The warning follows what the update did.
+    // The kind once, then its place.
     assert!(
-        result.stderr.ends_with(&format!(
-            "\n\nWarning: The project has 1 diagnostic that stops nothing\n  \
-             src/app.ts:{line}:{column}  name\n    attribute-value-dynamic: \
-             A value computed at run time is written to an attribute Intlify follows, and is left as written.\n    \
-             fix: If it is UI text, write it as one message with `intent()`; otherwise keep it as written with `noIntent(value, reason)`.\n"
+        result.stderr.starts_with(&format!(
+            "Error: Couldn't read the sources. 1 diagnostic stops the command.\n  \
+             attribute-value-dynamic: A value computed at run time is written to `ariaLabel`, `title`, \
+             `placeholder` or `alt`, or set as one of those attributes, so it cannot be translated as \
+             one message and would be shown as it is.\n  \
+             fix: Write the whole text as one message with placeholders, such as \
+             `field.title = intent('Search {{$folder}}', {{ folder }})`. Keep a value as written with \
+             `noIntent(value, reason)` only when it must not be translated, such as a file name or a \
+             name the user typed.\n    \
+             src/app.ts:{line}:{column}  name\n"
         )),
         "{}",
         result.stderr
     );
-
     let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+    let failure = prepare(&config, &BTreeMap::new()).unwrap_err().to_string();
+    assert!(
+        failure
+            .starts_with("the sources have 1 blocking diagnostic(s):\n  attribute-value-dynamic: "),
+        "{failure}"
+    );
+
+    edit(
+        dir.path(),
+        "  save.title = name\n",
+        "  save.title = noIntent(name, 'The user name')\n",
+    );
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
     let build = prepare(&config, &BTreeMap::new()).unwrap();
-    // The build also warns of the example's Russian seats, whose translation
+    // The build warns of the example's Russian seats, whose translation
     // formats a parameter the source leaves unannotated as a number.
     let reasons: Vec<&str> = build
         .warnings()
         .iter()
         .map(|warning| warning.reason.as_str())
         .collect();
-    assert_eq!(reasons.len(), 2, "{reasons:?}");
-    assert_eq!(reasons[0], "attribute-value-dynamic");
+    assert_eq!(reasons.len(), 1, "{reasons:?}");
     assert!(
-        reasons[1].starts_with("the ru translation formats $used with a numeric function"),
+        reasons[0].starts_with("the ru translation formats $used with a numeric function"),
         "{reasons:?}"
     );
+    // The kept value is shown as it is.
     let source = fs::read_to_string(dir.path().join("src/app.ts")).unwrap();
     let lowered = build.transform("src/app.ts", &source).unwrap().unwrap();
-    assert!(lowered.contains("  save.title = name\n"));
+    assert!(lowered.contains("  save.title = (name)\n"), "{lowered}");
 }
 
 #[test]

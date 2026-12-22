@@ -67,9 +67,8 @@ fn the_check_fails_on_text_in_index_html_until_it_is_marked_to_stay_as_written()
     let warned = intlify(dir.path(), &["status", "--check"]);
     assert_eq!(warned.exit_code, 1);
     assert!(
-        warned
-            .stderr
-            .contains("  index.html:2:8  'Inbox'\n    page-text: "),
+        warned.stderr.contains("\n  page-text: ")
+            && warned.stderr.contains("\n    index.html:2:8  'Inbox'\n"),
         "{}",
         warned.stderr
     );

@@ -262,49 +262,52 @@ pub fn origin_scope_dynamic() -> Detail {
     Detail::literal("origin-scope-dynamic")
 }
 
-/// A proven text sink, `textContent` or `innerText`, assigned a value
-/// computed at run time.
+/// A text sink, `textContent` or `innerText`, assigned a value computed at
+/// run time, which cannot be one message.
 #[must_use]
 pub fn sink_value_dynamic() -> Detail {
     Detail::literal("sink-value-dynamic")
 }
 
-/// A proven attribute sink assigned a value computed at run time, which is
-/// left as written.
+/// An attribute sink assigned a value computed at run time, which cannot be
+/// one message.
 #[must_use]
 pub fn attribute_value_dynamic() -> Detail {
     Detail::literal("attribute-value-dynamic")
 }
 
-/// A proven `textContent` sink updated with a compound operator.
+/// A sink updated with a compound operator, which builds its text from
+/// pieces.
 #[must_use]
 pub fn sink_compound_assignment() -> Detail {
     Detail::literal("sink-compound-assignment")
 }
 
-/// A proven `textContent` sink assigned an `mf2` tag, which declares a
-/// message but is not one to display.
+/// An `mf2` tag written where text is shown, which declares a message but is
+/// not one to display.
 #[must_use]
 pub fn sink_descriptor() -> Detail {
     Detail::literal("sink-descriptor")
 }
 
-/// A value written to a sink of a receiver the analysis does not follow,
-/// which is left as written: anything but explicit authoring written to
-/// `textContent` or `innerText` of such a receiver, or a literal written to
-/// an attribute sink of one found through the document.
+/// A literal written to a sink of a receiver with no known origin, which
+/// cannot be localized there: to `textContent` or `innerText` of any such
+/// receiver, to an attribute sink of one found through the document, or
+/// set with `setAttribute()`.
 #[must_use]
 pub fn receiver_unproven() -> Detail {
     Detail::literal("receiver-unproven")
 }
 
-/// A literal shown through a DOM API the profile does not follow, which is
-/// left as written: markup (`innerHTML`, `outerHTML`,
-/// `insertAdjacentHTML()`), a text node or an insertion
-/// (`document.createTextNode()`, `insertAdjacentText()`, and `append()` and
-/// its kin on what is found through the document), the document's title,
-/// an `aria-` attribute other than `aria-label`, or a dialog (`alert()`,
-/// `confirm()`, `prompt()`).
+/// A value shown through a DOM API the profile localizes nothing at, which
+/// cannot be localized there: markup (`innerHTML`, `outerHTML`,
+/// `insertAdjacentHTML()`), the text an element is replaced with
+/// (`outerText`), a text node or an insertion (`document.createTextNode()`,
+/// `new Text()`, `insertAdjacentText()`, and `append()` and its kin when the
+/// argument is a text as it is spelled), what `document.write()` writes, the
+/// document's title, an `aria-` attribute a reader is told other than
+/// `aria-label`, an attribute sink set through an optional call, or a dialog
+/// (`alert()`, `confirm()`, `prompt()`).
 #[must_use]
 pub fn text_unfollowed() -> Detail {
     Detail::literal("text-unfollowed")

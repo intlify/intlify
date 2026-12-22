@@ -27,7 +27,9 @@ use std::path::Path;
 
 use intlify_workflow::build::{prepare_for, prepare_pinned, Build, BuildFailure, Mode};
 use intlify_workflow::config::{read_config, ProjectConfig};
-use intlify_workflow::identity::{options_from_anywhere, update_in_development, UpdateReport};
+use intlify_workflow::identity::{
+    grouped, options_from_anywhere, update_in_development, UpdateReport,
+};
 use intlify_workflow::release::{self, Basis, Output};
 use napi::bindgen_prelude::Uint8Array;
 use napi::{Env, Error, JsValue, Result};
@@ -211,11 +213,14 @@ pub fn services_module() -> String {
 pub struct CatalogModule {
     /// The module's code.
     pub code: String,
-    /// The diagnostics of the build that stop nothing, one entry each: the
-    /// place and text it is about on its first line, then, each on a line
-    /// of its own, what it reports and, for a diagnostic of the analysis,
-    /// how to fix it.
+    /// The diagnostics of the build that stop nothing, one entry for each
+    /// kind: its code, what it means and how to fix it, each on a line of
+    /// its own, then each place it is reported at, with the text there,
+    /// indented by two spaces; or a sentence and its places, for a
+    /// diagnostic the build reports without a code.
     pub warnings: Vec<String>,
+    /// How many diagnostics `warnings` holds.
+    pub warned: u32,
     /// What the build shows in another locale than the one requested, as the
     /// configuration allows: one line for each requested locale that shows
     /// any.
@@ -236,7 +241,8 @@ pub fn catalog_module(
     let build = prepared(&env, &config, profile.as_deref(), development, basis)?;
     Ok(CatalogModule {
         code: build.catalog_module(),
-        warnings: build.warnings().iter().map(ToString::to_string).collect(),
+        warnings: grouped(build.warnings()),
+        warned: u32::try_from(build.warnings().len()).unwrap_or(u32::MAX),
         fallbacks: build.fallbacks().to_vec(),
     })
 }
