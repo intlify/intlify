@@ -41,6 +41,7 @@ use crate::config::ProjectConfig;
 use crate::describe;
 use crate::identity::{also_warned, IdentityFailure, Warning};
 use crate::imports::resolve_unit;
+use crate::kept::{self, Kept};
 use crate::limits::identity_limits;
 use crate::place::{place_in, Place, Places};
 use crate::project::{
@@ -453,13 +454,34 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
     messages_of(config, &compile_project(config, &BTreeMap::new())?)
 }
 
+/// What `intlify status` shows of a project.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listing<M> {
+    /// Each message the sources declare.
+    pub messages: Vec<M>,
+    /// The warnings of the configuration, the sources and the page.
+    pub warnings: Vec<Warning>,
+    /// The text the sources and the page keep as written on purpose.
+    pub kept: Vec<Kept>,
+}
+
 /// Every message the sources declare, as [`source_messages`] gives them,
-/// and the warnings their analysis gave, from one compilation: what
-/// `intlify status` shows. Nothing is written.
-pub fn listed(config: &ProjectConfig) -> Result<(Vec<SourceMessage>, Vec<Warning>), BuildFailure> {
+/// the warnings their analysis gave, and what they keep as written, from one
+/// compilation: what `intlify status` shows. Nothing is written.
+pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFailure> {
     let compiled = compile_project(config, &BTreeMap::new())?;
     let found = warnings_of(config, &compiled.units, &compiled.analysis);
-    Ok((messages_of(config, &compiled)?, found))
+    let mut kept = kept::of_units(
+        &compiled.units,
+        compiled.analysis.inventory.inventory(),
+        &compiled.analysis.kept,
+    );
+    kept.extend(crate::html::page_kept(&config.root));
+    Ok(Listing {
+        messages: messages_of(config, &compiled)?,
+        warnings: found,
+        kept,
+    })
 }
 
 /// The project's warnings, as `intlify status` lists them, whatever keeps a
@@ -3872,7 +3894,7 @@ mod tests {
         // Nothing keeps it.
         update(&config).unwrap();
         assert_eq!(warned(&project_warnings(&config).unwrap()), expected);
-        assert_eq!(warned(&listed(&config).unwrap().1), expected);
+        assert_eq!(warned(&listed(&config).unwrap().warnings), expected);
         // A diagnostic stops the analysis.
         let stopped = app.replace("intent('Welcome')", "String(1)");
         fs::write(dir.path().join("src/app.ts"), stopped).unwrap();

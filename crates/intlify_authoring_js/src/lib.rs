@@ -65,7 +65,7 @@ pub use limits::{JsAuthoringLimits, JsLimitKind, JsLimitsError};
 pub use linked::Resolve;
 pub use producer::assembly::{AssembledInventory, CheckedInventory};
 pub use producer::failure::ProducerFailure;
-pub use producer::record::UnitFacts;
+pub use producer::record::{KeptStrings, UnitFacts};
 pub use producer::unit::{admit_units, AdmittedUnit, SourceUnit, UnitMember};
 pub use profile::{
     DomGlobal, JsAuthoringProfile, ATTRIBUTE_USAGES, AUTHORING_PROFILE_IDENTITY,

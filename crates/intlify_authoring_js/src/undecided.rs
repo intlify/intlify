@@ -34,7 +34,7 @@
 //! left fails for what it is asked about, and nothing is left out without a
 //! word.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::ReasonFamily;
 use oxc_allocator::Vec as ArenaVec;
@@ -57,6 +57,7 @@ use crate::explicit::PROBE_INTERVAL;
 use crate::metadata::{key, Key};
 use crate::parse::Parsed;
 use crate::producer::failure::ProducerFailure;
+use crate::producer::record::KeptStrings;
 use crate::producer::report::Reporter;
 use crate::profile::{shown_attribute, sink_attribute, JsAuthoringProfile};
 use crate::span::{Ranges, SpanReporter};
@@ -235,8 +236,9 @@ pub(crate) struct Known<'k> {
     pub(crate) intrinsics: &'k IntrinsicSymbols,
     /// The ranges of the unit's declarations and of what it already reports.
     pub(crate) decided: Vec<(u64, u64)>,
-    /// The statements an annotation marks with `noIntent`.
-    pub(crate) kept: BTreeSet<Key>,
+    /// The statements an annotation marks with `noIntent`, each with the
+    /// reason.
+    pub(crate) kept: BTreeMap<Key, String>,
 }
 
 /// The strings of one unit that nothing decides about, in source order, not
@@ -297,14 +299,16 @@ fn around(mut spans: impl Iterator<Item = Span>) -> Option<Span> {
     Some(Span::new(first.start, last.end))
 }
 
-/// Find the strings of the unit that nothing decides about, to warn of
-/// `listed` of them one by one at most.
+/// Find the strings of the unit that nothing decides about, when the profile
+/// asks about them, to warn of `listed` of them one by one at most, and what
+/// the annotations keep.
 pub(crate) fn ask<C>(
     parsed: &Parsed<'_>,
     known: Known<'_>,
     listed: u64,
+    reporter: &Reporter,
     cancelled: &C,
-) -> Result<Undecided, ProducerFailure>
+) -> Result<(Undecided, Vec<KeptStrings>), ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -326,6 +330,7 @@ where
         quiet: false,
         of_super: 0,
         asked: Vec::new(),
+        strings: BTreeMap::new(),
         visited: 0,
         cancelled,
         failure: None,
@@ -335,12 +340,30 @@ where
         return Err(failure);
     }
     let decided = Ranges::new(known.decided);
+    let mut kept = Vec::with_capacity(asker.strings.len());
+    for (statement, spans) in &asker.strings {
+        let mut ranges = spans
+            .iter()
+            .filter(|span| !decided.hold(**span))
+            .map(|span| reporter.range(*span));
+        if let Some(first) = ranges.next() {
+            kept.push(KeptStrings {
+                source: reporter.source().clone(),
+                first: first?,
+                others: ranges.collect::<Result<_, _>>()?,
+                reason: known.kept[statement].as_str().into(),
+            });
+        }
+    }
+    if !known.profile.asks() {
+        return Ok((Undecided::default(), kept));
+    }
     let undecided = asker
         .asked
         .into_iter()
         .filter(|span| !decided.hold(*span))
         .collect();
-    Ok(Undecided::new(undecided, listed))
+    Ok((Undecided::new(undecided, listed), kept))
 }
 
 /// Put in `held` the variables `pattern` binds, for good, to the value it is
@@ -469,7 +492,7 @@ struct Asker<'s, C: ?Sized> {
     silent: BTreeSet<SymbolId>,
     /// The variables that hold a list of entries.
     entries: BTreeSet<SymbolId>,
-    kept: &'s BTreeSet<Key>,
+    kept: &'s BTreeMap<Key, String>,
     /// The innermost member of a statement list around the node being read,
     /// in the function being read: the statement whose own the node is.
     statement: Option<Key>,
@@ -480,6 +503,8 @@ struct Asker<'s, C: ?Sized> {
     of_super: usize,
     /// The strings asked about, in source order.
     asked: Vec<Span>,
+    /// The strings of each statement that is kept, in source order.
+    strings: BTreeMap<Key, Vec<Span>>,
     visited: u32,
     cancelled: &'s C,
     failure: Option<ProducerFailure>,
@@ -623,11 +648,15 @@ where
     /// Ask about the string at `span`, unless the place it is written in
     /// holds no text or the statement whose own it is is kept.
     fn ask(&mut self, span: Span) {
-        let kept = self
+        if self.quiet {
+            return;
+        }
+        match self
             .statement
-            .is_some_and(|statement| self.kept.contains(&statement));
-        if !self.quiet && !kept {
-            self.asked.push(span);
+            .filter(|statement| self.kept.contains_key(statement))
+        {
+            Some(statement) => self.strings.entry(statement).or_default().push(span),
+            None => self.asked.push(span),
         }
     }
 
@@ -946,7 +975,7 @@ mod tests {
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
     use crate::test_support::{
-        admit, context, nodes_profile, parse, snapshot, NODES_PRELUDE, UNIT,
+        admit, context, nodes_profile, parse, reporter, snapshot, NODES_PRELUDE, UNIT,
     };
     use crate::workspace::JsAnalysisWorkspace;
 
@@ -1064,9 +1093,9 @@ mod tests {
             profile: &nodes_profile(),
             intrinsics: &IntrinsicSymbols::default(),
             decided: Vec::new(),
-            kept: BTreeSet::new(),
+            kept: BTreeMap::new(),
         };
-        let stopped = ask(&parsed, known, 1, &|| true);
+        let stopped = ask(&parsed, known, 1, &reporter(&text), &|| true);
         assert_eq!(stopped.err(), Some(ProducerFailure::Cancelled));
     }
 

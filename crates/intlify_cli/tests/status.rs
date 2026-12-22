@@ -24,6 +24,9 @@ fn error_of(result: &intlify_cli::CliRunResult) -> Value {
     serde_json::from_str(result.stderr.trim_end()).expect("stderr should be JSON")
 }
 
+/// What the status says of what the example keeps as written.
+const KEPT: &str = "Kept as written: 3 values with noIntent() and 3 statements with an annotation; --kept lists each";
+
 #[test]
 fn the_check_passes_on_the_example_and_fails_on_a_missing_translation() {
     let dir = example_project();
@@ -60,6 +63,75 @@ fn the_check_passes_on_the_example_and_fails_on_a_missing_translation() {
     assert_eq!(error["next"][0]["argv"], json!(["intlify", "sync"]));
     // Without --check, status lists the same and succeeds.
     assert_eq!(intlify(dir.path(), &["status"]).exit_code, 0);
+}
+
+/// A project keeps text as written in three ways, and the status counts and
+/// lists each, with the reason its author gave.
+#[test]
+fn the_status_lists_each_text_kept_as_written_and_why() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    fs::write(
+        dir.path().join("src/app.ts"),
+        "import { noIntent } from 'intlify'\n\nexport function render(): string[] {\n  const brand = document.querySelector('#brand')!\n  brand.textContent = noIntent('Acme Mail', 'Brand name')\n  /* @intlify { \"noIntent\": \"Names of modes, used in class names\" } */\n  return ['system', 'dark']\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("index.html"),
+        "<nav><a translate=\"no\" href=\"/ja/\">日本語</a></nav>\n",
+    )
+    .unwrap();
+    let init = intlify(dir.path(), &["init", "--project", "mail", "--no-agents"]);
+    assert_eq!(init.exit_code, 0, "{}", init.stderr);
+    let shown = intlify(dir.path(), &["status"]);
+    assert_eq!(
+        shown.stderr,
+        "No messages in the sources\nKept as written: 1 value with noIntent(), 1 statement with an annotation, and 1 text of index.html with translate=\"no\"; --kept lists each\n"
+    );
+    let listed = intlify(dir.path(), &["status", "--kept"]);
+    assert_eq!(listed.exit_code, 0, "{}", listed.stderr);
+    assert_eq!(
+        listed.stdout,
+        concat!(
+            "Place\tText\tKept by\tReason\n",
+            "index.html:1:36\t'日本語'\ttranslate=\"no\"\t\n",
+            "src/app.ts:5:23\tnoIntent('Acme Mail', 'Brand name')\tnoIntent()\tBrand name\n",
+            "src/app.ts:7:11\t'system', 'dark'\tannotation\tNames of modes, used in class names\n",
+        )
+    );
+    // The document has them all, whether the check passes or fails.
+    let kept = json!([
+        {
+            "by": "translate",
+            "places": [{ "path": "index.html", "line": 1, "column": 36, "text": "'日本語'" }],
+            "reason": null,
+        },
+        {
+            "by": "noIntent",
+            "places": [{ "path": "src/app.ts", "line": 5, "column": 23, "text": "noIntent('Acme Mail', 'Brand name')" }],
+            "reason": "Brand name",
+        },
+        {
+            "by": "annotation",
+            "places": [
+                { "path": "src/app.ts", "line": 7, "column": 11, "text": "'system'" },
+                { "path": "src/app.ts", "line": 7, "column": 21, "text": "'dark'" },
+            ],
+            "reason": "Names of modes, used in class names",
+        },
+    ]);
+    let passed = common::json_stdout(&intlify(dir.path(), &["status", "--check", "--json"]));
+    assert_eq!(passed["kept"], kept);
+    fs::write(
+        dir.path().join("src/other.ts"),
+        "export const LABELS = ['Primary']\n",
+    )
+    .unwrap();
+    let failed = intlify(dir.path(), &["status", "--check", "--json"]);
+    assert_eq!(failed.exit_code, 1);
+    let error = error_of(&failed);
+    assert_eq!(error["reason"], "check_failed");
+    assert_eq!(error["data"]["kept"], kept);
 }
 
 /// A string nothing decides about is asked about, which fails the check and
@@ -242,7 +314,7 @@ fn the_check_passes_on_a_locale_that_falls_back_and_fails_where_a_translation_is
     assert_eq!(
         passed.stderr,
         format!(
-            "ja-JP falls back to ja for {messages} messages\nEvery message has a current translation or a fallback in each requested locale\n"
+            "{KEPT}\nja-JP falls back to ja for {messages} messages\nEvery message has a current translation or a fallback in each requested locale\n"
         )
     );
     let rows: Vec<&str> = passed.stdout.lines().skip(1).collect();
@@ -302,7 +374,7 @@ fn the_locale_of_the_example_that_falls_back_translates_what_it_formats_otherwis
     assert_eq!(
         passed.stderr,
         format!(
-            "en-GB falls back to en for {} messages\nEvery message has a current translation or a fallback in each requested locale\n",
+            "{KEPT}\nen-GB falls back to en for {} messages\nEvery message has a current translation or a fallback in each requested locale\n",
             messages - translated
         )
     );

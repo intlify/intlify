@@ -81,6 +81,7 @@ fn the_help_as_json_describes_the_command_and_its_options() {
         names,
         [
             "--no-agents",
+            "--no-register",
             "--project",
             "--source-locale",
             "--target-locale"
@@ -197,7 +198,8 @@ fn global_options_go_before_or_after_the_command() {
         dir.path(),
         &["--json", "--cwd=app", "registry", "update"],
     ));
-    assert_eq!(update["registry"]["counts"]["allocated"], 1);
+    // `init` gave the message its ID.
+    assert_eq!(update["outcome"], "unchanged");
     let sync = intlify(
         dir.path(),
         &["sync", "--cwd", "app", "--config", "intlify.config.json"],

@@ -61,12 +61,12 @@ fn top_level_help_says_which_commands_are_not_available_yet() {
         .find(|line| line.trim_start().starts_with("init"))
         .expect("init is listed");
     if cfg!(feature = "experimental") {
-        assert!(init.ends_with("Create the configuration file and an empty identity registry"));
+        assert!(init.ends_with("Create the configuration file, and give each message an ID"));
         // What to run after init is the help of init.
         assert!(!help.contains("registry update"), "{help}");
         assert!(run(&["init", "--help"])
             .stdout
-            .contains("Then, after editing UI text, run intlify registry update."));
+            .contains("After editing UI text, run intlify registry update."));
     } else {
         assert!(init.ends_with("(not available yet)."), "{init}");
         assert!(!help.contains("Translate (experimental):"));

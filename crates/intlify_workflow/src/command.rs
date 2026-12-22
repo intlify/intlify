@@ -27,16 +27,19 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use crate::args::{self, Asked, Given, Misuse};
+use crate::build::Listing;
 use crate::config::read_config;
 use crate::help;
 use crate::identity::{
     self, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
     UpdateOutcome, UpdateReport, Warning,
 };
+use crate::kept::{self, Kept};
+use crate::place::on_one_line;
 use crate::project::STATE_DIR;
 use crate::release::{self, Verification, MANIFEST_FILE};
-use crate::report::{self, next_json, Context, Failure, Next};
-use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
+use crate::report::{self, next_json, Context, Failure, InitAgain, Next};
+use crate::scaffold::{self, Request, SectionChange, AGENTS_FILE, CLAUDE_FILE, CLAUDE_IMPORT};
 use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
 use crate::table::{self, Command};
 use crate::text;
@@ -181,11 +184,18 @@ fn failed_text(failure: &Failure, context: &Context<'_>) -> CommandOutput {
 /// The command of `context` again, with `--json`, which shows every item of
 /// what its text cuts short.
 fn with_json(context: &Context<'_>) -> Vec<String> {
-    let mut argv = vec!["intlify".to_owned()];
-    argv.extend(context.words.split(' ').map(str::to_owned));
-    argv.extend(context.options.iter().cloned());
+    let mut argv = intlify_words(context.words, context.options);
     argv.push("--json".to_owned());
     argv
+}
+
+/// `intlify`, the words of a command, and `options`, each a word of its own.
+fn intlify_words(words: &str, options: &[String]) -> Vec<String> {
+    std::iter::once("intlify")
+        .chain(words.split(' '))
+        .map(str::to_owned)
+        .chain(options.iter().cloned())
+        .collect()
 }
 
 /// The output of a command that succeeded, for a reader: `receipt` on
@@ -250,6 +260,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         ["import"] => Operation::Import,
         _ => Operation::Status {
             check: given.switch(&table::CHECK),
+            kept: given.switch(&table::KEPT),
         },
     };
     let revise = given.list(&table::REVISE);
@@ -387,30 +398,61 @@ fn init(
     terminal: Terminal,
 ) -> CommandOutput {
     let request = init_request(given, config_path.to_path_buf());
-    let outcome = scaffold::scaffold(&request);
-    match (outcome, reporter) {
-        (Ok(report), Reporter::Text) => receipted(
-            terminal,
-            Some(&config.display().to_string()),
-            initialized(config, &report, context.located),
-        ),
-        (Ok(report), Reporter::Json) => {
-            succeeded(&initialized_json(config, &report, context.located))
-        }
-        (Err(failure), reporter) => {
+    let written = match scaffold::scaffold(&request) {
+        Ok(report) => report,
+        Err(failure) => {
             let refused = report::scaffold_failure(&failure, context, &init_again(given, context));
-            match reporter {
+            return match reporter {
                 Reporter::Text => failed_text(&refused, context),
                 Reporter::Json => failed(&refused),
+            };
+        }
+    };
+    let registered = given
+        .switch(&table::REGISTER)
+        .then(|| identity::update(&written.config))
+        .transpose();
+    // From here on, the update is the command to run again.
+    let update = Context {
+        words: "registry update",
+        options: context.located,
+        own: &[],
+        ..*context
+    };
+    match (registered, reporter) {
+        (Ok(outcome), Reporter::Text) => receipted(
+            terminal,
+            Some(&config.display().to_string()),
+            initialized(config, &written, outcome.as_ref(), context.located),
+        ),
+        (Ok(outcome), Reporter::Json) => succeeded(&initialized_json(
+            config,
+            &written,
+            outcome.as_ref(),
+            context.located,
+        )),
+        (Err(failure), Reporter::Text) => {
+            let stopped = report::unregistered(&failure, &update);
+            CommandOutput {
+                exit_code: stopped.exit_code(),
+                ..receipted(
+                    terminal,
+                    Some(&config.display().to_string()),
+                    uninitialized(config, &written, &stopped, &update),
+                )
             }
+        }
+        (Err(failure), Reporter::Json) => {
+            let mut stopped = report::unregistered(&failure, &update);
+            stopped.data.extend(written_json(config, &written, None));
+            failed(&stopped)
         }
     }
 }
 
 /// `intlify init` as `given`, in the same directory and with the same
-/// configuration file, for running it again with a project's ID, which it
-/// leaves for the recovery to name.
-fn init_again(given: &Given, context: &Context<'_>) -> Vec<String> {
+/// configuration file.
+fn init_again(given: &Given, context: &Context<'_>) -> InitAgain {
     let mut argv: Vec<String> = ["intlify", "init"].map(str::to_owned).to_vec();
     argv.extend(context.located.iter().cloned());
     if let Some(source) = given.value(&table::SOURCE_LOCALE) {
@@ -420,10 +462,17 @@ fn init_again(given: &Given, context: &Context<'_>) -> Vec<String> {
     if !targets.is_empty() {
         argv.extend(option_words("--target-locale", &targets.join(",")));
     }
-    if !given.switch(&table::AGENTS) {
-        argv.push("--no-agents".to_owned());
+    for opt in [&table::AGENTS, &table::REGISTER] {
+        if !given.switch(opt) {
+            argv.push(format!("--no-{}", opt.name));
+        }
     }
-    argv
+    InitAgain {
+        words: argv,
+        project: given
+            .value(&table::PROJECT)
+            .map_or_else(Vec::new, |project| option_words("--project", project)),
+    }
 }
 
 /// What the options `given` to `intlify init` ask it to write, with the
@@ -438,58 +487,105 @@ fn init_request(given: &Given, config: PathBuf) -> Request {
             .to_owned(),
         target_locales: given.list(&table::TARGET_LOCALE),
         agents: given.switch(&table::AGENTS),
+        text_check: given.switch(&table::REGISTER),
     }
 }
 
-/// What `intlify init` wrote, and what to do next, as a JSON document; each
-/// command it suggests is given `options`.
+/// What `intlify init` wrote, what the update that followed it did, unless
+/// it was not to run, and what to do next, as a JSON document; each command
+/// it suggests is given `options`.
 fn initialized_json(
     config: &Path,
-    done: &scaffold::Report,
+    written: &scaffold::Report,
+    outcome: Option<&UpdateOutcome>,
     options: &[String],
 ) -> serde_json::Value {
-    let project = &done.config;
-    json!({
-        "config": {
-            "path": report::slashed(config),
-            "profile": project.profile,
-            "projectId": project.owner.identity().as_str(),
-            "selectionScope": project.scope.as_str(),
-            "requestedLocales": project.requested_locales,
-            "defaultRequestedLocale": project.default_requested_locale,
-            "defaultSourceLocale": project.default_source_locale,
-            "sources": {
-                "exclude": project
-                    .exclude
-                    .patterns()
-                    .iter()
-                    .map(crate::exclude::Pattern::as_str)
-                    .collect::<Vec<_>>(),
-            },
-        },
-        "registry": { "path": STATE_DIR },
-        "agents": done.agents.map(|change| json!({
-            "path": AGENTS_FILE,
-            "outcome": match change {
-                AgentsChange::Created => "created",
-                AgentsChange::Added => "added",
-                AgentsChange::Updated => "updated",
-                AgentsChange::Unchanged => "unchanged",
-            },
-        })),
-        "plugin": plugin_call(config),
-        "outcome": "created",
-        "warnings": [],
-        "next": next_json(&[
-            Next::of(
-                "registry update",
-                options,
-                "After adding the plugin to the Vite configuration, and after each edit of UI text",
-            ),
+    let warnings = outcome.map_or(&[][..], |outcome| &outcome.warnings);
+    let mut document = written_json(config, written, outcome.map(|outcome| &outcome.report));
+    document.insert("outcome".to_owned(), json!("created"));
+    document.insert(
+        "warnings".to_owned(),
+        warnings.iter().map(report::warning).collect(),
+    );
+    let when = if outcome.is_none() {
+        "To give each message in the sources an ID, and after each edit of UI text"
+    } else if warnings.iter().any(Warning::stops_a_check) {
+        "After settling each warning, and after each edit of UI text"
+    } else {
+        "After each edit of UI text"
+    };
+    document.insert(
+        "next".to_owned(),
+        json!(next_json(&[
+            Next::of("registry update", options, when),
             Next::of("sync", options, "To translate"),
-            Next::of("import", options, "After filling each candidate in .intlify/work-set.json"),
-        ]),
-    })
+            Next::of(
+                "import",
+                options,
+                "After filling each candidate in .intlify/work-set.json",
+            ),
+        ])),
+    );
+    document.into()
+}
+
+/// What `intlify init` wrote, as the members of a JSON document: the
+/// configuration, the registry with what `registered` it, the files coding
+/// agents read, and the call that adds the plugin.
+fn written_json(
+    config: &Path,
+    written: &scaffold::Report,
+    registered: Option<&UpdateReport>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let project = &written.config;
+    let section = |file: &str, change: Option<SectionChange>| {
+        change.map(|change| {
+            json!({
+                "path": file,
+                "outcome": match change {
+                    SectionChange::Created => "created",
+                    SectionChange::Added => "added",
+                    SectionChange::Updated => "updated",
+                    SectionChange::Unchanged => "unchanged",
+                    SectionChange::Left => "left",
+                },
+            })
+        })
+    };
+    let mut members = serde_json::Map::new();
+    for (name, value) in [
+        (
+            "config",
+            json!({
+                "path": report::slashed(config),
+                "profile": project.profile,
+                "projectId": project.owner.identity().as_str(),
+                "selectionScope": project.scope.as_str(),
+                "requestedLocales": project.requested_locales,
+                "defaultRequestedLocale": project.default_requested_locale,
+                "defaultSourceLocale": project.default_source_locale,
+                "sources": {
+                    "exclude": project
+                        .exclude
+                        .patterns()
+                        .iter()
+                        .map(crate::exclude::Pattern::as_str)
+                        .collect::<Vec<_>>(),
+                    "textCheck": if project.text_check { "warn" } else { "off" },
+                },
+            }),
+        ),
+        (
+            "registry",
+            registry_json(registered.unwrap_or(&UpdateReport::Unchanged)),
+        ),
+        ("agents", json!(section(AGENTS_FILE, written.agents))),
+        ("claude", json!(section(CLAUDE_FILE, written.claude))),
+        ("plugin", json!(plugin_call(config))),
+    ] {
+        members.insert(name.to_owned(), value);
+    }
+    members
 }
 
 /// `items` joined by `, ` and broken into lines of at most 80 characters,
@@ -529,17 +625,75 @@ fn plugin_call(config: &Path) -> String {
     }
 }
 
-/// What `intlify init` wrote, and what to do next, for a configuration
-/// named `config` on the command line; each command it suggests is given
-/// `options`.
-fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> String {
-    let project = &report.config;
+/// What `intlify init` wrote, what the update that followed it did, unless
+/// it was not to run, and what to do next; each command it suggests is
+/// given `options`.
+fn initialized(
+    config: &Path,
+    written: &scaffold::Report,
+    outcome: Option<&UpdateOutcome>,
+    options: &[String],
+) -> String {
+    let warnings = outcome.map_or(&[][..], |outcome| &outcome.warnings);
+    let mut out = created(config, written);
+    if let Some(UpdateReport::Updated(changes)) = outcome.map(|outcome| &outcome.report) {
+        let given: Vec<String> = changes
+            .allocated
+            .iter()
+            .map(|(id, place)| format!("{id}  {place}"))
+            .collect();
+        let _ = writeln!(
+            out,
+            "Created an identity registry in {STATE_DIR}, with an ID for {}",
+            text::count(given.len(), "message", "messages")
+        );
+        out.push_str(&text::shown(&given, &intlify_words("status", options)));
+    } else {
+        let _ = writeln!(out, "Created an empty identity registry in {STATE_DIR}");
+    }
+    if !warnings.is_empty() {
+        out.push('\n');
+        out.push_str(&text::warnings(warnings));
+    }
+    out.push_str(&steps_after_init(config, warnings, options));
+    out
+}
+
+/// What `intlify init` wrote before the update that followed it `stopped`,
+/// which stays, why it stopped, and what to do next; each command it
+/// suggests is given the options of `update`.
+fn uninitialized(
+    config: &Path,
+    written: &scaffold::Report,
+    stopped: &Failure,
+    update: &Context<'_>,
+) -> String {
+    let mut out = created(config, written);
+    let _ = writeln!(
+        out,
+        "Created an empty identity registry in {STATE_DIR}\nAll of this stays, so do not run intlify init again\n"
+    );
+    out.push_str(&text::error(stopped, &with_json(update)));
+    out.push_str(&steps_after_init(config, &stopped.warned, update.options));
+    out
+}
+
+/// The files `intlify init` wrote, but for the registry: the configuration,
+/// with what it holds, and those coding agents read.
+fn created(config: &Path, written: &scaffold::Report) -> String {
+    let project = &written.config;
     let mut out = format!(
         "Created {} with the profile {}\n",
         config.display(),
         project.profile
     );
-    for (member, value) in [
+    let excluded: Vec<&str> = project
+        .exclude
+        .patterns()
+        .iter()
+        .map(crate::exclude::Pattern::as_str)
+        .collect();
+    let mut members = vec![
         ("projectId", project.owner.identity().as_str().to_owned()),
         ("selectionScope", project.scope.as_str().to_owned()),
         ("requestedLocales", project.requested_locales.join(", ")),
@@ -548,38 +702,56 @@ fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> 
             project.default_requested_locale.clone(),
         ),
         ("defaultSourceLocale", project.default_source_locale.clone()),
-        (
-            "sources.exclude",
-            wrapped(
-                &project
-                    .exclude
-                    .patterns()
-                    .iter()
-                    .map(crate::exclude::Pattern::as_str)
-                    .collect::<Vec<_>>(),
-                26,
-            ),
-        ),
-    ] {
+        ("sources.exclude", wrapped(&excluded, 26)),
+    ];
+    if !project.text_check {
+        members.push(("sources.textCheck", "off".to_owned()));
+    }
+    for (member, value) in members {
         let _ = writeln!(out, "  {member:<23} {value}");
     }
-    let _ = writeln!(out, "Created an empty identity registry in {STATE_DIR}");
-    if let Some(change) = report.agents {
-        let _ = writeln!(
-            out,
-            "{}",
-            match change {
-                AgentsChange::Created =>
-                    format!("Created {AGENTS_FILE} with the Intlify section for coding agents"),
-                AgentsChange::Added =>
-                    format!("Added the Intlify section for coding agents to {AGENTS_FILE}"),
-                AgentsChange::Updated => format!("Updated the Intlify section in {AGENTS_FILE}"),
-                AgentsChange::Unchanged => format!("{AGENTS_FILE} already has the Intlify section"),
+    for (file, section, had, change) in [
+        (
+            AGENTS_FILE,
+            "the Intlify section for coding agents".to_owned(),
+            "has the Intlify section for coding agents".to_owned(),
+            written.agents,
+        ),
+        (
+            CLAUDE_FILE,
+            format!("the line {CLAUDE_IMPORT}"),
+            // By the line, or as a link to the file.
+            format!("has Claude Code read {AGENTS_FILE}"),
+            written.claude,
+        ),
+    ] {
+        let Some(change) = change else { continue };
+        let said = match change {
+            SectionChange::Created => format!("Created {file} with {section}"),
+            SectionChange::Added => format!("Added {section} to {file}"),
+            SectionChange::Updated => format!("Updated {section} in {file}"),
+            SectionChange::Unchanged => format!("{file} already {had}"),
+            SectionChange::Left => {
+                format!("Left {file} alone, a link to another file; add {section} to that yourself")
             }
-        );
+        };
+        let _ = writeln!(out, "{said}");
     }
+    out
+}
+
+/// What to do after `intlify init`, whose update gave `warnings`; each
+/// command is given `options`.
+fn steps_after_init(config: &Path, warnings: &[Warning], options: &[String]) -> String {
     let command = |words: &str| intlify_line(words, options);
-    out.push_str(&text::next_steps(&[
+    let mut steps = Vec::new();
+    if warnings.iter().any(Warning::stops_a_check) {
+        steps.push((
+            "Settle each warning, as \"Deciding about each string\" in this file says".to_owned(),
+            vec!["node_modules/intlify/AGENTS.md".to_owned()],
+        ));
+    }
+    steps.extend([
         (
             "Add the plugin to the Vite configuration (Vite and Vite+ only for now)".to_owned(),
             vec![
@@ -604,8 +776,8 @@ fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> 
                 .to_owned(),
             vec![],
         ),
-    ]));
-    out
+    ]);
+    text::next_steps(&steps)
 }
 
 /// The options `given` names that only its command takes, as words in the
@@ -656,6 +828,9 @@ enum Operation {
     /// analysis fails the command.
     Status {
         check: bool,
+        /// Whether the text kept as written is listed, in place of the
+        /// messages.
+        kept: bool,
     },
 }
 
@@ -815,8 +990,8 @@ fn execute(
             ),
             Err(failure) => sync_failed(&failure),
         },
-        Operation::Status { check } => match sync::list(&config) {
-            Ok((messages, warnings)) => listed_text(&messages, &warnings, context, terminal, check),
+        Operation::Status { check, kept } => match sync::list(&config) {
+            Ok(listing) => listed_text(&listing, context, terminal, check, kept),
             Err(failure) => sync_failed(&failure),
         },
     }
@@ -941,18 +1116,79 @@ fn to_fill(synced: &sync::Synced) -> &'static str {
     }
 }
 
+/// The text a project keeps as written, as a table: where it is, what keeps
+/// it, and the reason given for it.
+fn kept_table(kept: &[Kept], terminal: bool) -> String {
+    let header = ["Place", "Text", "Kept by", "Reason"].map(str::to_owned);
+    let rows: Vec<Vec<String>> = kept
+        .iter()
+        .map(|kept| {
+            vec![
+                kept.place.location(),
+                kept_texts(kept),
+                kept.by.shown().to_owned(),
+                // A cell holds no line or column of its own.
+                kept.reason.as_deref().map_or_else(String::new, |reason| {
+                    on_one_line(&reason.split_whitespace().collect::<Vec<_>>().join(" "))
+                }),
+            ]
+        })
+        .collect();
+    text::table(&header, &rows, terminal)
+}
+
+/// The texts `kept` keeps, as a table shows them: the first, each after it
+/// while they fit, and how many more there are.
+fn kept_texts(kept: &Kept) -> String {
+    /// The most characters of two texts or more.
+    const FIT: usize = 60;
+    let mut out = kept.place.text.clone();
+    let mut shown = 0;
+    for place in &kept.others {
+        if out.chars().count() + ", ".len() + place.text.chars().count() > FIT {
+            break;
+        }
+        let _ = write!(out, ", {}", place.text);
+        shown += 1;
+    }
+    let more = kept.others.len() - shown;
+    if more > 0 {
+        let _ = write!(out, " and {more} more");
+    }
+    out
+}
+
+/// The text a project keeps as written, as JSON.
+fn kept_json(kept: &[Kept]) -> serde_json::Value {
+    kept.iter()
+        .map(|kept| {
+            json!({
+                "by": kept.by.as_str(),
+                "places": kept.places().map(report::place).collect::<Vec<_>>(),
+                "reason": kept.reason,
+            })
+        })
+        .collect()
+}
+
 /// Each message with the state of its translations, as a table on
-/// standard output; and on standard error, the warnings of the analysis
-/// and how many messages lack a current translation, with what to run when
-/// some do. On a terminal, a blank line parts the table from what follows
-/// it.
+/// standard output, or, with `list_kept`, the text kept as written in its
+/// place; and on standard error, the warnings of the analysis, how much is
+/// kept as written, and how many messages lack a current translation, with
+/// what to run when some do. On a terminal, a blank line parts the table
+/// from what follows it.
 fn listed_text(
-    messages: &[sync::Listed],
-    warnings: &[Warning],
+    listing: &Listing<sync::Listed>,
     context: &Context<'_>,
     terminal: Terminal,
     check: bool,
+    list_kept: bool,
 ) -> CommandOutput {
+    let Listing {
+        messages,
+        warnings,
+        kept,
+    } = listing;
     let locales: Vec<String> = messages
         .first()
         .map(|listed| {
@@ -985,7 +1221,12 @@ fn listed_text(
     let warning_block = text::warnings(warnings);
     // On a terminal, the table and what follows it share the screen, so a
     // blank line parts them.
-    let mut stderr = if terminal.stdout && !messages.is_empty() {
+    let listed = if list_kept {
+        !kept.is_empty()
+    } else {
+        !messages.is_empty()
+    };
+    let mut stderr = if terminal.stdout && listed {
         "\n".to_owned()
     } else {
         String::new()
@@ -994,13 +1235,25 @@ fn listed_text(
         stderr.push_str(&warning_block);
         stderr.push('\n');
     }
-    let stdout = if messages.is_empty() {
+    if messages.is_empty() {
         stderr.push_str("No messages in the sources\n");
-        if terminal.stdout {
-            String::new()
-        } else {
-            text::table(&header, &[], false)
+    }
+    match kept::counted(kept) {
+        Some(counted) => {
+            let _ = writeln!(
+                stderr,
+                "Kept as written: {counted}{}",
+                if list_kept { "" } else { "; --kept lists each" }
+            );
         }
+        None if list_kept => stderr.push_str("Nothing is kept as written\n"),
+        None => {}
+    }
+    // On a terminal, a table without rows is not worth its header.
+    let stdout = if terminal.stdout && !listed {
+        String::new()
+    } else if list_kept {
+        kept_table(kept, terminal.stdout)
     } else {
         text::table(&header, &rows, terminal.stdout)
     };
@@ -1183,17 +1436,25 @@ fn execute_json(
             })),
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
-        Operation::Status { check } => match sync::list(&config) {
-            Ok((messages, warnings)) => match checked(check, &messages, &warnings) {
-                Some(headline) => failed(&report::check_failure(
-                    &messages,
-                    &warnings,
-                    listed_summary(&messages),
-                    &headline,
-                    options,
-                )),
-                None => succeeded(&listed_json(&messages, &warnings, options)),
-            },
+        Operation::Status { check, .. } => match sync::list(&config) {
+            Ok(listing) => {
+                let Listing {
+                    messages, warnings, ..
+                } = &listing;
+                match checked(check, messages, warnings) {
+                    Some(headline) => failed(
+                        &report::check_failure(
+                            messages,
+                            warnings,
+                            listed_summary(messages),
+                            &headline,
+                            options,
+                        )
+                        .with("kept", kept_json(&listing.kept)),
+                    ),
+                    None => succeeded(&listed_json(&listing, options)),
+                }
+            }
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
     }
@@ -1277,14 +1538,15 @@ fn translatable(listed: &sync::Listed) -> bool {
         .any(|(_, state)| state.wants_translation())
 }
 
-/// Each message with the state of its translations, the warnings of the
-/// analysis, and the sync to run when a translation would give a message
+/// Each message with the state of its translations, the text kept as
+/// written, the warnings of the analysis, and the sync to run when a translation would give a message
 /// what it lacks, as a JSON document; the sync is given `options`.
-fn listed_json(
-    messages: &[sync::Listed],
-    warnings: &[Warning],
-    options: &[String],
-) -> serde_json::Value {
+fn listed_json(listing: &Listing<sync::Listed>, options: &[String]) -> serde_json::Value {
+    let Listing {
+        messages,
+        warnings,
+        kept,
+    } = listing;
     let next = if messages.iter().any(translatable) {
         vec![Next::of(
             "sync",
@@ -1297,6 +1559,7 @@ fn listed_json(
     json!({
         "messages": messages.iter().map(message_json).collect::<Vec<_>>(),
         "summary": listed_summary(messages),
+        "kept": kept_json(kept),
         "warnings": warnings.iter().map(report::warning).collect::<Vec<_>>(),
         "next": next_json(&next),
     })
@@ -1339,28 +1602,33 @@ fn message_json(listed: &sync::Listed) -> serde_json::Value {
 /// What an update did, as a JSON document: each change with its place, how
 /// many of each it made, and the warnings of the analysis.
 fn updated_json(outcome: &UpdateOutcome) -> serde_json::Value {
-    let (name, counts) = match &outcome.report {
-        UpdateReport::Unchanged => ("unchanged", serde_json::Value::Null),
-        UpdateReport::Updated(changes) => (
-            "updated",
-            json!({
+    json!({
+        "registry": registry_json(&outcome.report),
+        "outcome": match &outcome.report {
+            UpdateReport::Unchanged => "unchanged",
+            UpdateReport::Updated(_) => "updated",
+        },
+        "warnings": outcome.warnings.iter().map(report::warning).collect::<Vec<_>>(),
+        "next": [],
+    })
+}
+
+/// The registry and what an update did to it, as JSON: each change, and how
+/// many of each it made, or `null` for both when it made none.
+fn registry_json(report: &UpdateReport) -> serde_json::Value {
+    json!({
+        "path": STATE_DIR,
+        "changes": changes(report),
+        "counts": match report {
+            UpdateReport::Unchanged => serde_json::Value::Null,
+            UpdateReport::Updated(changes) => json!({
                 "kept": changes.kept,
                 "continued": changes.continued.len(),
                 "allocated": changes.allocated.len(),
                 "restored": changes.restored.len(),
                 "retired": changes.retired.len(),
             }),
-        ),
-    };
-    json!({
-        "registry": {
-            "path": STATE_DIR,
-            "changes": changes(&outcome.report),
-            "counts": counts,
         },
-        "outcome": name,
-        "warnings": outcome.warnings.iter().map(report::warning).collect::<Vec<_>>(),
-        "next": [],
     })
 }
 
@@ -1399,7 +1667,7 @@ fn updated(
 ) -> CommandOutput {
     match result {
         Ok(outcome) => {
-            let mut receipt = reported(&outcome.report);
+            let mut receipt = reported(&outcome.report, context.options);
             let warned = text::warnings(&outcome.warnings);
             if !warned.is_empty() {
                 receipt.push('\n');
@@ -1414,8 +1682,9 @@ fn updated(
     }
 }
 
-/// What an update did.
-fn reported(report: &UpdateReport) -> String {
+/// What an update did; the command that shows each message is given
+/// `options`.
+fn reported(report: &UpdateReport, options: &[String]) -> String {
     match report {
         UpdateReport::Unchanged => "The identity registry is up to date\n".to_owned(),
         UpdateReport::Updated(changes) => {
@@ -1443,10 +1712,7 @@ fn reported(report: &UpdateReport) -> String {
             items.extend(changes.retired.iter().map(|id| format!("retired    {id}")));
             if !items.is_empty() {
                 out.push('\n');
-                out.push_str(&text::shown(
-                    &items,
-                    &["intlify".to_owned(), "status".to_owned()],
-                ));
+                out.push_str(&text::shown(&items, &intlify_words("status", options)));
             }
             out
         }
@@ -1456,6 +1722,7 @@ fn reported(report: &UpdateReport) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kept::KeptBy;
     use crate::place::Place;
 
     /// What `line` asks of `intlify registry confirm`: its choices, or the
@@ -1890,7 +2157,7 @@ mod tests {
     #[test]
     fn init_names_how_to_run_it_again_when_it_needs_the_projects_id() {
         let dir = tempfile::tempdir().unwrap();
-        let line = "init --project Acme! --source-locale en --target-locale ja,fr --no-agents";
+        let line = "init --project Acme! --source-locale en --target-locale ja,fr --no-register --no-agents";
         let text = run(&args(line), dir.path()).unwrap();
         assert_eq!(text.exit_code, 2, "{}", text.stderr);
         let error = error_of(&run(&args(&format!("{line} --json")), dir.path()).unwrap());
@@ -1905,6 +2172,7 @@ mod tests {
                 "--target-locale",
                 "ja,fr",
                 "--no-agents",
+                "--no-register",
                 "--project",
                 "<PROJECT>"
             ])
@@ -1915,6 +2183,25 @@ mod tests {
             json!(["intlify", "init", "--project", "<PROJECT>"])
         );
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn init_names_how_to_leave_a_guide_it_cannot_read_with_the_project_it_was_given() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("CLAUDE.md"), b"# Rules \xff\n").unwrap();
+        for (line, project) in [
+            ("init --json", None),
+            ("init --project acme --json", Some("acme")),
+        ] {
+            let error = error_of(&run(&args(line), dir.path()).unwrap());
+            let project = project.map_or_else(Vec::new, |id| vec!["--project", id]);
+            assert_eq!(
+                error["next"][0]["argv"],
+                json!([vec!["intlify", "init"], project, vec!["--no-agents"]].concat()),
+                "{line}"
+            );
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
@@ -1975,11 +2262,12 @@ mod tests {
                 source_locale: "en".to_owned(),
                 target_locales: vec![],
                 agents: true,
+                text_check: true,
             }
         );
         assert_eq!(
             init_request_of(
-                "--source-locale ja --target-locale en --target-locale=fr,de --project=storefront --config conf/intlify.json --no-agents"
+                "--source-locale ja --target-locale en --target-locale=fr,de --project=storefront --config conf/intlify.json --no-agents --no-register"
             ),
             Request {
                 config: PathBuf::from("conf/intlify.json"),
@@ -1987,6 +2275,7 @@ mod tests {
                 source_locale: "ja".to_owned(),
                 target_locales: vec!["en".to_owned(), "fr".to_owned(), "de".to_owned()],
                 agents: false,
+                text_check: false,
             }
         );
         assert!(init_request_of("--agents=true").agents);
@@ -2059,8 +2348,8 @@ mod tests {
                 "  defaultSourceLocale     en\n",
                 "  sources.exclude         **/*.test.*, **/*.spec.*, **/__tests__/**,\n",
                 "                          **/__mocks__/**\n",
-                "Created an empty identity registry in .intlify/registry\n",
                 "Created AGENTS.md with the Intlify section for coding agents\n",
+                "Created an empty identity registry in .intlify/registry\n",
                 "\n",
                 "Next steps:\n",
                 "  Add the plugin to the Vite configuration (Vite and Vite+ only for now):\n",
@@ -2083,7 +2372,7 @@ mod tests {
         assert_eq!(again.exit_code, 1);
         assert_eq!(
             again.stderr,
-            "Error: Can't create the configuration file intlify.config.json. It is already there.\n\nEdit it, or remove it and the .intlify/registry directory beside it to start over.\n"
+            "Error: Can't create the configuration file intlify.config.json. It is already there.\n\nTo give each message in the sources an ID, run:\n    intlify registry update\nTo start over, remove it and the .intlify/registry directory beside it.\n"
         );
         let update = run(&args("registry update"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
@@ -2126,27 +2415,262 @@ mod tests {
             "{}",
             output.stderr
         );
-        for (change, line) in [
+        let config = read_config(&dir.path().join(DEFAULT_CONFIG), None).unwrap();
+        for (agents, claude, lines) in [
             (
-                AgentsChange::Updated,
-                "Updated the Intlify section in AGENTS.md\n",
+                Some(SectionChange::Updated),
+                None,
+                "Updated the Intlify section for coding agents in AGENTS.md\n",
             ),
             (
-                AgentsChange::Unchanged,
-                "AGENTS.md already has the Intlify section\n",
+                Some(SectionChange::Unchanged),
+                Some(SectionChange::Added),
+                "AGENTS.md already has the Intlify section for coding agents\nAdded the line @AGENTS.md to CLAUDE.md\n",
+            ),
+            (
+                Some(SectionChange::Created),
+                Some(SectionChange::Unchanged),
+                "CLAUDE.md already has Claude Code read AGENTS.md\n",
+            ),
+            (
+                Some(SectionChange::Created),
+                Some(SectionChange::Left),
+                "Left CLAUDE.md alone, a link to another file; add the line @AGENTS.md to that yourself\n",
             ),
         ] {
-            let config = read_config(&dir.path().join(DEFAULT_CONFIG), None).unwrap();
-            let text = initialized(
+            let text = created(
                 Path::new(DEFAULT_CONFIG),
                 &scaffold::Report {
-                    config,
-                    agents: Some(change),
+                    config: config.clone(),
+                    agents,
+                    claude,
                 },
-                &[],
             );
-            assert!(text.contains(line), "{text}");
+            assert!(text.ends_with(lines), "{text}");
         }
+    }
+
+    /// A project with `source` as its one source file, and `init` run in it
+    /// with `options`.
+    fn initialized_with(source: &str, options: &str) -> (tempfile::TempDir, CommandOutput) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(dir.path().join("src/app.ts"), source).unwrap();
+        let output = run(&args(&format!("init --project mail {options}")), dir.path()).unwrap();
+        (dir, output)
+    }
+
+    /// Text shown where Intlify follows it, and a string only its author can
+    /// decide about.
+    const HEADED: &str = "export function render(): string[] {\n  const heading = document.querySelector('h1')!\n  heading.textContent = 'Team inbox'\n  return ['Primary', 'Social']\n}\n";
+
+    #[test]
+    fn init_gives_each_message_an_id_and_names_each_string_to_decide_about() {
+        let (dir, output) = initialized_with(HEADED, "--no-agents");
+        assert_eq!(
+            (output.exit_code, output.stdout.as_str()),
+            (0, "intlify.config.json\n")
+        );
+        let given = output
+            .stderr
+            .split_once(
+                "Created an identity registry in .intlify/registry, with an ID for 1 message\n",
+            )
+            .unwrap_or_else(|| panic!("{}", output.stderr))
+            .1;
+        let (item, rest) = given.split_once('\n').unwrap();
+        assert!(item.ends_with("  src/app.ts:3:25  'Team inbox'"), "{item}");
+        assert!(
+            rest.starts_with(
+                "\nWarning: The project has 2 warnings that stop a production build\n"
+            ),
+            "{rest}"
+        );
+        // What to do about them comes first of what is left to do.
+        assert!(
+            rest.contains("\nNext steps:\n  Settle each warning, as \"Deciding about each string\" in this file says:\n    node_modules/intlify/AGENTS.md\n  Add the plugin"),
+            "{rest}"
+        );
+        // Nothing is left for an update to do.
+        let update = run(&args("registry update --json"), dir.path()).unwrap();
+        assert_eq!(json_of(&update)["outcome"], "unchanged");
+    }
+
+    #[test]
+    fn init_writes_what_an_update_does_in_json() {
+        let (_dir, output) = initialized_with(HEADED, "--json");
+        assert_eq!((output.exit_code, output.stderr.as_str()), (0, ""));
+        let document = json_of(&output);
+        assert_eq!(document["outcome"], "created");
+        assert_eq!(document["registry"]["counts"]["allocated"], 1);
+        assert_eq!(
+            document["registry"]["changes"][0]["place"]["text"],
+            "'Team inbox'"
+        );
+        let warned: Vec<(&str, &str)> = document["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|warning| {
+                (
+                    warning["reason"].as_str().unwrap(),
+                    warning["place"]["text"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            warned,
+            [
+                ("text-undecided", "'Primary'"),
+                ("text-undecided", "'Social'")
+            ]
+        );
+        assert_eq!(
+            document["next"][0],
+            json!({
+                "command": "intlify registry update",
+                "argv": ["intlify", "registry", "update"],
+                "when": "After settling each warning, and after each edit of UI text",
+            })
+        );
+        assert_eq!(document["config"]["sources"]["textCheck"], "warn");
+        // Without a warning to settle, only an edit asks for the update.
+        let (_dir, output) = initialized_with("export const COUNT = 1\n", "--json");
+        let document = json_of(&output);
+        assert_eq!(document["next"][0]["when"], "After each edit of UI text");
+        assert_eq!(
+            document["registry"],
+            json!({ "path": ".intlify/registry", "changes": [], "counts": null })
+        );
+    }
+
+    /// Text where Intlify knows it is shown and cannot follow it, beside a
+    /// string to decide about.
+    const STOPPED: &str = "export function render(items: string[]): void {\n  document.body.innerHTML = '<h1>Team inbox</h1>'\n  items.push('Primary')\n}\n";
+
+    #[test]
+    fn init_that_stops_at_the_sources_keeps_what_it_wrote_and_says_so_first() {
+        let (dir, output) = initialized_with(STOPPED, "--config web.json");
+        // The file it wrote is there, so its name is on standard output.
+        assert_eq!(
+            (output.exit_code, output.stdout.as_str()),
+            (1, "web.json\n")
+        );
+        let (kept, stopped) = output.stderr.split_once("\n\n").unwrap();
+        assert!(
+            kept.starts_with("Created web.json with the profile app\n"),
+            "{kept}"
+        );
+        assert!(
+            kept.ends_with("\nCreated AGENTS.md with the Intlify section for coding agents\nCreated an empty identity registry in .intlify/registry\nAll of this stays, so do not run intlify init again"),
+            "{kept}"
+        );
+        assert!(
+            stopped
+                .starts_with("Error: Couldn't read the sources. 1 diagnostic stops the command.\n"),
+            "{stopped}"
+        );
+        // The error names the update, not `init`, as what to run again, and
+        // what is left to do follows the warnings.
+        assert!(
+            stopped.contains("\nAfter fixing each issue, run:\n    intlify registry update --config web.json\n\nWarning: The project has 1 warning that stops a production build\n"),
+            "{stopped}"
+        );
+        assert!(
+            stopped.contains("\n\nNext steps:\n  Settle each warning, as"),
+            "{stopped}"
+        );
+        assert!(
+            !output.stderr.contains("intlify init --"),
+            "{}",
+            output.stderr
+        );
+        for file in ["web.json", AGENTS_FILE, STATE_DIR] {
+            assert!(dir.path().join(file).exists(), "{file}");
+        }
+        // Fixed, the update gives the message its ID.
+        std::fs::write(dir.path().join("src/app.ts"), HEADED).unwrap();
+        let update = run(
+            &args("registry update --config web.json --json"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(json_of(&update)["registry"]["counts"]["allocated"], 1);
+    }
+
+    #[test]
+    fn init_that_stops_writes_what_it_made_into_the_error_document() {
+        let (_dir, output) = initialized_with(STOPPED, "--json --target-locale ja");
+        assert_eq!((output.exit_code, output.stdout.as_str()), (1, ""));
+        let error = error_of(&output);
+        assert_eq!(error["reason"], "blocking_diagnostics");
+        assert_eq!(error["issues"][0]["place"]["line"], 2);
+        assert_eq!(error["warnings"][0]["reason"], "text-undecided");
+        let data = &error["data"];
+        assert_eq!(data["config"]["path"], "intlify.config.json");
+        assert_eq!(data["config"]["requestedLocales"], json!(["en", "ja"]));
+        assert_eq!(
+            data["registry"],
+            json!({ "path": ".intlify/registry", "changes": [], "counts": null })
+        );
+        assert_eq!(data["agents"]["outcome"], "created");
+        assert_eq!(data["claude"], serde_json::Value::Null);
+        assert_eq!(data["plugin"], "intlify({ devUpdates: true })");
+        assert_eq!(
+            error["next"],
+            json!([{
+                "command": "intlify registry update",
+                "argv": ["intlify", "registry", "update"],
+                "when": "After fixing each issue",
+            }])
+        );
+    }
+
+    #[test]
+    fn init_names_the_update_whatever_stops_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src/a")).unwrap();
+        // Two files whose paths name one unit.
+        for file in ["src/a/b.ts", "src/a.b.ts"] {
+            std::fs::write(dir.path().join(file), "export const COUNT = 1\n").unwrap();
+        }
+        let output = run(&args("init --project mail --json"), dir.path()).unwrap();
+        assert_eq!(output.exit_code, 1);
+        let error = error_of(&output);
+        assert_eq!(error["reason"], "sources_not_captured");
+        assert_eq!(
+            error["next"],
+            json!([{
+                "command": "intlify registry update",
+                "argv": ["intlify", "registry", "update"],
+                "when": "After fixing that",
+            }])
+        );
+    }
+
+    #[test]
+    fn init_without_an_update_reads_no_source_and_turns_the_check_off() {
+        let (dir, output) = initialized_with(STOPPED, "--no-register --no-agents");
+        assert_eq!(output.exit_code, 0, "{}", output.stderr);
+        assert!(
+            output.stderr.contains("\n  sources.textCheck       off\nCreated an empty identity registry in .intlify/registry\n\nNext steps:\n  Add the plugin"),
+            "{}",
+            output.stderr
+        );
+        // The update reads them later, and asks about no string.
+        std::fs::write(dir.path().join("src/app.ts"), HEADED).unwrap();
+        let update = json_of(&run(&args("registry update --json"), dir.path()).unwrap());
+        assert_eq!(update["registry"]["counts"]["allocated"], 1);
+        assert_eq!(update["warnings"], json!([]));
+
+        let (_dir, output) = initialized_with(STOPPED, "--no-register --json");
+        let document = json_of(&output);
+        assert_eq!(document["config"]["sources"]["textCheck"], "off");
+        assert_eq!(document["registry"]["counts"], serde_json::Value::Null);
+        assert_eq!(
+            document["next"][0]["when"],
+            "To give each message in the sources an ID, and after each edit of UI text"
+        );
     }
 
     #[test]
@@ -2310,7 +2834,7 @@ mod tests {
             )
             .unwrap();
         };
-        unit("'Team inbox'");
+        unit("''");
         let json = |line: &str| json_of(&run(&args(line), dir.path()).unwrap());
         let error = |line: &str| error_of(&run(&args(line), dir.path()).unwrap());
         let commands = |document: &serde_json::Value| -> Vec<String> {
@@ -2328,7 +2852,10 @@ mod tests {
         assert_eq!(init["config"]["projectId"], "mail");
         assert_eq!(init["config"]["requestedLocales"], json!(["en", "ja"]));
         assert_eq!(init["agents"], serde_json::Value::Null);
-        assert_eq!(init["registry"], json!({ "path": ".intlify/registry" }));
+        assert_eq!(
+            init["registry"],
+            json!({ "path": ".intlify/registry", "changes": [], "counts": null })
+        );
         assert_eq!(init["plugin"], "intlify({ devUpdates: true })");
         assert_eq!(
             commands(&init),
@@ -2340,6 +2867,7 @@ mod tests {
             (again["reason"].clone(), again["data"]["path"].clone()),
             (json!("config_exists"), json!("intlify.config.json"))
         );
+        unit("'Team inbox'");
 
         let early = run(&args("sync --json"), dir.path()).unwrap();
         assert_eq!(early.exit_code, 2);
@@ -2498,21 +3026,26 @@ mod tests {
             json_of(&output)["agents"],
             json!({ "path": "AGENTS.md", "outcome": "created" })
         );
+        assert_eq!(json_of(&output)["claude"], serde_json::Value::Null);
         let config = read_config(&dir.path().join(DEFAULT_CONFIG), None).unwrap();
         for (change, name) in [
-            (AgentsChange::Added, "added"),
-            (AgentsChange::Updated, "updated"),
-            (AgentsChange::Unchanged, "unchanged"),
+            (SectionChange::Added, "added"),
+            (SectionChange::Updated, "updated"),
+            (SectionChange::Unchanged, "unchanged"),
+            (SectionChange::Left, "left"),
         ] {
-            let result = initialized_json(
+            let result = written_json(
                 Path::new(DEFAULT_CONFIG),
                 &scaffold::Report {
                     config: config.clone(),
                     agents: Some(change),
+                    claude: Some(change),
                 },
-                &[],
+                None,
             );
-            assert_eq!(result["agents"]["outcome"], name);
+            for (member, file) in [("agents", AGENTS_FILE), ("claude", CLAUDE_FILE)] {
+                assert_eq!(result[member], json!({ "path": file, "outcome": name }));
+            }
         }
         let output = run(
             &args("init --project mail --no-agents --json"),
@@ -2616,13 +3149,14 @@ mod tests {
             )
             .unwrap();
         };
-        unit("'Team inbox'");
+        unit("''");
         let quiet = |line: &str| {
             let output = run(&args(line), dir.path()).unwrap();
             assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
         };
         quiet("init --project mail --target-locale ja --no-agents");
-        // Before an update, the registry gives no message an ID yet.
+        // Before an update, the registry gives a new message no ID yet.
+        unit("'Team inbox'");
         let before = run(&args("status"), dir.path()).unwrap();
         assert_eq!(before.exit_code, 2);
         assert!(
@@ -3152,13 +3686,169 @@ mod tests {
         }
     }
 
+    /// What `intlify status` shows of a project with `messages` and
+    /// `warnings` that keeps nothing as written.
+    fn listing(messages: &[sync::Listed], warnings: &[Warning]) -> Listing<sync::Listed> {
+        Listing {
+            messages: messages.to_vec(),
+            warnings: warnings.to_vec(),
+            kept: Vec::new(),
+        }
+    }
+
+    /// What `by` keeps on the line `line`: `texts`, each at a column after
+    /// the one before.
+    fn kept(by: KeptBy, line: usize, texts: &[&str], reason: Option<&str>) -> Kept {
+        let mut places = (5..).step_by(10).zip(texts).map(|(column, text)| Place {
+            path: "src/app.ts".to_owned(),
+            line,
+            column,
+            text: (*text).to_owned(),
+        });
+        Kept {
+            by,
+            place: places.next().unwrap(),
+            others: places.collect(),
+            reason: reason.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_row_shows_as_many_kept_strings_as_fit_and_counts_the_rest() {
+        let long = format!("'{}'", "a".repeat(46));
+        for (texts, shown) in [
+            (vec!["'a'"], "'a'".to_owned()),
+            (vec!["'a'", "'b'", "'c'"], "'a', 'b', 'c'".to_owned()),
+            // Sixty characters fit, and not one more.
+            (vec![&long, "'12345678'"], format!("{long}, '12345678'")),
+            (vec![&long, "'123456789'"], format!("{long} and 1 more")),
+            (
+                vec!["'a'", &long, &long, "'b'"],
+                format!("'a', {long} and 2 more"),
+            ),
+            // What is counted in characters takes more bytes.
+            (
+                vec!["'保存'"; 11],
+                format!("{} and 1 more", ["'保存'"; 10].join(", ")),
+            ),
+        ] {
+            assert_eq!(
+                kept_texts(&kept(KeptBy::Annotation, 1, &texts, None)),
+                shown
+            );
+        }
+    }
+
+    #[test]
+    fn a_reason_changes_nothing_of_how_a_terminal_shows_it() {
+        let kept = [kept(
+            KeptBy::Annotation,
+            1,
+            &["'a'"],
+            Some("Red\u{1b}[31m and\u{7}\ta\r\nbell"),
+        )];
+        for terminal in [false, true] {
+            let table = kept_table(&kept, terminal);
+            assert!(table.ends_with("Red\\x1b[31m and\\x07 a bell\n"), "{table}");
+        }
+        // A document holds it as it was written.
+        assert_eq!(
+            kept_json(&kept)[0]["reason"],
+            "Red\u{1b}[31m and\u{7}\ta\r\nbell"
+        );
+    }
+
+    #[test]
+    fn a_document_holds_each_string_an_annotation_keeps() {
+        let kept = [kept(KeptBy::Annotation, 2, &["'a'", "'b'"], Some("Modes"))];
+        assert_eq!(
+            kept_json(&kept),
+            json!([{
+                "by": "annotation",
+                "places": [
+                    { "path": "src/app.ts", "line": 2, "column": 5, "text": "'a'" },
+                    { "path": "src/app.ts", "line": 2, "column": 15, "text": "'b'" },
+                ],
+                "reason": "Modes",
+            }])
+        );
+    }
+
+    #[test]
+    fn status_counts_what_is_kept_as_written_and_lists_it_when_asked() {
+        let mut found = listing(&[], &[]);
+        found.kept = vec![
+            kept(KeptBy::NoIntent, 1, &["'a'"], Some("The\tbrand\nname")),
+            kept(KeptBy::Annotation, 2, &["'b'", "'c'"], Some("Modes")),
+            kept(KeptBy::Translate, 3, &["'d'"], None),
+        ];
+        let status = |found: &Listing<sync::Listed>, stdout, list| {
+            in_context(|context| listed_text(found, context, Terminal { stdout }, false, list))
+        };
+        let count = "Kept as written: 1 value with noIntent(), 1 statement with an annotation, and 1 text of index.html with translate=\"no\"";
+        let counted = status(&found, false, false);
+        assert_eq!(counted.stdout, "Place\tText\tID\n");
+        assert_eq!(
+            counted.stderr,
+            format!("No messages in the sources\n{count}; --kept lists each\n")
+        );
+        // Listed, it takes the table's place, each cell on its own line.
+        let listed = status(&found, false, true);
+        assert_eq!(
+            listed.stdout,
+            concat!(
+                "Place\tText\tKept by\tReason\n",
+                "src/app.ts:1:5\t'a'\tnoIntent()\tThe brand name\n",
+                "src/app.ts:2:5\t'b', 'c'\tannotation\tModes\n",
+                "src/app.ts:3:5\t'd'\ttranslate=\"no\"\t\n",
+            )
+        );
+        assert_eq!(
+            listed.stderr,
+            format!("No messages in the sources\n{count}\n")
+        );
+        // On a terminal, a blank line parts the table from what follows it.
+        let shown = status(&found, true, true);
+        assert!(
+            shown.stdout.starts_with("Place           Text"),
+            "{}",
+            shown.stdout
+        );
+        assert!(
+            shown.stderr.starts_with("\nNo messages"),
+            "{}",
+            shown.stderr
+        );
+        // Nothing kept is said only when it is asked for.
+        found.kept.clear();
+        assert_eq!(
+            status(&found, false, false).stderr,
+            "No messages in the sources\n"
+        );
+        let none = status(&found, true, true);
+        assert_eq!(
+            (none.stdout.as_str(), none.stderr.as_str()),
+            (
+                "",
+                "No messages in the sources\nNothing is kept as written\n"
+            )
+        );
+    }
+
     #[test]
     fn status_says_so_when_the_sources_declare_no_message() {
         let messages: Vec<sync::Listed> = Vec::new();
         // Piped, the table keeps its header; on a terminal, nothing is
         // printed but the sentence on standard error.
-        let piped =
-            in_context(|context| listed_text(&messages, &[], context, Terminal::default(), false));
+        let piped = in_context(|context| {
+            listed_text(
+                &listing(&messages, &[]),
+                context,
+                Terminal::default(),
+                false,
+                false,
+            )
+        });
         assert_eq!(
             (
                 piped.exit_code,
@@ -3168,17 +3858,24 @@ mod tests {
             (0, "Place\tText\tID\n", "No messages in the sources\n")
         );
         let shown = in_context(|context| {
-            listed_text(&messages, &[], context, Terminal { stdout: true }, false)
+            listed_text(
+                &listing(&messages, &[]),
+                context,
+                Terminal { stdout: true },
+                false,
+                false,
+            )
         });
         assert_eq!(
             (shown.stdout.as_str(), shown.stderr.as_str()),
             ("", "No messages in the sources\n")
         );
         assert_eq!(
-            listed_json(&messages, &[], &[]),
+            listed_json(&listing(&messages, &[]), &[]),
             json!({
                 "messages": [],
                 "summary": { "messages": 0, "translated": 0, "fallback": 0, "missing": 0, "stale": 0, "invalid": 0 },
+                "kept": [],
                 "warnings": [],
                 "next": [],
             })
@@ -3558,7 +4255,7 @@ mod tests {
         )
         .unwrap();
         let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
-        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        assert_eq!(init.exit_code, 1, "{}", init.stderr);
         let text = run(&args("registry update"), dir.path()).unwrap();
         assert_eq!(text.exit_code, 1);
         let warning = text
@@ -3889,7 +4586,13 @@ mod tests {
         ];
         let status = |messages: &[sync::Listed], check: bool| {
             in_context(|context| {
-                listed_text(messages, &[], context, Terminal { stdout: false }, check)
+                listed_text(
+                    &listing(messages, &[]),
+                    context,
+                    Terminal::default(),
+                    check,
+                    false,
+                )
             })
         };
         let shown = status(&messages, true);
@@ -3918,7 +4621,7 @@ mod tests {
             lacking.stderr
         );
         // The document names the state, and what is shown beside it.
-        let document = listed_json(&messages, &[], &[]);
+        let document = listed_json(&listing(&messages, &[]), &[]);
         assert_eq!(document["summary"]["fallback"], 2);
         assert_eq!(document["next"], json!([]));
         assert_eq!(document["messages"][1]["locales"]["ja"], "fallback");
@@ -3930,7 +4633,7 @@ mod tests {
                 "message": "'Hi' has only a translation of an earlier revision in ja",
             } })
         );
-        let none = listed_json(&[listed_at("src/a.ts:3:1", "1b")], &[], &[]);
+        let none = listed_json(&listing(&[listed_at("src/a.ts:3:1", "1b")], &[]), &[]);
         assert_eq!(none["messages"][0]["fallbacks"], json!({}));
     }
 
@@ -3950,10 +4653,10 @@ mod tests {
         let status = |warnings: &[Warning]| {
             in_context(|context| {
                 listed_text(
-                    &messages,
-                    warnings,
+                    &listing(&messages, warnings),
                     context,
-                    Terminal { stdout: false },
+                    Terminal::default(),
+                    false,
                     false,
                 )
                 .stderr
@@ -3980,10 +4683,10 @@ mod tests {
         done.locales[1].1 = sync::LocaleState::Translated;
         let stderr = in_context(|context| {
             listed_text(
-                &[done],
-                &[warning(5)],
+                &listing(&[done], &[warning(5)]),
                 context,
-                Terminal { stdout: false },
+                Terminal::default(),
+                false,
                 false,
             )
             .stderr
@@ -3993,14 +4696,28 @@ mod tests {
             "{stderr}"
         );
         // No messages: nothing on a terminal, the header alone when piped.
-        let none =
-            in_context(|context| listed_text(&[], &[], context, Terminal { stdout: true }, false));
+        let none = in_context(|context| {
+            listed_text(
+                &listing(&[], &[]),
+                context,
+                Terminal { stdout: true },
+                false,
+                false,
+            )
+        });
         assert_eq!(
             (none.stdout.as_str(), none.stderr.as_str()),
             ("", "No messages in the sources\n")
         );
-        let none =
-            in_context(|context| listed_text(&[], &[], context, Terminal { stdout: false }, false));
+        let none = in_context(|context| {
+            listed_text(
+                &listing(&[], &[]),
+                context,
+                Terminal::default(),
+                false,
+                false,
+            )
+        });
         assert_eq!(
             (none.stdout.as_str(), none.stderr.as_str()),
             ("Place\tText\tID\n", "No messages in the sources\n")
@@ -4193,16 +4910,58 @@ mod tests {
             retired: Vec::new(),
         };
         let counts = "Updated the identity registry in .intlify/registry\n  kept       3\n  continued  0\n  allocated  0\n  restored   0\n  retired    0\n";
-        assert_eq!(reported(&UpdateReport::Updated(changes.clone())), counts);
+        assert_eq!(
+            reported(&UpdateReport::Updated(changes.clone()), &[]),
+            counts
+        );
         changes.restored.push(("0a1b".to_owned(), at(2)));
         changes.retired.push("2c3d".to_owned());
         assert_eq!(
-            reported(&UpdateReport::Updated(changes)),
+            reported(&UpdateReport::Updated(changes.clone()), &[]),
             counts
                 .replace("restored   0", "restored   1")
                 .replace("retired    0", "retired    1")
                 + "\n  restored   0a1b  src/app.ts:2:9  'Save'\n  retired    2c3d\n"
         );
+        // The command that shows each is given the options of the update.
+        changes.allocated = (1..=5)
+            .map(|line| (format!("{line:032x}"), at(line)))
+            .collect();
+        let options = ["--config", "web.json"].map(str::to_owned);
+        let cut = reported(&UpdateReport::Updated(changes), &options);
+        assert!(
+            cut.ends_with(
+                "  and 2 more; to see them all, run:\n    intlify status --config web.json\n"
+            ),
+            "{cut}"
+        );
+    }
+
+    #[test]
+    fn the_command_that_shows_every_message_is_given_the_options_of_the_run() {
+        let messages: Vec<String> = (1..=text::SHOWN + 1)
+            .map(|at| format!("  heading.textContent = 'Message {at}'\n"))
+            .collect();
+        let source = format!(
+            "export function render(): void {{\n  const heading = document.querySelector('h1')!\n{}}}\n",
+            messages.concat()
+        );
+        let more = "  and 1 more; to see them all, run:\n    intlify status --config web.json\n";
+        let (dir, init) = initialized_with(&source, "--config web.json --no-agents");
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        assert!(init.stderr.contains(more), "{}", init.stderr);
+        // An update that gives each its ID again says the same.
+        std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
+        for command in ["registry init", "registry update"] {
+            let output = run(&args(&format!("{command} --config web.json")), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            assert_eq!(
+                output.stderr.contains(more),
+                command == "registry update",
+                "{}",
+                output.stderr
+            );
+        }
     }
 
     #[test]
@@ -4232,6 +4991,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        assert!(
+            init.stderr.contains(", with an ID for 7 messages\n")
+                && init.stderr.contains(
+                    "  and 2 more; to see them all, run:\n    intlify status\n\nNext steps:\n"
+                ),
+            "{}",
+            init.stderr
+        );
+        assert_eq!(init.stderr.matches("  'Text").count(), 5, "{}", init.stderr);
+        std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
+        assert_eq!(
+            run(&args("registry init"), dir.path()).unwrap().exit_code,
+            0
+        );
         let update = run(&args("registry update"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
         let rows = update
