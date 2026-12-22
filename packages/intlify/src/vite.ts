@@ -72,6 +72,7 @@ import { merged, stopped, warned } from './warnings.ts'
 import {
   configPath,
   fallingBack,
+  fileOf,
   invalidateGenerated,
   isRemade,
   isWatchedChange,
@@ -367,7 +368,12 @@ export default function intlify(
           resolved === null || resolved.external === true
             ? undefined
             : unitPath(config, resolved.id)
-        if (target !== undefined && resolved !== null) {
+        // The dev server also asks for each file a unit names by its URL.
+        if (
+          target !== undefined &&
+          resolved !== null &&
+          !(development && namesByUrl(importer, resolved.id))
+        ) {
           this.error(
             `${from} imports the source unit ${target} through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as ${JSON.stringify(relativeSpecifier(importer, resolved.id))}`
           )
@@ -556,6 +562,29 @@ function releaseOutput(
     }
   }
   return roles.size === 0 ? undefined : { file, roles: [...roles], locales }
+}
+
+/** A file named by its URL, as `new URL('./worker.ts', import.meta.url)` does. */
+const NAMED_BY_URL = /\bnew\s+URL\(\s*(['"`])(.+?)\1\s*,\s*import\.meta\.url\b/g
+
+/**
+ * Whether a module names a file by its URL, which is no import of it.
+ *
+ * @param id - The module's ID.
+ * @param target - The file it may name.
+ * @returns Whether it does.
+ */
+function namesByUrl(id: string, target: string): boolean {
+  const file = fileOf(id) ?? id
+  let source: string
+  try {
+    source = readFileSync(file, 'utf8')
+  } catch {
+    return false
+  }
+  return [...source.matchAll(NAMED_BY_URL)].some(
+    ([, , url]) => resolve(dirname(file), url.split(/[?#]/, 1)[0]) === resolve(target)
+  )
 }
 
 /**

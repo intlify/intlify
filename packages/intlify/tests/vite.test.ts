@@ -334,18 +334,25 @@ describe('resolveId', () => {
    * @param id - The specifier.
    * @param importer - The importing module's file.
    * @param resolved - What Vite resolves the specifier to.
-   * @param how - Whether Vite resolves it as external, and the options the hook is given.
+   * @param how - How the hook is called.
    * @param how.external - Whether Vite resolves it as external.
    * @param how.options - The options the hook is given.
+   * @param how.command - Whether a build or the dev server calls it.
+   * @param how.at - The project's root.
    * @returns What the hook returned, and the context it was called with.
    */
   function resolving(
     id: string,
     importer: string | undefined,
     resolved: string | null,
-    { external = false, options = {} }: { external?: boolean; options?: object } = {}
+    {
+      external = false,
+      options = {},
+      command = 'build',
+      at = root
+    }: { external?: boolean; options?: object; command?: 'build' | 'serve'; at?: string } = {}
   ) {
-    const { hook } = plugin()
+    const { hook } = plugin({}, command, at)
     const context = {
       resolve: vi.fn<
         (
@@ -461,6 +468,41 @@ describe('resolveId', () => {
     )
     expect(outside.result).toBeUndefined()
     expect(outside.context.resolve).not.toHaveBeenCalled()
+  })
+
+  /**
+   * What the plugin does where the dev server, or a build, asks for the
+   * unit `src/worker.ts` for the unit `src/app.ts`.
+   *
+   * @param text - What `src/app.ts` holds.
+   * @param command - Whether a build or the dev server asks.
+   * @returns What the hook returned.
+   */
+  function asking(text: string, command: 'build' | 'serve') {
+    const at = projectWith(text)
+    const worker = join(at, 'src/worker.ts')
+    return resolving(worker, join(at, 'src/app.ts'), worker, { command, at }).result
+  }
+
+  test.each([
+    "new URL('./worker.ts', import.meta.url)",
+    'new URL("./worker.ts", import.meta.url).href',
+    'new  URL(\n  `./worker.ts?v=1#top`,\n  import.meta.url\n)'
+  ])('the dev server asks for a file named by its URL, which is no import: %s', async named => {
+    await expect(asking(`export const worker = ${named}\n`, 'serve')).resolves.toBeUndefined()
+  })
+
+  test.each([
+    "import '@/worker.ts'",
+    "import '@/worker.ts'\nnew URL('./other.ts', import.meta.url)",
+    "import '@/worker.ts'\nnew URL('./worker.ts', document.baseURI)"
+  ])('the dev server stops at an import through an alias: %s', async text => {
+    await expect(asking(text, 'serve')).rejects.toThrow('through an alias or a path mapping')
+  })
+
+  test('a build asks for no file named by its URL, so what it asks for is an import', async () => {
+    const both = "import '@/worker.ts'\nnew URL('./worker.ts', import.meta.url)"
+    await expect(asking(both, 'build')).rejects.toThrow('through an alias or a path mapping')
   })
 })
 
