@@ -736,6 +736,14 @@ describe('generateBundle', () => {
     expect(build.said).toEqual([warned([kind(UNREAD, 'lib/banner.ts:1:1')])])
   })
 
+  test('a build logs nothing of the module while it reads it', () => {
+    vi.useFakeTimers()
+    const { native, hook } = plugin()
+    hook('transform')('code', banner)
+    vi.advanceTimersByTime(100)
+    expect(native.projectWarnings).not.toHaveBeenCalled()
+  })
+
   test('a build that read no such module asks for nothing', () => {
     const { native, hook } = plugin()
     hook('transform')('code', app)
@@ -862,6 +870,28 @@ describe('the log of the dev server', () => {
     vi.advanceTimersByTime(100)
     expect(logged).toEqual([both])
     expect(native.projectWarnings).toHaveBeenCalledTimes(2)
+  })
+
+  test('a module that becomes a source unit is told of again once it is none', () => {
+    const { native, hook, logged, at } = serving()
+    const load = (unit: boolean) => {
+      native.transformUnit.mockReturnValue({ unit })
+      hook('transform')('code', join(at, 'src/made.ts'))
+      vi.advanceTimersByTime(100)
+      return logged.splice(0)
+    }
+    const made = `warn [intlify] ${warned([kind(UNREAD, 'src/made.ts:1:1')])}`
+    expect(load(false)).toEqual([made])
+    expect(load(true)).toEqual([])
+    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [])
+    expect(load(false)).toEqual([made])
+  })
+
+  test('a source unit read again is no reason to look again', () => {
+    const { native, hook, at } = serving()
+    hook('transform')('code', join(at, 'src/app.ts'))
+    vi.advanceTimersByTime(100)
+    expect(native.projectWarnings).toHaveBeenCalledOnce()
   })
 
   test('another page is told of once for the same text, and again when it changes', () => {

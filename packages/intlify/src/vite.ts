@@ -429,11 +429,12 @@ export default function intlify(
       // A path in `src` may be no file of it: one a plugin makes up, or a
       // file's name in other letters' case, which some systems take for it.
       const other = made?.unit === true ? undefined : (path ?? unreadPath(config, id))
-      if (other !== undefined && !unread.has(id)) {
+      const isNews = other === undefined ? unread.delete(id) : !unread.has(id)
+      if (isNews && other !== undefined) {
         unread.set(id, { path: other, file: ownPath(config, other) })
-        if (development) {
-          logSoon()
-        }
+      }
+      if (isNews && development) {
+        logSoon()
       }
       if (made?.code === undefined) {
         lowered.delete(id)
