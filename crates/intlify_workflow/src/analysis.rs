@@ -225,6 +225,7 @@ mod tests {
             default_requested_locale: "en".to_owned(),
             default_source_locale: "en".to_owned(),
             coverage: vec![intlify_planning::Coverage::DirectRequired],
+            exclude: crate::exclude::Exclude::default(),
             warnings: Vec::new(),
         }
     }

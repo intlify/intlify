@@ -16,7 +16,9 @@
 //! revision is taken from its digest, so the same bytes always give the same
 //! snapshot. Links and anything else that is not a regular file are refused
 //! before they are opened, and hidden directories and `node_modules` are not
-//! entered.
+//! entered. A file the configuration's patterns exclude, such as a test, is
+//! no unit, nor is anything in a directory they exclude whole; neither is
+//! opened.
 
 use std::fmt;
 use std::fs;
@@ -28,6 +30,7 @@ use intlify_authoring::{IntegrityDigest, OwnerIdentity, SourceSnapshot, Token};
 use intlify_authoring_js::Grammar;
 use intlify_shared_json::encoding::digest_bytes;
 
+use crate::exclude::Exclude;
 use crate::identity::{Explained, Warning};
 use crate::place::Place;
 
@@ -39,15 +42,21 @@ pub const SOURCE_DIR: &str = "src";
 pub const MODULE_UNREAD: Explanation = Explanation {
     code: "module-unread",
     meaning: "A module the build bundles is not a source file Intlify reads, so its text is shown as written in every locale.",
-    fix: "Move the module to a `.ts`, `.mts`, `.js` or `.mjs` file under `src`, outside a hidden directory, import it by the name of that file, and write its UI text with `intent()`.",
+    fix: "Move the module to a `.ts`, `.mts`, `.js` or `.mjs` file under `src`, outside a hidden directory, that no pattern of `sources.exclude` matches, import it by the name of that file, and write its UI text with `intent()`.",
 };
 
 /// The warning that the module at `path`, below the project root, is
 /// bundled and not read as a source unit; `file` is the path of its file,
 /// when the module is imported by another name, such as one in other
-/// letters' case.
+/// letters' case, and `pattern` the pattern of the configuration that
+/// excludes it, when one does.
 #[must_use]
-pub fn module_unread(path: &str, file: Option<&str>) -> Warning {
+pub fn module_unread(path: &str, file: Option<&str>, pattern: Option<&str>) -> Warning {
+    let about: Vec<String> = file
+        .map(|file| format!("its file is {file}"))
+        .into_iter()
+        .chain(pattern.map(|pattern| format!("excluded by \"{pattern}\"")))
+        .collect();
     Warning {
         place: Place {
             path: path.to_owned(),
@@ -57,7 +66,7 @@ pub fn module_unread(path: &str, file: Option<&str>) -> Warning {
         },
         reason: MODULE_UNREAD.code.to_owned(),
         explained: Some(Explained {
-            about: file.map(|file| format!("its file is {file}")),
+            about: (!about.is_empty()).then(|| about.join(", ")),
             meaning: MODULE_UNREAD.meaning.to_owned(),
             fix: MODULE_UNREAD.fix.to_owned(),
         }),
@@ -142,11 +151,13 @@ impl fmt::Display for CaptureFailure {
 }
 
 /// Capture every unit under `root`'s source directory for `owner`, in unit
-/// order. A project without the directory has no units.
+/// order, but those `exclude` excludes. A project without the directory has
+/// no units.
 pub fn capture_sources(
     root: &Path,
     owner: &OwnerIdentity,
     limits: &CaptureLimits,
+    exclude: &Exclude,
 ) -> Result<Vec<CapturedUnit>, CaptureFailure> {
     let mut files = Vec::new();
     let base = root.join(SOURCE_DIR);
@@ -156,7 +167,7 @@ pub fn capture_sources(
         Ok(metadata) if metadata.file_type().is_symlink() => {
             return Err(CaptureFailure::Link(base))
         }
-        Ok(_) => walk(&base, SOURCE_DIR, &mut files)?,
+        Ok(_) => walk(&base, SOURCE_DIR, exclude, &mut files)?,
     }
     let mut units = Vec::with_capacity(files.len());
     let mut total = 0_u64;
@@ -217,10 +228,12 @@ pub fn unit_of(path: &str) -> Result<Token, CaptureFailure> {
     Token::new(&path.replace('/', ".")).map_err(|_| CaptureFailure::UnitName(path.to_owned()))
 }
 
-/// Collect the unit files under `dir`, whose path below the root is `relative`.
+/// Collect the unit files under `dir`, whose path below the root is
+/// `relative`, but those `exclude` excludes.
 fn walk(
     dir: &Path,
     relative: &str,
+    exclude: &Exclude,
     files: &mut Vec<(String, UnitKind)>,
 ) -> Result<(), CaptureFailure> {
     let entries =
@@ -242,11 +255,15 @@ fn walk(
             .file_type()
             .map_err(|error| CaptureFailure::Io(path.clone(), error.kind()))?;
         let child = format!("{relative}/{name}");
+        // What is excluded is not looked at, a link or a pipe included.
+        if exclude.excluded_by(&child).is_some() {
+            continue;
+        }
         if file_type.is_symlink() {
             return Err(CaptureFailure::Link(path));
         } else if file_type.is_dir() {
             if !name.starts_with('.') && name != "node_modules" {
-                walk(&path, &child, files)?;
+                walk(&path, &child, exclude, files)?;
             }
         } else if let Some(kind) = kind_of(name) {
             // Opening a pipe could wait for a writer forever.
@@ -300,7 +317,7 @@ mod tests {
 
     #[test]
     fn a_module_no_analysis_reads_is_warned_of_by_its_path() {
-        let warning = module_unread("lib/banner.ts", None);
+        let warning = module_unread("lib/banner.ts", None, None);
         assert!(warning.stops_a_check());
         assert_eq!(warning.place.to_string().trim_end(), "lib/banner.ts:1:1");
         assert_eq!(warning.reason, "module-unread");
@@ -311,12 +328,21 @@ mod tests {
     }
 
     #[test]
-    fn a_module_imported_by_another_name_than_its_file_s_says_that_name() {
-        let warning = module_unread("src/Banner.ts", Some("src/banner.ts"));
+    fn a_module_says_the_name_of_its_file_and_the_pattern_that_excludes_it() {
+        let warnings = [
+            module_unread("src/Banner.ts", Some("src/banner.ts"), None),
+            module_unread("src/demo.test.ts", None, Some("**/*.test.*")),
+            module_unread("src/A.test.ts", Some("src/a.test.ts"), Some("src/**")),
+        ];
         assert_eq!(
-            crate::identity::grouped(&[warning]),
+            crate::identity::grouped(&warnings),
             [format!(
-                "module-unread: {}\nfix: {}\n  src/Banner.ts:1:1  (its file is src/banner.ts)",
+                concat!(
+                    "module-unread: {}\nfix: {}",
+                    "\n  src/Banner.ts:1:1  (its file is src/banner.ts)",
+                    "\n  src/demo.test.ts:1:1  (excluded by \"**/*.test.*\")",
+                    "\n  src/A.test.ts:1:1  (its file is src/a.test.ts, excluded by \"src/**\")",
+                ),
                 MODULE_UNREAD.meaning, MODULE_UNREAD.fix
             )]
         );
@@ -329,7 +355,7 @@ mod tests {
     }
 
     fn captured(root: &Path) -> Vec<(String, String, UnitKind)> {
-        capture_sources(root, &owner(), &LIMITS)
+        capture_sources(root, &owner(), &LIMITS, &Exclude::default())
             .unwrap()
             .into_iter()
             .map(|unit| {
@@ -420,6 +446,100 @@ mod tests {
     }
 
     #[test]
+    fn a_file_the_patterns_exclude_is_no_unit_and_is_not_looked_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "src/app.ts", "a\n");
+        write(root, "src/app.test.ts", "b\n");
+        write(root, "src/lib/format.spec.mjs", "c\n");
+        write(root, "src/__tests__/app.ts", "d\n");
+        write(root, "src/lib/__mocks__/fetch.ts", "e\n");
+        write(root, "src/lib/format.mjs", "f\n");
+        let exclude = Exclude::new(
+            [
+                "**/*.test.*",
+                "**/*.spec.*",
+                "**/__tests__/**",
+                "**/__mocks__/**",
+            ]
+            .map(|written| crate::exclude::Pattern::parse(written).unwrap())
+            .to_vec(),
+        );
+        // A link in an excluded directory, which would be refused if it
+        // were looked at, is not.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("src/app.ts"), root.join("src/__tests__/link.ts"))
+            .unwrap();
+        let paths: Vec<String> = capture_sources(root, &owner(), &LIMITS, &exclude)
+            .unwrap()
+            .into_iter()
+            .map(|unit| unit.path)
+            .collect();
+        assert_eq!(paths, ["src/app.ts", "src/lib/format.mjs"]);
+        // A directory excluded whole is not even read: one that cannot be
+        // read is no failure.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mocks = root.join("src/lib/__mocks__");
+            fs::set_permissions(&mocks, fs::Permissions::from_mode(0o000)).unwrap();
+            let read = capture_sources(root, &owner(), &LIMITS, &exclude);
+            fs::set_permissions(&mocks, fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(read.unwrap().len(), 2);
+        }
+        // Without the patterns, each is a unit.
+        fs::remove_dir_all(root.join("src/__tests__")).unwrap();
+        assert_eq!(
+            capture_sources(root, &owner(), &LIMITS, &Exclude::default())
+                .unwrap()
+                .len(),
+            5
+        );
+    }
+
+    #[test]
+    fn what_a_pattern_matches_is_what_a_capture_leaves_out() {
+        let dir = tempfile::tempdir().unwrap();
+        // In the order of the names of their units.
+        let files = [
+            "src/app.ts",
+            "src/legacy/banner.ts",
+            "src/legacy/deep/old.ts",
+            "src/legacy.ts",
+            "src/lib/a.ts",
+            "src/player.spec.parts/play.ts",
+        ];
+        for file in files {
+            write(dir.path(), file, "a\n");
+        }
+        for written in [
+            "src/legacy",
+            "src/legacy/**",
+            "**/legacy",
+            "src/leg*",
+            "**/*.spec.*",
+            "src/*",
+            "src/*/*",
+            "src/*.ts",
+            "src/lib/a.ts",
+            "src",
+            "lib",
+        ] {
+            let exclude = Exclude::new(vec![crate::exclude::Pattern::parse(written).unwrap()]);
+            let read: Vec<String> = capture_sources(dir.path(), &owner(), &LIMITS, &exclude)
+                .unwrap()
+                .into_iter()
+                .map(|unit| unit.path)
+                .collect();
+            let left: Vec<&str> = files
+                .into_iter()
+                .filter(|file| exclude.excluded_by(file).is_none())
+                .collect();
+            assert_eq!(read, left, "{written}");
+        }
+    }
+
+    #[test]
     fn the_same_bytes_give_the_same_snapshot_and_other_bytes_another() {
         let unit = unit_of("src/app.ts").unwrap();
         let one = snapshot_of(&owner(), &unit, Grammar::TsModule, b"a\n");
@@ -434,14 +554,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "src/App.ts", "a\n");
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &LIMITS),
+            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
             Err(CaptureFailure::UnitName("src/App.ts".to_owned()))
         );
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "src/a.b.ts", "a\n");
         write(dir.path(), "src/a/b.ts", "b\n");
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &LIMITS),
+            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
             Err(CaptureFailure::SameUnit(
                 "src/a/b.ts".to_owned(),
                 "src/a.b.ts".to_owned()
@@ -454,7 +574,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "src/a.ts", &"x".repeat(1025));
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &LIMITS),
+            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
             Err(CaptureFailure::TooLarge)
         );
         let dir = tempfile::tempdir().unwrap();
@@ -462,7 +582,7 @@ mod tests {
             write(dir.path(), &format!("src/u{index}.ts"), &"x".repeat(1000));
         }
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &LIMITS),
+            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
             Err(CaptureFailure::TooLarge)
         );
         // The largest bounds read every unit whole instead of overflowing.
@@ -472,7 +592,7 @@ mod tests {
             total_bytes: u64::MAX,
         };
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &largest)
+            capture_sources(dir.path(), &owner(), &largest, &Exclude::default())
                 .unwrap()
                 .len(),
             5
@@ -497,7 +617,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            capture_sources(dir.path(), &owner(), &LIMITS),
+            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
             Err(CaptureFailure::Link(_))
         ));
     }
@@ -514,7 +634,7 @@ mod tests {
             .unwrap();
         assert!(made.success());
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &LIMITS),
+            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
             Err(CaptureFailure::NotFile(pipe))
         );
     }

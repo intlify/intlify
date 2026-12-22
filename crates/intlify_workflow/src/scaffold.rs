@@ -374,6 +374,16 @@ fn is_locale(text: &str) -> bool {
             .all(|subtag| !subtag.is_empty() && subtag.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
+/// The patterns of the files under `src` that a new configuration says are
+/// no source units: the tests and the mocks most projects keep beside their
+/// code.
+pub const EXCLUDED: [&str; 4] = [
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/__tests__/**",
+    "**/__mocks__/**",
+];
+
 /// The configuration file, laid out as a formatter would leave it.
 fn config_text(project: &str, locales: &[String], source: &str) -> String {
     let string = |text: &str| Value::String(text.to_owned()).to_string();
@@ -382,8 +392,13 @@ fn config_text(project: &str, locales: &[String], source: &str) -> String {
         .map(|locale| string(locale))
         .collect::<Vec<_>>()
         .join(", ");
+    let excluded = EXCLUDED
+        .iter()
+        .map(|pattern| string(pattern))
+        .collect::<Vec<_>>()
+        .join(", ");
     format!(
-        "{{\n  \"schemaVersion\": \"0\",\n  \"profiles\": {{\n    {profile}: {{\n      \"projectId\": {project},\n      \"selectionScope\": {scope},\n      \"requestedLocales\": [{locales}],\n      \"defaultRequestedLocale\": {source},\n      \"defaultSourceLocale\": {source}\n    }}\n  }}\n}}\n",
+        "{{\n  \"schemaVersion\": \"0\",\n  \"profiles\": {{\n    {profile}: {{\n      \"projectId\": {project},\n      \"selectionScope\": {scope},\n      \"requestedLocales\": [{locales}],\n      \"defaultRequestedLocale\": {source},\n      \"defaultSourceLocale\": {source},\n      \"sources\": {{\n        \"exclude\": [{excluded}]\n      }}\n    }}\n  }}\n}}\n",
         profile = string(PROFILE),
         project = string(project),
         scope = string(&format!("{project}.web")),
@@ -479,10 +494,20 @@ mod tests {
         assert_eq!(report.config.requested_locales, ["en", "ja"]);
         assert_eq!(report.config.default_requested_locale, "en");
         assert_eq!(report.config.default_source_locale, "en");
+        // The tests and the mocks a project keeps beside its code are no
+        // source units.
+        let excluded: Vec<&str> = report
+            .config
+            .exclude
+            .patterns()
+            .iter()
+            .map(crate::exclude::Pattern::as_str)
+            .collect();
+        assert_eq!(excluded, EXCLUDED);
         assert_eq!(report.agents, Some(AgentsChange::Created));
         assert_eq!(
             fs::read_to_string(dir.path().join("intlify.config.json")).unwrap(),
-            "{\n  \"schemaVersion\": \"0\",\n  \"profiles\": {\n    \"app\": {\n      \"projectId\": \"mail-app\",\n      \"selectionScope\": \"mail-app.web\",\n      \"requestedLocales\": [\"en\", \"ja\"],\n      \"defaultRequestedLocale\": \"en\",\n      \"defaultSourceLocale\": \"en\"\n    }\n  }\n}\n"
+            "{\n  \"schemaVersion\": \"0\",\n  \"profiles\": {\n    \"app\": {\n      \"projectId\": \"mail-app\",\n      \"selectionScope\": \"mail-app.web\",\n      \"requestedLocales\": [\"en\", \"ja\"],\n      \"defaultRequestedLocale\": \"en\",\n      \"defaultSourceLocale\": \"en\",\n      \"sources\": {\n        \"exclude\": [\"**/*.test.*\", \"**/*.spec.*\", \"**/__tests__/**\", \"**/__mocks__/**\"]\n      }\n    }\n  }\n}\n"
         );
         assert!(dir.path().join(STATE_DIR).is_dir());
         assert_eq!(

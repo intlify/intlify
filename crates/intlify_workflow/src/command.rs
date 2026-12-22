@@ -458,6 +458,14 @@ fn initialized_json(
             "requestedLocales": project.requested_locales,
             "defaultRequestedLocale": project.default_requested_locale,
             "defaultSourceLocale": project.default_source_locale,
+            "sources": {
+                "exclude": project
+                    .exclude
+                    .patterns()
+                    .iter()
+                    .map(crate::exclude::Pattern::as_str)
+                    .collect::<Vec<_>>(),
+            },
         },
         "registry": { "path": STATE_DIR },
         "agents": done.agents.map(|change| json!({
@@ -482,6 +490,31 @@ fn initialized_json(
             Next::of("import", options, "After filling each candidate in .intlify/work-set.json"),
         ]),
     })
+}
+
+/// `items` joined by `, ` and broken into lines of at most 80 characters,
+/// each after the first indented by `indent` spaces, where the first starts.
+fn wrapped(items: &[&str], indent: usize) -> String {
+    let mut out = String::new();
+    let mut column = indent;
+    for (index, item) in items.iter().enumerate() {
+        let separator = if index + 1 < items.len() { "," } else { "" };
+        let width = item.chars().count() + separator.len();
+        if index > 0 {
+            if column + 1 + width > 80 {
+                out.push('\n');
+                out.push_str(&" ".repeat(indent));
+                column = indent;
+            } else {
+                out.push(' ');
+                column += 1;
+            }
+        }
+        out.push_str(item);
+        out.push_str(separator);
+        column += width;
+    }
+    out
 }
 
 /// The call that adds the plugin, reading the configuration file `config`.
@@ -515,6 +548,18 @@ fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> 
             project.default_requested_locale.clone(),
         ),
         ("defaultSourceLocale", project.default_source_locale.clone()),
+        (
+            "sources.exclude",
+            wrapped(
+                &project
+                    .exclude
+                    .patterns()
+                    .iter()
+                    .map(crate::exclude::Pattern::as_str)
+                    .collect::<Vec<_>>(),
+                26,
+            ),
+        ),
     ] {
         let _ = writeln!(out, "  {member:<23} {value}");
     }
@@ -1973,6 +2018,28 @@ mod tests {
     }
 
     #[test]
+    fn a_list_is_wrapped_at_eighty_characters_under_where_it_starts() {
+        assert_eq!(wrapped(&[], 26), "");
+        assert_eq!(wrapped(&["a"], 26), "a");
+        assert_eq!(wrapped(&["a", "b"], 26), "a, b");
+        // Two of 21 characters with their commas fit after the indent; a
+        // third does not.
+        let long = "x".repeat(20);
+        assert_eq!(
+            wrapped(&[&long, &long, &long], 26),
+            format!("{long}, {long},\n{}{long}", " ".repeat(26))
+        );
+        // A line ends at 80 characters exactly.
+        let fits = "y".repeat(80 - 26 - 3);
+        assert_eq!(wrapped(&["a", &fits], 26), format!("a, {fits}"));
+        let over = "y".repeat(80 - 26 - 2);
+        assert_eq!(
+            wrapped(&["a", &over], 26),
+            format!("a,\n{}{over}", " ".repeat(26))
+        );
+    }
+
+    #[test]
     fn init_says_what_it_wrote_and_what_to_do_next() {
         let dir = tempfile::tempdir().unwrap();
         let output = run(&args("init --project mail --target-locale ja"), dir.path()).unwrap();
@@ -1990,6 +2057,8 @@ mod tests {
                 "  requestedLocales        en, ja\n",
                 "  defaultRequestedLocale  en\n",
                 "  defaultSourceLocale     en\n",
+                "  sources.exclude         **/*.test.*, **/*.spec.*, **/__tests__/**,\n",
+                "                          **/__mocks__/**\n",
                 "Created an empty identity registry in .intlify/registry\n",
                 "Created AGENTS.md with the Intlify section for coding agents\n",
                 "\n",

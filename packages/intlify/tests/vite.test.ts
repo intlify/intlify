@@ -83,6 +83,10 @@ function plugin(
       fallbacks: []
     })),
     servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
+    // A test beside the code is excluded, as `init` writes it.
+    excludedBy: vi.fn<NativeBinding['excludedBy']>((_config, _profile, path) =>
+      path.includes('.test.') ? '**/*.test.*' : null
+    ),
     untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
@@ -468,6 +472,25 @@ describe('resolveId', () => {
     )
     expect(outside.result).toBeUndefined()
     expect(outside.context.resolve).not.toHaveBeenCalled()
+  })
+
+  test('an excluded script, which is no unit, imports a unit through an alias', () => {
+    const { result, context } = resolving(
+      '@/inbox',
+      resolve(root, 'src/inbox.test.ts'),
+      resolve(root, 'src/inbox.ts')
+    )
+    expect(result).toBeUndefined()
+    expect(context.resolve).not.toHaveBeenCalled()
+  })
+
+  test('an excluded script a unit imports through an alias is no unit to import by a relative path', async () => {
+    const { result } = resolving(
+      '@/inbox.test',
+      resolve(root, 'src/app.ts'),
+      resolve(root, 'src/inbox.test.ts')
+    )
+    await expect(result).resolves.toBeUndefined()
   })
 
   /**
@@ -1070,6 +1093,21 @@ describe('the log of the dev server', () => {
     expect(after(whole(MARKUP, INBOX))).toEqual([`warn [intlify] ${warned([MARKUP])}`])
   })
 
+  test('a script that is excluded no more is a unit, and no longer told of', () => {
+    const { native, hook, at } = serving()
+    const load = () => {
+      hook('transform')('code', join(at, 'src/app.test.ts'))
+      vi.advanceTimersByTime(100)
+    }
+    load()
+    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [expect.anything()])
+    native.excludedBy.mockReturnValue(null)
+    load()
+    hook('buildStart')()
+    vi.advanceTimersByTime(100)
+    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [])
+  })
+
   test('a server that is closed logs nothing more', () => {
     const { hook, update, logged, native, at } = serving()
     native.projectWarnings.mockReturnValue(whole(MARKUP))
@@ -1506,6 +1544,27 @@ describe('transform', () => {
     ).toEqual([{ path: 'src/made.ts' }])
   })
 
+  test('an excluded script under src is no unit, and is told of with the pattern', () => {
+    const test = resolve(root, 'src/app.test.ts')
+    const { native, hook } = plugin()
+    expect(hook('transform')('code', test)).toBeUndefined()
+    expect(native.excludedBy).toHaveBeenCalledWith(config, 'web-app', 'src/app.test.ts')
+    expect(native.transformUnit).not.toHaveBeenCalled()
+    expect(unreadOf(root, [test])).toEqual([{ path: 'src/app.test.ts', pattern: '**/*.test.*' }])
+  })
+
+  test('a script shows why the project cannot be read when its patterns cannot be either', () => {
+    const { native, hook } = plugin()
+    const unreadable = new Error('intlify.config.json is not valid')
+    native.excludedBy.mockImplementation(() => {
+      throw new Error('the patterns cannot be read')
+    })
+    native.transformUnit.mockImplementation(() => {
+      throw unreadable
+    })
+    expect(thrown(() => hook('transform')('code', app))).toBe(unreadable)
+  })
+
   test('a module imported by another name than its file’s is told of with that name', () => {
     const project = projectWith('export {}\n')
     symlinkSync(join(project, 'src'), join(project, 'src/again'), 'junction')
@@ -1695,6 +1754,15 @@ describe('hotUpdate', () => {
     expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('an excluded script under src is left alone, and updates no registry', () => {
+    const { native, update, invalidated, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/app.test.ts'))).toBeUndefined()
+    expect(invalidated).toEqual([])
+    expect(native.devUpdate).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([])
   })
 
   test('another file is left alone', () => {

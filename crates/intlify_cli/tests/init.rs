@@ -64,6 +64,95 @@ fn a_project_is_ready_for_its_first_update_after_init() {
 }
 
 #[test]
+fn a_test_beside_the_code_is_no_source_and_an_excluded_file_retires_its_ids() {
+    let dir = plain_project();
+    assert_eq!(intlify(dir.path(), &["init", "--no-agents"]).exit_code, 0);
+    // `init` writes the patterns of the tests and the mocks.
+    let written = fs::read_to_string(dir.path().join("intlify.config.json")).unwrap();
+    assert!(
+        written.contains(
+            r#""exclude": ["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/__mocks__/**"]"#
+        ),
+        "{written}"
+    );
+    let test = "export function check(): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Expected heading'\n}\n";
+    fs::write(dir.path().join("src/app.test.ts"), test).unwrap();
+    fs::create_dir(dir.path().join("src/__mocks__")).unwrap();
+    fs::write(dir.path().join("src/__mocks__/page.ts"), test).unwrap();
+    let banner = "export function show(): void {\n  const banner = document.querySelector('#banner')!\n  banner.textContent = 'Sale today'\n}\n";
+    fs::write(dir.path().join("src/banner.ts"), banner).unwrap();
+    let update = intlify(dir.path(), &["registry", "update", "--json"]);
+    assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    let document: serde_json::Value = serde_json::from_str(&update.stdout).unwrap();
+    let changes = document["registry"]["changes"].as_array().unwrap();
+    let mut texts: Vec<&str> = changes
+        .iter()
+        .map(|change| change["place"]["text"].as_str().unwrap())
+        .collect();
+    texts.sort_unstable();
+    // The tests' text is not read, so it has no ID.
+    assert_eq!(texts, ["'Sale today'", "'Team inbox'"]);
+    let banner_id = changes
+        .iter()
+        .find(|change| change["place"]["text"] == "'Sale today'")
+        .map(|change| change["id"].as_str().unwrap().to_owned())
+        .unwrap();
+    assert!(!dir
+        .path()
+        .join(".intlify/registry/sources/src.app.test.ts")
+        .exists());
+
+    // Excluded later, the banner's message is gone, and its ID retires.
+    fs::write(
+        dir.path().join("intlify.config.json"),
+        written.replace(
+            r#""**/__mocks__/**"]"#,
+            r#""**/__mocks__/**", "src/banner.ts"]"#,
+        ),
+    )
+    .unwrap();
+    let update = intlify(dir.path(), &["registry", "update"]);
+    assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    assert!(
+        update.stderr.contains("retired    1\n"),
+        "{}",
+        update.stderr
+    );
+    assert!(
+        update.stderr.contains(&format!("retired    {banner_id}")),
+        "{}",
+        update.stderr
+    );
+}
+
+#[test]
+fn a_pattern_that_cannot_be_read_is_named_with_the_other_problems() {
+    let dir = plain_project();
+    fs::write(
+        dir.path().join("intlify.config.json"),
+        r#"{ "schemaVersion": "0", "profiles": { "app": { "projectId": "mail", "selectionScope": "mail.web", "requestedLocales": ["en"], "defaultRequestedLocale": "en", "defaultSourceLocale": "en", "sources": { "exclude": ["**/*.{test,spec}.ts", "**/*.test.*", "**/*.test.*"] } } } }"#,
+    )
+    .unwrap();
+    let update = intlify(dir.path(), &["registry", "update"]);
+    assert_eq!(update.exit_code, 1);
+    let lines: Vec<&str> = update.stderr.lines().collect();
+    assert_eq!(
+        lines[0],
+        "Error: Can't use the configuration file intlify.config.json. It has 2 problems."
+    );
+    assert!(
+        lines[1].contains("\"**/*.{test,spec}.ts\", which is no pattern"),
+        "{}",
+        lines[1]
+    );
+    assert!(lines[2].contains("\"**/*.test.*\" twice"), "{}", lines[2]);
+    let json = intlify(dir.path(), &["registry", "update", "--json"]);
+    let error: serde_json::Value = serde_json::from_str(&json.stderr).unwrap();
+    assert_eq!(error["reason"], "invalid_config");
+    assert_eq!(error["issues"][0]["field"], "profiles.app.sources.exclude");
+}
+
+#[test]
 fn init_writes_nothing_over_what_a_project_has() {
     let dir = plain_project();
     assert_eq!(intlify(dir.path(), &["init"]).exit_code, 0);

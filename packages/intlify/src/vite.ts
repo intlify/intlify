@@ -215,6 +215,22 @@ export default function intlify(
     states.set(environment, state)
     return state
   }
+  // The configuration's pattern that excludes a script under `src`, when one
+  // does. While the configuration cannot be read, none does, and each module
+  // that needs the project shows why.
+  const excludedBy = (path: string): string | undefined => {
+    try {
+      return native().excludedBy(config, profile, path) ?? undefined
+    } catch {
+      return undefined
+    }
+  }
+  // The path of a source unit below the project root, when `id` is one: a
+  // script under `src` that no pattern excludes.
+  const sourcePath = (id: string): string | undefined => {
+    const path = unitPath(config, id)
+    return path === undefined || excludedBy(path) !== undefined ? undefined : path
+  }
   // Say what a production build stops at, or only warn of it when the build
   // is told to go on.
   const stopAt = (context: Building, kinds: readonly WarningKind[]) => {
@@ -359,15 +375,13 @@ export default function intlify(
       if (importer === undefined || id.startsWith('.') || id.startsWith('\0')) {
         return undefined
       }
-      const from = unitPath(config, importer)
+      const from = sourcePath(importer)
       if (from === undefined) {
         return undefined
       }
       return this.resolve(id, importer, { ...resolveOptions, skipSelf: true }).then(resolved => {
         const target =
-          resolved === null || resolved.external === true
-            ? undefined
-            : unitPath(config, resolved.id)
+          resolved === null || resolved.external === true ? undefined : sourcePath(resolved.id)
         // The dev server also asks for each file a unit names by its URL.
         if (
           target !== undefined &&
@@ -440,16 +454,18 @@ export default function intlify(
     transform(code, id) {
       const { basis, lowered, unread } = stateOf(this)
       const path = unitPath(config, id)
+      const pattern = path === undefined ? undefined : excludedBy(path)
       const made =
-        path === undefined
+        path === undefined || pattern !== undefined
           ? undefined
           : built(() => native().transformUnit(config, profile, path, code, development, basis))
-      // A path in `src` may be no file of it: one a plugin makes up, or a
-      // file's name in other letters' case, which some systems take for it.
+      // A path in `src` may be no file the analysis reads: one a pattern
+      // excludes, one a plugin makes up, or a file's name in other letters'
+      // case, which some systems take for it.
       const other = made?.unit === true ? undefined : (path ?? unreadPath(config, id))
       const isNews = other === undefined ? unread.delete(id) : !unread.has(id)
       if (isNews && other !== undefined) {
-        unread.set(id, { path: other, file: ownPath(config, other) })
+        unread.set(id, { path: other, file: ownPath(config, other), pattern })
       }
       if (isNews && development) {
         logSoon()
@@ -500,8 +516,13 @@ export default function intlify(
       if (!isWatchedChange(config, file)) {
         return undefined
       }
+      // A script under `src` that the patterns exclude, such as a test,
+      // changes nothing the integration generates.
+      if (unitPath(config, file) !== undefined && sourcePath(file) === undefined) {
+        return undefined
+      }
       const dev = server as unknown as DevServer
-      if (options.devUpdates === true && unitPath(config, file) !== undefined) {
+      if (options.devUpdates === true && sourcePath(file) !== undefined) {
         try {
           const changed = native().devUpdate(config, profile)
           if (changed !== '') {

@@ -288,6 +288,9 @@ pub struct UnreadModule {
     /// The path of its file, when that is another, such as one in other
     /// letters' case.
     pub file: Option<String>,
+    /// The pattern of the configuration that excludes it from the source
+    /// units, when one does.
+    pub pattern: Option<String>,
 }
 
 /// The warnings of each of `pages`, and of each of `modules`. A production
@@ -298,11 +301,13 @@ pub fn outside_warnings(pages: Vec<ServedPage>, modules: Vec<UnreadModule>) -> V
     for page in &pages {
         warnings.extend(warnings_in_page(&page.path, &page.html));
     }
-    warnings.extend(
-        modules
-            .iter()
-            .map(|module| module_unread(&module.path, module.file.as_deref())),
-    );
+    warnings.extend(modules.iter().map(|module| {
+        module_unread(
+            &module.path,
+            module.file.as_deref(),
+            module.pattern.as_deref(),
+        )
+    }));
     warning_kinds(&warnings)
 }
 
@@ -427,6 +432,20 @@ pub fn release_manifest(
     let manifest =
         release::manifest(&project, release, outputs).map_err(|failure| reason(&failure))?;
     Ok(release::manifest_text(&manifest))
+}
+
+/// The first pattern of the configuration that excludes `path`, a path below
+/// the project root, from the source units, as a test is.
+#[napi]
+pub fn excluded_by(
+    config: String,
+    profile: Option<String>,
+    path: String,
+) -> Result<Option<String>> {
+    Ok(config_of(&config, profile.as_deref())?
+        .exclude
+        .excluded_by(&path)
+        .map(|pattern| pattern.as_str().to_owned()))
 }
 
 /// The messages a development build shows as source text, one line each,
