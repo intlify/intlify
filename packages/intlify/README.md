@@ -16,7 +16,7 @@ The commands below are experimental: they exist only in a build of the command l
    intlify init --target-locale ja
    ```
 
-   `intlify init` writes `intlify.config.json` with one profile, `app`, creates the registry in `.intlify/registry`, and adds a short section to `AGENTS.md` that points coding agents at this package's guide. It asks nothing, writes nothing over an existing configuration file or registry, and leaves the project as it was when it stops. `--source-locale` names the locale UI text is written in (`en` by default), `--target-locale` each locale to translate it into, and `--project` the project's ID (by default made from the `package.json` name, else the directory's name). `--no-agents` leaves `AGENTS.md` alone.
+   `intlify init` writes `intlify.config.json` with one profile, `app`, and creates the registry in `.intlify/registry`. It also points coding agents at this package's guide, in a short section it adds to the `AGENTS.md` beside the configuration file, a file it creates when there is none; in a monorepo, that is the package's `AGENTS.md`, not the root's. It asks nothing, writes nothing over an existing configuration file or registry, and leaves the project as it was when it stops. `--source-locale` names the locale UI text is written in (`en` by default), `--target-locale` each locale to translate it into, and `--project` the project's ID (by default made from the `package.json` name, else the directory's name). `--no-agents` leaves `AGENTS.md` alone. A locale that shares most of its text with another, as `fr-CA` does with `fr`, may [fall back to it](./docs/configuration.md#falling-back-to-another-locale), so that only the messages that differ are translated.
 
 2. Add the plugin to the Vite configuration:
 
@@ -52,7 +52,7 @@ The commands below are experimental: they exist only in a build of the command l
    }
    ```
 
-   Write only `candidate`. The rest says what to translate: `source` is the message in MF2, `parameters` what it takes and of which kind, `description` what the source says the message is for, and `place` and `text` where it is written. A message of several lines, such as one with `.match`, is still one JSON string, with each line break written as `\n`, as in `source`.
+   Write only `candidate`. The rest says what to translate: `source` is the message in MF2, `parameters` what it takes and of which kind, `description` [what the source says the message is for](#saying-what-a-message-is-for), and `place` and `text` where it is written. A text written to an element without `intent()` also has a `usage`, where it shows: `text-content`, or the attribute, such as `placeholder`. A message of several lines, such as one with `.match`, is still one JSON string, with each line break written as `\n`, as in `source`.
 
    When a message changed since it was translated, its item shows the translation from before as `previous`, to start from. An item with `"optional": true` may be left empty, as its locale [falls back to another](./docs/configuration.md#falling-back-to-another-locale), or as it is there to revise a translation. Its `current` is what a build shows there now, as the `message` and the `locale` it is written in; it has none where a build stops now. Once another item of the same work set is filled in, the locale may show that instead.
 
@@ -74,12 +74,34 @@ Every command takes `--help`, which shows what it takes, with examples, and `--j
 | A string literal written to `ariaLabel`, `title`, `placeholder`, or `alt` of such an element, or set with `setAttribute()` as `aria-label`, `title`, `placeholder`, or `alt` | Localized as it is |
 | `intent()`, an `mf2` declaration, and `intentNodes()` | Localized wherever they are |
 | A value computed at run time written to `textContent` or `innerText` of such an element | Stops the update and the build (`sink-value-dynamic`) |
-| A string, or a value computed at run time, written without `intent()` or `noIntent()` to `textContent` or `innerText` of any other element or object, or a literal written to an attribute of something else found through the document | Left as written, with a warning (`receiver-unproven`) |
+| A string literal written as in the first two rows, but where Intlify cannot follow the element from where it was found or made: in another function, such as an event listener (`receiver-captured`), through a `let` or `var` declared with it (`receiver-binding-unsupported`), or after code that may have changed it, such as a call it was passed to (`receiver-evidence-invalidated`) | Stops the update and the build |
+| A value computed at run time, written there instead of a literal | Left as written, without a warning: write UI text with `intent()` |
+| A string, or a value computed at run time, written without `intent()` or `noIntent()` to `textContent` or `innerText` of any other element or object, such as one in a `let` assigned after its declaration, or a literal written to an attribute of something else found through the document | Left as written, with a warning (`receiver-unproven`) |
 | A literal shown through `innerHTML`, `outerHTML`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `document.title`, an `aria-` attribute other than `aria-label`, `alert()`, `confirm()`, or `prompt()`, or through `append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, or `replaceChildren()` on something found through the document, or set as an attribute on it with an optional call (`?.`) of `setAttribute()` | Left as written, with a warning (`text-unfollowed`) |
-| A literal written to `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as one of those attributes, of something not found through the document, such as an element reached through an object, an array, or a parameter | Left as written, without a warning: objects that are no elements have these names too |
+| A literal written to `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as one of those attributes, of anything else, such as an element reached through an object, an array, a parameter, or a `let` assigned after its declaration | Left as written, without a warning: objects that are no elements have these names too |
 | Text in an HTML file, a `data-` attribute, or a field's `value` | Not read; each run of text in `index.html` is warned of (`page-text`) unless its element, or one it is in, is marked `translate="no"` |
 
 A warning stops nothing. `noIntent(value, reason)` keeps text as written without one, and an empty string, which clears text, is never warned of.
+
+### Saying what a message is for
+
+Where the text alone does not tell a translator enough, say the rest in an annotation: a block comment that starts with `@intlify` and holds one JSON object, directly before the statement that declares the message.
+
+```ts
+/* @intlify { "description": "How many messages the inbox holds" } */
+const inboxCount = mf2`{$count :number} messages`
+
+export function render(count: number): string {
+  const save = document.querySelector('#save')!
+  /* @intlify { "description": "Button that stores the draft" } */
+  save.textContent = 'Save'
+  /* @intlify { "description": "Title of the page that lists the messages" } */
+  document.title = intent('Inbox')
+  return intent(inboxCount, { count })
+}
+```
+
+The message's item in the work set shows it as its `description`. The statement has to declare exactly one message: an `mf2` declaration, one text written to an element, or one `intent()` with its text in it. A message inside a function or a block that the statement holds is not its own, so annotate the innermost statement, such as the `return` inside a function. An arrow function without braces, such as `() => intent('Inbox')`, has none: declare its text with `mf2`, and annotate that. An annotation anywhere else, one that is not a JSON object, and `@intlify` in a line comment or in a documentation comment (`/** … */`) stop the update and the build, each with a code that starts with `metadata-` ([the diagnostics](./docs/diagnostics.md#diagnostics) list them). A description is a part of its message: once one is added or changed, the message's translations are stale, and `intlify sync` asks for them again, each with the `previous` one.
 
 ### What a project keeps
 
@@ -270,7 +292,7 @@ const price: Amount = { value: 1234.5, currency: 'USD' }
 total.textContent = intent('Price: {$price :currency}', { price })
 ```
 
-A translation keeps the function its source gives each of these parameters, and the options that fix what a value means: the amount `:offset` adds or subtracts, and the currency of `:currency`. `intlify import` refuses a translation that changes them.
+A translation keeps the function its source gives each of these parameters, and the options that fix what a value means: the amount `:offset` adds or subtracts, and the currency of `:currency`. `intlify import` refuses a translation that changes one of them, or leaves it out where the source reads the parameter only with it: `Total: {$total :currency currency=EUR}` is `合計: {$total :currency currency=EUR}` in Japanese, and `Price: {$price :currency}`, whose `Amount` brings the currency, `価格: {$price :currency}`. Where the source also reads the parameter as it is, as `viewers` reads `$count` beside `$others`, the import cannot tell which of the two a translation means to show.
 
 `:number`, `:percent`, and `:currency` also take `roundingMode`, `roundingPriority`, `trailingZeroDisplay`, and, but for `:percent`, `roundingIncrement`. A rounding increment rounds to one number of fraction digits, so the build stops where it is written with significant digits or two numbers of fraction digits. An engine too old to know an option ignores it instead of refusing it: each call through that format then reports an `unsupported-operation` failure, and the value is written as the engine writes it.
 

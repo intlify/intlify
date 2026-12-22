@@ -543,8 +543,8 @@ fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> 
             ],
         ),
         (
-            "Write UI text in the source, as node_modules/intlify/README.md shows".to_owned(),
-            vec![],
+            "Write UI text in the source, as \"Getting started\" in this file shows".to_owned(),
+            vec!["node_modules/intlify/README.md".to_owned()],
         ),
         (
             "After editing UI text, give each new message an ID".to_owned(),
@@ -2011,7 +2011,8 @@ mod tests {
                 "  Add the plugin to the Vite configuration (Vite and Vite+ only for now):\n",
                 "    import intlify from 'intlify/vite'\n",
                 "    plugins: [intlify({ devUpdates: true })]\n",
-                "  Write UI text in the source, as node_modules/intlify/README.md shows\n",
+                "  Write UI text in the source, as \"Getting started\" in this file shows:\n",
+                "    node_modules/intlify/README.md\n",
                 "  After editing UI text, give each new message an ID:\n",
                 "    intlify registry update\n",
                 "  To translate, write the work set, fill each candidate in it, and import it:\n",

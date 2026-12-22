@@ -331,7 +331,7 @@ pub const DETAILS: [Explanation; 67] = [
     explained(
         "metadata-misplaced",
         "An annotation is not directly before a statement.",
-        "Put the annotation directly before the statement that declares the message.",
+        "Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that.",
     ),
     explained(
         "metadata-repeated",
@@ -341,7 +341,7 @@ pub const DETAILS: [Explanation; 67] = [
     explained(
         "metadata-target-absent",
         "The statement after the annotation declares no message of its own.",
-        "Put the annotation directly before the statement that declares the message.",
+        "Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that.",
     ),
     explained(
         "metadata-target-ambiguous",

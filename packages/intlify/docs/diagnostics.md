@@ -65,10 +65,10 @@ A diagnostic about one parameter names it after the code, as in `parameter-missi
 | `metadata-json-malformed` | What follows `@intlify` is not one JSON value. | Write one JSON object after `@intlify`. |
 | `metadata-member-duplicate` | The annotation names a member twice. | Name each member once. |
 | `metadata-member-unknown` | The annotation has a member other than `sourceLocale`, `surfaceClass` and `description`. | Remove the member, or correct its spelling. |
-| `metadata-misplaced` | An annotation is not directly before a statement. | Put the annotation directly before the statement that declares the message. |
+| `metadata-misplaced` | An annotation is not directly before a statement. | Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that. |
 | `metadata-not-object` | The annotation's JSON value is not an object. | Write a JSON object, such as `{"description": "Save button"}`. |
 | `metadata-repeated` | More than one annotation comes before the same statement, so none of them applies. | Merge them into one annotation. |
-| `metadata-target-absent` | The statement after the annotation declares no message of its own. | Put the annotation directly before the statement that declares the message. |
+| `metadata-target-absent` | The statement after the annotation declares no message of its own. | Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that. |
 | `metadata-target-ambiguous` | The statement after the annotation declares more than one message, so which one it describes is not known. | Put each message in its own statement, each with its own annotation. |
 | `metadata-target-reference` | The statement after the annotation only uses a shared declaration, whose metadata a use cannot change. | Put the annotation before the `mf2` declaration instead. |
 | `metadata-value-empty` | An annotation member's value is empty. | Give the member some text, or remove it. |

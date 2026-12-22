@@ -380,10 +380,10 @@ pub(crate) const COMMANDS: [Command; 10] = [
             "intlify init --source-locale en --target-locale ja,fr --no-agents",
         ],
         notes: &[
-            "Writes the configuration file, an empty identity registry in \
-             .intlify/registry, and a section for coding agents in AGENTS.md. Nothing is \
-             written over an existing configuration file or registry. --config names the \
-             file to create.",
+            "Writes the configuration file, and beside it an empty identity registry in \
+             .intlify/registry and a section for coding agents in AGENTS.md, which is made \
+             when there is none. Nothing is written over an existing configuration file or \
+             registry. --config names the file to create.",
             "Then, after editing UI text, run intlify registry update. To translate, run \
              intlify sync, fill each candidate in .intlify/work-set.json, and run intlify \
              import; intlify status shows what is left to translate. Then build.",
