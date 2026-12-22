@@ -6,6 +6,14 @@ This package stays private while Intlify is experimental. Its root entry exports
 
 Coding agents: read [AGENTS.md](./AGENTS.md) in this package before changing UI text, the configuration, or anything under `.intlify/`. The reference is in [docs](./docs): [the commands](./docs/commands.md), [the configuration file](./docs/configuration.md), and [the warnings and diagnostics](./docs/diagnostics.md).
 
+## The workflow with a coding agent
+
+What you ask a coding agent for, what it then does, the `intlify` command each step runs, and the files it leaves:
+
+![Nine steps. The agent runs intlify init once, writes the text in the source, runs intlify registry update and intlify sync, fills in the translations, runs intlify import and intlify status --check, and builds the application. You read the pages and the diff, and commit. intlify release verify checks a deployment.](./docs/workflow.svg)
+
+[Getting started](#getting-started) explains each step, which you can also take by hand. [AGENTS.md](./AGENTS.md) is the guide the agent reads.
+
 ## Getting started
 
 The commands below are experimental: they exist only in a build of the command line with its `experimental` feature, and what they write is marked as test-owned. Intlify builds an application only with Vite for now, Vite+ included, through its plugin `intlify/vite`.

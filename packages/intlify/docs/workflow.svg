@@ -1,0 +1,338 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1970" role="img" aria-labelledby="title desc">
+  <title id="title">Localizing a vanilla application with a coding agent</title>
+  <desc id="desc">Four lanes, for you, the coding agent, the intlify command, and the files, and nine steps from top to bottom. 1: the agent runs intlify init once, and adds the Vite plugin and a Localizer. 2: it writes the text in the source. 3: intlify registry update gives each new message an ID. When it exits 1, the agent fixes the source; when it exits 2, the agent says with intlify registry confirm whether a message is the same one or a new one. 4: intlify sync writes what to translate into the work set; with --revise and the place of a message, also its translations there are. 5: the agent fills each candidate in MF2. 6: intlify import checks every translation and writes them into the Store, or imports none when one is wrong. 7: intlify status --check exits 1 while something is left. 8: the agent builds the application and reads its pages; you read the pages and the diff, and commit. 9: intlify release verify compares a deployment with the record of its build. Below, the commands of each request. A, to set up: init, registry update, sync, import, status --check. B, to add or change text: registry update, sync, import, status --check. C, to reword a translation: status, sync --revise, import, status --check.</desc>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f7fb; --surface: #ffffff; --ink: #172033; --muted: #55657b; --line: #c9d6e5;
+      --blue: #2f6fc3; --blue-soft: #e3efff; --orange: #a3560f; --orange-soft: #fff0df;
+      --green: #2f8050; --green-soft: #e3f6e9;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1420; --surface: #151f2d; --ink: #edf2f8; --muted: #b4c0d0; --line: #3b4b61;
+        --blue: #87b8fb; --blue-soft: #183754; --orange: #efb276; --orange-soft: #49321f;
+        --green: #82dba0; --green-soft: #20442e;
+      }
+    }
+    text { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--ink); }
+    .canvas { fill: var(--bg); }
+    .lane { fill: var(--surface); stroke: var(--line); stroke-width: 1.6; }
+    .ask { fill: var(--surface); stroke: var(--ink); stroke-width: 1.6; }
+    .work { fill: var(--bg); stroke: var(--line); stroke-width: 1.6; }
+    .command { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 1.8; }
+    .stop { fill: var(--orange-soft); stroke: var(--orange); stroke-width: 1.5; }
+    .committed { fill: var(--green-soft); stroke: var(--green); stroke-width: 1.6; }
+    .uncommitted { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .flow { stroke: var(--muted); stroke-width: 1.8; fill: none; }
+    .back { stroke: var(--orange); stroke-width: 1.8; fill: none; }
+    .chain { stroke: var(--line); stroke-width: 1.8; fill: none; }
+    .arrow-head { fill: var(--muted); }
+    .back-head { fill: var(--orange); }
+    .title { font-size: 25px; font-weight: 800; }
+    .lane-title { font-size: 18px; font-weight: 800; }
+    .head { font-size: 16px; font-weight: 700; }
+    .tag { font-size: 13px; font-weight: 700; fill: var(--muted); }
+    .body { font-size: 14.5px; fill: var(--muted); }
+    .stop-head { font-size: 14.5px; font-weight: 700; fill: var(--orange); }
+    .react { font-size: 14.5px; font-weight: 600; fill: var(--orange); }
+    .code, .code-s, .snip, .snip-own { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .code { font-size: 14.5px; font-weight: 700; }
+    .code-s { font-size: 13px; font-weight: 700; }
+    .snip { font-size: 12px; fill: var(--muted); }
+    .snip-own { font-size: 12px; font-weight: 700; }
+    .name { fill: var(--blue); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="arrow-head"/>
+    </marker>
+    <marker id="back" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="back-head"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="1970" class="canvas"/>
+  <text x="24" y="44" class="title">Localizing a vanilla application with a coding agent</text>
+  <text x="24" y="72" class="body">You ask and review. The agent runs the commands and writes the translations. Intlify reads the text of the application,</text>
+  <text x="24" y="92" class="body">and checks and keeps the translations; it writes none itself.</text>
+
+  <!-- The four lanes -->
+  <rect x="24" y="118" width="184" height="1530" rx="14" class="lane"/>
+  <text x="34" y="148" class="lane-title">You</text>
+  <text x="34" y="172" class="body">ask, and review</text>
+  <rect x="218" y="118" width="316" height="1530" rx="14" class="lane"/>
+  <text x="228" y="148" class="lane-title">Coding agent</text>
+  <text x="228" y="172" class="body">reads node_modules/intlify/AGENTS.md</text>
+  <rect x="544" y="118" width="394" height="1530" rx="14" class="lane"/>
+  <text x="554" y="148" class="lane-title">intlify command</text>
+  <text x="554" y="172" class="body">says what to fix, and what to run next</text>
+  <rect x="948" y="118" width="228" height="1530" rx="14" class="lane"/>
+  <text x="958" y="148" class="lane-title">Files</text>
+  <text x="958" y="172" class="body">green ones are committed</text>
+
+  <!-- From each step of the agent to the next -->
+  <line x1="376" y1="292" x2="376" y2="310" class="flow" marker-end="url(#arrow)"/>
+  <line x1="376" y1="432" x2="376" y2="450" class="flow" marker-end="url(#arrow)"/>
+  <line x1="376" y1="722" x2="376" y2="740" class="flow" marker-end="url(#arrow)"/>
+  <line x1="376" y1="896" x2="376" y2="914" class="flow" marker-end="url(#arrow)"/>
+  <line x1="376" y1="1014" x2="376" y2="1032" class="flow" marker-end="url(#arrow)"/>
+  <line x1="376" y1="1198" x2="376" y2="1216" class="flow" marker-end="url(#arrow)"/>
+  <line x1="376" y1="1382" x2="376" y2="1400" class="flow" marker-end="url(#arrow)"/>
+  <line x1="376" y1="1516" x2="376" y2="1534" class="flow" marker-end="url(#arrow)"/>
+
+  <!-- 1. Set up -->
+  <rect x="34" y="194" width="164" height="98" rx="10" class="ask"/>
+  <text x="46" y="217" class="tag">Request A</text>
+  <text x="46" y="242" class="head">Put this app</text>
+  <text x="46" y="267" class="head">into Japanese</text>
+  <line x1="198" y1="230" x2="224" y2="230" class="flow" marker-end="url(#arrow)"/>
+  <rect x="228" y="194" width="296" height="98" rx="10" class="work"/>
+  <text x="240" y="219" class="head">1 · Set up, once</text>
+  <text x="240" y="239" class="body">After init, add intlify() to the Vite</text>
+  <text x="240" y="259" class="body">configuration, and create a Localizer</text>
+  <text x="240" y="279" class="body">in the entry module.</text>
+  <line x1="524" y1="230" x2="550" y2="230" class="flow" marker-end="url(#arrow)"/>
+  <rect x="554" y="194" width="374" height="98" rx="10" class="command"/>
+  <text x="566" y="219" class="code">intlify init --target-locale ja</text>
+  <text x="566" y="239" class="body">Writes the configuration and an empty</text>
+  <text x="566" y="259" class="body">registry, and points agents at their guide</text>
+  <text x="566" y="279" class="body">in AGENTS.md.</text>
+  <line x1="928" y1="230" x2="954" y2="230" class="flow" marker-end="url(#arrow)"/>
+  <rect x="958" y="194" width="208" height="98" rx="10" class="committed"/>
+  <text x="970" y="217" class="code-s">intlify.config.json</text>
+  <text x="970" y="240" class="code-s">.intlify/registry/</text>
+  <text x="970" y="263" class="code-s">AGENTS.md</text>
+
+  <!-- 2. Write the text in the source -->
+  <rect x="34" y="314" width="164" height="118" rx="10" class="ask"/>
+  <text x="46" y="337" class="tag">Request B</text>
+  <text x="46" y="362" class="head">Add a text to</text>
+  <text x="46" y="387" class="head">this page</text>
+  <text x="46" y="407" class="body">or change one</text>
+  <line x1="198" y1="350" x2="224" y2="350" class="flow" marker-end="url(#arrow)"/>
+  <rect x="228" y="314" width="296" height="118" rx="10" class="work"/>
+  <text x="240" y="339" class="head">2 · Write text in the source</text>
+  <text x="240" y="359" class="body">No keys or catalogs. intent() for text</text>
+  <text x="240" y="379" class="body">with values, noIntent() for text that</text>
+  <text x="240" y="399" class="body">stays as written. For request A,</text>
+  <text x="240" y="419" class="body">rewrite the texts that need it.</text>
+  <line x1="524" y1="350" x2="954" y2="350" class="flow" marker-end="url(#arrow)"/>
+  <text x="741" y="341" class="body" text-anchor="middle">edits the source, without a command</text>
+  <rect x="958" y="314" width="208" height="118" rx="10" class="committed"/>
+  <text x="970" y="337" class="code-s">src/page.ts</text>
+  <text x="970" y="355" class="snip">title.textContent =</text>
+  <text x="984.448" y="373" class="snip">'Team inbox'</text>
+  <text x="970" y="391" class="snip">intent('Hello, {$name}!',</text>
+  <text x="984.448" y="409" class="snip">{ name })</text>
+
+  <!-- 3. Give each message its ID -->
+  <rect x="228" y="454" width="296" height="268" rx="10" class="work"/>
+  <text x="240" y="479" class="head">3 · Give each message its ID</text>
+  <text x="240" y="499" class="body">After every edit of the text. With</text>
+  <text x="240" y="519" class="body">devUpdates, the dev server does it.</text>
+  <line x1="524" y1="490" x2="550" y2="490" class="flow" marker-end="url(#arrow)"/>
+  <rect x="554" y="454" width="374" height="96" rx="10" class="command"/>
+  <text x="566" y="479" class="code">intlify registry update</text>
+  <text x="566" y="499" class="body">Reads the sources, and gives each new</text>
+  <text x="566" y="519" class="body">message an ID. One that is only reworded</text>
+  <text x="566" y="539" class="body">keeps its ID.</text>
+  <line x1="928" y1="490" x2="954" y2="490" class="flow" marker-end="url(#arrow)"/>
+  <rect x="958" y="454" width="208" height="96" rx="10" class="committed"/>
+  <text x="970" y="477" class="code-s">.intlify/registry/</text>
+  <text x="970" y="497" class="body">each message and its ID;</text>
+  <text x="970" y="517" class="body">never edited by hand</text>
+  <rect x="554" y="558" width="374" height="56" rx="10" class="stop"/>
+  <text x="566" y="581" class="stop-head">Exits 1: a text cannot be translated</text>
+  <text x="566" y="601" class="body">such as 'Hello, ' + name, joined at run time</text>
+  <line x1="554" y1="586" x2="528" y2="586" class="back" marker-end="url(#back)"/>
+  <text x="240" y="581" class="react">Fix the source as the fix: line says,</text>
+  <text x="240" y="601" class="react">and run it again.</text>
+  <rect x="554" y="622" width="374" height="100" rx="10" class="stop"/>
+  <text x="566" y="645" class="stop-head">Exits 2: the same message, or a new one?</text>
+  <text x="566" y="670" class="code name">intlify registry confirm</text>
+  <line x1="554" y1="672" x2="528" y2="672" class="back" marker-end="url(#back)"/>
+  <text x="240" y="667" class="react">Choose, and run the command</text>
+  <text x="240" y="687" class="react">that it prints.</text>
+  <text x="566" y="692" class="body">same</text>
+  <text x="618" y="692" class="snip">--continue &lt;PLACE&gt; --from &lt;ID&gt;</text>
+  <text x="566" y="711" class="body">new</text>
+  <text x="618" y="711" class="snip">--allocate &lt;PLACE&gt;</text>
+
+  <!-- 4. Write out what to translate -->
+  <rect x="34" y="744" width="164" height="152" rx="10" class="ask"/>
+  <text x="46" y="767" class="tag">Request C</text>
+  <text x="46" y="792" class="head">Reword this</text>
+  <text x="46" y="817" class="head">translation</text>
+  <text x="46" y="837" class="body">while its text stays</text>
+  <text x="46" y="857" class="body">the same</text>
+  <line x1="198" y1="780" x2="224" y2="780" class="flow" marker-end="url(#arrow)"/>
+  <rect x="228" y="744" width="296" height="152" rx="10" class="work"/>
+  <text x="240" y="769" class="head">4 · Write out what to translate</text>
+  <text x="240" y="789" class="body">For request C, find the place of the</text>
+  <text x="240" y="809" class="body">message with intlify status, and pass</text>
+  <text x="240" y="829" class="body">it to --revise.</text>
+  <line x1="524" y1="780" x2="550" y2="780" class="flow" marker-end="url(#arrow)"/>
+  <rect x="554" y="744" width="374" height="152" rx="10" class="command"/>
+  <text x="566" y="769" class="code">intlify sync</text>
+  <text x="566" y="789" class="body">Writes out each message without a current</text>
+  <text x="566" y="809" class="body">translation.</text>
+  <text x="566" y="834" class="code">intlify sync --revise src/page.ts:11:23</text>
+  <text x="566" y="854" class="body">Also writes out the translations of the</text>
+  <text x="566" y="874" class="body">message at that place, to be revised.</text>
+  <line x1="928" y1="780" x2="954" y2="780" class="flow" marker-end="url(#arrow)"/>
+  <rect x="958" y="744" width="208" height="270" rx="10" class="uncommitted"/>
+  <text x="970" y="767" class="code-s">.intlify/work-set.json</text>
+  <text x="970" y="787" class="body">what to translate; not</text>
+  <text x="970" y="807" class="body">committed, and removed</text>
+  <text x="970" y="827" class="body">by the import</text>
+
+  <!-- 5. Translate -->
+  <text x="970" y="918" class="snip">"locale": "ja",</text>
+  <text x="970" y="938" class="snip">"source": "Team inbox",</text>
+  <text x="970" y="958" class="snip-own">"candidate": "…"</text>
+  <rect x="228" y="918" width="296" height="96" rx="10" class="work"/>
+  <text x="240" y="943" class="head">5 · Translate</text>
+  <text x="240" y="963" class="body">Fill each candidate in MF2, and</text>
+  <text x="240" y="983" class="body">change nothing else. A translation has</text>
+  <text x="240" y="1003" class="body">the plural forms of its own locale.</text>
+  <line x1="524" y1="954" x2="954" y2="954" class="flow" marker-end="url(#arrow)"/>
+  <text x="741" y="945" class="body" text-anchor="middle">fills the candidates, without a command</text>
+
+  <!-- 6. Import the translations, from the work set that the agent filled -->
+  <rect x="228" y="1036" width="296" height="162" rx="10" class="work"/>
+  <text x="240" y="1061" class="head">6 · Import the translations</text>
+  <line x1="524" y1="1072" x2="550" y2="1072" class="flow" marker-end="url(#arrow)"/>
+  <path d="M 992 1014 V 1020 H 880 V 1032" class="flow" marker-end="url(#arrow)"/>
+  <rect x="554" y="1036" width="374" height="76" rx="10" class="command"/>
+  <text x="566" y="1061" class="code">intlify import</text>
+  <text x="566" y="1081" class="body">Checks every translation, writes them into</text>
+  <text x="566" y="1101" class="body">the Store, and removes the work set.</text>
+  <line x1="928" y1="1072" x2="954" y2="1072" class="flow" marker-end="url(#arrow)"/>
+  <rect x="958" y="1036" width="208" height="76" rx="10" class="committed"/>
+  <text x="970" y="1059" class="code-s">.intlify/store/ja.json</text>
+  <text x="970" y="1079" class="body">what a build reads;</text>
+  <text x="970" y="1099" class="body">never edited by hand</text>
+  <rect x="554" y="1120" width="374" height="78" rx="10" class="stop"/>
+  <text x="566" y="1143" class="stop-head">Exits 1: one is wrong, so none is imported</text>
+  <text x="566" y="1163" class="body">such as an empty one, one that is not valid</text>
+  <text x="566" y="1183" class="body">MF2, or one with a parameter the source lacks</text>
+  <line x1="554" y1="1159" x2="528" y2="1159" class="back" marker-end="url(#back)"/>
+  <text x="240" y="1154" class="react">Fix each item it names, and run it</text>
+  <text x="240" y="1174" class="react">again.</text>
+
+  <!-- 7. Check what is left -->
+  <rect x="228" y="1220" width="296" height="162" rx="10" class="work"/>
+  <text x="240" y="1245" class="head">7 · Check what is left</text>
+  <text x="240" y="1265" class="body">Done once it exits 0.</text>
+  <line x1="524" y1="1256" x2="550" y2="1256" class="flow" marker-end="url(#arrow)"/>
+  <rect x="554" y="1220" width="374" height="76" rx="10" class="command"/>
+  <text x="566" y="1245" class="code">intlify status --check</text>
+  <text x="566" y="1265" class="body">Shows each message and its state in each</text>
+  <text x="566" y="1285" class="body">locale. It writes no file.</text>
+  <rect x="554" y="1304" width="374" height="78" rx="10" class="stop"/>
+  <text x="566" y="1327" class="stop-head">Exits 1: something is left</text>
+  <text x="566" y="1347" class="body">a translation that is missing or stale, or</text>
+  <text x="566" y="1367" class="body">a warning</text>
+  <line x1="554" y1="1343" x2="528" y2="1343" class="back" marker-end="url(#back)"/>
+  <text x="240" y="1338" class="react">Back to 4 for a translation, or to 2</text>
+  <text x="240" y="1358" class="react">for a warning.</text>
+
+  <!-- 8. Build, and read the pages -->
+  <rect x="228" y="1404" width="296" height="112" rx="10" class="work"/>
+  <text x="240" y="1429" class="head">8 · Build, and read the pages</text>
+  <text x="240" y="1449" class="body">Open the page in each locale, and</text>
+  <text x="240" y="1469" class="body">read its text. The build, too, stops</text>
+  <text x="240" y="1489" class="body">while a translation is missing.</text>
+  <line x1="524" y1="1440" x2="550" y2="1440" class="flow" marker-end="url(#arrow)"/>
+  <rect x="554" y="1404" width="374" height="112" rx="10" class="work"/>
+  <text x="566" y="1429" class="code">vite build</text>
+  <text x="566" y="1449" class="body">Not an intlify command. The Vite plugin,</text>
+  <text x="566" y="1469" class="body">intlify(), compiles each message into every</text>
+  <text x="566" y="1489" class="body">requested locale.</text>
+  <line x1="928" y1="1440" x2="954" y2="1440" class="flow" marker-end="url(#arrow)"/>
+  <rect x="958" y="1404" width="208" height="232" rx="10" class="uncommitted"/>
+  <text x="970" y="1427" class="code-s">dist/</text>
+  <text x="970" y="1447" class="body">a module for each</text>
+  <text x="970" y="1467" class="body">locale, and in</text>
+  <text x="970" y="1490" class="code-s">intlify-release.json</text>
+  <text x="970" y="1510" class="body">the record of the build</text>
+  <line x1="228" y1="1440" x2="202" y2="1440" class="flow" marker-end="url(#arrow)"/>
+  <rect x="34" y="1404" width="164" height="112" rx="10" class="ask"/>
+  <text x="46" y="1429" class="head">Read the pages</text>
+  <text x="46" y="1454" class="head">and the diff, and</text>
+  <text x="46" y="1479" class="head">commit</text>
+  <text x="46" y="1499" class="body">Next: B or C</text>
+
+  <!-- 9. Check a deployment -->
+  <rect x="228" y="1538" width="296" height="98" rx="10" class="work"/>
+  <text x="240" y="1563" class="head">9 · Check a deployment</text>
+  <text x="240" y="1583" class="body">Only when you deploy: are the files</text>
+  <text x="240" y="1603" class="body">there the ones the build wrote?</text>
+  <line x1="524" y1="1574" x2="550" y2="1574" class="flow" marker-end="url(#arrow)"/>
+  <rect x="554" y="1538" width="374" height="98" rx="10" class="command"/>
+  <text x="566" y="1563" class="code">intlify release verify &lt;dir&gt;</text>
+  <text x="566" y="1583" class="body">Compares the files with the record of the</text>
+  <text x="566" y="1603" class="body">build. Exits 1 when one is missing or</text>
+  <text x="566" y="1623" class="body">differs.</text>
+  <line x1="958" y1="1574" x2="932" y2="1574" class="flow" marker-end="url(#arrow)"/>
+
+  <!-- The commands each request runs -->
+  <rect x="24" y="1666" width="1152" height="256" rx="14" class="lane"/>
+  <text x="40" y="1698" class="lane-title">The commands each request runs</text>
+  <text x="360" y="1697" class="body">Blue: an intlify command, with the word intlify left out. Rounded: the agent's other work.</text>
+  <text x="40" y="1750" class="head">A · Set up</text>
+  <line x1="262" y1="1744" x2="1054" y2="1744" class="chain"/>
+  <rect x="242" y="1718" width="108" height="52" rx="8" class="command"/>
+  <text x="296" y="1749" class="code-s" text-anchor="middle">init</text>
+  <rect x="358" y="1718" width="108" height="52" rx="26" class="work"/>
+  <text x="412" y="1749" class="body" text-anchor="middle">edit the text</text>
+  <rect x="474" y="1718" width="108" height="52" rx="8" class="command"/>
+  <text x="528" y="1740" class="code-s" text-anchor="middle">registry</text>
+  <text x="528" y="1758" class="code-s" text-anchor="middle">update</text>
+  <rect x="590" y="1718" width="108" height="52" rx="8" class="command"/>
+  <text x="644" y="1749" class="code-s" text-anchor="middle">sync</text>
+  <rect x="706" y="1718" width="108" height="52" rx="26" class="work"/>
+  <text x="760" y="1749" class="body" text-anchor="middle">translate</text>
+  <rect x="822" y="1718" width="108" height="52" rx="8" class="command"/>
+  <text x="876" y="1749" class="code-s" text-anchor="middle">import</text>
+  <rect x="938" y="1718" width="108" height="52" rx="8" class="command"/>
+  <text x="992" y="1740" class="code-s" text-anchor="middle">status</text>
+  <text x="992" y="1758" class="code-s" text-anchor="middle">--check</text>
+  <rect x="1054" y="1718" width="108" height="52" rx="26" class="work"/>
+  <text x="1108" y="1749" class="body" text-anchor="middle">vite build</text>
+  <text x="40" y="1816" class="head">B · Add or change text</text>
+  <line x1="378" y1="1810" x2="1054" y2="1810" class="chain"/>
+  <rect x="358" y="1784" width="108" height="52" rx="26" class="work"/>
+  <text x="412" y="1815" class="body" text-anchor="middle">edit the text</text>
+  <rect x="474" y="1784" width="108" height="52" rx="8" class="command"/>
+  <text x="528" y="1806" class="code-s" text-anchor="middle">registry</text>
+  <text x="528" y="1824" class="code-s" text-anchor="middle">update</text>
+  <rect x="590" y="1784" width="108" height="52" rx="8" class="command"/>
+  <text x="644" y="1815" class="code-s" text-anchor="middle">sync</text>
+  <rect x="706" y="1784" width="108" height="52" rx="26" class="work"/>
+  <text x="760" y="1815" class="body" text-anchor="middle">translate</text>
+  <rect x="822" y="1784" width="108" height="52" rx="8" class="command"/>
+  <text x="876" y="1815" class="code-s" text-anchor="middle">import</text>
+  <rect x="938" y="1784" width="108" height="52" rx="8" class="command"/>
+  <text x="992" y="1806" class="code-s" text-anchor="middle">status</text>
+  <text x="992" y="1824" class="code-s" text-anchor="middle">--check</text>
+  <rect x="1054" y="1784" width="108" height="52" rx="26" class="work"/>
+  <text x="1108" y="1815" class="body" text-anchor="middle">vite build</text>
+  <text x="40" y="1882" class="head">C · Reword a translation</text>
+  <line x1="494" y1="1876" x2="1054" y2="1876" class="chain"/>
+  <rect x="474" y="1850" width="108" height="52" rx="8" class="command"/>
+  <text x="528" y="1881" class="code-s" text-anchor="middle">status</text>
+  <rect x="590" y="1850" width="108" height="52" rx="8" class="command"/>
+  <text x="644" y="1872" class="code-s" text-anchor="middle">sync</text>
+  <text x="644" y="1890" class="code-s" text-anchor="middle">--revise</text>
+  <rect x="706" y="1850" width="108" height="52" rx="26" class="work"/>
+  <text x="760" y="1881" class="body" text-anchor="middle">translate</text>
+  <rect x="822" y="1850" width="108" height="52" rx="8" class="command"/>
+  <text x="876" y="1881" class="code-s" text-anchor="middle">import</text>
+  <rect x="938" y="1850" width="108" height="52" rx="8" class="command"/>
+  <text x="992" y="1872" class="code-s" text-anchor="middle">status</text>
+  <text x="992" y="1890" class="code-s" text-anchor="middle">--check</text>
+  <rect x="1054" y="1850" width="108" height="52" rx="26" class="work"/>
+  <text x="1108" y="1881" class="body" text-anchor="middle">vite build</text>
+  <text x="24" y="1950" class="body">Exit codes: 0, it did what it was asked; 1, something must be fixed; 2, input is missing or a choice is needed. Every intlify command takes --json.</text>
+</svg>
