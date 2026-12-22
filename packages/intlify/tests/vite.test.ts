@@ -693,6 +693,7 @@ describe('generateBundle', () => {
     return {
       'index.js': {
         type: 'chunk',
+        code: 'title.textContent = "OK"',
         modules: Object.fromEntries(ids.map(id => [id, { renderedLength: 9 }]))
       },
       'style.css': { type: 'asset' }
@@ -719,12 +720,20 @@ describe('generateBundle', () => {
     expect(native.outsideWarnings).not.toHaveBeenCalled()
   })
 
-  test('a build stops at a module whose constant the bundle may hold elsewhere', () => {
+  test('a build stops at a module whose constant the bundle holds elsewhere', () => {
     const { hook } = plugin()
     hook('transform')('code', label)
     const build = context({ modules: { [label]: "export const label = 'OK'" } })
     const error = thrown(() => hook('generateBundle').call(build, {}, bundleOf(banner)))
     expect(error.message).toContain('lib/label.ts:1:1')
+  })
+
+  test('a build goes on when its bundle holds no constant of the module', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', label)
+    const build = context({ modules: { [label]: "export const label = 'Dev panel'" } })
+    hook('generateBundle').call(build, {}, bundleOf(banner))
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('a build told not to stop warns of the module once, however many formats it writes', () => {

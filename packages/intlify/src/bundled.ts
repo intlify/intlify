@@ -17,6 +17,8 @@
  * A chunk of a bundle, as far as the integration reads it.
  */
 export type Chunk = {
+  /** The chunk's code. */
+  readonly code: string
   /** What the chunk holds of each module it was made from, by the module's ID. */
   readonly modules: Readonly<Record<string, RenderedModule | undefined>>
 }
@@ -59,38 +61,72 @@ const KEPT_WHOLE = new Set([
 ])
 
 /**
- * Whether a bundle holds what a module says: a chunk holds code of it, or a
- * constant of it may be written where another module uses it.
+ * Tell whether a bundle holds what a module says: a chunk holds code of it,
+ * or the text of a constant of it, written where another module uses it.
  *
  * @param reader - The build tool.
  * @param chunks - The chunks of the bundle.
- * @param id - The module's ID.
- * @returns Whether it does; so it is for a module that cannot be read.
+ * @returns What tells it of a module, by the module's ID; it is so of one that cannot be read.
  */
-export function isHeld(reader: ModuleReader, chunks: readonly Chunk[], id: string): boolean {
-  if (chunks.some(({ modules }) => (modules[id]?.renderedLength ?? 0) > 0)) {
-    return true
+export function heldIn(reader: ModuleReader, chunks: readonly Chunk[]): (id: string) => boolean {
+  // Few modules ask for it, but one bundle may leave out many that do.
+  let written: string | undefined
+  const writes = (text: string): boolean => {
+    written ??= chunks.map(({ code }) => unescaped(code)).join('\n')
+    return written.includes(text)
   }
-  const code = reader.getModuleInfo(id)?.code
-  if (typeof code !== 'string') {
-    return true
-  }
-  try {
-    return exportsText(reader.parse(code))
-  } catch {
-    return true
+  return id => {
+    if (chunks.some(({ modules }) => (modules[id]?.renderedLength ?? 0) > 0)) {
+      return true
+    }
+    const code = reader.getModuleInfo(id)?.code
+    if (typeof code !== 'string') {
+      return true
+    }
+    let texts: readonly (string | undefined)[]
+    try {
+      texts = exportedTexts(reader.parse(code))
+    } catch {
+      return true
+    }
+    return texts.some(text => text === undefined || writes(text))
   }
 }
 
+/** An escape in a string: of a character by its number, or of the one after it. */
+const ESCAPE =
+  /\\(?:u\{0*((?:10|[\dA-Fa-f])?[\dA-Fa-f]{1,4})\}|u([\dA-Fa-f]{4})|x([\dA-Fa-f]{2})|([\s\S]))/g
+
+/** What an escaped character stands for, where that is not itself. */
+const ESCAPED: Readonly<Record<string, string>> = { '\n': '', n: '\n', r: '\r', t: '\t' }
+
 /**
- * Whether a module exports a string that holds a letter. A bundler may write
- * such a constant where it is used, and then no chunk names the module,
- * though its text is shown.
+ * JavaScript code with each escape in it as the character it stands for: a
+ * bundler may write a string with other escapes than its module does.
+ *
+ * @param code - The code.
+ * @returns The code so written, which is none to run.
+ */
+function unescaped(code: string): string {
+  return code
+    .replaceAll('\r\n', '\n')
+    .replace(ESCAPE, (_escape, braced?: string, four?: string, two?: string, one = '') => {
+      const number = braced ?? four ?? two
+      return number === undefined
+        ? (ESCAPED[one] ?? one)
+        : String.fromCodePoint(Number.parseInt(number, 16))
+    })
+}
+
+/**
+ * The strings with a letter that a module exports. A bundler may write such
+ * a constant where it is used, and then no chunk names the module, though
+ * its text is shown.
  *
  * @param program - The module's syntax tree.
- * @returns Whether it does.
+ * @returns Each string, or each part of one; `undefined` for one that a method makes of another, which may be any.
  */
-export function exportsText(program: SyntaxNode): boolean {
+export function exportedTexts(program: SyntaxNode): (string | undefined)[] {
   const { body } = program as unknown as { readonly body: readonly Statement[] }
   const values = new Map<string, unknown>()
   const exported: unknown[] = []
@@ -105,7 +141,7 @@ export function exportsText(program: SyntaxNode): boolean {
       }
     }
   }
-  return exported.some(value => holdsText(value, values))
+  return exported.flatMap(value => textsOf(value, values))
 }
 
 /**
@@ -124,45 +160,47 @@ type Statement = SyntaxNode & {
 }
 
 /**
- * Whether a value may be a string with a letter that a bundler writes where
- * the value is used.
+ * The strings with a letter that a bundler may write where a value is used.
  *
  * @param value - The value's node, or a part of it.
  * @param values - What the module gives each of its names, from which each name followed is removed.
- * @returns Whether it may.
+ * @returns The strings, as {@link exportedTexts} gives them.
  */
-function holdsText(value: unknown, values: Map<string, unknown>): boolean {
+function textsOf(value: unknown, values: Map<string, unknown>): (string | undefined)[] {
   if (typeof value !== 'object' || value === null) {
-    return false
+    return []
   }
   if (Array.isArray(value)) {
-    return value.some(item => holdsText(item, values))
+    return value.flatMap(item => textsOf(item, values))
   }
   const node = value as SyntaxNode & Readonly<Record<string, unknown>>
   if (KEPT_WHOLE.has(node.type)) {
-    return false
+    return []
   }
   if (node.type === 'Identifier') {
     const name = String(node.name)
     const given = values.get(name)
     values.delete(name)
-    return holdsText(given, values)
+    return textsOf(given, values)
+  }
+  if (node.type === 'MemberExpression') {
+    return textsOf(node.object, values).length > 0 ? [undefined] : []
   }
   if (node.type === 'Literal') {
-    return hasLetter(node.value)
+    return withLetter(node.value)
   }
   if (node.type === 'TemplateElement') {
-    return hasLetter((node.value as { readonly raw: string }).raw)
+    return withLetter((node.value as { readonly cooked: unknown }).cooked)
   }
-  return Object.values(node).some(part => holdsText(part, values))
+  return Object.values(node).flatMap(part => textsOf(part, values))
 }
 
 /**
- * Whether a value is a string with a letter.
+ * A value, when it is a string with a letter.
  *
  * @param value - The value.
- * @returns Whether it is.
+ * @returns The value alone, or nothing.
  */
-function hasLetter(value: unknown): boolean {
-  return typeof value === 'string' && /\p{L}/u.test(value)
+function withLetter(value: unknown): string[] {
+  return typeof value === 'string' && /\p{L}/u.test(value) ? [value] : []
 }

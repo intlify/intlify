@@ -66,7 +66,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
-import { isHeld } from './bundled.ts'
+import { heldIn } from './bundled.ts'
 import { nativeBinding } from './native.ts'
 import { merged, stopped, warned } from './warnings.ts'
 import {
@@ -328,9 +328,10 @@ export default function intlify(
       // Only now is it known which modules the bundle holds.
       const { unread } = stateOf(this)
       const chunks = Object.values(bundle).filter(output => output.type === 'chunk')
+      const isHeld = heldIn(this, chunks)
       const held: UnreadModule[] = []
       for (const [id, module] of unread) {
-        if (isHeld(this, chunks, id)) {
+        if (isHeld(id)) {
           held.push(module)
           // A build may write its modules in several formats.
           unread.delete(id)
