@@ -4,11 +4,13 @@ What the analysis of the sources, the configuration, and `index.html` report. [T
 
 ## Warnings
 
-What stops nothing is reported as a warning, at each place it is about: by `intlify registry update`, `intlify registry confirm`, and `intlify status` on standard error, by the dev server in its log, and by a build through Vite's warnings. Where a diagnostic stops a command or a build, those about the sources and about the text in `index.html` come with it, so one run names every text to fix.
+What does not stop a command is reported as a warning, at each place it is about: by `intlify registry update`, `intlify registry confirm`, and `intlify status` on standard error, by the dev server in its log, and by a build through Vite's warnings. Where a diagnostic stops a command or a build, those about the sources and about the text in `index.html` come with it, so one run names every text to fix.
+
+A warning fails `intlify status --check`, and a production build stops while one remains, except `fallback_unused` and what a build says of how a translation formats a parameter, which it gives and goes on. A build also finds what no command can, and stops at it: the text of another page it serves than `index.html` (`page-text`), and a module file it bundles that Intlify does not read (`module-unread`). Its failure names each warning it stops at. A module that the bundle leaves out, as one only development uses, does not stop it. The plugin's `stopOnWarnings: false` builds anyway. The dev server never stops at a warning: it logs each once, as it finds it.
 
 ## Diagnostics
 
-`intlify registry update` and a build stop at a diagnostic that blocks the analysis, and report one that stops nothing as a warning. The text a command, a build, or the dev server writes names each kind once, by its code, with what the code means and how to fix it, and then each place it is at, with the text there, one line each:
+`intlify registry update` and a build stop at a diagnostic that blocks the analysis, and report one that does not block it as a warning. The text a command, a build, or the dev server writes names each kind once, by its code, with what the code means and how to fix it, and then each place it is at, with the text there, one line each:
 
 ```text
 sink-value-dynamic: A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message and would be shown as it is.
