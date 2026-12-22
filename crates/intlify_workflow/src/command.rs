@@ -766,7 +766,7 @@ fn execute(
             Ok(imported) => receipted(
                 terminal,
                 (imported.count > 0).then_some(STORE_DIR),
-                imported_text(&imported, context),
+                imported_text(&imported),
             ),
             Err(failure) => sync_failed(&failure),
         },
@@ -778,8 +778,9 @@ fn execute(
 }
 
 /// What an import took into the Store, what it left, and each translation
-/// that asks something of a call that its source does not.
-fn imported_text(imported: &sync::Imported, context: &Context<'_>) -> String {
+/// that asks something of a call that its source does not: all of them, as
+/// the import cannot be run again to show the rest.
+fn imported_text(imported: &sync::Imported) -> String {
     let left = text::count(imported.left, "optional item", "optional items");
     if imported.count == 0 {
         let rest = if imported.left > 0 {
@@ -816,7 +817,7 @@ fn imported_text(imported: &sync::Imported, context: &Context<'_>) -> String {
             .iter()
             .map(|(subject, warning)| format!("{subject}: {warning}"))
             .collect();
-        receipt.push_str(&text::shown(&items, &with_json(context)));
+        receipt.push_str(&text::indented(&items));
     }
     receipt
 }
@@ -3947,16 +3948,8 @@ mod tests {
                 })
                 .collect(),
         };
-        let context = Context {
-            words: "import",
-            root: Path::new("."),
-            config: Path::new(DEFAULT_CONFIG),
-            options: &[],
-            located: &[],
-            own: &[],
-        };
         assert_eq!(
-            imported_text(&imported(1, 0), &context),
+            imported_text(&imported(1, 0)),
             "Imported 1 translation into .intlify/store\n"
         );
         // What it left empty is counted, and an import of nothing says so.
@@ -3965,33 +3958,34 @@ mod tests {
             ..imported(count, 0)
         };
         assert_eq!(
-            imported_text(&left(3, 2), &context),
+            imported_text(&left(3, 2)),
             "Imported 3 translations into .intlify/store\nLeft 2 optional items empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 1), &context),
+            imported_text(&left(0, 1)),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported; 1 optional item may stay empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 0), &context),
+            imported_text(&left(0, 0)),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported\n"
         );
-        let one = imported_text(&imported(2, 1), &context);
+        let one = imported_text(&imported(2, 1));
         assert!(
             one.starts_with(
                 "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  src/app.ts:1:9"
             ),
             "{one}"
         );
-        let six = imported_text(&imported(6, 6), &context);
+        // The work set is gone, so no other run could show the sixth.
+        let six = imported_text(&imported(6, 6));
+        let (_, warned) = six
+            .split_once(
+                "\nWarning: 6 translations ask something of a call that its source does not\n",
+            )
+            .unwrap();
+        assert_eq!(warned.lines().count(), 6, "{six}");
         assert!(
-            six.contains(
-                "\nWarning: 6 translations ask something of a call that its source does not\n"
-            ),
-            "{six}"
-        );
-        assert!(
-            six.ends_with("  and 1 more; to see them all, run:\n    intlify import --json\n"),
+            warned.lines().all(|line| line.starts_with("  src/app.ts:")),
             "{six}"
         );
     }
