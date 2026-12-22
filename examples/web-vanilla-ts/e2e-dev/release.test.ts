@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import intlify from 'intlify/vite'
 import { build } from 'vite-plus'
 import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
 
@@ -70,7 +71,43 @@ afterAll(() => {
   }
 })
 
+/**
+ * What a build that is told whether to check the pages of the dev server
+ * writes.
+ *
+ * @param devCheck - Whether they are checked.
+ * @returns Each file, by its path, and what it holds.
+ */
+async function writtenWith(devCheck: boolean): Promise<Record<string, string>> {
+  const outDir = mkdtempSync(join(tmpdir(), 'intlify-release-'))
+  written.push(outDir)
+  await build({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [intlify({ profile: 'web-app', devCheck })],
+    build: { outDir, emptyOutDir: true }
+  })
+  const files = readdirSync(outDir, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => join(entry.parentPath, entry.name))
+  return Object.fromEntries(
+    files.map(file => [relative(outDir, file), readFileSync(file, 'latin1')])
+  )
+}
+
 describe('a production build', () => {
+  test('is the same whether the pages of the dev server are checked or not', async () => {
+    const checked = await writtenWith(true)
+    expect(Object.keys(checked)).toContain('intlify-release.json')
+    expect(await writtenWith(false)).toEqual(checked)
+    // It holds none of what checks them.
+    const held = Object.values(checked).filter(text =>
+      /intlify[./:](?:page|passed|unlocalized)/.test(text)
+    )
+    expect(held).toEqual([])
+  }, 60_000)
+
   test('writes the same manifest from the same project', () => {
     const manifest = readFileSync(join(first, 'intlify-release.json'))
     expect(readFileSync(join(second, 'intlify-release.json')).equals(manifest)).toBe(true)

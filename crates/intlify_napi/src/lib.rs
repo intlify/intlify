@@ -338,12 +338,34 @@ pub fn transform_unit(
     basis: Option<BuildBasis>,
 ) -> Result<TransformedUnit> {
     let build = prepared(&env, &config, profile.as_deref(), development, basis)?;
-    let code = build
-        .transform(&path, &code)
-        .map_err(|failure| failed(&env, &failure))?;
+    transformed(&env, &build, &path, build.transform(&path, &code))
+}
+
+/// Lower one source unit as `transformUnit` does in development, for a
+/// script that is no module, such as the worker a page starts without
+/// `type: 'module'`: it records nothing, since it can import nothing.
+#[napi]
+pub fn transform_script(
+    env: Env,
+    config: String,
+    profile: Option<String>,
+    path: String,
+    code: String,
+) -> Result<TransformedUnit> {
+    let build = prepared(&env, &config, profile.as_deref(), Some(true), None)?;
+    transformed(&env, &build, &path, build.transform_script(&path, &code))
+}
+
+/// What `build` made of the module at `path`, which it lowered to `lowered`.
+fn transformed(
+    env: &Env,
+    build: &Build,
+    path: &str,
+    lowered: std::result::Result<Option<String>, BuildFailure>,
+) -> Result<TransformedUnit> {
     Ok(TransformedUnit {
-        unit: build.read(&path),
-        code,
+        unit: build.read(path),
+        code: lowered.map_err(|failure| failed(env, &failure))?,
     })
 }
 

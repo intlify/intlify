@@ -22,9 +22,10 @@
 //! `intent()` call become a call of the binding's `format` with the
 //! message's handle and the use's number, `intent(declaration, ...)` keeps
 //! the read of its declaration, an `mf2` tag becomes the handle, and
-//! `noIntent(value, reason)` becomes the parenthesized value. A site inside
-//! another, as the tag of `intent(mf2`...`)` is, is replaced inside its
-//! parent's replacement. The intrinsic imports are removed. Parameter
+//! `noIntent(value, reason)` becomes the parenthesized value, or, in a
+//! development build, a call that records the value and gives it back. A site
+//! inside another, as the tag of `intent(mf2`...`)` is, is replaced inside
+//! its parent's replacement. The intrinsic imports are removed. Parameter
 //! objects and receivers stay where they were, so they evaluate once and in
 //! their original order.
 
@@ -34,7 +35,7 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    ArrowFunctionExpression, CallExpression, Expression, ImportDeclaration,
+    Argument, ArrowFunctionExpression, CallExpression, Expression, ImportDeclaration,
     ImportDeclarationSpecifier, Program, Statement,
 };
 use oxc_ast::AstKind;
@@ -94,7 +95,8 @@ pub enum Site {
         /// The message's handle.
         handle: usize,
     },
-    /// A `noIntent(value, reason)` call: replaced with the value.
+    /// A `noIntent(value, reason)` call: replaced with the value, recorded
+    /// in a development build.
     Exclusion {
         /// The call.
         call: Range<usize>,
@@ -130,7 +132,32 @@ pub fn lower_module(
     sites: &[Site],
     links: &Links,
 ) -> Result<String, LoweringFailure> {
-    lower(source, source_type, modules, sites, links, None)
+    lower(source, source_type, modules, sites, links, Build::Plain)
+}
+
+/// Lower a unit as [`lower_module`] does, for a development build: each
+/// value that `noIntent(value, reason)` keeps as written is passed through
+/// `kept`, a function of the module `record`, which gives the value back, so
+/// that a page can tell what it shows on purpose from what no one wrote for
+/// a reader. `kept` is told, too, when the value is a string written in the
+/// source, since a page is given only as many of those as the source holds.
+/// A unit without such a call imports nothing.
+pub fn lower_module_recording(
+    source: &str,
+    source_type: SourceType,
+    modules: &[&str],
+    sites: &[Site],
+    links: &Links,
+    record: &str,
+) -> Result<String, LoweringFailure> {
+    lower(
+        source,
+        source_type,
+        modules,
+        sites,
+        links,
+        Build::Recording(record),
+    )
 }
 
 /// What a lowered unit of a production build asks a Localizer to admit.
@@ -154,7 +181,27 @@ pub fn lower_module_for_release(
     links: &Links,
     admission: Admission<'_>,
 ) -> Result<String, LoweringFailure> {
-    lower(source, source_type, modules, sites, links, Some(admission))
+    lower(
+        source,
+        source_type,
+        modules,
+        sites,
+        links,
+        Build::Release(admission),
+    )
+}
+
+/// What a unit is lowered for, which decides what it adds to its own code.
+#[derive(Clone, Copy)]
+enum Build<'a> {
+    /// Nothing.
+    Plain,
+    /// A development build, which records what stays as written through this
+    /// module.
+    Recording(&'a str),
+    /// A production build, whose link identity the unit asks its binding to
+    /// admit.
+    Release(Admission<'a>),
 }
 
 fn lower(
@@ -163,8 +210,13 @@ fn lower(
     modules: &[&str],
     sites: &[Site],
     links: &Links,
-    admission: Option<Admission<'_>>,
+    build: Build<'_>,
 ) -> Result<String, LoweringFailure> {
+    let (record, admission) = match build {
+        Build::Plain => (None, None),
+        Build::Recording(record) => (Some(record), None),
+        Build::Release(admission) => (None, Some(admission)),
+    };
     let allocator = Allocator::default();
     let program = parse(&allocator, source, source_type)?;
     let semantic = map::semantic(&program);
@@ -187,9 +239,17 @@ fn lower(
     };
     let format = used(false).then(|| names.fresh("format"));
     let nodes = used(true).then(|| names.fresh("nodes"));
+    let recorded = record
+        .filter(|_| {
+            sites
+                .iter()
+                .any(|site| matches!(site, Site::Exclusion { .. }))
+        })
+        .map(|record| (names.fresh("kept"), record));
     let called = Called {
         format: format.as_deref().unwrap_or_default(),
         nodes: nodes.as_deref().unwrap_or_default(),
+        kept: recorded.as_ref().map_or("", |(kept, _)| kept.as_str()),
         handles: &handles,
     };
     let unit = split::Unit {
@@ -226,7 +286,19 @@ fn lower(
     for (local, handle) in &bound {
         let _ = writeln!(opening, "  const {local} = {handles}[{handle}]");
     }
-    assemble(source, &map, &placements, &edits, &opening, &returned)
+    let mut lowered = assemble(source, &map, &placements, &edits, &opening, &returned)?;
+    if let Some((kept, record)) = recorded {
+        // At the end, so that every line before it keeps its number.
+        if !lowered.ends_with('\n') {
+            lowered.push('\n');
+        }
+        let _ = writeln!(
+            lowered,
+            "import {{ kept as {kept} }} from {}",
+            quoted(record)
+        );
+    }
+    Ok(lowered)
 }
 
 /// The module with every edit applied: what stays, in its order, and then
@@ -313,6 +385,8 @@ fn assemble(
 struct Called<'n> {
     format: &'n str,
     nodes: &'n str,
+    /// What records a value that stays as written, empty where nothing does.
+    kept: &'n str,
     handles: &'n str,
 }
 
@@ -385,11 +459,28 @@ fn unwrapped<'x, 'a>(expression: &'x Expression<'a>) -> &'x Expression<'a> {
     }
 }
 
+/// Whether the value of `expression` is made of the strings written in the
+/// source alone, whichever of them a condition picks.
+fn is_literal(expression: &Expression<'_>) -> bool {
+    match unwrapped(expression) {
+        Expression::StringLiteral(_) => true,
+        Expression::TemplateLiteral(template) => template.expressions.is_empty(),
+        Expression::ConditionalExpression(chosen) => {
+            is_literal(&chosen.consequent) && is_literal(&chosen.alternate)
+        }
+        Expression::BinaryExpression(joined) => {
+            is_literal(&joined.left) && is_literal(&joined.right)
+        }
+        _ => false,
+    }
+}
+
 /// The edit that replaces one site.
 fn site_edit(site: &Site, calls: &Calls, called: &Called<'_>) -> Result<Edit, LoweringFailure> {
     let Called {
         format,
         nodes,
+        kept,
         handles,
     } = *called;
     // What follows the message and the use's number: the parameter object,
@@ -463,12 +554,17 @@ fn site_edit(site: &Site, calls: &Calls, called: &Called<'_>) -> Result<Edit, Lo
             let value = arguments
                 .first()
                 .ok_or_else(|| failure(call.start as u32, "`noIntent()` has no value"))?;
+            let end = if !kept.is_empty() && calls.is_literal(call) {
+                ", true)"
+            } else {
+                ")"
+            };
             Edit {
                 range: call.clone(),
                 parts: vec![
-                    Part::Text("(".to_owned()),
+                    Part::Text(format!("{kept}(")),
                     Part::Source(value.clone()),
-                    Part::Text(")".to_owned()),
+                    Part::Text(end.to_owned()),
                 ],
             }
         }
@@ -519,7 +615,6 @@ fn prologue(
             format!("  const {name} = {binding}.{member}\n")
         })
     };
-    let quoted = |text: &str| serde_json::to_string(text).expect("a string serializes");
     let admitted = admission.map_or_else(String::new, |admission| {
         format!(
             "  {binding}.admit({}, {})\n",
@@ -532,6 +627,11 @@ fn prologue(
         entry(format, "format"),
         entry(nodes, "nodes")
     )
+}
+
+/// `text` as a string literal.
+fn quoted(text: &str) -> String {
+    serde_json::to_string(text).expect("a string serializes")
 }
 
 fn failure(at: u32, reason: &str) -> LoweringFailure {
@@ -561,6 +661,8 @@ fn after_newline(source: &str, end: usize) -> usize {
 struct Calls {
     by_range: BTreeMap<(usize, usize), Vec<Range<usize>>>,
     names: BTreeMap<(usize, usize), Vec<Option<String>>>,
+    /// Those whose first argument is a string written in the source.
+    literal: BTreeSet<(usize, usize)>,
 }
 
 impl Calls {
@@ -569,6 +671,10 @@ impl Calls {
             .get(&(call.start, call.end))
             .map(Vec::as_slice)
             .ok_or_else(|| failure(call.start as u32, "no call is at the recognized site"))
+    }
+
+    fn is_literal(&self, call: &Range<usize>) -> bool {
+        self.literal.contains(&(call.start, call.end))
     }
 }
 
@@ -594,6 +700,10 @@ impl<'a> Visit<'a> for Calls {
             })
             .collect();
         self.names.insert((start as usize, end as usize), names);
+        let value = call.arguments.first().and_then(Argument::as_expression);
+        if value.is_some_and(is_literal) {
+            self.literal.insert((start as usize, end as usize));
+        }
         walk::walk_call_expression(self, call);
     }
 }
@@ -718,6 +828,119 @@ mod tests {
             )
         );
         assert!(!plain.contains("admit"), "{plain}");
+    }
+
+    /// `source` lowered for a development build that records with the module
+    /// `virtual:record`.
+    fn recording(source: &str, sites: &[Site]) -> String {
+        lower_module_recording(
+            source,
+            SourceType::ts(),
+            &["intlify"],
+            sites,
+            &Links::default(),
+            "virtual:record",
+        )
+        .unwrap()
+    }
+
+    /// The site of the first `noIntent()` of `source`, written as `call`.
+    fn keeping(source: &str, call: &str) -> [Site; 1] {
+        [Site::Exclusion {
+            call: range(source, call),
+        }]
+    }
+
+    #[test]
+    fn a_unit_of_a_development_build_records_what_it_keeps() {
+        let plain = lower_module(
+            APP,
+            SourceType::ts(),
+            &["intlify"],
+            &sites(),
+            &Links::default(),
+        )
+        .unwrap();
+        let changed = plain.replace(" = ('Intlify')\n", " = kept('Intlify', true)\n");
+        assert_ne!(changed, plain);
+        assert_eq!(
+            recording(APP, &sites()),
+            format!("{changed}import {{ kept as kept }} from \"virtual:record\"\n")
+        );
+    }
+
+    #[test]
+    fn a_unit_that_keeps_nothing_records_nothing() {
+        let source = "import { intent } from 'intlify'\nexport const save = () => intent('Save')\n";
+        let sites = [Site::InlineIntent {
+            call: range(source, "intent('Save')"),
+            handle: 0,
+            use_index: 0,
+            assembles: false,
+        }];
+        let plain = lower_module(
+            source,
+            SourceType::ts(),
+            &["intlify"],
+            &sites,
+            &Links::default(),
+        )
+        .unwrap();
+        assert_eq!(recording(source, &sites), plain);
+    }
+
+    #[test]
+    fn the_record_has_a_name_the_unit_does_not_use() {
+        let source = "import { noIntent } from 'intlify'\nconst kept = noIntent('Ada', 'A name')\nexport { kept }\n";
+        assert_eq!(
+            recording(source, &keeping(source, "noIntent('Ada', 'A name')")),
+            "const kept = kept1('Ada', true)\nexport { kept }\nimport { kept as kept1 } from \"virtual:record\"\n"
+        );
+    }
+
+    #[test]
+    fn the_record_is_imported_after_a_last_line_without_a_line_break() {
+        let source =
+            "import { noIntent } from 'intlify'\nexport const brand = noIntent('Ada', 'A name')";
+        assert_eq!(
+            recording(source, &keeping(source, "noIntent('Ada', 'A name')")),
+            "export const brand = kept('Ada', true)\nimport { kept as kept } from \"virtual:record\"\n"
+        );
+    }
+
+    #[test]
+    fn a_value_written_in_the_source_is_told_from_one_the_page_is_given() {
+        let lowered = |value: &str| {
+            let call = format!("noIntent({value}, 'Why')");
+            let source =
+                format!("import {{ noIntent }} from 'intlify'\nexport const shown = {call}\n");
+            let lowered = recording(&source, &keeping(&source, &call));
+            let line = lowered.lines().next().unwrap();
+            line["export const shown = ".len()..].to_owned()
+        };
+        for value in [
+            "'Ada'",
+            "`Ada`",
+            "('Ada')",
+            "'Ada' as const",
+            "early ? 'Ada' : `Bea`",
+            "early ? 'Ada' : late ? 'Bea' : 'Cleo'",
+            "'<b>' + 'Ada' + `</b>`",
+        ] {
+            assert_eq!(lowered(value), format!("kept({value}, true)"), "{value}");
+        }
+        for value in [
+            "name",
+            "`Ada ${name}`",
+            "early ? 'Ada' : name",
+            "early ? name : 'Ada'",
+            "'Ada ' + name",
+            "name + ' Ada'",
+            "name || 'Ada'",
+            "'Ada'.trim()",
+        ] {
+            assert_eq!(lowered(value), format!("kept({value})"), "{value}");
+        }
     }
 
     #[test]

@@ -1,0 +1,187 @@
+/**
+ * @license MIT
+ * @author kazuya kawaguchi (a.k.a. kazupon)
+ */
+
+/**
+ * What passed through Intlify on a page of the dev server.
+ *
+ * The modules of a development build record each text they give the
+ * application: what a message formats to, each part of one assembled into
+ * nodes, and each value `noIntent()` keeps as written. The check of the
+ * running page compares what the page shows with this record. A text is
+ * given as it is, so a development build shows what a production build
+ * does; a production build records nothing and holds none of this.
+ *
+ * The page has one record, whichever copy of this module asks for it. It
+ * holds the texts of each locale apart, so that a text left from another
+ * locale after the page changed its own can be told.
+ *
+ * @module
+ */
+
+import { holdsTag } from './markup.ts'
+import { add, holds, isMadeOf, noTexts, readMarkup } from './texts.ts'
+
+import type { Texts } from './texts.ts'
+import type { LocaleModule } from 'virtual:intlify/locales'
+
+/** What passed on a page. */
+type Passed = {
+  /** The texts the messages gave, by the locale they are in. */
+  readonly given: Map<string, Texts>
+  /** The texts `noIntent()` keeps as written: for good, those the source holds. */
+  readonly written: Texts
+  /** The lines the page showed that are made of several texts, of whichever locale. */
+  readonly made: Texts
+}
+
+/** Where the page's record is, for every copy of this module. */
+const RECORD = Symbol.for('intlify.passed')
+
+/**
+ * Whether the page has a record: a module of a development build has given
+ * the application a text, or the running page is checked.
+ *
+ * @returns Whether it has.
+ */
+export function isRecording(): boolean {
+  return RECORD in globalThis
+}
+
+/**
+ * The page's record, made the first time.
+ *
+ * @returns The record.
+ */
+export function recordOf(): Passed {
+  const page = globalThis as { [RECORD]?: Passed }
+  return (page[RECORD] ??= { given: new Map(), written: noTexts(), made: noTexts() })
+}
+
+/**
+ * The locales some message of which has given the page a text.
+ *
+ * @returns The locales, in the order they first did.
+ */
+export function givenLocales(): string[] {
+  return [...recordOf().given.keys()]
+}
+
+/**
+ * Record a value the application keeps as written on purpose, as
+ * `noIntent()` does.
+ *
+ * @param value - The value.
+ * @param isLiteral - Whether the source holds the value itself, so that there is only a fixed number of them.
+ * @returns The same value.
+ */
+export function kept<T>(value: T, isLiteral = false): T {
+  add(recordOf().written, typeof value === 'string' ? value : shownAs(value), isLiteral)
+  return value
+}
+
+/**
+ * What a page shows of a value that is no string, which the platform writes
+ * as one: the HTML of a `TrustedHTML`, or what an error says.
+ *
+ * @param value - The value.
+ * @returns The text, empty for a value the platform cannot write.
+ */
+function shownAs(value: unknown): string {
+  try {
+    return String(value)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * A locale's module that records what it gives: the text each message
+ * formats to, and each text part and option of one assembled into nodes.
+ *
+ * @param module - The locale's generated module.
+ * @returns A module that gives the same.
+ */
+export function recorded(module: LocaleModule): LocaleModule {
+  const give = (handle: number, text: string, slots: readonly unknown[]): void => {
+    const { given } = recordOf()
+    const texts = given.get(module.locale) ?? noTexts()
+    given.set(module.locale, texts)
+    const values = slots.filter(slot => typeof slot === 'string')
+    add(texts, text, module.parameters[handle].length === 0, values)
+  }
+  return {
+    ...module,
+    messages: module.messages.map((write, handle) =>
+      write === null
+        ? null
+        : (slots, context) => {
+            const text = write(slots, context)
+            give(handle, text, slots)
+            return text
+          }
+    ),
+    parts: module.parts?.map((write, handle) =>
+      write === null
+        ? null
+        : (slots, context) => {
+            const parts = write(slots, context)
+            for (const part of parts) {
+              // The options of a markup are the name and the value of each.
+              const texts =
+                typeof part === 'string' ? [part] : part[2]?.filter((_, index) => index % 2 === 1)
+              for (const text of texts ?? []) {
+                if (typeof text === 'string') {
+                  give(handle, text, slots)
+                }
+              }
+            }
+            return parts
+          }
+    )
+  }
+}
+
+/**
+ * Whether a text the page holds is made of texts that passed, with nothing
+ * else in it but what holds no letter, such as spaces and digits.
+ *
+ * With a locale, a value the application keeps does not count when a message
+ * of another gave the same: a function that shows a text its callers have
+ * localized passes it on so. It does when the source holds the value, or when
+ * each message that gave it only showed what it was given.
+ *
+ * A text with a tag in it counts too where a tag of the page's own may be
+ * text, once HTML that passed {@link Texts.takesTags | stopped in one}: that
+ * may have taken it in.
+ *
+ * @param text - The text.
+ * @param locale - The locale whose texts count, besides those that stay as written; the texts of every locale without it.
+ * @param mayHoldTag - Whether a tag in HTML may be text where the page holds the text.
+ * @returns Whether it is.
+ */
+export function hasPassed(text: string, locale?: string, mayHoldTag = false): boolean {
+  const { given, written, made } = recordOf()
+  const all = [...given.values()]
+  const counted = locale === undefined ? all : [given.get(locale) ?? noTexts()]
+  if (locale !== undefined) {
+    // What another locale gave is told from what is kept in HTML too.
+    all.forEach(readMarkup)
+  }
+  // Asked of a line that none of those holds.
+  const isLeft = (line: number): boolean =>
+    !written.lasting.has(line) && all.some(texts => holds(texts, line))
+  const among = [written, ...counted]
+  return (
+    isMadeOf(
+      text,
+      among,
+      line =>
+        counted.some(texts => holds(texts, line) || holds(texts, -line)) ||
+        (holds(written, line) && !isLeft(line)),
+      locale === undefined ? made : undefined
+    ) ||
+    (mayHoldTag && holdsTag(text) && among.some(({ takesTags }) => takesTags))
+  )
+}

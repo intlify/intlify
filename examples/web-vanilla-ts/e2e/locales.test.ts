@@ -1,3 +1,4 @@
+import { unlocalizedText } from 'intlify/dev'
 import { describe, expect, test } from 'vite-plus/test'
 import { page } from 'vite-plus/test/browser'
 
@@ -264,6 +265,42 @@ test('switching back to en renders the English text again', async () => {
   await switchTo('日本語', 'ja')
   await switchTo('English', 'en')
   expect(shown()).toEqual(EN)
+})
+
+describe('all the page shows passed through Intlify', () => {
+  test.each<{ locale: string; button: string; pending: boolean; badge: string }>([
+    { locale: 'en', button: 'English', pending: false, badge: 'Ready' },
+    { locale: 'en', button: 'English', pending: true, badge: 'Busy' },
+    { locale: 'en-GB', button: 'English (UK)', pending: false, badge: 'Ready' },
+    { locale: 'en-GB', button: 'English (UK)', pending: true, badge: 'Busy' },
+    { locale: 'ja', button: '日本語', pending: false, badge: '準備完了' },
+    { locale: 'ja', button: '日本語', pending: true, badge: '処理中' },
+    { locale: 'ru', button: 'Русский', pending: false, badge: 'Готово' },
+    { locale: 'ru', button: 'Русский', pending: true, badge: 'Занято' }
+  ])('in $locale, saving: $pending', async ({ locale, button, pending, badge }) => {
+    await rendered()
+    await switchTo(button, locale)
+    setPending(pending)
+    await expect.poll(() => saveState().badge).toBe(badge)
+    expect(unlocalizedText({ locale })).toEqual([])
+  })
+
+  test.each([
+    { text: 'Welcome back', why: 'written past it' },
+    { text: EN.heading, why: 'left from the locale before' }
+  ])('and a text $why is found', async ({ text }) => {
+    await rendered()
+    await switchTo('English', 'en')
+    await switchTo('日本語', 'ja')
+    const heading = document.getElementById('heading')!
+    const given = heading.textContent
+    heading.textContent = text
+    expect(unlocalizedText({ locale: 'ja' })).toEqual([
+      { text, element: 'h1#heading', attribute: null }
+    ])
+    heading.textContent = given
+    expect(unlocalizedText({ locale: 'ja' })).toEqual([])
+  })
 })
 
 describe('the inbox shows the plural form its count needs', () => {

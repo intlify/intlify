@@ -212,6 +212,22 @@ export interface NativeBinding {
     basis?: BuildBasis
   ): TransformedUnit
   /**
+   * Lower one source unit in development, as a script that is no module,
+   * which can import nothing and so records nothing.
+   *
+   * @param config - The configuration file's path.
+   * @param profile - The profile to use, or `null` when the file declares one.
+   * @param path - The unit's path below the project root, with `/` separators.
+   * @param code - The unit's current code.
+   * @returns What {@link NativeBinding.transformUnit} gives.
+   */
+  transformScript(
+    config: string,
+    profile: string | null,
+    path: string,
+    code: string
+  ): TransformedUnit
+  /**
    * Generate one locale's module.
    *
    * @param config - The configuration file's path.
