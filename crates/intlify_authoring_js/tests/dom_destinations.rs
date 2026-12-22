@@ -730,3 +730,49 @@ fn an_insertion_of_a_library_is_no_destination_and_another_window_is_a_window() 
         ])
     );
 }
+
+#[test]
+fn what_a_const_holds_is_known_whatever_order_the_bindings_are_declared_in() {
+    // The function reads `doc` before the unit declares it, and `body`
+    // holds what `doc` holds; the function runs after both are made.
+    let text = "export function render() {\n  \
+                const body = doc.body\n  \
+                body.title = 'Inbox'\n  \
+                const first = header.firstElementChild\n  \
+                first.title = 'First'\n}\n\
+                const header = doc.querySelector('header')\n\
+                const doc = document\n\
+                export function later() {\n  \
+                let maybe = document.body\n  \
+                maybe.title = 'Maybe'\n}\n";
+    // A `let` may hold something else by the time it is written to.
+    assert_eq!(
+        found(text),
+        owned(&[
+            ("receiver-unproven", "'Inbox'"),
+            ("receiver-unproven", "'First'"),
+        ])
+    );
+}
+
+#[test]
+fn a_text_inside_an_addition_is_a_text() {
+    let text = "export function render(name, ok, node) {\n  \
+                document.body.append((ok ? 'Hello ' : 'Bye ') + name)\n  \
+                document.body.append(String.raw`Raw ` + name)\n  \
+                document.body.append((ok, 'Last ') + name)\n  \
+                document.body.append((name || 'Guest') + '!')\n  \
+                document.body.append((ok ? 'Hello ' : node) + name)\n  \
+                document.body.append((name || 'Guest') + node)\n}\n";
+    // A conditional or a logical expression of which one operand may be no
+    // string is not one.
+    assert_eq!(
+        found(text),
+        owned(&[
+            ("text-unfollowed", "(ok ? 'Hello ' : 'Bye ') + name"),
+            ("text-unfollowed", "String.raw`Raw ` + name"),
+            ("text-unfollowed", "(ok, 'Last ') + name"),
+            ("text-unfollowed", "(name || 'Guest') + '!'"),
+        ])
+    );
+}

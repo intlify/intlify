@@ -289,7 +289,7 @@ pub(super) fn survey(
         limits,
         stack: Vec::new(),
         declarations: Vec::new(),
-        declaring: true,
+        pass: Pass::Declare,
         documents: BTreeSet::new(),
         elements: BTreeSet::new(),
         collections: BTreeSet::new(),
@@ -297,9 +297,20 @@ pub(super) fn survey(
         found: Survey::default(),
     };
     // Every binding is known before any use is read: a function written
-    // before a declaration still reaches it once it runs.
+    // before a declaration still reaches it once it runs. What a `const`
+    // holds may depend on one declared after it, so the bindings are read
+    // until no more is known of them; each read learns of one binding at
+    // least, so the reads end by the number of bindings.
     surveyor.visit_program(program);
-    surveyor.declaring = false;
+    surveyor.pass = Pass::Hold;
+    loop {
+        let known = surveyor.held();
+        surveyor.visit_program(program);
+        if surveyor.held() == known {
+            break;
+        }
+    }
+    surveyor.pass = Pass::Use;
     surveyor.visit_program(program);
     for (owner, declared) in std::mem::take(&mut surveyor.declarations) {
         if let Some(captured) = surveyor.found.captures.get(&declared).cloned() {
@@ -327,8 +338,8 @@ struct Surveyor<'s> {
     stack: Vec<Key>,
     /// Function declarations with the scope that owns them.
     declarations: Vec<(Key, Key)>,
-    /// Whether this pass only declares bindings. The next one reads uses.
-    declaring: bool,
+    /// What the pass being made reads.
+    pass: Pass,
     /// The `const` bindings that hold the document.
     documents: BTreeSet<SymbolId>,
     /// The `const` bindings that hold an element found through the
@@ -341,6 +352,18 @@ struct Surveyor<'s> {
     /// takes what is inserted into it: a fragment or a shadow root.
     nodes: BTreeSet<SymbolId>,
     found: Survey,
+}
+
+/// What one pass over a unit reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    /// Each binding with a known DOM origin.
+    Declare,
+    /// What each other `const` holds: the document, an element found
+    /// through it, a collection of elements, or a node.
+    Hold,
+    /// Each use, and each write.
+    Use,
 }
 
 /// What an expression is as a DOM origin.
@@ -605,12 +628,33 @@ impl Surveyor<'_> {
                 other => other,
             }
         } else {
-            if declarator.kind == VariableDeclarationKind::Const {
-                self.hold(symbol, init);
-            }
             return;
         };
         self.found.bindings.insert(symbol, tracking);
+    }
+
+    /// Record what a `const` declarator with no known DOM origin holds, as
+    /// far as the bindings known yet say.
+    fn held_by(&mut self, declarator: &VariableDeclarator<'_>) {
+        let (BindingPattern::BindingIdentifier(binding), Some(init)) =
+            (&declarator.id, &declarator.init)
+        else {
+            return;
+        };
+        let Some(symbol) = binding.symbol_id.get() else {
+            return;
+        };
+        if declarator.kind == VariableDeclarationKind::Const
+            && !self.found.bindings.contains_key(&symbol)
+        {
+            self.hold(symbol, init);
+        }
+    }
+
+    /// How many bindings are known to hold the document, an element, a
+    /// collection of elements, or a node.
+    fn held(&self) -> usize {
+        self.documents.len() + self.elements.len() + self.collections.len() + self.nodes.len()
     }
 
     /// What the binding `init` names holds, when it is one with a known DOM
@@ -626,8 +670,17 @@ impl Surveyor<'_> {
 
     /// Record what the `const` binding `symbol` holds, when `init` is the
     /// document, an element found through it, a collection of elements, or
-    /// a fragment or a shadow root.
+    /// a fragment or a shadow root, unless it is known already.
     fn hold(&mut self, symbol: SymbolId, init: &Expression<'_>) {
+        let known = [
+            &self.documents,
+            &self.elements,
+            &self.collections,
+            &self.nodes,
+        ];
+        if known.iter().any(|held| held.contains(&symbol)) {
+            return;
+        }
         if self.is_document(init) {
             self.documents.insert(symbol);
         } else if self.element_in_dom(init) {
@@ -998,7 +1051,10 @@ impl Surveyor<'_> {
     }
 
     /// Whether `expression` is a string as it is spelled: a literal, a
-    /// template, explicit authoring, or an addition of one of these.
+    /// template or one tagged with `String.raw`, explicit authoring, an
+    /// addition of one of these, or a conditional or a logical expression
+    /// that gives one whichever operand it gives, or a comma expression that
+    /// ends with one.
     fn is_string(&self, expression: &Expression<'_>) -> bool {
         match transparent(expression) {
             Expression::StringLiteral(_) | Expression::TemplateLiteral(_) => true,
@@ -1006,7 +1062,21 @@ impl Surveyor<'_> {
                 binary.operator == BinaryOperator::Addition
                     && (self.is_string(&binary.left) || self.is_string(&binary.right))
             }
-            _ => self.is_explicit(expression) || self.is_traced(expression),
+            Expression::ConditionalExpression(conditional) => {
+                self.is_string(&conditional.consequent) && self.is_string(&conditional.alternate)
+            }
+            Expression::LogicalExpression(logical) => {
+                self.is_string(&logical.left) && self.is_string(&logical.right)
+            }
+            Expression::SequenceExpression(sequence) => sequence
+                .expressions
+                .last()
+                .is_some_and(|last| self.is_string(last)),
+            _ => {
+                self.is_explicit(expression)
+                    || self.is_traced(expression)
+                    || self.is_raw_string(expression)
+            }
         }
     }
 
@@ -1082,7 +1152,7 @@ impl<'a> Visit<'a> for Surveyor<'_> {
 
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
         let scope = key(function.span);
-        if function.is_declaration() && !self.declaring {
+        if function.is_declaration() && self.pass == Pass::Use {
             self.declarations.push((self.current(), scope));
         }
         self.enter(scope);
@@ -1109,7 +1179,7 @@ impl<'a> Visit<'a> for Surveyor<'_> {
     }
 
     fn visit_with_statement(&mut self, statement: &WithStatement<'a>) {
-        if !self.declaring {
+        if self.pass == Pass::Use {
             self.found.dynamic.insert(self.current());
         }
         walk::walk_with_statement(self, statement);
@@ -1118,7 +1188,7 @@ impl<'a> Visit<'a> for Surveyor<'_> {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         // A direct `eval` in sloppy code can declare bindings in the scope
         // it runs in. Modules are always strict.
-        if self.script && !self.declaring {
+        if self.script && self.pass == Pass::Use {
             if let Expression::Identifier(callee) = &call.callee {
                 let unresolved = callee.reference_id.get().is_some_and(|reference| {
                     self.scoping.get_reference(reference).symbol_id().is_none()
@@ -1128,7 +1198,7 @@ impl<'a> Visit<'a> for Surveyor<'_> {
                 }
             }
         }
-        if !self.declaring {
+        if self.pass == Pass::Use {
             self.set_attribute(call);
             self.shown(call);
         }
@@ -1138,7 +1208,7 @@ impl<'a> Visit<'a> for Surveyor<'_> {
     fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
         // A text node made without the document shows its text once it is
         // inserted.
-        if !self.declaring && self.is_global(&new.callee, "Text") {
+        if self.pass == Pass::Use && self.is_global(&new.callee, "Text") {
             if let Some(text) = new.arguments.first().and_then(Argument::as_expression) {
                 self.show(text);
             }
@@ -1147,15 +1217,17 @@ impl<'a> Visit<'a> for Surveyor<'_> {
     }
 
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
-        if self.declaring {
-            self.declare(declarator);
+        match self.pass {
+            Pass::Declare => self.declare(declarator),
+            Pass::Hold => self.held_by(declarator),
+            Pass::Use => {}
         }
         walk::walk_variable_declarator(self, declarator);
     }
 
     fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
         // Each item of a collection of elements is an element.
-        if self.declaring && self.collection_in_dom(&statement.right) {
+        if self.pass == Pass::Hold && self.collection_in_dom(&statement.right) {
             if let ForStatementLeft::VariableDeclaration(declaration) = &statement.left {
                 for declarator in &declaration.declarations {
                     if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
@@ -1171,7 +1243,7 @@ impl<'a> Visit<'a> for Surveyor<'_> {
 
     fn visit_export_named_declaration(&mut self, export: &ExportNamedDeclaration<'a>) {
         match &export.declaration {
-            Some(Declaration::VariableDeclaration(declaration)) if !self.declaring => {
+            Some(Declaration::VariableDeclaration(declaration)) if self.pass == Pass::Use => {
                 for declarator in &declaration.declarations {
                     if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
                         if let Some(symbol) = binding.symbol_id.get() {
@@ -1186,14 +1258,14 @@ impl<'a> Visit<'a> for Surveyor<'_> {
     }
 
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
-        if !self.declaring {
+        if self.pass == Pass::Use {
             self.assign(assignment);
         }
         walk::walk_assignment_expression(self, assignment);
     }
 
     fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) {
-        if self.declaring {
+        if self.pass != Pass::Use {
             return;
         }
         let Some(Tracking::Tracked { origin, root, .. }) = self
