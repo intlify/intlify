@@ -245,6 +245,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
             check: given.switch(&table::CHECK),
         },
     };
+    let revise = given.list(&table::REVISE);
     let choices = if operation == Operation::Confirm {
         match choices(given) {
             Ok(choices) => choices,
@@ -257,7 +258,10 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         operation,
         &config_path,
         profile,
-        &choices,
+        &Named {
+            choices: &choices,
+            revise: &revise,
+        },
         &context,
         reporter,
         terminal,
@@ -604,8 +608,17 @@ enum Operation {
     },
 }
 
+/// What the command line names for a command to work on.
+#[derive(Clone, Copy)]
+struct Named<'a> {
+    /// The choices of a confirmation.
+    choices: &'a [Choice],
+    /// The places of the messages whose translations a sync is to revise.
+    revise: &'a [String],
+}
+
 /// One choice as the command line names it, before its parts are checked.
-struct Named {
+struct NamedChoice {
     /// `continue`, `allocate` or `restore`.
     flag: &'static str,
     place: String,
@@ -617,11 +630,11 @@ struct Named {
 /// `--continue` or `--restore` takes the `--from` after it, and each choice
 /// the `--reason` after it, if any.
 fn choices(given: &Given) -> Result<Vec<Choice>, String> {
-    let mut named: Vec<Named> = Vec::new();
+    let mut named: Vec<NamedChoice> = Vec::new();
     for (opt, value) in &given.options {
         let last = named.last_mut();
         match (opt.name, last) {
-            ("continue" | "allocate" | "restore", _) => named.push(Named {
+            ("continue" | "allocate" | "restore", _) => named.push(NamedChoice {
                 flag: opt.name,
                 place: value.clone(),
                 from: None,
@@ -690,19 +703,19 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
 }
 
 /// Run `operation` with the configuration at `config_path`, read for
-/// `profile`, and the `choices` of a confirmation, where `context` says,
+/// `profile`, on what the command line `named`, where `context` says,
 /// writing to `terminal`.
 fn execute(
     operation: Operation,
     config_path: &Path,
     profile: Option<&str>,
-    choices: &[Choice],
+    named: &Named<'_>,
     context: &Context<'_>,
     reporter: Reporter,
     terminal: Terminal,
 ) -> CommandOutput {
     if reporter == Reporter::Json {
-        return execute_json(operation, config_path, profile, choices, context);
+        return execute_json(operation, config_path, profile, named, context);
     }
     let options = context.options;
     let config = match read_config(config_path, profile) {
@@ -730,12 +743,12 @@ fn execute(
         // Nothing of a stopped confirmation is kept, so the commands it
         // suggests name these choices again, but for any it refused.
         Operation::Confirm => updated(
-            identity::confirm(&config, choices),
+            identity::confirm(&config, named.choices),
             context,
-            choices,
+            named.choices,
             terminal,
         ),
-        Operation::Sync => match sync::sync(&config) {
+        Operation::Sync => match sync::sync(&config, named.revise) {
             Ok(synced) => receipted(
                 terminal,
                 (synced.items() > 0).then_some(WORK_SET),
@@ -813,6 +826,9 @@ fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
     } else {
         "Nothing is left to translate; there is no work set to fill\n".to_owned()
     };
+    for place in &synced.untranslated {
+        let _ = writeln!(out, "The message at {place} has no translation to revise");
+    }
     if synced.kept > 0 {
         let _ = writeln!(
             out,
@@ -823,7 +839,7 @@ fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
     if synced.dropped > 0 {
         let _ = writeln!(
             out,
-            "Dropped {} whose message changed or that no item needs now",
+            "Dropped {} whose message or translation changed, or that no item needs now",
             text::count(synced.dropped, "filled candidate", "filled candidates")
         );
     }
@@ -844,15 +860,23 @@ fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
 
 /// The items a sync wrote, by what a build does without each.
 fn written_items(synced: &sync::Synced) -> String {
-    [
+    let parts: Vec<String> = [
         (synced.required, "item to translate", "items to translate"),
+        (
+            synced.revisions,
+            "translation to revise",
+            "translations to revise",
+        ),
         (synced.optional, "optional item", "optional items"),
     ]
     .into_iter()
     .filter(|(items, ..)| *items > 0)
     .map(|(items, one, many)| text::count(items, one, many))
-    .collect::<Vec<_>>()
-    .join(" and ")
+    .collect();
+    match parts.as_slice() {
+        [first, second, third] => format!("{first}, {second}, and {third}"),
+        parts => parts.join(" and "),
+    }
 }
 
 /// What to do with the work set a sync wrote: only the candidate of an item
@@ -1065,7 +1089,7 @@ fn execute_json(
     operation: Operation,
     config_path: &Path,
     profile: Option<&str>,
-    choices: &[Choice],
+    named: &Named<'_>,
     context: &Context<'_>,
 ) -> CommandOutput {
     let options = context.options;
@@ -1089,7 +1113,7 @@ fn execute_json(
         },
         Operation::Update | Operation::Confirm => {
             let (result, taken) = if operation == Operation::Confirm {
-                (identity::confirm(&config, choices), choices)
+                (identity::confirm(&config, named.choices), named.choices)
             } else {
                 (identity::update(&config), &[][..])
             };
@@ -1098,7 +1122,7 @@ fn execute_json(
                 Err(failure) => failed(&report::identity_failure(&failure, context, taken)),
             }
         }
-        Operation::Sync => match sync::sync(&config) {
+        Operation::Sync => match sync::sync(&config, named.revise) {
             Ok(synced) => succeeded(&synced_json(&synced, options)),
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
@@ -1158,6 +1182,8 @@ fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
             "items": synced.items(),
             "required": synced.required,
             "optional": synced.optional,
+            "revisions": synced.revisions,
+            "untranslated": synced.untranslated,
             "kept": synced.kept,
             "dropped": synced.dropped,
         },
@@ -2279,7 +2305,7 @@ mod tests {
         assert_eq!(
             (sync["workSet"].clone(), sync["outcome"].clone()),
             (
-                json!({ "path": ".intlify/work-set.json", "items": 1, "required": 1, "optional": 0, "kept": 0, "dropped": 0 }),
+                json!({ "path": ".intlify/work-set.json", "items": 1, "required": 1, "optional": 0, "revisions": 0, "untranslated": [], "kept": 0, "dropped": 0 }),
                 json!("written")
             )
         );
@@ -2333,7 +2359,7 @@ mod tests {
                 nothing["next"].clone()
             ),
             (
-                json!({ "path": null, "items": 0, "required": 0, "optional": 0, "kept": 0, "dropped": 0 }),
+                json!({ "path": null, "items": 0, "required": 0, "optional": 0, "revisions": 0, "untranslated": [], "kept": 0, "dropped": 0 }),
                 json!("unchanged"),
                 json!([])
             )
@@ -2716,7 +2742,7 @@ mod tests {
         let changed = json_of(&run(&args("sync --json"), dir.path()).unwrap());
         assert_eq!(
             changed["workSet"],
-            json!({ "path": ".intlify/work-set.json", "items": 2, "required": 2, "optional": 0, "kept": 1, "dropped": 1 })
+            json!({ "path": ".intlify/work-set.json", "items": 2, "required": 2, "optional": 0, "revisions": 0, "untranslated": [], "kept": 1, "dropped": 1 })
         );
         assert_eq!(changed["outcome"], "written");
         assert_eq!(
@@ -2781,11 +2807,11 @@ mod tests {
         };
         assert_eq!(
             synced_text(&synced(2, 1, 1), &args("--config web.json")),
-            "Wrote 2 items to translate to .intlify/work-set.json\nKept 1 filled candidate from the work set that was there\nDropped 1 filled candidate whose message changed or that no item needs now\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import --config web.json\n"
+            "Wrote 2 items to translate to .intlify/work-set.json\nKept 1 filled candidate from the work set that was there\nDropped 1 filled candidate whose message or translation changed, or that no item needs now\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import --config web.json\n"
         );
         assert_eq!(
             synced_text(&synced(0, 0, 2), &[]),
-            "Nothing is left to translate; there is no work set to fill\nDropped 2 filled candidates whose message changed or that no item needs now\n"
+            "Nothing is left to translate; there is no work set to fill\nDropped 2 filled candidates whose message or translation changed, or that no item needs now\n"
         );
         assert_eq!(
             synced_text(&synced(3, 0, 0), &[]),
@@ -3982,14 +4008,14 @@ mod tests {
                 },
                 &[]
             ),
-            "Nothing is left to translate, so .intlify/work-set.json was removed\nDropped 1 filled candidate whose message changed or that no item needs now\n"
+            "Nothing is left to translate, so .intlify/work-set.json was removed\nDropped 1 filled candidate whose message or translation changed, or that no item needs now\n"
         );
         assert_eq!(
             synced_text(&synced(1, 1, 2), &["--cwd".to_owned(), "app".to_owned()]),
             concat!(
                 "Wrote 1 item to translate to .intlify/work-set.json\n",
                 "Kept 1 filled candidate from the work set that was there\n",
-                "Dropped 2 filled candidates whose message changed or that no item needs now\n",
+                "Dropped 2 filled candidates whose message or translation changed, or that no item needs now\n",
                 "\nNext steps:\n",
                 "  Fill each candidate in MF2, then import the work set:\n",
                 "    intlify import --cwd app\n",
@@ -4003,9 +4029,10 @@ mod tests {
 
     #[test]
     fn a_sync_tells_apart_what_has_to_be_filled_from_what_may_be() {
-        let synced = |required, optional| sync::Synced {
+        let synced = |required, revisions, optional| sync::Synced {
             required,
             optional,
+            revisions,
             ..sync::Synced::default()
         };
         let lines = |synced: &sync::Synced| -> Vec<String> {
@@ -4016,30 +4043,30 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            lines(&synced(1, 3)),
+            lines(&synced(1, 2, 3)),
             [
-                "Wrote 1 item to translate and 3 optional items to .intlify/work-set.json",
+                "Wrote 1 item to translate, 2 translations to revise, and 3 optional items to .intlify/work-set.json",
                 "Next steps:",
                 "  Fill each candidate in MF2 (one marked optional may stay empty), then import the work set:",
             ]
         );
         assert_eq!(
-            lines(&synced(2, 1))[0],
+            lines(&synced(2, 0, 1))[0],
             "Wrote 2 items to translate and 1 optional item to .intlify/work-set.json"
         );
         assert_eq!(
-            lines(&synced(0, 1)),
+            lines(&synced(0, 1, 0)),
             [
-                "Wrote 1 optional item to .intlify/work-set.json",
+                "Wrote 1 translation to revise to .intlify/work-set.json",
                 "Next steps:",
                 "  Fill each candidate in MF2 (one marked optional may stay empty), then import the work set:",
             ]
         );
-        let document = synced_json(&synced(1, 3), &[]);
+        let document = synced_json(&synced(1, 2, 3), &[]);
         assert_eq!(
             document["workSet"],
             json!({
-                "path": WORK_SET, "items": 4, "required": 1, "optional": 3, "kept": 0, "dropped": 0,
+                "path": WORK_SET, "items": 6, "required": 1, "optional": 3, "revisions": 2, "untranslated": [], "kept": 0, "dropped": 0,
             })
         );
         assert_eq!(
@@ -4047,8 +4074,21 @@ mod tests {
             "After filling each candidate in .intlify/work-set.json (one marked optional may stay empty)"
         );
         assert_eq!(
-            synced_json(&synced(1, 0), &[])["next"][0]["when"],
+            synced_json(&synced(1, 0, 0), &[])["next"][0]["when"],
             "After filling each candidate in .intlify/work-set.json"
+        );
+        // A place whose message has no translation gives nothing to revise.
+        let nothing = sync::Synced {
+            untranslated: vec!["src/app.ts:9:23".to_owned()],
+            ..synced(2, 0, 0)
+        };
+        assert_eq!(
+            lines(&nothing)[1],
+            "The message at src/app.ts:9:23 has no translation to revise"
+        );
+        assert_eq!(
+            synced_json(&nothing, &[])["workSet"]["untranslated"],
+            json!(["src/app.ts:9:23"])
         );
     }
 

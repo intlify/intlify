@@ -668,6 +668,19 @@ fn edit_work_set(dir: &Path, edit: impl Fn(&mut Value)) {
     .unwrap();
 }
 
+/// The place of the message whose text is `text`, as `intlify status` shows
+/// it.
+fn place_of(dir: &Path, text: &str) -> String {
+    let listed = intlify(dir, &["status"]);
+    listed
+        .stdout
+        .lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .find(|cells| cells[1] == text)
+        .unwrap_or_else(|| panic!("no message is {text}"))[0]
+        .to_owned()
+}
+
 #[test]
 fn a_message_that_falls_back_is_an_optional_item() {
     let dir = example_project();
@@ -769,6 +782,391 @@ fn an_item_a_build_stops_without_has_to_be_filled_beside_optional_ones() {
     });
     let imported = intlify(dir.path(), &["import"]);
     assert_eq!(imported.exit_code, 0, "{}", imported.stderr);
+}
+
+#[test]
+fn a_translation_is_revised_through_an_item_that_shows_it() {
+    let dir = example_project();
+    let place = place_of(dir.path(), "'Save'");
+    let synced = intlify(dir.path(), &["sync", "--revise", &place]);
+    assert_eq!(synced.exit_code, 0, "{}", synced.stderr);
+    assert_eq!(
+        synced.stderr,
+        concat!(
+            "Wrote 2 translations to revise to .intlify/work-set.json\n",
+            "\nNext steps:\n",
+            "  Fill each candidate in MF2 (one marked optional may stay empty), then import the work set:\n",
+            "    intlify import\n",
+        )
+    );
+    let items = work_set(dir.path())["items"].as_array().unwrap().clone();
+    assert_eq!(
+        items[0]["current"],
+        json!({ "locale": "ja", "message": "保存" })
+    );
+    assert_eq!(items[1]["locale"], "ru");
+    // Only the Japanese is filled; the Russian stays as it is.
+    let russian = stored(dir.path(), "ru");
+    edit_work_set(dir.path(), |item| {
+        if item["locale"] == "ja" {
+            item["candidate"] = json!("保存する");
+        }
+    });
+    // Writing the work set again without naming the place keeps it.
+    let again = intlify(dir.path(), &["sync"]);
+    assert!(
+        again.stderr.starts_with(
+            "Wrote 1 translation to revise to .intlify/work-set.json\nKept 1 filled candidate"
+        ),
+        "{}",
+        again.stderr
+    );
+    let imported = intlify(dir.path(), &["import"]);
+    assert_eq!(imported.exit_code, 0, "{}", imported.stderr);
+    let japanese = stored(dir.path(), "ja");
+    assert!(japanese.iter().any(|(_, mf2)| mf2 == "保存する"));
+    assert!(!japanese.iter().any(|(_, mf2)| mf2 == "保存"));
+    assert_eq!(stored(dir.path(), "ru"), russian);
+    assert_eq!(intlify(dir.path(), &["status", "--check"]).exit_code, 0);
+}
+
+#[test]
+fn a_translation_named_twice_to_revise_is_one_item() {
+    let dir = example_project();
+    let place = place_of(dir.path(), "'Save'");
+    let revise = ["sync", "--revise", &place, "--revise", &place];
+    let revised = || -> Vec<(String, String)> {
+        let synced = intlify(dir.path(), &revise);
+        assert_eq!(synced.exit_code, 0, "{}", synced.stderr);
+        work_set(dir.path())["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                (
+                    item["locale"].as_str().unwrap().to_owned(),
+                    item["candidate"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let pair = |locale: &str, candidate: &str| (locale.to_owned(), candidate.to_owned());
+    assert_eq!(revised(), [pair("ja", ""), pair("ru", "")]);
+    // Named again once one is filled, it is still one item, and filled.
+    edit_work_set(dir.path(), |item| {
+        if item["locale"] == "ja" {
+            item["candidate"] = json!("保存する");
+        }
+    });
+    assert_eq!(revised(), [pair("ja", "保存する"), pair("ru", "")]);
+}
+
+#[test]
+fn a_sync_writes_what_it_was_asked_to_revise_before_what_is_optional() {
+    let dir = example_project();
+    fall_back_to_japanese(dir.path());
+    let place = place_of(dir.path(), "'Save'");
+    let synced = intlify(dir.path(), &["sync", "--revise", &place]);
+    assert_eq!(synced.exit_code, 0, "{}", synced.stderr);
+    let items = work_set(dir.path())["items"].as_array().unwrap().clone();
+    let first: Vec<_> = items
+        .iter()
+        .take_while(|item| item["current"]["locale"] == item["locale"])
+        .map(|item| item["locale"].as_str().unwrap())
+        .collect();
+    assert_eq!(first, ["ja", "ru"]);
+    assert!(items[2..].iter().all(|item| item["locale"] == "ja-JP"));
+}
+
+#[test]
+fn a_sync_says_which_message_has_no_translation_to_revise() {
+    let dir = example_project();
+    let place = place_of(dir.path(), "'Save'");
+    fs::remove_dir_all(dir.path().join(".intlify/store")).unwrap();
+    // Named twice, it is said once.
+    let synced = intlify(
+        dir.path(),
+        &["sync", "--revise", &place, "--revise", &place],
+    );
+    assert_eq!(synced.exit_code, 0, "{}", synced.stderr);
+    assert_eq!(
+        synced
+            .stderr
+            .lines()
+            .filter(|line| line.ends_with(" has no translation to revise"))
+            .collect::<Vec<_>>(),
+        [format!(
+            "The message at {place} has no translation to revise"
+        )]
+    );
+    // Its items ask for the translations all the same.
+    let items = work_set(dir.path())["items"].as_array().unwrap().clone();
+    assert!(items
+        .iter()
+        .any(|item| item["source"] == "Save" && item.get("current").is_none()));
+}
+
+#[test]
+fn a_revision_of_a_translation_that_changed_meanwhile_is_refused() {
+    let dir = example_project();
+    let place = place_of(dir.path(), "'Save'");
+    assert_eq!(
+        intlify(dir.path(), &["sync", "--revise", &place]).exit_code,
+        0
+    );
+    edit_work_set(dir.path(), |item| {
+        if item["locale"] == "ja" {
+            item["candidate"] = json!("保存する");
+        }
+    });
+    let store = dir.path().join(".intlify/store/ja.json");
+    let before = fs::read_to_string(&store).unwrap();
+    let merged = before.replace("\"保存\"", "\"記録\"");
+    assert_ne!(merged, before);
+    fs::write(&store, &merged).unwrap();
+    let refused = intlify(dir.path(), &["import", "--json"]);
+    assert_eq!(refused.exit_code, 1);
+    let error: Value = serde_json::from_str(&refused.stderr).unwrap();
+    assert_eq!(error["issues"][0]["reason"], "translation_changed");
+    assert_eq!(
+        error["next"][1]["argv"],
+        json!(["intlify", "sync", "--revise", place])
+    );
+    assert_eq!(fs::read_to_string(&store).unwrap(), merged);
+    // The sync it suggests shows the translation there is, without the
+    // candidate made from the other.
+    let shown = intlify(dir.path(), &["sync", "--revise", &place]);
+    assert!(
+        shown.stderr.contains("Dropped 1 filled candidate"),
+        "{}",
+        shown.stderr
+    );
+    let items = work_set(dir.path())["items"].clone();
+    assert_eq!(items[0]["current"]["message"], "記録");
+    assert_eq!(items[0]["candidate"], "");
+}
+
+#[test]
+fn a_revision_made_before_the_message_changed_is_dropped() {
+    let dir = example_project();
+    let place = place_of(dir.path(), "'Save'");
+    assert_eq!(
+        intlify(dir.path(), &["sync", "--revise", &place]).exit_code,
+        0
+    );
+    edit_work_set(dir.path(), |item| item["candidate"] = json!("OK"));
+    let path = dir.path().join(".intlify/work-set.json");
+    let filled = fs::read_to_string(&path).unwrap();
+    // The message changes and is translated again.
+    change_save(dir.path());
+    assert_eq!(intlify(dir.path(), &["sync"]).exit_code, 0);
+    edit_work_set(dir.path(), |item| item["candidate"] = json!("OK"));
+    assert_eq!(intlify(dir.path(), &["import"]).exit_code, 0);
+    // The work set from before comes back, as with a change of branch.
+    fs::write(&path, filled).unwrap();
+    let synced = intlify(dir.path(), &["sync"]);
+    assert_eq!(
+        synced.stderr,
+        concat!(
+            "Nothing is left to translate, so .intlify/work-set.json was removed\n",
+            "Dropped 2 filled candidates whose message or translation changed, or that no item needs now\n",
+        )
+    );
+}
+
+#[test]
+fn what_was_filled_before_its_message_was_translated_revises_nothing() {
+    let dir = example_project();
+    let store = dir.path().join(".intlify/store");
+    let taken = fs::read(store.join("ja.json")).unwrap();
+    fs::remove_file(store.join("ja.json")).unwrap();
+    assert_eq!(intlify(dir.path(), &["sync"]).exit_code, 0);
+    edit_work_set(dir.path(), |item| {
+        if item["source"] == "Save" {
+            item["candidate"] = json!("保存する");
+        }
+    });
+    // The translations come in another way, as with a merge.
+    fs::write(store.join("ja.json"), taken).unwrap();
+    let synced = intlify(dir.path(), &["sync"]);
+    assert_eq!(
+        synced.stderr,
+        concat!(
+            "Nothing is left to translate, so .intlify/work-set.json was removed\n",
+            "Dropped 1 filled candidate whose message or translation changed, or that no item needs now\n",
+        )
+    );
+}
+
+#[test]
+fn messages_that_are_written_alike_are_revised_apart() {
+    let dir = example_project();
+    fs::write(
+        dir.path().join("src/title.ts"),
+        "import { intent } from 'intlify'\n\nexport function title(): string {\n  return intent('Welcome')\n}\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let ran = intlify(dir.path(), args);
+        assert_eq!(ran.exit_code, 0, "{args:?}: {}", ran.stderr);
+        ran
+    };
+    run(&["registry", "update"]);
+    run(&["sync"]);
+    edit_work_set(dir.path(), |item| item["candidate"] = json!("歓迎"));
+    run(&["import"]);
+    let listed = run(&["status"]).stdout;
+    let places: Vec<&str> = listed
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(_, rest)| rest.starts_with("'Welcome'\t"))
+        .map(|(place, _)| place)
+        .collect();
+    assert_eq!(places.len(), 2, "{listed}");
+    run(&["sync", "--revise", places[0], "--revise", places[1]]);
+    let items = work_set(dir.path())["items"].clone();
+    assert!(items
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|item| item["intentRevision"] == items[0]["intentRevision"]));
+    edit_work_set(dir.path(), |item| {
+        let shown = item["current"]["message"].as_str().unwrap();
+        item["candidate"] = json!(format!("{shown}!"));
+    });
+    let again = run(&["sync"]);
+    assert!(
+        again.stderr.contains("Kept 4 filled candidates"),
+        "{}",
+        again.stderr
+    );
+    run(&["import"]);
+    let japanese = stored(dir.path(), "ja");
+    for text in ["ようこそ!", "歓迎!"] {
+        assert!(japanese.iter().any(|(_, mf2)| mf2 == text), "{japanese:?}");
+    }
+}
+
+/// Revise the Japanese of `Save` of the project in `dir`, up to a filled
+/// work set.
+fn revise_save(dir: &Path) {
+    let place = place_of(dir, "'Save'");
+    assert_eq!(intlify(dir, &["sync", "--revise", &place]).exit_code, 0);
+    edit_work_set(dir, |item| {
+        if item["locale"] == "ja" {
+            item["candidate"] = json!("保存する");
+        }
+    });
+}
+
+#[test]
+fn a_revision_of_a_message_that_changed_is_sent_back_to_a_sync() {
+    let dir = example_project();
+    revise_save(dir.path());
+    change_save(dir.path());
+    let refused = intlify(dir.path(), &["import"]);
+    assert_eq!(refused.exit_code, 1);
+    for line in [
+        "'Save now'  in ja: no filled entry answers it\n",
+        "'Save now'  in ru: no filled entry answers it\n",
+        "'Save'  in ja: the entry answers nothing that needs a translation now\n",
+        "an item still takes, run:\n    intlify sync\n",
+    ] {
+        assert!(refused.stderr.contains(line), "{line}: {}", refused.stderr);
+    }
+    assert!(!refused.stderr.contains("--revise"), "{}", refused.stderr);
+    // It then asks to translate the message as it is now.
+    let synced = intlify(dir.path(), &["sync"]);
+    assert!(
+        synced
+            .stderr
+            .starts_with("Wrote 2 items to translate to .intlify/work-set.json\nDropped 1 "),
+        "{}",
+        synced.stderr
+    );
+}
+
+#[test]
+fn a_revision_of_a_message_that_is_gone_is_sent_back_to_a_sync() {
+    let dir = example_project();
+    revise_save(dir.path());
+    // Another message is declared at its place now.
+    let unit = dir.path().join("src/app.ts");
+    let source = fs::read_to_string(&unit).unwrap();
+    let place = place_of(dir.path(), "'Save'");
+    let line: usize = place.split(':').nth(1).unwrap().parse().unwrap();
+    let kept: Vec<&str> = source
+        .lines()
+        .enumerate()
+        .filter(|(index, _)| index + 1 != line)
+        .map(|(_, line)| line)
+        .collect();
+    fs::write(&unit, kept.join("\n")).unwrap();
+    let updated = intlify(dir.path(), &["registry", "update"]);
+    assert_eq!(updated.exit_code, 0, "{}", updated.stderr);
+    let refused = intlify(dir.path(), &["import", "--json"]);
+    let error: Value = serde_json::from_str(&refused.stderr).unwrap();
+    assert_eq!(error["issues"][0]["reason"], "entry_unsolicited");
+    assert_eq!(error["next"][0]["argv"], json!(["intlify", "sync"]));
+    assert_eq!(error["next"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn an_entry_written_by_hand_for_a_translated_message_says_how_to_revise_it() {
+    let dir = example_project();
+    let place = place_of(dir.path(), "'Save'");
+    assert_eq!(
+        intlify(dir.path(), &["sync", "--revise", &place]).exit_code,
+        0
+    );
+    // Without what it revises, an entry only answers a message that has a
+    // translation.
+    edit_work_set(dir.path(), |item| {
+        let item = item.as_object_mut().unwrap();
+        item.remove("current");
+        item.remove("optional");
+        item.insert("candidate".to_owned(), json!("保存する"));
+    });
+    // The message moves meanwhile, and is named by where it is now.
+    let unit = dir.path().join("src/app.ts");
+    let source = fs::read_to_string(&unit).unwrap();
+    fs::write(&unit, format!("// The page.\n{source}")).unwrap();
+    let updated = intlify(dir.path(), &["registry", "update"]);
+    assert_eq!(updated.exit_code, 0, "{}", updated.stderr);
+    let before = place;
+    let place = place_of(dir.path(), "'Save'");
+    assert_ne!(place, before);
+    let refused = intlify(dir.path(), &["import"]);
+    assert_eq!(refused.exit_code, 1);
+    assert!(
+        refused.stderr.contains(&format!(
+            "  {place}  'Save'  in ja: it has a translation already\n"
+        )),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused.stderr.contains(&format!(
+            "To revise a translation there is now, in a new, empty item, run:\n    intlify sync --revise {place}\n"
+        )),
+        "{}",
+        refused.stderr
+    );
+}
+
+#[test]
+fn a_sync_names_a_place_that_holds_no_message() {
+    let dir = example_project();
+    let refused = intlify(dir.path(), &["sync", "--revise", "src/app.ts:1:1"]);
+    assert_eq!(refused.exit_code, 2);
+    assert!(
+        refused.stderr.starts_with(
+            "Error: Can't revise a translation: no message is declared at src/app.ts:1:1, so nothing was written.\n"
+        ),
+        "{}",
+        refused.stderr
+    );
+    assert!(!dir.path().join(".intlify/work-set.json").exists());
 }
 
 /// Change `Save` of the project in `dir` to `Save now`, which keeps the

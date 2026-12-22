@@ -76,6 +76,7 @@ reasons! {
     IDENTITY_UPDATE_REQUIRED = "identity_update_required", MissingInput;
     IDENTITY_CHOICE_REQUIRED = "identity_choice_required", MissingInput;
     WORK_SET_MISSING = "work_set_missing", MissingInput;
+    UNKNOWN_PLACE = "unknown_place", MissingInput;
     RELEASE_MISSING = "release_missing", MissingInput;
     // What stops a command.
     INVALID_CONFIG = "invalid_config", Failed;
@@ -114,6 +115,11 @@ pub(crate) const INVALID_VALUE: &str = "invalid_value";
 pub(crate) const CANDIDATE_MISSING: &str = "candidate_missing";
 /// A filled entry answers no item that needs a translation now.
 pub(crate) const ENTRY_UNSOLICITED: &str = "entry_unsolicited";
+/// A filled entry answers a message that has a translation, and does not ask
+/// to revise it.
+pub(crate) const ENTRY_TRANSLATED: &str = "entry_translated";
+/// A filled entry revises a translation that is not the one selected now.
+pub(crate) const TRANSLATION_CHANGED: &str = "translation_changed";
 /// A filled candidate is not a valid translation of its item.
 pub(crate) const CANDIDATE_INVALID: &str = "candidate_invalid";
 /// A candidate formats as a number a parameter its source leaves as text.
@@ -151,6 +157,8 @@ pub(crate) const DETAILS: &[&str] = &[
     INVALID_VALUE,
     CANDIDATE_MISSING,
     ENTRY_UNSOLICITED,
+    ENTRY_TRANSLATED,
+    TRANSLATION_CHANGED,
     CANDIDATE_INVALID,
     NUMBER_FUNCTION_ON_TEXT,
     BUILD_WARNING,

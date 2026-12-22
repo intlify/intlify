@@ -8,7 +8,8 @@
 //!
 //! What a message needs follows from its state, so an item is required where
 //! a build stops, and optional where it falls back, or will once the work set
-//! is imported.
+//! is imported. A translation there is enters the work set only when it is
+//! asked for by the place of its message.
 //!
 //! Each compiles the project against its kept registry first, so it refuses
 //! a source the registry does not cover. None runs a build.
@@ -18,11 +19,11 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use intlify_planning::{resolve, RequestedLocale, Resolution};
+use intlify_planning::{resolve, RequestedLocale, Requirement, Resolution};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::{
-    answer, derive_work_set, export, keep_filled, read_filled, Need, SourceMessage, SyncFailure,
-    WorkItem,
+    answer, derive_work_set, export, in_order, keep_filled, read_filled, revision, Need,
+    SourceMessage, SyncFailure, WorkItem,
 };
 
 use crate::build::{listed, source_messages, BuildFailure};
@@ -46,6 +47,9 @@ pub enum SyncError {
     Store(StoreFailure),
     /// The work set cannot be written, read, or accepted.
     Sync(SyncFailure),
+    /// No message is declared at this place, whose translations were to be
+    /// revised.
+    NoMessage(String),
 }
 
 impl fmt::Display for SyncError {
@@ -54,6 +58,7 @@ impl fmt::Display for SyncError {
             Self::Build(failure) => write!(f, "{failure}"),
             Self::Store(failure) => write!(f, "{failure}"),
             Self::Sync(failure) => write!(f, "{failure}"),
+            Self::NoMessage(place) => write!(f, "no message is declared at {place}"),
         }
     }
 }
@@ -90,6 +95,10 @@ pub struct Synced {
     /// The items that may stay empty, as a build falls back without them, now
     /// or once the required ones are filled.
     pub optional: usize,
+    /// The items that revise a translation there is.
+    pub revisions: usize,
+    /// The places named to revise whose message has no translation.
+    pub untranslated: Vec<String>,
     /// Filled candidates kept on the item with exactly their key.
     pub kept: usize,
     /// Filled candidates that no item takes.
@@ -105,15 +114,17 @@ impl Synced {
     /// How many items the work set holds; none removes the file.
     #[must_use]
     pub const fn items(&self) -> usize {
-        self.required + self.optional
+        self.required + self.optional + self.revisions
     }
 }
 
-/// Write the work set, keeping each candidate already filled in the work set
-/// there for the same message, revision, and locale. An empty work set
-/// removes the file. A work set there that cannot be read is not replaced,
-/// so nothing filled in it is lost.
-pub fn sync(config: &ProjectConfig) -> Result<Synced, SyncError> {
+/// Write the work set, with an item to revise each translation of the
+/// message at each place of `revise`, keeping each candidate already filled
+/// in the work set there for the same message, revision, and locale, those
+/// that revise a translation included. An empty work set removes the file. A
+/// work set there that cannot be read is not replaced, so nothing filled in
+/// it is lost.
+pub fn sync(config: &ProjectConfig, revise: &[String]) -> Result<Synced, SyncError> {
     let messages = source_messages(config).map_err(SyncError::Build)?;
     let store = read_store(config).map_err(SyncError::Store)?;
     let path = work_set_path(&config.root);
@@ -123,8 +134,33 @@ pub fn sync(config: &ProjectConfig) -> Result<Synced, SyncError> {
         Err(failure) => return Err(SyncError::Sync(failure)),
     };
     let mut items = work_set(config, &messages, &store, &previous);
+    let mut untranslated = Vec::new();
+    for place in revise {
+        let message = messages
+            .iter()
+            .find(|message| message.place == *place)
+            .ok_or_else(|| SyncError::NoMessage(place.clone()))?;
+        let revisions: Vec<WorkItem> = config
+            .requested_locales
+            .iter()
+            .filter_map(|locale| revision(message, locale, &config.default_source_locale, &store))
+            .collect();
+        if revisions.is_empty() && !untranslated.contains(place) {
+            untranslated.push(place.clone());
+        }
+        add_missing(&mut items, revisions);
+    }
+    // What was filled to revise a translation asks for its item again.
+    let revised = previous
+        .iter()
+        .filter(|entry| !entry.candidate.is_empty() && entry.revised().is_some())
+        .filter_map(|entry| revising(config, &messages, &store, entry))
+        .collect();
+    add_missing(&mut items, revised);
+    in_order(&mut items);
     let kept = keep_filled(&mut items, &previous);
     export(&path, &items).map_err(SyncError::Sync)?;
+    let revisions = items.iter().filter(|item| item.revised().is_some()).count();
     let required = items.iter().filter(|item| !item.optional).count();
     let refused = if items.is_empty() {
         let listed = states(config, &store, messages);
@@ -135,7 +171,9 @@ pub fn sync(config: &ProjectConfig) -> Result<Synced, SyncError> {
     };
     Ok(Synced {
         required,
-        optional: items.len() - required,
+        optional: items.len() - required - revisions,
+        revisions,
+        untranslated,
         kept: kept.kept,
         dropped: kept.dropped,
         removed: existed && items.is_empty(),
@@ -194,6 +232,30 @@ fn need(locale: &str, state: LocaleState) -> Option<Need> {
     }
 }
 
+/// The item that revises the translation `store` selects for the message of
+/// `entry`, where it selects one for the message as it is now.
+fn revising(
+    config: &ProjectConfig,
+    messages: &[SourceMessage],
+    store: &Store,
+    entry: &WorkItem,
+) -> Option<WorkItem> {
+    let message = messages.iter().find(|message| {
+        message.intent_id == entry.intent_id && message.revision == entry.intent_revision
+    })?;
+    revision(message, &entry.locale, &config.default_source_locale, store)
+}
+
+/// Add to `items` each of `others` whose key none of them has.
+fn add_missing(items: &mut Vec<WorkItem>, others: Vec<WorkItem>) {
+    let mut keys: BTreeSet<Requirement> = items.iter().map(WorkItem::requirement).collect();
+    for other in others {
+        if keys.insert(other.requirement()) {
+            items.push(other);
+        }
+    }
+}
+
 /// Validate the filled work set into the Store, select every translation at
 /// once, remove the file, and return how many translations were selected. A
 /// work set in which nothing is filled, and nothing has to be, is kept as it
@@ -203,14 +265,23 @@ pub fn import(config: &ProjectConfig) -> Result<Imported, SyncError> {
     let mut store = read_store(config).map_err(SyncError::Store)?;
     let path = work_set_path(&config.root);
     let filled = read_filled(&path).map_err(SyncError::Sync)?;
-    let current = work_set(config, &messages, &store, &filled);
+    let mut current = work_set(config, &messages, &store, &filled);
+    let revised = filled
+        .iter()
+        .filter(|entry| entry.revised().is_some())
+        .filter_map(|entry| revising(config, &messages, &store, entry))
+        .collect();
+    add_missing(&mut current, revised);
     // A candidate is checked against the uses the sources have now.
     let assembled: BTreeSet<String> = messages
         .iter()
         .filter(|message| message.assembled)
         .map(|message| message.intent_id.clone())
         .collect();
-    let answered = answer(&config.owner, &current, &filled, &assembled).map_err(SyncError::Sync)?;
+    let answered = answer(&config.owner, &current, &filled, &assembled, |entry| {
+        revising(config, &messages, &store, entry)
+    })
+    .map_err(SyncError::Sync)?;
     let count = answered.translations.len();
     if count == 0 {
         return Ok(Imported {
