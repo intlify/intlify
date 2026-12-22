@@ -165,6 +165,22 @@ export function unreadPath(config: string, id: string): string | undefined {
 }
 
 /**
+ * Whether the integration makes something of a module, or tells of it: a
+ * source unit, another script of the project, or a page.
+ *
+ * @param config - The configuration file's path; its directory is the project root.
+ * @param id - The module's id.
+ * @returns Whether it does.
+ */
+export function isRead(config: string, id: string): boolean {
+  return (
+    unitPath(config, id) !== undefined ||
+    unreadPath(config, id) !== undefined ||
+    fileOf(id)?.endsWith('.html') === true
+  )
+}
+
+/**
  * The path below the project root of the file a module is, when that is not
  * the path it is imported by: where letters' case makes no difference, or
  * through a link.

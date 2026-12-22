@@ -73,6 +73,7 @@ import {
   configPath,
   fallingBack,
   invalidateGenerated,
+  isRead,
   isWatchedChange,
   madeFrom,
   ownPath,
@@ -146,6 +147,15 @@ type State = {
   readonly unread: Map<string, UnreadModule>
 }
 
+/** A build, as far as what stops it asks of the build tool. */
+type Building = {
+  /** Whether it watches, to be made again. */
+  readonly meta: { readonly watchMode: boolean }
+  /** The IDs of the modules it read. */
+  getModuleIds(): Iterable<string>
+  warn(message: string): void
+}
+
 const CATALOG = 'virtual:intlify/locales'
 const LOCALE = 'virtual:intlify/locale/'
 const SERVICES = 'virtual:intlify/services'
@@ -203,14 +213,20 @@ export default function intlify(
   }
   // Say what a production build stops at, or only warn of it when the build
   // is told to go on.
-  const stopAt = (context: { warn(message: string): void }, kinds: readonly WarningKind[]) => {
+  const stopAt = (context: Building, kinds: readonly WarningKind[]) => {
     if (kinds.length === 0) {
       return
     }
-    if (stopOnWarnings) {
-      throw bare(new Error(stopped(kinds)))
+    if (!stopOnWarnings) {
+      context.warn(warned(kinds))
+      return
     }
-    context.warn(warned(kinds))
+    const stop = bare(new Error(stopped(kinds)))
+    // Rollup makes a build of a watch that stops at its end again only once
+    // a file that the stop names changes.
+    throw context.meta.watchMode
+      ? Object.assign(stop, { watchFiles: [...madeFrom(config), ...context.getModuleIds()] })
+      : stop
   }
   // Log the project's warnings, and what only the build tool finds, but what
   // a reader was told of before.
@@ -394,6 +410,15 @@ export default function intlify(
       }
       return undefined
     },
+    shouldTransformCachedModule({ id }) {
+      // A build of a watch may take a module as the build before it left it,
+      // without the hooks that read it. What is made of a unit numbers the
+      // messages of the whole project, which a change to another unit
+      // numbers anew, and what is found of a page, or of a module no
+      // analysis reads, is found by each build for itself. Of any other
+      // module, the next plugin is asked.
+      return isRead(config, id) ? true : undefined
+    },
     transform(code, id) {
       const { basis, lowered, unread } = stateOf(this)
       const path = unitPath(config, id)
@@ -540,7 +565,7 @@ function relativeSpecifier(importer: string, target: string): string {
  * @param error - What the binding threw.
  * @returns The same value, an error's stack being its first line alone.
  */
-function bare(error: unknown): unknown {
+function bare<T>(error: T): T {
   if (error instanceof Error) {
     error.stack = `${error.name}: ${error.message}`
   }

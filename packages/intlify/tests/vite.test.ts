@@ -160,6 +160,7 @@ function context({
     warn: (message: string) => said.push(message),
     info: (message: string) => said.push(`info ${message}`),
     addWatchFile: (path: string) => watched.push(path),
+    getModuleIds: () => Object.keys(modules).values(),
     getModuleInfo: (id: string) => (id in modules ? { code: modules[id] } : null),
     parse: parseAst
   }
@@ -531,6 +532,24 @@ describe('buildStart', () => {
     thrown(() => hook('buildStart').call(build))
     expect(build.watched).toEqual(madeFrom(join(project, 'intlify.config.json')))
     expect(build.watched).toContain(join(project, 'src/app.ts'))
+  })
+
+  test('a build that watches and stops at its end names what to watch, with the modules it read', () => {
+    const { native, hook } = plugin({}, 'build', projectWith('export {}\n'))
+    native.buildStart.mockReturnValue({ basis, stopping: [INBOX], passing: [] })
+    const read = { modules: { '/project/about.html': '', '/project/lib/banner.ts': '' } }
+    hook('buildStart')()
+    const { watchFiles } = thrown(() =>
+      hook('buildEnd').call(context({ watching: true, ...read }))
+    ) as { watchFiles?: string[] }
+    expect(watchFiles).toEqual([
+      ...['intlify.config.json', 'index.html', 'src', 'src/app.ts'].map(path =>
+        join(written[0], path)
+      ),
+      '/project/about.html',
+      '/project/lib/banner.ts'
+    ])
+    expect(thrown(() => hook('buildEnd').call(context(read)))).not.toHaveProperty('watchFiles')
   })
 
   test('a build that does not watch asks to watch nothing', () => {
@@ -1231,6 +1250,32 @@ describe('load', () => {
     const error = thrown(() => hook('load')('\0virtual:intlify/locales'))
     expect(error.id).toBe(app)
     expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+})
+
+describe('shouldTransformCachedModule', () => {
+  test.each(['src/app.ts', 'src/app.ts?worker_file&type=module', 'lib/banner.ts', 'about.html'])(
+    'a build of a watch reads %s again',
+    id => {
+      const { hook } = plugin()
+      expect(hook('shouldTransformCachedModule')({ id: `${root}/${id}` })).toBe(true)
+    }
+  )
+
+  test.each([
+    'node_modules/vendor/index.js',
+    'src/style.css',
+    'src/app.ts?raw',
+    '../elsewhere/lib/a.ts'
+  ])('whether a build of a watch reads %s again is left to other plugins', id => {
+    const { hook } = plugin()
+    expect(hook('shouldTransformCachedModule')({ id: `${root}/${id}` })).toBeUndefined()
+  })
+
+  test('whether a build of a watch reads a generated module again is left to other plugins', () => {
+    const { hook } = plugin()
+    const id = '\0virtual:intlify/locales'
+    expect(hook('shouldTransformCachedModule')({ id })).toBeUndefined()
   })
 })
 
