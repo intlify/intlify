@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 mod common;
 
-use common::example_project;
+use common::{example_project, whole_example_project};
 
 fn intlify(dir: &Path, args: &[&str]) -> intlify_cli::CliRunResult {
     intlify_cli::run(args.iter().copied(), dir)
@@ -173,6 +173,23 @@ fn the_check_passes_on_a_locale_that_falls_back_and_fails_where_a_translation_is
     assert_eq!(error["warnings"][0]["reason"], "fallback_unused");
     assert_eq!(error["warnings"][0]["about"], "messageFallback.ja-JP");
     assert_eq!(error["warnings"][0]["place"]["path"], "intlify.config.json");
+}
+
+#[test]
+fn the_locale_of_the_example_that_falls_back_translates_what_it_formats_otherwise() {
+    let dir = whole_example_project();
+    let passed = intlify(dir.path(), &["status", "--check"]);
+    assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
+    let messages = passed.stdout.lines().count() - 1;
+    // The price, the update time, and the due date, each current.
+    let translated = 3;
+    assert_eq!(
+        passed.stderr,
+        format!(
+            "en-GB falls back to en for {} messages\nEvery message has a current translation or a fallback in each requested locale\n",
+            messages - translated
+        )
+    );
 }
 
 #[test]

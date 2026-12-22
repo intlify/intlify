@@ -4,9 +4,13 @@
     "web-app": {
       "projectId": "web-vanilla-ts",
       "selectionScope": "web-vanilla-ts.web",
-      "requestedLocales": ["en", "ja", "ru"],
+      "requestedLocales": ["en", "en-GB", "ja", "ru"],
       "defaultRequestedLocale": "en",
       "defaultSourceLocale": "en",
+      "messageFallback": { "en-GB": ["en"] },
+      "coverage": {
+        "rules": [{ "requestedLocales": ["en-GB"], "mode": "fallback-allowed" }]
+      },
       "policies": {},
       "targetProfiles": {},
       "deploymentGroups": {}

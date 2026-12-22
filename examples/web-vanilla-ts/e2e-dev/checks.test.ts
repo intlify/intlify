@@ -109,12 +109,11 @@ describe('a production build', () => {
   test('warns of an order for a locale that may not fall back', async () => {
     const warnings = await changing(
       'intlify.config.json',
-      text =>
-        text.replace('"projectId"', '"messageFallback": { "ja": ["en"] },\n      "projectId"'),
+      text => text.replace('{ "en-GB": ["en"] }', '{ "en-GB": ["en"], "ja": ["en"] }'),
       built
     )
     const warned = warnings.join('\n')
-    expect(warned).toContain('intlify.config.json:5:28  "ja"')
+    expect(warned).toContain('intlify.config.json:10:45  "ja"')
     expect(warned).toContain('`coverage` requires a translation of each message into `ja`')
   }, 60_000)
 

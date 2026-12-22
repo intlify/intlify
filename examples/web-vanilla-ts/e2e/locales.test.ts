@@ -103,6 +103,17 @@ const EN = {
   copyright: '© \u20682026\u2069'
 }
 
+/**
+ * The same elements in British English, which has a translation only of the
+ * messages it formats in its own way, and shows the English of the others.
+ */
+const EN_GB = {
+  ...EN,
+  price: `Price: ${money('en-GB', 1234.5, 'USD')}`,
+  updated: `Updated ${updated('en-GB', 'Asia/Tokyo')}`,
+  due: `Due ${due('en-GB')}`
+}
+
 /** The same elements in Japanese. */
 const JA = {
   save: '保存',
@@ -217,13 +228,23 @@ async function rendered(): Promise<void> {
  * @param locale - The locale it selects.
  */
 async function switchTo(name: string, locale: string): Promise<void> {
-  await page.getByRole('button', { name }).click()
+  await page.getByRole('button', { name, exact: true }).click()
   await expect.poll(lang).toBe(locale)
 }
 
 test('the example page shows its text in en', async () => {
   await rendered()
   expect(shown()).toEqual(EN)
+})
+
+test('switching to en-GB translates what it formats in its own way, and falls back to en', async () => {
+  await rendered()
+  await switchTo('English (UK)', 'en-GB')
+  expect(shown()).toEqual(EN_GB)
+  // Each of the three reads as English itself does not write it.
+  for (const id of ['price', 'updated', 'due'] as const) {
+    expect(EN_GB[id]).not.toBe(EN[id])
+  }
 })
 
 test('switching to ja renders the same elements in Japanese', async () => {
@@ -252,6 +273,8 @@ describe('the inbox shows the plural form its count needs', () => {
     { locale: 'en', button: 'English', count: 1, text: '\u20681\u2069 message' },
     { locale: 'en', button: 'English', count: 21, text: '\u206821\u2069 messages' },
     { locale: 'en', button: 'English', count: 1234, text: '\u20681,234\u2069 messages' },
+    { locale: 'en-GB', button: 'English (UK)', count: 0, text: 'No messages' },
+    { locale: 'en-GB', button: 'English (UK)', count: 1, text: '\u20681\u2069 message' },
     { locale: 'ja', button: '日本語', count: 0, text: 'メッセージはありません' },
     { locale: 'ja', button: '日本語', count: 1, text: '\u20681\u2069 件のメッセージ' },
     { locale: 'ja', button: '日本語', count: 1234, text: '\u20681,234\u2069 件のメッセージ' },
@@ -483,6 +506,7 @@ describe('the price is written in the currency the account pays in', () => {
   test.each<{ locale: string; button: string; currency: string; value: number; label: string }>([
     { locale: 'en', button: 'English', currency: 'EUR', value: 1150, label: 'Price: ' },
     { locale: 'en', button: 'English', currency: 'JPY', value: 182000, label: 'Price: ' },
+    { locale: 'en-GB', button: 'English (UK)', currency: 'JPY', value: 182000, label: 'Price: ' },
     { locale: 'ja', button: '日本語', currency: 'JPY', value: 182000, label: '価格: ' },
     { locale: 'ru', button: 'Русский', currency: 'EUR', value: 1150, label: 'Цена: ' }
   ])('$currency in $locale', async ({ locale, button, currency, value, label }) => {
@@ -578,6 +602,7 @@ function chooseZone(timeZone: string): void {
 describe('the update follows the time zone, and the due date does not', () => {
   test.each<{ locale: string; button: string; label: string; due: string }>([
     { locale: 'en', button: 'English', label: 'Updated ', due: `Due ${due('en')}` },
+    { locale: 'en-GB', button: 'English (UK)', label: 'Updated ', due: `Due ${due('en-GB')}` },
     { locale: 'ja', button: '日本語', label: '更新: ', due: `期日: ${due('ja', true)}` },
     { locale: 'ru', button: 'Русский', label: 'Обновлено ', due: `Срок: ${due('ru')}` }
   ])('in $locale', async ({ locale, button, label, due: dueText }) => {
