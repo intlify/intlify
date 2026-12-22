@@ -38,16 +38,19 @@ pub(crate) fn sentence(text: &str) -> String {
     })
 }
 
-/// The first [`SHOWN`] of `items`, each indented by two spaces, a line may
-/// hold several; then how many more there are, and `all`, the command that
-/// shows them all.
-pub(crate) fn shown(items: &[String], all: &[String]) -> String {
+/// Each line of each of `items`, indented by two spaces.
+pub(crate) fn indented(items: &[String]) -> String {
     let mut out = String::new();
-    for item in items.iter().take(SHOWN) {
-        for line in item.lines() {
-            let _ = writeln!(out, "  {line}");
-        }
+    for line in items.iter().flat_map(|item| item.lines()) {
+        let _ = writeln!(out, "  {line}");
     }
+    out
+}
+
+/// The first [`SHOWN`] of `items`, indented; then how many more there are,
+/// and `all`, the command that shows them all.
+pub(crate) fn shown(items: &[String], all: &[String]) -> String {
+    let mut out = indented(&items[..items.len().min(SHOWN)]);
     if items.len() > SHOWN {
         let _ = writeln!(
             out,

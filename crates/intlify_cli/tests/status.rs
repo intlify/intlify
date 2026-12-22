@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 mod common;
 
-use common::example_project;
+use common::{example_project, whole_example_project};
 
 fn intlify(dir: &Path, args: &[&str]) -> intlify_cli::CliRunResult {
     intlify_cli::run(args.iter().copied(), dir)
@@ -92,6 +92,52 @@ fn the_check_fails_on_text_in_index_html_until_it_is_marked_to_stay_as_written()
     assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
 }
 
+/// The table, the document, and what a check names all have the messages in
+/// the order the sources do.
+#[test]
+fn the_status_lists_the_messages_in_the_order_of_the_sources() {
+    let dir = example_project();
+    // Without a Store, the check names a translation of every message.
+    fs::remove_dir_all(dir.path().join(".intlify/store")).unwrap();
+    let table: Vec<(String, u64, u64)> = intlify(dir.path(), &["status"])
+        .stdout
+        .lines()
+        .skip(1)
+        .map(|row| {
+            let mut place = row.split('\t').next().unwrap().rsplitn(3, ':');
+            let mut number = || place.next().unwrap().parse().unwrap();
+            let (column, line) = (number(), number());
+            (place.next().unwrap().to_owned(), line, column)
+        })
+        .collect();
+    let mut ordered = table.clone();
+    ordered.sort();
+    assert_eq!(table, ordered);
+
+    let places = |listed: &Value| -> Vec<(String, u64, u64)> {
+        let mut places: Vec<(String, u64, u64)> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|listed| {
+                let place = &listed["place"];
+                (
+                    place["path"].as_str().unwrap().to_owned(),
+                    place["line"].as_u64().unwrap(),
+                    place["column"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        // An issue is named for each locale of its message.
+        places.dedup();
+        places
+    };
+    let listed = common::json_stdout(&intlify(dir.path(), &["status", "--json"]));
+    assert_eq!(places(&listed["messages"]), ordered);
+    let failed = error_of(&intlify(dir.path(), &["status", "--check", "--json"]));
+    assert_eq!(places(&failed["issues"]), ordered);
+}
+
 /// Request the Japanese of Japan in the project in `dir` too, with
 /// `members` written into the profile.
 fn request_regional(dir: &Path, members: &Value) {
@@ -130,8 +176,7 @@ fn the_check_passes_on_a_locale_that_falls_back_and_fails_where_a_translation_is
     );
     let rows: Vec<&str> = passed.stdout.lines().skip(1).collect();
     assert!(
-        rows.iter()
-            .all(|row| row.ends_with("\tfallback ja (missing)")),
+        rows.iter().all(|row| row.ends_with("\tfallback ja")),
         "{}",
         passed.stdout
     );
@@ -156,7 +201,7 @@ fn the_check_passes_on_a_locale_that_falls_back_and_fails_where_a_translation_is
             .stdout
             .lines()
             .skip(1)
-            .all(|row| row.ends_with("\tfallback en (missing)")),
+            .all(|row| row.ends_with("\tfallback en")),
         "{}",
         shown.stdout
     );
@@ -173,6 +218,23 @@ fn the_check_passes_on_a_locale_that_falls_back_and_fails_where_a_translation_is
     assert_eq!(error["warnings"][0]["reason"], "fallback_unused");
     assert_eq!(error["warnings"][0]["about"], "messageFallback.ja-JP");
     assert_eq!(error["warnings"][0]["place"]["path"], "intlify.config.json");
+}
+
+#[test]
+fn the_locale_of_the_example_that_falls_back_translates_what_it_formats_otherwise() {
+    let dir = whole_example_project();
+    let passed = intlify(dir.path(), &["status", "--check"]);
+    assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
+    let messages = passed.stdout.lines().count() - 1;
+    // The price, the update time, and the due date, each current.
+    let translated = 3;
+    assert_eq!(
+        passed.stderr,
+        format!(
+            "en-GB falls back to en for {} messages\nEvery message has a current translation or a fallback in each requested locale\n",
+            messages - translated
+        )
+    );
 }
 
 #[test]

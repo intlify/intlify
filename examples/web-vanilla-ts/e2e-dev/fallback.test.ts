@@ -9,9 +9,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
 
 import type { ViteDevServer } from 'vite-plus'
 
-// The example under a configuration of its own, which also requests the
-// Japanese of Japan and lets it fall back to Japanese. That locale has one
-// translation of its own while these tests run.
+// The example's configuration, in which British English falls back to the
+// source text, with one more locale: the Japanese of Japan, which falls back
+// to the Japanese translations. It has one translation of its own while these
+// tests run.
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const config = join(root, 'intlify.fallback.config.json')
@@ -20,6 +21,11 @@ const regional = join(store, 'ja-JP.json')
 /** What these tests wrote, to remove after them. */
 const written: string[] = []
 
+type Profile = {
+  requestedLocales: string[]
+  messageFallback: Record<string, (string | { kind: string })[]>
+  coverage: { rules: { requestedLocales: string[]; mode: string }[] }
+}
 type Selection = { intentId: string; locale: string; definitionLocale: string }
 type Store = { locale: string; translations: { definitionLocale: string; mf2Source: string }[] }
 
@@ -81,14 +87,12 @@ function writeNew(path: string, content: unknown): void {
 
 beforeAll(() => {
   const own = JSON.parse(readFileSync(join(root, 'intlify.config.json'), 'utf8')) as {
-    profiles: Record<string, { requestedLocales: string[] }>
+    profiles: Record<string, Profile>
   }
   const profile = own.profiles['web-app']
   profile.requestedLocales.push('ja-JP')
-  Object.assign(profile, {
-    messageFallback: { 'ja-JP': ['ja', { kind: 'intent-source-locale' }] },
-    coverage: { rules: [{ requestedLocales: ['ja-JP'], mode: 'fallback-allowed' }] }
-  })
+  profile.messageFallback['ja-JP'] = ['ja', { kind: 'intent-source-locale' }]
+  profile.coverage.rules.push({ requestedLocales: ['ja-JP'], mode: 'fallback-allowed' })
   writeNew(config, own)
   const japanese = JSON.parse(readFileSync(join(store, 'ja.json'), 'utf8')) as Store
   const save = japanese.translations.find(translation => translation.mf2Source === '保存')
@@ -129,13 +133,14 @@ describe('a production build', () => {
     expect(shown.toSorted()).toEqual([...Array<string>(messages - 1).fill('ja'), 'ja-JP'])
   })
 
-  test('says how many messages fall back, and warns of nothing for it', () => {
+  test('says how many messages of each locale fall back, and warns of nothing for it', () => {
     const { selections } = JSON.parse(result.manifest) as { selections: Selection[] }
     const messages = selections.filter(selection => selection.locale === 'ja').length - 1
     const said = result.logged.filter(message => message.includes('falls back'))
     expect(said).toHaveLength(1)
     expect(said[0]).toMatch(/^info /)
-    expect(said[0]).toContain(`ja-JP falls back to ja for ${messages} messages`)
+    expect(said[0]).toMatch(/en-GB falls back to en for \d+ messages\n/)
+    expect(said[0]).toContain(`  ja-JP falls back to ja for ${messages} messages\n`)
   })
 
   test('writes the same manifest from the same project', async () => {
@@ -169,10 +174,12 @@ describe('the dev server', () => {
     expect(module?.code).toContain('ようこそ')
   })
 
-  test('says how many messages fall back, and reports none of them as untranslated', async () => {
+  test('says how many messages of each locale fall back, and reports none as untranslated', async () => {
     await server.transformRequest('virtual:intlify/locales')
     expect(logged.filter(message => message.includes('falls back'))).toEqual([
-      expect.stringMatching(/^info \[intlify\] ja-JP falls back to ja for \d+ messages\n/)
+      expect.stringMatching(
+        /^info \[intlify\] en-GB falls back to en for \d+ messages\n {2}ja-JP falls back to ja for \d+ messages\n/
+      )
     ])
     expect(logged.filter(message => message.includes('show their source text'))).toEqual([])
   })

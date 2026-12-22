@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use intlify_planning::{resolve, RequestedLocale, Requirement, Resolution};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::{
-    answer, derive_work_set, export, in_order, keep_filled, read_filled, revision, Need,
+    answer, derive_work_set, export, in_order, keep_filled, place_key, read_filled, revision, Need,
     SourceMessage, SyncFailure, WorkItem,
 };
 
@@ -364,11 +364,16 @@ impl LocaleState {
         }
     }
 
-    /// The state, for a reader: a fallback with the locale shown and what is
-    /// wrong with the translation.
+    /// The state, for a reader: a fallback with the locale shown and, where
+    /// there is a translation, what is wrong with it. That there is none is
+    /// what a fallback is for, and no problem to name.
     #[must_use]
     pub fn shown(&self) -> String {
         match self {
+            Self::Fallback {
+                definition_locale,
+                problem: TranslationProblem::Missing,
+            } => format!("fallback {definition_locale}"),
             Self::Fallback {
                 definition_locale,
                 problem,
@@ -410,10 +415,12 @@ pub struct Listed {
     pub locales: Vec<(String, LocaleState)>,
 }
 
-/// Each message the sources declare, in Intent ID order, with the state of
-/// its translations, and the warnings of the analysis. Nothing is written.
+/// Each message the sources declare, in the order they have them, with the
+/// state of its translations, and the warnings of the analysis. Nothing is
+/// written.
 pub fn list(config: &ProjectConfig) -> Result<(Vec<Listed>, Vec<Warning>), SyncError> {
-    let (messages, warnings) = listed(config).map_err(SyncError::Build)?;
+    let (mut messages, warnings) = listed(config).map_err(SyncError::Build)?;
+    messages.sort_by(|left, right| place_key(&left.place).cmp(&place_key(&right.place)));
     let store = read_store(config).map_err(SyncError::Store)?;
     Ok((states(config, &store, messages), warnings))
 }
@@ -492,6 +499,25 @@ mod tests {
 
     fn one_of(locales: &[&str]) -> Need {
         Need::Required(locales.iter().map(|&locale| locale.to_owned()).collect())
+    }
+
+    #[test]
+    fn a_fallback_is_shown_with_what_is_wrong_with_the_translation_there_is() {
+        use TranslationProblem::{Invalid, LocaleRefused, Missing, Stale};
+        let shown = |problem| {
+            LocaleState::Fallback {
+                definition_locale: "fr".to_owned(),
+                problem,
+            }
+            .shown()
+        };
+        assert_eq!(shown(Missing), "fallback fr");
+        assert_eq!(shown(Stale), "fallback fr (stale)");
+        assert_eq!(
+            shown(Invalid("it is empty".to_owned())),
+            "fallback fr (invalid)"
+        );
+        assert_eq!(shown(LocaleRefused), "fallback fr (invalid)");
     }
 
     #[test]

@@ -1302,20 +1302,23 @@ fn rejected(rejection: &intlify_sync::Rejection) -> Value {
 }
 
 /// A warning an import gave about one translation: what it asks of a call
-/// that its source does not.
+/// that its source does not. It has what a diagnostic has, and names the
+/// item as an issue does.
 pub(crate) fn import_warning(
     subject: &intlify_sync::Subject,
     warning: &intlify_store::CandidateWarning,
 ) -> Value {
-    let (reason, fix) = match warning {
+    let (reason, about, fix) = match warning {
         intlify_store::CandidateWarning::NumberFunction(name) => (
             reason::NUMBER_FUNCTION_ON_TEXT,
+            format!("${name}"),
             format!(
                 "If ${name} is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
             ),
         ),
     };
     let mut warned = item(subject, reason, &warning.to_string());
+    warned["about"] = Value::from(about);
     warned["fix"] = Value::from(fix);
     warned
 }
@@ -2630,6 +2633,7 @@ mod tests {
             (warned["reason"].clone(), warned["field"].clone()),
             (json!("number_function_on_text"), json!("0a1b/ja"))
         );
+        assert_eq!(warned["about"], "$count");
         assert_eq!(
             warned["fix"],
             "If $count is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."

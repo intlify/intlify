@@ -78,6 +78,7 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8], stdout_tty: boo
                 exit_code: output.exit_code,
                 stdout: output.stdout,
                 stderr: output.stderr,
+                stderr_first: output.stderr_first,
             };
         }
     }

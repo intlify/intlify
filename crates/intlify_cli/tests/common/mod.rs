@@ -87,10 +87,32 @@ pub fn read(path: &Path) -> String {
     fs::read_to_string(path).expect("fixture should be readable")
 }
 
+/// A copy of the example project, as [`whole_example_project`] makes it, in
+/// which each locale it requests, `en`, `ja` and `ru`, needs every message
+/// translated: the one that may fall back is left out, so a test sees only
+/// what its own change makes.
+#[allow(dead_code)]
+pub fn example_project() -> tempfile::TempDir {
+    let dir = whole_example_project();
+    let path = dir.path().join("intlify.config.json");
+    let mut config: Value = serde_json::from_str(&read(&path)).unwrap();
+    let profile = config["profiles"]["web-app"].as_object_mut().unwrap();
+    profile["requestedLocales"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|locale| locale != "en-GB");
+    for member in ["messageFallback", "coverage"] {
+        profile.remove(member).unwrap();
+    }
+    fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+    fs::remove_file(dir.path().join(".intlify/store/en-GB.json")).unwrap();
+    dir
+}
+
 /// A copy of the example project's configuration, sources and kept
 /// `.intlify` state, in a directory removed when dropped.
 #[allow(dead_code)]
-pub fn example_project() -> tempfile::TempDir {
+pub fn whole_example_project() -> tempfile::TempDir {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web-vanilla-ts");
     let dir = tempfile::tempdir().unwrap();
     for name in ["intlify.config.json", "src", ".intlify"] {

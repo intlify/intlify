@@ -15,7 +15,7 @@ import { expect, test } from 'vite-plus/test'
 function requested(frame: HTMLIFrameElement): string[] {
   return frame
     .contentWindow!.performance.getEntriesByType('resource')
-    .flatMap(entry => /\/built\/assets\/(en|ja|ru)-[\w-]+\.js$/.exec(entry.name)?.[1] ?? [])
+    .flatMap(entry => /\/built\/assets\/(en-GB|en|ja|ru)-[\w-]+\.js$/.exec(entry.name)?.[1] ?? [])
 }
 
 /**

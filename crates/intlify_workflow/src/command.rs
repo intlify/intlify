@@ -55,6 +55,9 @@ pub struct CommandOutput {
     pub stdout: String,
     /// Text for standard error.
     pub stderr: String,
+    /// Whether standard error is written first, which shows where both go
+    /// to one place: a receipt comes before the line a script reads.
+    pub stderr_first: bool,
 }
 
 impl CommandOutput {
@@ -63,6 +66,18 @@ impl CommandOutput {
             exit_code: 0,
             stdout,
             stderr: String::new(),
+            stderr_first: false,
+        }
+    }
+
+    /// The output of a command that ended with `exit_code` and has only
+    /// `stderr` to say.
+    fn stopped(exit_code: i32, stderr: String) -> Self {
+        Self {
+            exit_code,
+            stdout: String::new(),
+            stderr,
+            stderr_first: false,
         }
     }
 }
@@ -136,11 +151,7 @@ fn helped(command: &Command, reporter: Reporter) -> CommandOutput {
 fn misused(misuse: &Misuse, reporter: Reporter) -> CommandOutput {
     let failure = report::usage_failure(misuse);
     match reporter {
-        Reporter::Text => CommandOutput {
-            exit_code: failure.exit_code(),
-            stdout: String::new(),
-            stderr: text::error(&failure, &[]),
-        },
+        Reporter::Text => CommandOutput::stopped(failure.exit_code(), text::error(&failure, &[])),
         Reporter::Json => failed(&failure),
     }
 }
@@ -148,11 +159,7 @@ fn misused(misuse: &Misuse, reporter: Reporter) -> CommandOutput {
 /// The output of a command that failed as `failure` says, with `--json`:
 /// nothing on standard output, and the error document on standard error.
 fn failed(failure: &Failure) -> CommandOutput {
-    CommandOutput {
-        exit_code: failure.exit_code(),
-        stdout: String::new(),
-        stderr: failure.line(),
-    }
+    CommandOutput::stopped(failure.exit_code(), failure.line())
 }
 
 /// The output of a command that succeeded, with `--json`: `document` on
@@ -165,11 +172,10 @@ fn succeeded(document: &serde_json::Value) -> CommandOutput {
 /// error on standard error, whose lists point at the command run with
 /// `--json` to show them all.
 fn failed_text(failure: &Failure, context: &Context<'_>) -> CommandOutput {
-    CommandOutput {
-        exit_code: failure.exit_code(),
-        stdout: String::new(),
-        stderr: text::error(failure, &with_json(context)),
-    }
+    CommandOutput::stopped(
+        failure.exit_code(),
+        text::error(failure, &with_json(context)),
+    )
 }
 
 /// The command of `context` again, with `--json`, which shows every item of
@@ -183,8 +189,8 @@ fn with_json(context: &Context<'_>) -> Vec<String> {
 }
 
 /// The output of a command that succeeded, for a reader: `receipt` on
-/// standard error, and on standard output, when that is not a terminal,
-/// `identifier`, the file or directory the command wrote, if any.
+/// standard error, and after it on standard output, when that is not a
+/// terminal, `identifier`, the file or directory the command wrote, if any.
 fn receipted(terminal: Terminal, identifier: Option<&str>, receipt: String) -> CommandOutput {
     CommandOutput {
         exit_code: 0,
@@ -193,6 +199,7 @@ fn receipted(terminal: Terminal, identifier: Option<&str>, receipt: String) -> C
             _ => String::new(),
         },
         stderr: receipt,
+        stderr_first: true,
     }
 }
 
@@ -296,11 +303,10 @@ fn verify_release(
     };
     match reporter {
         Reporter::Json => failed(&failure),
-        Reporter::Text => CommandOutput {
-            exit_code: failure.exit_code(),
-            stdout: String::new(),
-            stderr: text::error(&failure, &verify_line(given.operand.as_deref(), &options)),
-        },
+        Reporter::Text => CommandOutput::stopped(
+            failure.exit_code(),
+            text::error(&failure, &verify_line(given.operand.as_deref(), &options)),
+        ),
     }
 }
 
@@ -537,8 +543,8 @@ fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> 
             ],
         ),
         (
-            "Write UI text in the source, as node_modules/intlify/README.md shows".to_owned(),
-            vec![],
+            "Write UI text in the source, as \"Getting started\" in this file shows".to_owned(),
+            vec!["node_modules/intlify/README.md".to_owned()],
         ),
         (
             "After editing UI text, give each new message an ID".to_owned(),
@@ -760,7 +766,7 @@ fn execute(
             Ok(imported) => receipted(
                 terminal,
                 (imported.count > 0).then_some(STORE_DIR),
-                imported_text(&imported, context),
+                imported_text(&imported),
             ),
             Err(failure) => sync_failed(&failure),
         },
@@ -772,8 +778,9 @@ fn execute(
 }
 
 /// What an import took into the Store, what it left, and each translation
-/// that asks something of a call that its source does not.
-fn imported_text(imported: &sync::Imported, context: &Context<'_>) -> String {
+/// that asks something of a call that its source does not: all of them, as
+/// the import cannot be run again to show the rest.
+fn imported_text(imported: &sync::Imported) -> String {
     let left = text::count(imported.left, "optional item", "optional items");
     if imported.count == 0 {
         let rest = if imported.left > 0 {
@@ -810,7 +817,7 @@ fn imported_text(imported: &sync::Imported, context: &Context<'_>) -> String {
             .iter()
             .map(|(subject, warning)| format!("{subject}: {warning}"))
             .collect();
-        receipt.push_str(&text::shown(&items, &with_json(context)));
+        receipt.push_str(&text::indented(&items));
     }
     receipt
 }
@@ -890,10 +897,10 @@ fn to_fill(synced: &sync::Synced) -> &'static str {
 }
 
 /// Each message with the state of its translations, as a table on
-/// standard output, in the order of their places; and on standard error,
-/// the warnings of the analysis and how many messages lack a current
-/// translation, with what to run when some do. On a terminal, a blank line
-/// parts the table from what follows it.
+/// standard output; and on standard error, the warnings of the analysis
+/// and how many messages lack a current translation, with what to run when
+/// some do. On a terminal, a blank line parts the table from what follows
+/// it.
 fn listed_text(
     messages: &[sync::Listed],
     warnings: &[Warning],
@@ -901,9 +908,7 @@ fn listed_text(
     terminal: Terminal,
     check: bool,
 ) -> CommandOutput {
-    let mut sorted: Vec<&sync::Listed> = messages.iter().collect();
-    sorted.sort_by_key(|listed| place_key(&listed.message.place));
-    let locales: Vec<String> = sorted
+    let locales: Vec<String> = messages
         .first()
         .map(|listed| {
             listed
@@ -919,7 +924,7 @@ fn listed_text(
         .filter_map(|locale| fallback_line(locale, &fallbacks_of(messages, locale)))
         .collect();
     header.extend(locales);
-    let rows: Vec<Vec<String>> = sorted
+    let rows: Vec<Vec<String>> = messages
         .iter()
         .map(|listed| {
             let message = &listed.message;
@@ -1017,10 +1022,12 @@ fn listed_text(
         }
         None => 0,
     };
+    // The table comes first: what follows it is about it.
     CommandOutput {
         exit_code,
         stdout,
         stderr,
+        stderr_first: false,
     }
 }
 
@@ -1073,15 +1080,6 @@ fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Opti
         });
     }
     (!parts.is_empty()).then(|| format!("The check failed: {}.", parts.join(" and ")))
-}
-
-/// The order of a place written as `path:line:column`: by its path, then
-/// its line and column as numbers.
-fn place_key(place: &str) -> (String, usize, usize) {
-    let mut parts = place.rsplitn(3, ':');
-    let column = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
-    let line = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
-    (parts.next().unwrap_or_default().to_owned(), line, column)
 }
 
 /// Run `operation` as `execute` does, reporting in one JSON document.
@@ -1289,7 +1287,7 @@ fn message_json(listed: &sync::Listed) -> serde_json::Value {
         "id": message.intent_id,
         "revision": message.revision,
         "place": report::place_of(&message.place, &message.text),
-        "source": message.mf2_source,
+        "source": intlify_sync::simplest(&message.mf2_source),
         "usage": message.usage,
         "locales": locales,
         "fallbacks": fallbacks,
@@ -2002,7 +2000,8 @@ mod tests {
                 "  Add the plugin to the Vite configuration (Vite and Vite+ only for now):\n",
                 "    import intlify from 'intlify/vite'\n",
                 "    plugins: [intlify({ devUpdates: true })]\n",
-                "  Write UI text in the source, as node_modules/intlify/README.md shows\n",
+                "  Write UI text in the source, as \"Getting started\" in this file shows:\n",
+                "    node_modules/intlify/README.md\n",
                 "  After editing UI text, give each new message an ID:\n",
                 "    intlify registry update\n",
                 "  To translate, write the work set, fill each candidate in it, and import it:\n",
@@ -2655,7 +2654,8 @@ mod tests {
             result["place"],
             json!({ "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox!'" })
         );
-        assert_eq!(result["source"], "{{Team inbox!}}");
+        // As the work set writes it.
+        assert_eq!(result["source"], "Team inbox!");
         assert_eq!(result["usage"], "text-content");
 
         // It gives the warnings of the analysis too.
@@ -3034,6 +3034,34 @@ mod tests {
     }
 
     #[test]
+    fn a_command_that_stops_at_a_diagnostic_also_names_the_text_of_the_page() {
+        let dir = checked_project("");
+        let unit = dir.path().join("src/app.ts");
+        let source = std::fs::read_to_string(&unit).unwrap();
+        let blocked = source.replace("'Team inbox'", "'Team ' + String(1)");
+        assert_ne!(blocked, source);
+        std::fs::write(&unit, blocked).unwrap();
+        std::fs::write(dir.path().join(crate::html::PAGE), "<title>Inbox</title>\n").unwrap();
+        for line in ["registry update", "sync", "status"] {
+            let text = run(&args(line), dir.path()).unwrap();
+            assert_eq!(text.exit_code, 1, "{line}");
+            assert_eq!(
+                text.stderr
+                    .matches("  index.html:1:8  'Inbox'\n    page-text: ")
+                    .count(),
+                1,
+                "{line}: {}",
+                text.stderr
+            );
+            let error = error_of(&run(&args(&format!("{line} --json")), dir.path()).unwrap());
+            assert_eq!(error["reason"], "blocking_diagnostics", "{line}");
+            assert_eq!(error["issues"][0]["reason"], "sink-value-dynamic", "{line}");
+            assert_eq!(error["warnings"].as_array().unwrap().len(), 1, "{line}");
+            assert_eq!(error["warnings"][0]["reason"], "page-text", "{line}");
+        }
+    }
+
+    #[test]
     fn status_says_so_when_the_sources_declare_no_message() {
         let messages: Vec<sync::Listed> = Vec::new();
         // Piped, the table keeps its header; on a terminal, nothing is
@@ -3141,8 +3169,8 @@ mod tests {
         assert_eq!(
             french,
             [
-                ("'Team inbox'", "fallback x-demo (missing)"),
-                ("'{$n :number} drafts'", "fallback en (missing)"),
+                ("'Team inbox'", "fallback x-demo"),
+                ("'{$n :number} drafts'", "fallback en"),
             ]
         );
         // Without another to stand in, a build stops, and so does a check.
@@ -3754,35 +3782,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_lists_each_message_in_the_order_of_its_place() {
-        let messages = [
-            listed_at("src/b.ts:1:1", "0a"),
-            listed_at("src/app.ts:10:3", "1b"),
-            listed_at("src/app.ts:9:30", "2c"),
-            listed_at("src/app.ts:9:4", "3d"),
-        ];
-        let output = in_context(|context| {
-            listed_text(&messages, &[], context, Terminal { stdout: false }, false)
-        });
-        let places: Vec<&str> = output
-            .stdout
-            .lines()
-            .skip(1)
-            .map(|line| line.split('\t').next().unwrap())
-            .collect();
-        assert_eq!(
-            places,
-            [
-                "src/app.ts:9:4",
-                "src/app.ts:9:30",
-                "src/app.ts:10:3",
-                "src/b.ts:1:1"
-            ]
-        );
-    }
-
-    #[test]
-    fn the_status_shows_what_falls_back_with_the_locale_shown_and_why() {
+    fn the_status_shows_what_falls_back_with_the_locale_shown() {
         let falls_back = |place: &str, to: &str, problem: TranslationProblem| {
             let mut listed = listed_at(place, "0a");
             listed.locales[1].1 = sync::LocaleState::Fallback {
@@ -3807,7 +3807,7 @@ mod tests {
             .skip(1)
             .map(|line| line.rsplit('\t').next().unwrap())
             .collect();
-        assert_eq!(states, ["fallback fr (missing)", "fallback en (stale)"]);
+        assert_eq!(states, ["fallback fr", "fallback en (stale)"]);
         // Nothing is left to do, so the check passes and names no command.
         assert_eq!(shown.exit_code, 0);
         assert_eq!(
@@ -3938,16 +3938,8 @@ mod tests {
                 })
                 .collect(),
         };
-        let context = Context {
-            words: "import",
-            root: Path::new("."),
-            config: Path::new(DEFAULT_CONFIG),
-            options: &[],
-            located: &[],
-            own: &[],
-        };
         assert_eq!(
-            imported_text(&imported(1, 0), &context),
+            imported_text(&imported(1, 0)),
             "Imported 1 translation into .intlify/store\n"
         );
         // What it left empty is counted, and an import of nothing says so.
@@ -3956,33 +3948,34 @@ mod tests {
             ..imported(count, 0)
         };
         assert_eq!(
-            imported_text(&left(3, 2), &context),
+            imported_text(&left(3, 2)),
             "Imported 3 translations into .intlify/store\nLeft 2 optional items empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 1), &context),
+            imported_text(&left(0, 1)),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported; 1 optional item may stay empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 0), &context),
+            imported_text(&left(0, 0)),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported\n"
         );
-        let one = imported_text(&imported(2, 1), &context);
+        let one = imported_text(&imported(2, 1));
         assert!(
             one.starts_with(
                 "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  src/app.ts:1:9"
             ),
             "{one}"
         );
-        let six = imported_text(&imported(6, 6), &context);
+        // The work set is gone, so no other run could show the sixth.
+        let six = imported_text(&imported(6, 6));
+        let (_, warned) = six
+            .split_once(
+                "\nWarning: 6 translations ask something of a call that its source does not\n",
+            )
+            .unwrap();
+        assert_eq!(warned.lines().count(), 6, "{six}");
         assert!(
-            six.contains(
-                "\nWarning: 6 translations ask something of a call that its source does not\n"
-            ),
-            "{six}"
-        );
-        assert!(
-            six.ends_with("  and 1 more; to see them all, run:\n    intlify import --json\n"),
+            warned.lines().all(|line| line.starts_with("  src/app.ts:")),
             "{six}"
         );
     }

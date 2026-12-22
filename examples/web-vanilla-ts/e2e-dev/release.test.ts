@@ -88,9 +88,15 @@ describe('a production build', () => {
       'locale',
       'locale',
       'locale',
+      'locale',
       'services'
     ])
-    expect(outputs.flatMap(output => output.locales ?? []).toSorted()).toEqual(['en', 'ja', 'ru'])
+    expect(outputs.flatMap(output => output.locales ?? []).toSorted()).toEqual([
+      'en',
+      'en-GB',
+      'ja',
+      'ru'
+    ])
   })
 
   test('gives the catalog, each locale module and each lowered unit its link identity', () => {
@@ -108,14 +114,28 @@ describe('a production build', () => {
 
   test('records the definition each message selected in each requested locale', () => {
     const { selections } = manifestOf(first)
-    expect([...new Set(selections.map(selection => selection.locale))].toSorted()).toEqual([
+    const required = selections.filter(selection => selection.locale !== 'en-GB')
+    expect([...new Set(required.map(selection => selection.locale))].toSorted()).toEqual([
       'en',
       'ja',
       'ru'
     ])
-    for (const selection of selections) {
+    for (const selection of required) {
       expect(selection.definitionLocale).toBe(selection.locale)
     }
+  })
+
+  test('records the locale a message fell back to as the locale of its definition', () => {
+    const { selections } = manifestOf(first)
+    const messages = selections.filter(selection => selection.locale === 'en').length
+    const british = selections
+      .filter(selection => selection.locale === 'en-GB')
+      .map(selection => selection.definitionLocale)
+    // The price, the update time, and the due date have a translation.
+    expect(british.toSorted()).toEqual([
+      ...Array<string>(messages - 3).fill('en'),
+      ...Array<string>(3).fill('en-GB')
+    ])
   })
 
   test('names the bytes a later plugin wrote into a chunk', async () => {
