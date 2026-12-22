@@ -23,6 +23,8 @@
 //!   modules and each locale's generated module.
 //! - [`release`] pins what a production build reads, gives its modules one
 //!   identity, makes its Release manifest, and checks an output against it.
+//! - [`translations`] says whether a build can use a translation the Store
+//!   holds, for a build and `intlify status` alike.
 //! - [`sync`] writes the untranslated messages as a work set, and imports
 //!   a filled one into the Store.
 //! - [`scaffold`] writes what a project needs before its first update: the
@@ -56,3 +58,4 @@ mod table;
 #[cfg(test)]
 mod test_support;
 mod text;
+pub mod translations;

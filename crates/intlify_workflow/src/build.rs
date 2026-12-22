@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
 use intlify_authoring::{
-    markup_names, markup_nests, AuthoringArtifact, AuthoringInventory, ByteRange, DeclarationFacts,
-    Detail, Diagnostic, Occurrence, OccurrenceRole, ReferenceOutput,
+    markup_names, AuthoringArtifact, AuthoringInventory, ByteRange, DeclarationFacts, Detail,
+    Diagnostic, Occurrence, OccurrenceRole, ReferenceOutput,
 };
 use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
@@ -27,10 +27,8 @@ use intlify_authoring_identity::{
 use intlify_execution::{
     compare_translation, prepare as prepare_message, source_kinds, Kind, Unsupported,
 };
-use intlify_planning::{
-    link, link_for_development, LinkFailure, Linked, Message, Outputs, Requirement,
-};
-use intlify_store::{validate_candidate, CandidateFailure, Store, StoreFailure, StoreFile};
+use intlify_planning::{link, Link, Linked, Message, Outputs, Requirement, Unmet};
+use intlify_store::{Store, StoreFailure, StoreFile};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
     emit_locale_module, emit_services_module, imports_values_from, lower_module,
@@ -52,6 +50,7 @@ use crate::project::{
 use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
 use crate::sources::{CapturedUnit, UnitKind};
 use crate::sync::{read_store, store_dir};
+use crate::translations::{tried_clause, usable, Judged, TranslationProblem};
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
@@ -146,20 +145,9 @@ pub struct UnusableTranslation {
     pub place: Option<Place>,
     /// Why the build cannot use the translation.
     pub problem: TranslationProblem,
-}
-
-/// Why a production build cannot use a translation, as `intlify status`
-/// calls it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TranslationProblem {
-    /// No translation is selected.
-    Missing,
-    /// Only a translation of an earlier revision is selected: the message
-    /// changed since it was translated.
-    Stale,
-    /// A translation of the message is selected, and the build refuses it,
-    /// for this reason.
-    Invalid(String),
+    /// Each locale whose definition might have stood in, in the order they
+    /// were tried, and why the build cannot use that either.
+    pub tried: Vec<(String, TranslationProblem)>,
 }
 
 /// A module lowering refused, and where in it.
@@ -292,14 +280,13 @@ impl fmt::Display for BuildFailure {
                         || format!("{} ({})", translation.intent_id, translation.revision),
                         ToString::to_string,
                     );
-                    let what = match &translation.problem {
-                        TranslationProblem::Missing => "missing".to_owned(),
-                        TranslationProblem::Stale => {
-                            "stale, as the message changed since it was translated".to_owned()
-                        }
-                        TranslationProblem::Invalid(why) => format!("not valid, as {why}"),
-                    };
-                    write!(f, "\n  {at}  in {}: {what}", translation.locale)?;
+                    write!(
+                        f,
+                        "\n  {at}  in {}: {}{}",
+                        translation.locale,
+                        translation.problem.clause(&translation.locale),
+                        tried_clause(&translation.tried)
+                    )?;
                 }
                 f.write_str(concat!(
                     "\n\nTo write each translation to make to .intlify/work-set.json, run:",
@@ -634,20 +621,26 @@ fn prepare_with(
     // What the sources say is settled before what the Store lacks.
     let kinds = message_kinds(&messages, &config.default_source_locale, &places)?;
     alternatives_agree(inventory, &handles, &messages, &kinds, &located)?;
-    if mode == Mode::Production {
-        let unusable = unusable_translations(config, &store, &intents, &messages, &kinds, &places);
-        if !unusable.is_empty() {
-            return Err(BuildFailure::Translations(unusable));
-        }
-    }
-    let (linked, untranslated) = link_in(mode, config, &messages, &store, &places)?;
-    let mut modules = locale_modules(&linked, &messages, &kinds, &places)?;
-    warnings.extend(translations_agree(
-        &linked,
+    let link = link(
         &messages,
-        &places,
+        &config.requested(),
         &config.default_source_locale,
-    )?);
+        |index, locale| {
+            let message = &messages[index];
+            let judged = Judged {
+                intent_id: &message.intent_id,
+                revision: &message.revision,
+                mf2_source: intents[index].1.mf2_source(),
+                parameters: &message.parameters,
+                kinds: &kinds[index],
+                assembled: message.outputs.parts,
+            };
+            usable(&store, &judged, locale)
+        },
+    );
+    let (linked, untranslated) = linked_in(mode, link, &places)?;
+    let mut modules = locale_modules(&linked, &messages, &kinds, &places)?;
+    warnings.extend(number_function_warnings(&linked, &messages, &places));
     let release = basis
         .map(|basis| released(basis, &linked, &messages, &mut modules))
         .transpose()?;
@@ -1001,170 +994,89 @@ fn outputs_by_declaration(inventory: &AuthoringInventory) -> BTreeMap<&Occurrenc
     outputs
 }
 
-/// Link every message for every requested locale: strictly in production,
-/// and in development with the requirements that have no translation, which
-/// render as source text.
-fn link_in(
+/// The definitions of a build in `mode` from `link`, and the requirements a
+/// development build shows as source text. A production build needs every
+/// requirement met.
+fn linked_in(
     mode: Mode,
-    config: &ProjectConfig,
-    messages: &[Message],
-    store: &Store,
+    link: Link<TranslationProblem>,
     places: &BTreeMap<String, Place>,
 ) -> Result<(Linked, Vec<Requirement>), BuildFailure> {
-    Ok(match mode {
-        Mode::Production => (
-            link(
-                messages,
-                &config.requested_locales,
-                &config.default_source_locale,
-                store,
-            )
-            .map_err(|LinkFailure::Missing(requirements)| {
-                BuildFailure::Translations(
-                    requirements
-                        .into_iter()
-                        .map(|requirement| UnusableTranslation {
-                            place: places.get(&requirement.intent_id).cloned(),
-                            intent_id: requirement.intent_id,
-                            revision: requirement.revision,
-                            locale: requirement.locale,
-                            problem: TranslationProblem::Missing,
-                        })
-                        .collect(),
-                )
-            })?,
-            Vec::new(),
-        ),
-        Mode::Development => link_for_development(
-            messages,
-            &config.requested_locales,
-            &config.default_source_locale,
-            store,
-        ),
-    })
+    match mode {
+        Mode::Production => match link.complete() {
+            Ok(link) => Ok((link.linked, Vec::new())),
+            Err(unmet) => Err(unmet_failure(unmet, places)),
+        },
+        Mode::Development => {
+            let mut untranslated: Vec<Requirement> = link
+                .unmet
+                .into_iter()
+                .map(|unmet| unmet.requirement)
+                .collect();
+            untranslated.sort();
+            Ok((link.linked, untranslated))
+        }
+    }
 }
 
-/// Each translation a production build cannot use, as `intlify status`
-/// judges it: a message with no translation into a requested locale is
-/// missing, one with only a translation of an earlier revision is stale,
-/// and one whose translation does not pass what `intlify import` checks is
-/// not valid, with the reason. A translation that passes is left to the
-/// later checks, such as a locale `Intl` does not accept. They are in the
-/// order of the places of the messages, and then of the requested locales.
-fn unusable_translations(
-    config: &ProjectConfig,
-    store: &Store,
-    intents: &[(&MessageIntentBody, &DeclarationFacts)],
-    messages: &[Message],
-    kinds: &[Vec<Kind>],
+/// The failure of a production build that leaves `unmet` requirements: each
+/// translation it cannot use, in the order of the places of the messages and
+/// then of the requested locales. A translation into a locale `Intl` does
+/// not accept is named alone, once no other is left, since no translation
+/// mends it, unless another locale might have stood in.
+fn unmet_failure(
+    unmet: Vec<Unmet<TranslationProblem>>,
     places: &BTreeMap<String, Place>,
-) -> Vec<UnusableTranslation> {
-    let mut unusable = Vec::new();
-    for (index, locale) in config.requested_locales.iter().enumerate() {
-        if *locale == config.default_source_locale {
-            continue;
-        }
-        for (((_, declaration), message), kinds) in intents.iter().zip(messages).zip(kinds) {
-            let requirement = Requirement {
-                intent_id: message.intent_id.clone(),
-                revision: message.revision.clone(),
-                locale: locale.clone(),
-            };
-            let problem = match store.translation(&requirement) {
-                Some(translation) => match validate_candidate(
-                    &config.owner,
-                    declaration.mf2_source(),
-                    &message.parameters,
-                    kinds,
-                    &translation.mf2_source,
-                    message.outputs.parts,
-                ) {
-                    Ok(_) => continue,
-                    Err(failure) => TranslationProblem::Invalid(refusal(&failure)),
-                },
-                None if store.selects_another_revision(&requirement) => TranslationProblem::Stale,
-                None => TranslationProblem::Missing,
-            };
-            unusable.push((
-                index,
-                UnusableTranslation {
-                    place: places.get(&message.intent_id).cloned(),
-                    intent_id: requirement.intent_id,
-                    revision: requirement.revision,
-                    locale: requirement.locale,
-                    problem,
-                },
-            ));
-        }
-    }
-    unusable.sort_by(|(left_locale, left), (right_locale, right)| {
-        let at = |translation: &UnusableTranslation| {
-            translation
-                .place
-                .as_ref()
-                .map(|place| (place.path.clone(), place.line, place.column))
-        };
-        (at(left).is_none(), at(left), left_locale).cmp(&(
-            at(right).is_none(),
-            at(right),
-            right_locale,
-        ))
+) -> BuildFailure {
+    let (refused, unusable): (Vec<_>, Vec<_>) = unmet.into_iter().partition(|unmet| {
+        unmet.direct == TranslationProblem::LocaleRefused && unmet.tried.is_empty()
     });
-    unusable
-        .into_iter()
-        .map(|(_, translation)| translation)
-        .collect()
-}
-
-/// Why `intlify import` refuses a translation, as a clause.
-fn refusal(failure: &CandidateFailure) -> String {
-    match failure {
-        CandidateFailure::Empty => "it is empty".to_owned(),
-        CandidateFailure::Invalid(codes) => format!("it is not valid MF2 ({})", codes.join(", ")),
-        CandidateFailure::Parameters { expected, found } => {
-            let names = |names: &[String]| {
-                names
-                    .iter()
-                    .map(|name| format!("${name}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            format!(
-                "its parameters ({}) are not the message's ({})",
-                names(found),
-                names(expected)
-            )
-        }
-        CandidateFailure::Unsupported(reason) => reason.to_string(),
+    if let (Some(first), true) = (refused.into_iter().next(), unusable.is_empty()) {
+        return BuildFailure::Locale(Box::new(UnusableLocale {
+            place: places.get(&first.requirement.intent_id).cloned(),
+            intent_id: first.requirement.intent_id,
+            definition_locale: first.requirement.locale.clone(),
+            locale: first.requirement.locale,
+        }));
     }
+    let mut unusable: Vec<UnusableTranslation> = unusable
+        .into_iter()
+        .map(|unmet| UnusableTranslation {
+            place: places.get(&unmet.requirement.intent_id).cloned(),
+            intent_id: unmet.requirement.intent_id,
+            revision: unmet.requirement.revision,
+            locale: unmet.requirement.locale,
+            problem: unmet.direct,
+            tried: unmet.tried,
+        })
+        .collect();
+    // They come in the order of the requested locales, which the sort, being
+    // stable, keeps among those of one message.
+    unusable.sort_by_key(|translation| {
+        let at = translation
+            .place
+            .as_ref()
+            .map(|place| (place.path.clone(), place.line, place.column));
+        (at.is_none(), at)
+    });
+    BuildFailure::Translations(unusable)
 }
 
 /// The headline of the translations a build cannot use: how many are
 /// missing, stale, and not valid, as one sentence.
 fn translations_headline(unusable: &[UnusableTranslation]) -> String {
     let counts = [
-        (
-            unusable
-                .iter()
-                .filter(|translation| translation.problem == TranslationProblem::Missing)
-                .count(),
-            "missing",
-        ),
-        (
-            unusable
-                .iter()
-                .filter(|translation| translation.problem == TranslationProblem::Stale)
-                .count(),
-            "stale",
-        ),
-        (
-            unusable
-                .iter()
-                .filter(|translation| matches!(translation.problem, TranslationProblem::Invalid(_)))
-                .count(),
-            "not valid",
-        ),
-    ];
+        ("missing", "missing"),
+        ("stale", "stale"),
+        ("invalid", "not valid"),
+    ]
+    .map(|(state, what)| {
+        let count = unusable
+            .iter()
+            .filter(|translation| translation.problem.as_str() == state)
+            .count();
+        (count, what)
+    });
     let mut parts: Vec<String> = Vec::new();
     for (count, what) in counts.into_iter().filter(|(count, _)| *count > 0) {
         let verb = if count == 1 { "is" } else { "are" };
@@ -1307,53 +1219,39 @@ fn locale_modules(
     Ok(modules)
 }
 
-/// Check each selected translation against its source message, as
-/// `intlify import` does, since a Store can be edited by hand: a translation
-/// keeps the function its source applies to each parameter, the options that
-/// fix what a value means, whether a number is an ordinal, and the source's
-/// markup, and where a use assembles the message into DOM nodes, its open and
-/// close markup nest, or the build stops at the message. Nesting is judged by
-/// the uses of this build, since a use can begin to assemble a message
-/// without a new revision. A numeric function on a parameter the source
-/// leaves unannotated is a warning, since a call may give the parameter
-/// text.
-fn translations_agree(
+/// A warning for each parameter a selected translation formats with a
+/// numeric function while the source leaves it unannotated, since a call may
+/// give the parameter text. A definition that stands in for another locale
+/// is warned of where it is selected.
+fn number_function_warnings(
     linked: &Linked,
     messages: &[Message],
     places: &BTreeMap<String, Place>,
-    source_locale: &str,
-) -> Result<Vec<Warning>, BuildFailure> {
+) -> Vec<Warning> {
     let mut warnings = Vec::new();
-    for definitions in &linked.definitions {
+    for (locale, definitions) in linked.locales.iter().zip(&linked.definitions) {
         for (message, definition) in messages.iter().zip(definitions) {
-            if definition.locale == source_locale {
+            if definition.locale != *locale {
                 continue;
             }
+            // Every linked translation passed this comparison when it was
+            // judged; what is left of it is what a call may find.
             let numeric =
                 compare_translation(&message.source, &definition.message, &message.parameters)
-                    .map_err(|reason| outside(places, message, &definition.locale, reason))?;
-            if message.outputs.parts && !markup_nests(&definition.message) {
-                return Err(outside(
-                    places,
-                    message,
-                    &definition.locale,
-                    Unsupported::MarkupUnnested,
-                ));
-            }
+                    .unwrap_or_default();
             let Some(place) = places.get(&message.intent_id) else {
                 continue;
             };
             warnings.extend(numeric.into_iter().map(|name| Warning {
                 place: place.clone(),
                 reason: format!(
-                    "the {locale} translation formats ${name} with a numeric function, which the source leaves unannotated, so a call that gives it text fails in {locale} alone",
-                    locale = definition.locale
+                    "the {locale} translation formats ${name} with a numeric function, which the source leaves unannotated, so a call that gives it text fails in {locale} alone"
                 ),
                 explained: None,
             }));
         }
     }
-    Ok(warnings)
+    warnings
 }
 
 /// Each unit's build by its path: its bytes and the sites its lowering
@@ -2927,6 +2825,105 @@ mod tests {
         config
     }
 
+    /// Write the Store's file of `locale` of the project in `dir`, with each
+    /// message translated as the MF2 beside it.
+    fn store_in(dir: &tempfile::TempDir, locale: &str, translations: &[(&SourceMessage, &str)]) {
+        let translations: Vec<serde_json::Value> = translations
+            .iter()
+            .map(|(message, mf2)| {
+                serde_json::json!({
+                    "intentId": message.intent_id,
+                    "intentRevision": message.revision,
+                    "definitionLocale": locale,
+                    "mf2Source": mf2,
+                })
+            })
+            .collect();
+        let store = dir.path().join(".intlify/store");
+        fs::create_dir_all(&store).unwrap();
+        fs::write(
+            store.join(format!("{locale}.json")),
+            serde_json::to_vec(&serde_json::json!({
+                "format": "intlify-local-store",
+                "revision": "0",
+                "locale": locale,
+                "translations": translations,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+
+    /// The message of `messages` whose declaration's text holds `text`.
+    fn of<'a>(messages: &'a [SourceMessage], text: &str) -> &'a SourceMessage {
+        messages
+            .iter()
+            .find(|message| message.text.contains(text))
+            .unwrap_or_else(|| panic!("no message holds {text}"))
+    }
+
+    #[test]
+    fn a_translation_for_a_locale_intl_refuses_is_named_once_no_other_is_left() {
+        let (dir, _config) = project(APP);
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"x-demo\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        let messages = source_messages(&config).unwrap();
+        // The greeting leaves its name unannotated, so it may format a
+        // number; Save constructs no locale service.
+        let greeting = (of(&messages, "Hello"), "Demo {$name}");
+        let save = (of(&messages, "Save"), "Demo save");
+        store_in(&dir, "x-demo", &[greeting, save]);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert!(
+            matches!(&failure, BuildFailure::Translations(unusable) if unusable.len() == 1
+                && unusable[0].problem == TranslationProblem::Missing),
+            "{failure}"
+        );
+        store_in(
+            &dir,
+            "x-demo",
+            &[greeting, save, (of(&messages, "Welcome"), "Demo welcome")],
+        );
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let place = failure.place().expect("the failure is placed");
+        assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 3));
+        assert_eq!(
+            failure.to_string(),
+            "a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name}!`  in x-demo: it may format numbers, dates, or times, or select plural forms, for x-demo, which Intl does not accept as a locale"
+        );
+    }
+
+    #[test]
+    fn a_development_build_shows_the_source_of_a_message_whose_translation_a_build_refuses() {
+        let (dir, _config) = project(&APP.replace("Hello {$name}!", "Hello {$name :string}!"));
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        let messages = source_messages(&config).unwrap();
+        store_in(
+            &dir,
+            "ja",
+            &[
+                (of(&messages, "Save"), "保存"),
+                (of(&messages, "Welcome"), "ようこそ"),
+                // The source takes the name as text, and this as a number.
+                (of(&messages, "Hello"), "{$name :number} さん"),
+            ],
+        );
+        assert!(prepare(&config, &BTreeMap::new()).is_err());
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let module = build.locale_module("ja").unwrap();
+        assert!(module.contains("return \"保存\""), "{module}");
+        assert!(module.contains("return \"Hello \""), "{module}");
+        let untranslated: Vec<&str> = build
+            .untranslated()
+            .iter()
+            .map(|requirement| requirement.intent_id.as_str())
+            .collect();
+        assert_eq!(untranslated, [of(&messages, "Hello").intent_id.as_str()]);
+    }
+
     #[test]
     fn a_translation_edited_to_change_an_ordinal_stops_the_build() {
         let app = APP
@@ -3173,6 +3170,7 @@ mod tests {
                         TranslationProblem::Missing => "missing".to_owned(),
                         TranslationProblem::Stale => "stale".to_owned(),
                         TranslationProblem::Invalid(why) => why.clone(),
+                        TranslationProblem::LocaleRefused => "refused".to_owned(),
                     },
                 )
             })
@@ -3201,6 +3199,7 @@ mod tests {
                 locale: "ja".to_owned(),
                 place: None,
                 problem,
+                tried: Vec::new(),
             };
             let mut items = Vec::new();
             items.extend((0..missing).map(|_| item(TranslationProblem::Missing)));

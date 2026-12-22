@@ -344,14 +344,14 @@ pub fn derive_work_set(
                 revision: message.revision.clone(),
                 locale: locale.clone(),
             };
-            let linked = store.supplies(
+            let supplied = store.supply(
                 &requirement,
                 &message.mf2_source,
                 &message.parameters,
                 &message.kinds,
                 message.assembled,
             );
-            if !linked {
+            if supplied.is_err() {
                 items.push(WorkItem {
                     intent_id: message.intent_id.clone(),
                     intent_revision: message.revision.clone(),

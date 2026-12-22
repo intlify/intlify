@@ -20,6 +20,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::{OwnerIdentity, OwnerKind, Token};
+use intlify_planning::{Coverage, RequestedLocale};
 use serde_json::{Map, Value};
 
 use crate::identity::{Explained, Warning};
@@ -57,6 +58,19 @@ pub struct ProjectConfig {
 const UNREAD: [&str; 2] = ["messageFallback", "coverage"];
 
 impl ProjectConfig {
+    /// Each requested locale with what may meet its requirements: a build
+    /// uses only the direct translation of each message.
+    #[must_use]
+    pub fn requested(&self) -> Vec<RequestedLocale> {
+        self.requested_locales
+            .iter()
+            .map(|locale| RequestedLocale {
+                locale: locale.clone(),
+                coverage: Coverage::DirectRequired,
+            })
+            .collect()
+    }
+
     /// A warning for each member of the profile this version does not read
     /// yet, at the place the file writes it.
     #[must_use]

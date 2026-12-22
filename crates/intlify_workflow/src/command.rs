@@ -919,14 +919,10 @@ fn listed_text(
         // locale; any other that a message lacks, a translation.
         let mut steps = Vec::new();
         let translatable = messages.iter().any(|listed| {
-            listed.locales.iter().any(|(_, state)| {
-                matches!(
-                    state,
-                    sync::LocaleState::Missing
-                        | sync::LocaleState::Stale
-                        | sync::LocaleState::Invalid
-                )
-            })
+            listed
+                .locales
+                .iter()
+                .any(|(_, state)| state.wants_translation())
         });
         if translatable {
             steps.push((
@@ -1105,30 +1101,30 @@ fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
 /// How many messages there are, and how many of their translations are in
 /// each state, as a JSON summary.
 fn listed_summary(messages: &[sync::Listed]) -> serde_json::Value {
-    let count = |wanted: sync::LocaleState| {
+    let count = |wanted: &str| {
         messages
             .iter()
             .flat_map(|listed| listed.locales.iter())
-            .filter(|(_, state)| *state == wanted)
+            .filter(|(_, state)| state.as_str() == wanted)
             .count()
     };
     json!({
         "messages": messages.len(),
-        "translated": count(sync::LocaleState::Translated),
-        "missing": count(sync::LocaleState::Missing),
-        "stale": count(sync::LocaleState::Stale),
-        "invalid": count(sync::LocaleState::Invalid) + count(sync::LocaleState::LocaleRefused),
+        "translated": count("translated"),
+        "fallback": count("fallback"),
+        "missing": count("missing"),
+        "stale": count("stale"),
+        "invalid": count("invalid"),
     })
 }
 
-/// Whether `listed` lacks a current translation in some requested locale.
+/// Whether a build stops for `listed` in some requested locale, for want of
+/// a translation it can use.
 fn lacking(listed: &sync::Listed) -> bool {
-    listed.locales.iter().any(|(_, state)| {
-        !matches!(
-            state,
-            sync::LocaleState::Source | sync::LocaleState::Translated
-        )
-    })
+    listed
+        .locales
+        .iter()
+        .any(|(_, state)| matches!(state, sync::LocaleState::Lacking { .. }))
 }
 
 /// Each message with the state of its translations, the warnings of the
@@ -1307,6 +1303,7 @@ fn warning_text(warning: &Warning) -> String {
 mod tests {
     use super::*;
     use crate::place::Place;
+    use crate::translations::TranslationProblem;
 
     /// What `line` asks of `intlify registry confirm`: its choices, or the
     /// usage error it makes.
@@ -2525,7 +2522,7 @@ mod tests {
         assert!(stale.get("outcome").is_none());
         assert_eq!(
             stale["summary"],
-            json!({ "messages": 1, "translated": 0, "missing": 0, "stale": 1, "invalid": 0 })
+            json!({ "messages": 1, "translated": 0, "fallback": 0, "missing": 0, "stale": 1, "invalid": 0 })
         );
         assert_eq!(stale["next"][0]["argv"], json!(["intlify", "sync"]));
         let result = &stale["messages"][0];
@@ -2930,7 +2927,7 @@ mod tests {
             listed_json(&messages, &[], &[]),
             json!({
                 "messages": [],
-                "summary": { "messages": 0, "translated": 0, "missing": 0, "stale": 0, "invalid": 0 },
+                "summary": { "messages": 0, "translated": 0, "fallback": 0, "missing": 0, "stale": 0, "invalid": 0 },
                 "warnings": [],
                 "next": [],
             })
@@ -3399,8 +3396,17 @@ mod tests {
             },
             locales: vec![
                 ("en".to_owned(), sync::LocaleState::Source),
-                ("ja".to_owned(), sync::LocaleState::Missing),
+                ("ja".to_owned(), lacks(TranslationProblem::Missing)),
             ],
+        }
+    }
+
+    /// The state of a translation a build cannot use, for `problem`, with
+    /// nothing to stand in.
+    fn lacks(problem: TranslationProblem) -> sync::LocaleState {
+        sync::LocaleState::Lacking {
+            problem,
+            tried: Vec::new(),
         }
     }
 
@@ -3427,7 +3433,7 @@ mod tests {
         assert_eq!(
             checked(
                 false,
-                &[with(sync::LocaleState::Missing)],
+                &[with(lacks(TranslationProblem::Missing))],
                 &[warning("page-text")]
             ),
             None
@@ -3441,16 +3447,16 @@ mod tests {
             None
         );
         assert_eq!(
-            check(&[with(sync::LocaleState::Missing)], &[]).as_deref(),
+            check(&[with(lacks(TranslationProblem::Missing))], &[]).as_deref(),
             Some("The check failed: 1 message lacks a current translation.")
         );
         // A stale or invalid translation is not current either.
         assert_eq!(
             check(
                 &[
-                    with(sync::LocaleState::Missing),
-                    with(sync::LocaleState::Stale),
-                    with(sync::LocaleState::Invalid),
+                    with(lacks(TranslationProblem::Missing)),
+                    with(lacks(TranslationProblem::Stale)),
+                    with(lacks(TranslationProblem::Invalid("it is empty".to_owned()))),
                 ],
                 &[warning("page-text"), warning("text-unfollowed")]
             )
