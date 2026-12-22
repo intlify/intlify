@@ -32,6 +32,7 @@ use std::io::{self, Read as _};
 use std::path::Path;
 
 use intlify_authoring::MessageProjection;
+use intlify_planning::Coverage;
 use intlify_shared_json::encoding::{
     digest_bytes, digest_reader, encoded_length, hash, Domain, EncodingFailure,
 };
@@ -98,8 +99,9 @@ pub struct Selection {
     pub revision: String,
     /// The requested locale.
     pub locale: String,
-    /// The locale the selected definition is written in; the requested
-    /// locale itself, since the build selects only direct definitions.
+    /// The locale the selected definition is written in: the requested
+    /// locale itself, or one that stands in for it as the configuration
+    /// allows.
     pub definition_locale: String,
     /// The digest of the definition, as the build parsed it.
     pub definition: String,
@@ -332,6 +334,23 @@ pub fn basis_of(
     units: &[CapturedUnit],
     store: &[StoreFile],
 ) -> Result<Basis, ReleaseFailure> {
+    // What may meet the requirements of each locale is taken as it resolved,
+    // so that two ways to write the same policies give one digest.
+    let coverage: Vec<Value> = config
+        .requested()
+        .into_iter()
+        .map(|requested| match requested.coverage {
+            Coverage::DirectRequired => json!({
+                "locale": requested.locale,
+                "mode": "direct-required",
+            }),
+            Coverage::FallbackAllowed(fallback) => json!({
+                "locale": requested.locale,
+                "mode": "fallback-allowed",
+                "fallback": fallback,
+            }),
+        })
+        .collect();
     let configuration = json!({
         "profile": config.profile,
         "projectId": config.owner.identity().as_str(),
@@ -339,6 +358,7 @@ pub fn basis_of(
         "requestedLocales": config.requested_locales,
         "defaultRequestedLocale": config.default_requested_locale,
         "defaultSourceLocale": config.default_source_locale,
+        "coverage": coverage,
     });
     let store: Vec<Value> = store
         .iter()

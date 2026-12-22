@@ -11,7 +11,7 @@
 //! build that enables its experimental feature.
 //!
 //! - [`config`] reads the identity and locale members of one profile of
-//!   `intlify.config.json`.
+//!   `intlify.config.json`, and what may stand in for a translation.
 //! - [`sources`] captures the source units under the project's `src`
 //!   directory.
 //! - [`analysis`] analyzes them into one admitted inventory.
@@ -23,6 +23,8 @@
 //!   modules and each locale's generated module.
 //! - [`release`] pins what a production build reads, gives its modules one
 //!   identity, makes its Release manifest, and checks an output against it.
+//! - [`translations`] says whether a build can use a translation the Store
+//!   holds, for a build and `intlify status` alike.
 //! - [`sync`] writes the untranslated messages as a work set, and imports
 //!   a filled one into the Store.
 //! - [`scaffold`] writes what a project needs before its first update: the
@@ -38,6 +40,7 @@ mod args;
 pub mod build;
 pub mod command;
 pub mod config;
+mod coverage;
 mod describe;
 pub mod help;
 pub mod html;
@@ -56,3 +59,4 @@ mod table;
 #[cfg(test)]
 mod test_support;
 mod text;
+pub mod translations;

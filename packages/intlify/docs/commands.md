@@ -10,6 +10,21 @@ Every command above takes `--config <FILE>` (the configuration file, `intlify.co
 
 Without `--json`, a command writes what it did, its warnings and errors, and what to run next on standard error. On standard output it writes only what a script reads: the file or directory it wrote (`intlify.config.json`, `.intlify/registry`, `.intlify/work-set.json`, or `.intlify/store`) when standard output is not a terminal, and the table of `intlify status`, with a tab between its cells when standard output is not a terminal. An error starts with `Error:`, says what failed and why, and ends with the commands that recover, each after what it does; a warning starts with `Warning:`. A list shows five items, says how many more there are, and names the command that shows them all.
 
+## The states of a translation
+
+`intlify status` gives each message a state in each requested locale, as a build sees it:
+
+| State | What the locale has | What a build does |
+| --- | --- | --- |
+| `source` | The message as it is written | Shows it |
+| `translated` | A current translation | Shows it |
+| `fallback` | No translation a build can use, and leave to [fall back](./configuration.md#falling-back-to-another-locale) | Shows the definition in another locale |
+| `missing` | No translation | Stops |
+| `stale` | Only a translation made before the message changed | Stops |
+| `invalid` | A translation a build refuses, as when it was edited by hand | Stops |
+
+The table shows a `fallback` with the locale shown and what is wrong with the translation, as in `fallback fr (missing)`, and a line for each locale says how many of its messages fall back and where to. With `--json`, a message's `locales` holds each state, and its `fallbacks` holds, for each locale it falls back in, the `definitionLocale` it is shown in, and the `reason` and `message` of what is wrong with the translation. `intlify status --check` does not fail on a `fallback`, which the configuration allows; require a translation there to have it fail.
+
 ## Machine-readable output
 
 Every command above, `intlify status` among them, takes `--json`, before or after the command.
@@ -39,7 +54,7 @@ The exit code says the same as `status`, with `--json` and without it: `0` when 
 | `config_exists`, `registry_exists` | 1 | `intlify init` or `intlify registry init` finds what it would write |
 | `release_mismatch` | 1 | A file the Release manifest names is missing or differs, or the manifest's identity is not the digest of its content; `issues` names each |
 | `release_invalid` | 1 | The Release manifest is not JSON, is too large, is not a regular file inside the directory, or is not one this version reads |
-| `check_failed` | 1 | `intlify status --check` finds a translation that is missing, stale, or invalid, or a warning other than `config_unread`; `issues` names each translation, and `warnings` each warning |
+| `check_failed` | 1 | `intlify status --check` finds a translation that is missing, stale, or invalid, or a warning other than `fallback_unused`; `issues` names each translation, and `warnings` each warning |
 | Any other | 1 | The registry, the Store, the work set, or the file system refused the command |
 
-An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), `build_warning` or `build_error` (what the build says in a sentence), `config_unread` (a member of the configuration this version does not read yet), `translation_missing`, `translation_stale`, or `translation_invalid` (a translation `intlify status --check` finds), or `identity_changed`, `file_outside`, `file_missing`, `file_unreadable`, or `file_changed` (what `intlify release verify` finds).
+An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), `build_warning` or `build_error` (what the build says in a sentence), `fallback_unused` (what the configuration says of a fallback to no effect), `translation_missing`, `translation_stale`, or `translation_invalid` (a translation `intlify status --check` finds), or `identity_changed`, `file_outside`, `file_missing`, `file_unreadable`, or `file_changed` (what `intlify release verify` finds).

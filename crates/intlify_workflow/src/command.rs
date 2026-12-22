@@ -40,6 +40,7 @@ use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
 use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
 use crate::table::{self, Command};
 use crate::text;
+use crate::translations::{fallback_line, TranslationProblem};
 
 /// The name of the configuration file read when none is named.
 pub const DEFAULT_CONFIG: &str = "intlify.config.json";
@@ -846,6 +847,10 @@ fn listed_text(
         })
         .unwrap_or_default();
     let mut header: Vec<String> = ["Place", "Text", "ID"].map(str::to_owned).to_vec();
+    let fallbacks: Vec<String> = locales
+        .iter()
+        .filter_map(|locale| fallback_line(locale, &fallbacks_of(messages, locale)))
+        .collect();
     header.extend(locales);
     let rows: Vec<Vec<String>> = sorted
         .iter()
@@ -856,12 +861,7 @@ fn listed_text(
                 message.text.clone(),
                 message.intent_id.clone(),
             ];
-            row.extend(
-                listed
-                    .locales
-                    .iter()
-                    .map(|(_, state)| state.as_str().to_owned()),
-            );
+            row.extend(listed.locales.iter().map(|(_, state)| state.shown()));
             row
         })
         .collect();
@@ -900,10 +900,18 @@ fn listed_text(
             if warnings.len() == 1 { "needs" } else { "need" }
         )
     };
+    for line in &fallbacks {
+        let _ = writeln!(stderr, "{line}");
+    }
     if missing == 0 && !messages.is_empty() {
         let _ = writeln!(
             stderr,
-            "Every message has a current translation in each requested locale{warned}"
+            "Every message has a current translation{} in each requested locale{warned}",
+            if fallbacks.is_empty() {
+                ""
+            } else {
+                " or a fallback"
+            }
         );
     } else if missing > 0 {
         let _ = writeln!(
@@ -919,14 +927,10 @@ fn listed_text(
         // locale; any other that a message lacks, a translation.
         let mut steps = Vec::new();
         let translatable = messages.iter().any(|listed| {
-            listed.locales.iter().any(|(_, state)| {
-                matches!(
-                    state,
-                    sync::LocaleState::Missing
-                        | sync::LocaleState::Stale
-                        | sync::LocaleState::Invalid
-                )
-            })
+            listed
+                .locales
+                .iter()
+                .any(|(_, state)| state.wants_translation())
         });
         if translatable {
             steps.push((
@@ -959,6 +963,26 @@ fn listed_text(
     }
 }
 
+/// The locale each of `messages` that falls back in `requested` is shown
+/// in, and why its translation cannot be used.
+fn fallbacks_of<'a>(
+    messages: &'a [sync::Listed],
+    requested: &str,
+) -> Vec<(&'a str, &'a TranslationProblem)> {
+    messages
+        .iter()
+        .flat_map(|listed| &listed.locales)
+        .filter(|(locale, _)| locale == requested)
+        .filter_map(|(_, state)| match state {
+            sync::LocaleState::Fallback {
+                definition_locale,
+                problem,
+            } => Some((definition_locale.as_str(), problem)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// What fails `intlify status --check`, as one sentence: the messages that
 /// lack a current translation and the warnings that remain, of the sources
 /// or of the page; `None` without `check`, or when nothing fails it. A
@@ -970,7 +994,7 @@ fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Opti
     let lacking = messages.iter().filter(|listed| lacking(listed)).count();
     let warned = warnings
         .iter()
-        .filter(|warning| warning.reason != crate::reason::CONFIG_UNREAD)
+        .filter(|warning| warning.reason != crate::reason::FALLBACK_UNUSED)
         .count();
     let mut parts = Vec::new();
     if lacking > 0 {
@@ -1105,30 +1129,30 @@ fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
 /// How many messages there are, and how many of their translations are in
 /// each state, as a JSON summary.
 fn listed_summary(messages: &[sync::Listed]) -> serde_json::Value {
-    let count = |wanted: sync::LocaleState| {
+    let count = |wanted: &str| {
         messages
             .iter()
             .flat_map(|listed| listed.locales.iter())
-            .filter(|(_, state)| *state == wanted)
+            .filter(|(_, state)| state.as_str() == wanted)
             .count()
     };
     json!({
         "messages": messages.len(),
-        "translated": count(sync::LocaleState::Translated),
-        "missing": count(sync::LocaleState::Missing),
-        "stale": count(sync::LocaleState::Stale),
-        "invalid": count(sync::LocaleState::Invalid) + count(sync::LocaleState::LocaleRefused),
+        "translated": count("translated"),
+        "fallback": count("fallback"),
+        "missing": count("missing"),
+        "stale": count("stale"),
+        "invalid": count("invalid"),
     })
 }
 
-/// Whether `listed` lacks a current translation in some requested locale.
+/// Whether a build stops for `listed` in some requested locale, for want of
+/// a translation it can use.
 fn lacking(listed: &sync::Listed) -> bool {
-    listed.locales.iter().any(|(_, state)| {
-        !matches!(
-            state,
-            sync::LocaleState::Source | sync::LocaleState::Translated
-        )
-    })
+    listed
+        .locales
+        .iter()
+        .any(|(_, state)| matches!(state, sync::LocaleState::Lacking { .. }))
 }
 
 /// Each message with the state of its translations, the warnings of the
@@ -1156,13 +1180,28 @@ fn listed_json(
     })
 }
 
-/// One message, its place, and the state of its translation into each
-/// requested locale.
+/// One message, its place, the state of its translation into each requested
+/// locale, and, for each it falls back in, the locale it is shown in and why.
 fn message_json(listed: &sync::Listed) -> serde_json::Value {
     let message = &listed.message;
     let mut locales = serde_json::Map::new();
+    let mut fallbacks = serde_json::Map::new();
     for (locale, state) in &listed.locales {
         locales.insert(locale.clone(), json!(state.as_str()));
+        if let sync::LocaleState::Fallback {
+            definition_locale,
+            problem,
+        } = state
+        {
+            fallbacks.insert(
+                locale.clone(),
+                json!({
+                    "definitionLocale": definition_locale,
+                    "reason": report::translation_reason(problem),
+                    "message": report::translation_message(&message.text, locale, problem),
+                }),
+            );
+        }
     }
     json!({
         "id": message.intent_id,
@@ -1171,6 +1210,7 @@ fn message_json(listed: &sync::Listed) -> serde_json::Value {
         "source": message.mf2_source,
         "usage": message.usage,
         "locales": locales,
+        "fallbacks": fallbacks,
     })
 }
 
@@ -2525,7 +2565,7 @@ mod tests {
         assert!(stale.get("outcome").is_none());
         assert_eq!(
             stale["summary"],
-            json!({ "messages": 1, "translated": 0, "missing": 0, "stale": 1, "invalid": 0 })
+            json!({ "messages": 1, "translated": 0, "fallback": 0, "missing": 0, "stale": 1, "invalid": 0 })
         );
         assert_eq!(stale["next"][0]["argv"], json!(["intlify", "sync"]));
         let result = &stale["messages"][0];
@@ -2699,7 +2739,7 @@ mod tests {
     }
 
     #[test]
-    fn status_warns_of_a_member_of_the_configuration_a_build_does_not_read() {
+    fn status_warns_of_a_fallback_the_configuration_writes_to_no_effect() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("src")).unwrap();
         std::fs::write(
@@ -2718,18 +2758,21 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         let written = text.replacen(
             "\"projectId\"",
-            "\"messageFallback\": {},\n      \"projectId\"",
+            "\"messageFallback\": { \"ja\": [\"en\"] },\n      \"projectId\"",
             1,
         );
         assert_ne!(written, text);
         std::fs::write(&path, written).unwrap();
         let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
         let warning = &listed["warnings"][0];
-        assert_eq!(warning["reason"], "config_unread");
-        assert_eq!(warning["about"], "messageFallback");
+        assert_eq!(warning["reason"], "fallback_unused");
+        assert_eq!(warning["about"], "messageFallback.ja");
         assert_eq!(warning["place"]["path"], DEFAULT_CONFIG);
         let text = run(&args("status"), dir.path()).unwrap().stderr;
-        assert!(text.contains("config_unread (messageFallback): "), "{text}");
+        assert!(
+            text.contains("fallback_unused (messageFallback.ja): "),
+            "{text}"
+        );
     }
 
     /// A project in a new directory whose one message, `'Team inbox'`, has
@@ -2836,21 +2879,26 @@ mod tests {
         assert_eq!(error["warnings"][0]["reason"], "text-unfollowed");
         // Nothing to translate, so no sync to run.
         assert_eq!(error["next"], json!([]));
-        // A member of the configuration a build does not read is a warning
-        // too, but no reason to stop.
+        // A fallback the configuration writes to no effect is a warning too,
+        // but no reason to stop.
         let dir = checked_project("");
         translate_all(dir.path());
         let path = dir.path().join(DEFAULT_CONFIG);
         let config = std::fs::read_to_string(&path).unwrap();
         std::fs::write(
             &path,
-            config.replacen("\"projectId\"", "\"coverage\": {},\n      \"projectId\"", 1),
+            config.replacen(
+                "\"projectId\"",
+                "\"coverage\": { \"defaultMode\": \"fallback-allowed\" },\n      \"projectId\"",
+                1,
+            ),
         )
         .unwrap();
         let text = run(&args("status --check"), dir.path()).unwrap();
         assert_eq!(text.exit_code, 0, "{}", text.stderr);
         assert!(
-            text.stderr.contains("config_unread (coverage)"),
+            text.stderr
+                .contains("fallback_unused (coverage.defaultMode)"),
             "{}",
             text.stderr
         );
@@ -2930,18 +2978,19 @@ mod tests {
             listed_json(&messages, &[], &[]),
             json!({
                 "messages": [],
-                "summary": { "messages": 0, "translated": 0, "missing": 0, "stale": 0, "invalid": 0 },
+                "summary": { "messages": 0, "translated": 0, "fallback": 0, "missing": 0, "stale": 0, "invalid": 0 },
                 "warnings": [],
                 "next": [],
             })
         );
     }
 
-    #[test]
-    fn status_calls_a_translation_a_build_refuses_for_its_locale_invalid() {
-        // The engine's `Intl` takes no private use tag as a locale, so a
-        // build refuses a translation into one that formats a number; a text
-        // alone constructs no locale service and is taken.
+    /// A project of a text and a count written in `source`, translated into
+    /// each of `targets`. The engine's `Intl` takes no private use tag, such
+    /// as `x-demo`, as a locale, so a build refuses a definition in one that
+    /// formats a number; a text alone constructs no locale service and is
+    /// taken.
+    fn inbox_translated(source: &str, targets: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("src")).unwrap();
         std::fs::write(
@@ -2950,7 +2999,7 @@ mod tests {
         )
         .unwrap();
         for line in [
-            "init --project mail --target-locale x-demo --no-agents",
+            &format!("init --project mail --source-locale {source} --target-locale {targets} --no-agents"),
             "registry update",
             "sync",
         ] {
@@ -2971,6 +3020,81 @@ mod tests {
         std::fs::write(&path, work.to_string()).unwrap();
         let import = run(&args("import"), dir.path()).unwrap();
         assert_eq!(import.exit_code, 0, "{}", import.stderr);
+        dir
+    }
+
+    /// Let `locale` of the project in `dir` fall back in `order`, and
+    /// request it when it is not requested.
+    fn let_fall_back(dir: &Path, locale: &str, order: &serde_json::Value) {
+        let path = dir.join(DEFAULT_CONFIG);
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for profile in config["profiles"].as_object_mut().unwrap().values_mut() {
+            let requested = profile["requestedLocales"].as_array_mut().unwrap();
+            if !requested.contains(&json!(locale)) {
+                requested.push(json!(locale));
+            }
+            profile["messageFallback"] = json!({ locale: order });
+            profile["coverage"] = json!({
+                "rules": [{ "requestedLocales": [locale], "mode": "fallback-allowed" }],
+            });
+        }
+        std::fs::write(&path, config.to_string()).unwrap();
+    }
+
+    #[test]
+    fn status_falls_back_past_a_source_a_build_refuses() {
+        let dir = inbox_translated("x-demo", "en");
+        let source = json!({ "kind": "intent-source-locale" });
+        let_fall_back(dir.path(), "fr", &json!([source, "en"]));
+        let status = run(&args("status"), dir.path()).unwrap();
+        let french: Vec<(&str, &str)> = status
+            .stdout
+            .lines()
+            .skip(1)
+            .map(|line| {
+                let cells: Vec<&str> = line.split('\t').collect();
+                (cells[1], *cells.last().unwrap())
+            })
+            .collect();
+        assert_eq!(
+            french,
+            [
+                ("'Team inbox'", "fallback x-demo (missing)"),
+                ("'{$n :number} drafts'", "fallback en (missing)"),
+            ]
+        );
+        // Without another to stand in, a build stops, and so does a check.
+        let source = json!({ "kind": "intent-source-locale" });
+        let_fall_back(dir.path(), "fr", &json!([source]));
+        let checked = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(checked["issues"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            checked["issues"][0]["message"],
+            "'{$n :number} drafts' has no translation in fr; no fallback can be used (x-demo: not valid, as Intl does not accept x-demo as a locale)"
+        );
+    }
+
+    #[test]
+    fn status_asks_for_no_sync_where_every_locale_tried_is_one_a_build_refuses() {
+        let dir = inbox_translated("en", "x-demo,x-other");
+        let_fall_back(dir.path(), "x-demo", &json!(["x-other"]));
+        let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(error["issues"].as_array().unwrap().len(), 2);
+        assert_eq!(error["next"], json!([]));
+        let text = run(&args("status"), dir.path()).unwrap();
+        assert!(!text.stderr.contains("intlify sync"), "{}", text.stderr);
+        assert!(
+            text.stderr
+                .contains("`Intl` does not accept `x-demo`, `x-other`"),
+            "{}",
+            text.stderr
+        );
+    }
+
+    #[test]
+    fn status_calls_a_translation_a_build_refuses_for_its_locale_invalid() {
+        let dir = inbox_translated("en", "x-demo");
         let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
         let states: std::collections::BTreeMap<String, serde_json::Value> = listed["messages"]
             .as_array()
@@ -3388,6 +3512,11 @@ mod tests {
             message: intlify_sync::SourceMessage {
                 intent_id: id.to_owned(),
                 revision: "r1".to_owned(),
+                definition: serde_json::from_value(json!({
+                    "declarations": [],
+                    "body": { "kind": "pattern", "parts": [] },
+                }))
+                .unwrap(),
                 mf2_source: "Hi".to_owned(),
                 parameters: Vec::new(),
                 kinds: Vec::new(),
@@ -3399,8 +3528,17 @@ mod tests {
             },
             locales: vec![
                 ("en".to_owned(), sync::LocaleState::Source),
-                ("ja".to_owned(), sync::LocaleState::Missing),
+                ("ja".to_owned(), lacks(TranslationProblem::Missing)),
             ],
+        }
+    }
+
+    /// The state of a translation a build cannot use, for `problem`, with
+    /// nothing to stand in.
+    fn lacks(problem: TranslationProblem) -> sync::LocaleState {
+        sync::LocaleState::Lacking {
+            problem,
+            tried: Vec::new(),
         }
     }
 
@@ -3427,7 +3565,7 @@ mod tests {
         assert_eq!(
             checked(
                 false,
-                &[with(sync::LocaleState::Missing)],
+                &[with(lacks(TranslationProblem::Missing))],
                 &[warning("page-text")]
             ),
             None
@@ -3436,21 +3574,21 @@ mod tests {
         assert_eq!(
             check(
                 &[with(sync::LocaleState::Translated)],
-                &[warning(crate::reason::CONFIG_UNREAD)]
+                &[warning(crate::reason::FALLBACK_UNUSED)]
             ),
             None
         );
         assert_eq!(
-            check(&[with(sync::LocaleState::Missing)], &[]).as_deref(),
+            check(&[with(lacks(TranslationProblem::Missing))], &[]).as_deref(),
             Some("The check failed: 1 message lacks a current translation.")
         );
         // A stale or invalid translation is not current either.
         assert_eq!(
             check(
                 &[
-                    with(sync::LocaleState::Missing),
-                    with(sync::LocaleState::Stale),
-                    with(sync::LocaleState::Invalid),
+                    with(lacks(TranslationProblem::Missing)),
+                    with(lacks(TranslationProblem::Stale)),
+                    with(lacks(TranslationProblem::Invalid("it is empty".to_owned()))),
                 ],
                 &[warning("page-text"), warning("text-unfollowed")]
             )
@@ -3493,6 +3631,67 @@ mod tests {
                 "src/b.ts:1:1"
             ]
         );
+    }
+
+    #[test]
+    fn the_status_shows_what_falls_back_with_the_locale_shown_and_why() {
+        let falls_back = |place: &str, to: &str, problem: TranslationProblem| {
+            let mut listed = listed_at(place, "0a");
+            listed.locales[1].1 = sync::LocaleState::Fallback {
+                definition_locale: to.to_owned(),
+                problem,
+            };
+            listed
+        };
+        let messages = [
+            falls_back("src/a.ts:1:1", "fr", TranslationProblem::Missing),
+            falls_back("src/a.ts:2:1", "en", TranslationProblem::Stale),
+        ];
+        let status = |messages: &[sync::Listed], check: bool| {
+            in_context(|context| {
+                listed_text(messages, &[], context, Terminal { stdout: false }, check)
+            })
+        };
+        let shown = status(&messages, true);
+        let states: Vec<&str> = shown
+            .stdout
+            .lines()
+            .skip(1)
+            .map(|line| line.rsplit('\t').next().unwrap())
+            .collect();
+        assert_eq!(states, ["fallback fr (missing)", "fallback en (stale)"]);
+        // Nothing is left to do, so the check passes and names no command.
+        assert_eq!(shown.exit_code, 0);
+        assert_eq!(
+            shown.stderr,
+            "ja falls back for 2 messages: 1 to en, 1 to fr (1 with a stale translation)\nEvery message has a current translation or a fallback in each requested locale\n"
+        );
+        // Beside a message that lacks a translation, both are said.
+        let [first, _] = messages.clone();
+        let lacking = status(&[first, listed_at("src/a.ts:3:1", "1b")], true);
+        assert_eq!(lacking.exit_code, 1);
+        assert!(
+            lacking.stderr.starts_with(
+                "ja falls back to fr for 1 message\n1 message lacks a current translation\n"
+            ),
+            "{}",
+            lacking.stderr
+        );
+        // The document names the state, and what is shown beside it.
+        let document = listed_json(&messages, &[], &[]);
+        assert_eq!(document["summary"]["fallback"], 2);
+        assert_eq!(document["next"], json!([]));
+        assert_eq!(document["messages"][1]["locales"]["ja"], "fallback");
+        assert_eq!(
+            document["messages"][1]["fallbacks"],
+            json!({ "ja": {
+                "definitionLocale": "en",
+                "reason": "translation_stale",
+                "message": "'Hi' has only a translation of an earlier revision in ja",
+            } })
+        );
+        let none = listed_json(&[listed_at("src/a.ts:3:1", "1b")], &[], &[]);
+        assert_eq!(none["messages"][0]["fallbacks"], json!({}));
     }
 
     #[test]

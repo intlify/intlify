@@ -25,7 +25,7 @@ use intlify_authoring::{
     OwnerIdentity, SourceSnapshot, VersionedIdentity,
 };
 use intlify_execution::{compare_translation, prepare, Kind, Unsupported};
-use intlify_planning::{Requirement, Selection, Selections};
+use intlify_planning::Requirement;
 use intlify_shared_json::encoding::digest_bytes;
 use serde::{Deserialize, Serialize};
 
@@ -128,6 +128,19 @@ pub struct Validated {
     pub message: MessageProjection,
     /// What a call may find failing in the candidate's locale alone.
     pub warnings: Vec<CandidateWarning>,
+}
+
+/// Why a Store supplies no definition for a requirement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unsupplied {
+    /// No translation of the message into the locale is selected.
+    Missing,
+    /// Only a translation of another revision of the message is selected, as
+    /// after its source changed.
+    Stale,
+    /// The translation selected for the requirement does not pass, for this
+    /// reason.
+    Invalid(CandidateFailure),
 }
 
 /// Something a valid candidate asks of a call that its source does not.
@@ -284,49 +297,43 @@ impl Store {
     /// Whether a translation of `requirement`'s Intent into its locale is
     /// selected for another revision than `requirement`'s, as after the
     /// source message changed.
-    #[must_use]
-    pub fn selects_another_revision(&self, requirement: &Requirement) -> bool {
+    fn selects_another_revision(&self, requirement: &Requirement) -> bool {
+        // The records of one Intent are together, in the order of their keys.
+        let first = (requirement.intent_id.clone(), String::new(), String::new());
         self.by_requirement
-            .keys()
-            .any(|(intent_id, revision, locale)| {
-                *intent_id == requirement.intent_id
-                    && *locale == requirement.locale
-                    && *revision != requirement.revision
+            .range(first..)
+            .map(|(key, _)| key)
+            .take_while(|(intent_id, _, _)| *intent_id == requirement.intent_id)
+            .any(|(_, revision, locale)| {
+                *locale == requirement.locale && *revision != requirement.revision
             })
     }
 
-    /// Whether the translation selected for `requirement` passes, as
-    /// [`validate_candidate`] checks it, what a build checks: against its
-    /// `source` message, the source's parameter names and kinds, and whether
-    /// a use `assembles` the message into DOM nodes. A record that no longer
-    /// does, as when a use begins to assemble a message its markup cannot
-    /// be assembled for, supplies nothing.
-    #[must_use]
-    pub fn supplies(
+    /// The definition the Store supplies for `requirement`: the translation
+    /// selected for exactly it, when it passes, as [`validate_candidate`]
+    /// checks it, what a build checks: against its `source` message, the
+    /// source's parameter names and kinds, and whether a use `assembles` the
+    /// message into DOM nodes. A record that no longer does, as when a use
+    /// begins to assemble a message its markup cannot be assembled for,
+    /// supplies nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the Store supplies nothing for `requirement`.
+    pub fn supply(
         &self,
         requirement: &Requirement,
         source: &str,
         parameters: &[String],
         kinds: &[Kind],
         assembles: bool,
-    ) -> bool {
-        self.supplied(requirement, source, parameters, kinds, assembles)
-            .is_some()
-    }
-
-    /// The projection of the translation selected for `requirement`, when it
-    /// supplies the message as [`Store::supplies`] tells.
-    #[must_use]
-    pub fn supplied(
-        &self,
-        requirement: &Requirement,
-        source: &str,
-        parameters: &[String],
-        kinds: &[Kind],
-        assembles: bool,
-    ) -> Option<MessageProjection> {
+    ) -> Result<MessageProjection, Unsupplied> {
         let (Some(owner), Some(translation)) = (&self.owner, self.translation(requirement)) else {
-            return None;
+            return Err(if self.selects_another_revision(requirement) {
+                Unsupplied::Stale
+            } else {
+                Unsupplied::Missing
+            });
         };
         validate_candidate(
             owner,
@@ -336,8 +343,8 @@ impl Store {
             &translation.mf2_source,
             assembles,
         )
-        .ok()
         .map(|validated| validated.message)
+        .map_err(Unsupplied::Invalid)
     }
 
     /// Select `translations`, each replacing what was selected for the same
@@ -408,19 +415,6 @@ impl Store {
         let mut bytes = serde_json::to_vec_pretty(&file).expect("a Store file serializes");
         bytes.push(b'\n');
         bytes
-    }
-}
-
-impl Selections for Store {
-    fn selected(&self, requirement: &Requirement) -> Option<Selection> {
-        let translation = self.translation(requirement)?;
-        let owner = self.owner.as_ref()?;
-        // A record that no longer validates is not a selection.
-        let (message, parameters) = analyze(owner, &translation.mf2_source).ok()?;
-        Some(Selection {
-            message,
-            parameters,
-        })
     }
 }
 
@@ -1115,22 +1109,80 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_carries_its_definition_and_parameters() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::read(dir.path(), &owner(), &locales()).unwrap();
+    fn a_store_supplies_the_translation_selected_for_exactly_the_requirement() {
+        let mut store = Store::new(&owner());
         store.select([translation("g", "r1", "ja", "こんにちは、{$name}！")]);
-        let selection = store.selected(&requirement("g", "r1", "ja")).unwrap();
-        assert_eq!(selection.parameters, ["name"]);
-        assert_eq!(store.selected(&requirement("g", "r0", "ja")), None);
+        let supply = |id: &str, revision: &str, locale: &str| {
+            store.supply(
+                &requirement(id, revision, locale),
+                "Hello, {$name}!",
+                &["name".to_owned()],
+                &[Kind::TextOrNumber],
+                false,
+            )
+        };
+        let (expected, _) = analyze(&owner(), "こんにちは、{$name}！").unwrap();
+        assert_eq!(supply("g", "r1", "ja"), Ok(expected));
+        // One made for another revision never stands in for this one.
+        assert_eq!(supply("g", "r2", "ja"), Err(Unsupplied::Stale));
+        assert_eq!(supply("g", "r1", "fr"), Err(Unsupplied::Missing));
+        assert_eq!(supply("h", "r1", "ja"), Err(Unsupplied::Missing));
+    }
+
+    #[test]
+    fn a_translation_that_no_longer_passes_supplies_nothing_and_says_why() {
+        let mut store = Store::new(&owner());
+        store.select([translation("g", "r1", "ja", "こんにちは、{$nom}！")]);
+        assert_eq!(
+            store.supply(
+                &requirement("g", "r1", "ja"),
+                "Hello, {$name}!",
+                &["name".to_owned()],
+                &[Kind::TextOrNumber],
+                false,
+            ),
+            Err(Unsupplied::Invalid(CandidateFailure::Parameters {
+                expected: vec!["name".to_owned()],
+                found: vec!["nom".to_owned()],
+            }))
+        );
+        // Markup that does not nest passes until a use assembles it.
+        let unnested = "{/link}ガイド{#link}";
+        store.select([translation("l", "r1", "ja", unnested)]);
+        let supply = |assembles| {
+            store.supply(
+                &requirement("l", "r1", "ja"),
+                "{#link}Guide{/link}",
+                &[],
+                &[],
+                assembles,
+            )
+        };
+        assert!(supply(false).is_ok());
+        assert_eq!(
+            supply(true),
+            Err(Unsupplied::Invalid(CandidateFailure::Unsupported(
+                Unsupported::MarkupUnnested
+            )))
+        );
     }
 
     #[test]
     fn another_revision_is_one_of_the_same_intent_and_locale() {
         let mut store = Store::new(&owner());
-        store.select([translation("a", "r1", "ja", "訳")]);
-        assert!(store.selects_another_revision(&requirement("a", "r2", "ja")));
-        assert!(!store.selects_another_revision(&requirement("a", "r1", "ja")));
-        assert!(!store.selects_another_revision(&requirement("a", "r2", "fr")));
-        assert!(!store.selects_another_revision(&requirement("b", "r2", "ja")));
+        // The records of other Intents sort before and after the one asked
+        // about, and so does its own in another locale.
+        store.select([
+            translation("a", "r1", "ja", "訳"),
+            translation("b", "r1", "fr", "Traduction"),
+            translation("b", "r1", "ja", "訳"),
+            translation("ba", "r1", "de", "Text"),
+        ]);
+        assert!(store.selects_another_revision(&requirement("b", "r2", "ja")));
+        assert!(store.selects_another_revision(&requirement("b", "r0", "ja")));
+        assert!(!store.selects_another_revision(&requirement("b", "r1", "ja")));
+        assert!(!store.selects_another_revision(&requirement("b", "r2", "de")));
+        assert!(!store.selects_another_revision(&requirement("c", "r2", "ja")));
+        assert!(!Store::new(&owner()).selects_another_revision(&requirement("b", "r2", "ja")));
     }
 }

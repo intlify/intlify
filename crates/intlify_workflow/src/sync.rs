@@ -13,17 +13,16 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use intlify_execution::prepare;
+use intlify_planning::{resolve, RequestedLocale, Resolution};
 use intlify_store::{Store, StoreFailure};
-use intlify_sync::{answer, derive_work_set, export, keep_filled, read_filled, SyncFailure};
-
-use intlify_planning::Requirement;
-use intlify_sync::SourceMessage;
-use intlify_target_web::refuses_locale;
+use intlify_sync::{
+    answer, derive_work_set, export, keep_filled, read_filled, SourceMessage, SyncFailure,
+};
 
 use crate::build::{listed, source_messages, BuildFailure};
 use crate::config::ProjectConfig;
 use crate::identity::Warning;
+use crate::translations::{translation_mends, usable, Judged, TranslationProblem};
 
 /// Where the Store is kept, below the project root.
 pub const STORE_DIR: &str = ".intlify/store";
@@ -169,40 +168,77 @@ pub struct Imported {
 }
 
 /// The state of one message's translation into one requested locale.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocaleState {
     /// The locale the message is written in.
     Source,
     /// A translation of the current message is selected, and a build takes
     /// it.
     Translated,
-    /// A translation of the current message is selected, and a build refuses
-    /// it, as when the Store was edited by hand; another translation mends
-    /// it.
-    Invalid,
-    /// A translation of the current message is selected and passes what
-    /// `intlify import` checks, and a build refuses it: it formats a number
-    /// or finds a plural category for a locale the engine's `Intl` does not
-    /// accept. A report spells it `invalid` too; no other translation mends
-    /// it, a locale `Intl` accepts does.
-    LocaleRefused,
-    /// Only a translation of an earlier revision of the message is selected.
-    Stale,
-    /// No translation is selected.
-    Missing,
+    /// A build cannot use a translation, and shows the definition in another
+    /// locale in its place, as the configuration allows.
+    Fallback {
+        /// The locale the definition is written in.
+        definition_locale: String,
+        /// Why a build cannot use the translation.
+        problem: TranslationProblem,
+    },
+    /// A build cannot use a translation, and stops.
+    Lacking {
+        /// Why a build cannot use the translation.
+        problem: TranslationProblem,
+        /// Each locale whose definition might have stood in, in the order
+        /// they were tried, and why a build cannot use that either.
+        tried: Vec<(String, TranslationProblem)>,
+    },
 }
 
 impl LocaleState {
-    /// The state, as a report spells it.
+    /// The state, as a report spells it: what a message lacks is named by
+    /// what is wrong with its translation.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub const fn as_str(&self) -> &'static str {
         match self {
             Self::Source => "source",
             Self::Translated => "translated",
-            Self::Invalid | Self::LocaleRefused => "invalid",
-            Self::Stale => "stale",
-            Self::Missing => "missing",
+            Self::Fallback { .. } => "fallback",
+            Self::Lacking { problem, .. } => problem.as_str(),
         }
+    }
+
+    /// The state, for a reader: a fallback with the locale shown and what is
+    /// wrong with the translation.
+    #[must_use]
+    pub fn shown(&self) -> String {
+        match self {
+            Self::Fallback {
+                definition_locale,
+                problem,
+            } => format!("fallback {definition_locale} ({})", problem.as_str()),
+            state => state.as_str().to_owned(),
+        }
+    }
+
+    /// Whether a build stops for want of a definition that a translation
+    /// would supply, into the locale or into one that may stand in for it.
+    #[must_use]
+    pub fn wants_translation(&self) -> bool {
+        match self {
+            Self::Lacking { problem, tried } => translation_mends(problem, tried),
+            Self::Source | Self::Translated | Self::Fallback { .. } => false,
+        }
+    }
+
+    /// Whether a build stops for a locale `Intl` does not accept.
+    #[must_use]
+    pub fn wants_another_locale(&self) -> bool {
+        matches!(
+            self,
+            Self::Lacking {
+                problem: TranslationProblem::LocaleRefused,
+                ..
+            }
+        )
     }
 }
 
@@ -221,13 +257,18 @@ pub struct Listed {
 pub fn list(config: &ProjectConfig) -> Result<(Vec<Listed>, Vec<Warning>), SyncError> {
     let (messages, warnings) = listed(config).map_err(SyncError::Build)?;
     let store = read_store(config).map_err(SyncError::Store)?;
+    let requested = config.requested();
     let listed = messages
         .into_iter()
         .map(|message| {
-            let locales = config
-                .requested_locales
+            let locales = requested
                 .iter()
-                .map(|locale| (locale.clone(), state(config, &store, &message, locale)))
+                .map(|requested| {
+                    (
+                        requested.locale.clone(),
+                        state(&config.default_source_locale, &store, &message, requested),
+                    )
+                })
                 .collect();
             Listed { message, locales }
         })
@@ -235,43 +276,32 @@ pub fn list(config: &ProjectConfig) -> Result<(Vec<Listed>, Vec<Warning>), SyncE
     Ok((listed, warnings))
 }
 
-/// The state of `message` in `locale`, as `store` selects it.
+/// The state of `message` in the locale `requested` names, resolved as a
+/// build resolves it: the source declares the definition in `source_locale`,
+/// and `store` holds the others.
 fn state(
-    config: &ProjectConfig,
+    source_locale: &str,
     store: &Store,
     message: &SourceMessage,
-    locale: &str,
+    requested: &RequestedLocale,
 ) -> LocaleState {
-    if *locale == config.default_source_locale {
+    if requested.locale == source_locale {
         return LocaleState::Source;
     }
-    let requirement = Requirement {
-        intent_id: message.intent_id.clone(),
-        revision: message.revision.clone(),
-        locale: locale.to_owned(),
-    };
-    let supplied = store.supplied(
-        &requirement,
-        &message.mf2_source,
-        &message.parameters,
-        &message.kinds,
-        message.assembled,
-    );
-    match supplied {
-        // A build refuses a translation that constructs a locale service for
-        // a locale the engine's `Intl` does not accept.
-        Some(projection) => {
-            let refused = prepare(&projection, &message.parameters, &message.kinds)
-                .is_ok_and(|prepared| refuses_locale(&prepared, locale));
-            if refused {
-                LocaleState::LocaleRefused
-            } else {
-                LocaleState::Translated
-            }
-        }
-        None if store.translation(&requirement).is_some() => LocaleState::Invalid,
-        None if store.selects_another_revision(&requirement) => LocaleState::Stale,
-        None => LocaleState::Missing,
+    let judged = Judged::from(message);
+    let resolution = resolve(requested, |locale| {
+        usable(store, &judged, source_locale, locale).map(|_| ())
+    });
+    match resolution {
+        Resolution::Direct(()) => LocaleState::Translated,
+        Resolution::Fallback { locale, direct, .. } => LocaleState::Fallback {
+            definition_locale: locale,
+            problem: direct,
+        },
+        Resolution::Unmet { direct, tried } => LocaleState::Lacking {
+            problem: direct,
+            tried,
+        },
     }
 }
 

@@ -38,14 +38,18 @@
  * that holds a generated module or a lowered unit. The dev server's
  * modules carry no identity.
  *
- * On the dev server, a message without a translation shows its source text,
- * and the server log lists them. With `devUpdates`, the dev server is an
- * explicitly enabled development session: when a source unit is created,
- * changed or deleted, the registry is updated before the page reloads, as a
- * separate operation that publishes only what it can prove. A change that
- * needs an explicit decision is reported instead of published, with the IDs
- * its edit replaced and the `intlify registry confirm` command that keeps
- * them; the session never takes such a decision itself.
+ * A requested locale the configuration lets fall back shows a message it has
+ * no translation of in another locale. A build and the dev server log how
+ * many messages of each locale do, and stop at none.
+ *
+ * On the dev server, any other message without a translation shows its
+ * source text, and the server log lists them. With `devUpdates`, the dev
+ * server is an explicitly enabled development session: when a source unit is
+ * created, changed or deleted, the registry is updated before the page
+ * reloads, as a separate operation that publishes only what it can prove. A
+ * change that needs an explicit decision is reported instead of published,
+ * with the IDs its edit replaced and the `intlify registry confirm` command
+ * that keeps them; the session never takes such a decision itself.
  *
  * @module
  */
@@ -56,8 +60,10 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { nativeBinding } from './native.ts'
 import {
   configPath,
+  fallingBack,
   invalidateGenerated,
   isWatchedChange,
+  reportFallbacks,
   reportUntranslated,
   reportWarnings,
   RESOLVED,
@@ -109,6 +115,7 @@ export default function intlify(
   let development = false
   let reported = ''
   let warnedAbout = ''
+  let fellBack = ''
   const profile = options.profile ?? null
   // On the dev server, a failed build is shown where it is about; a build
   // shows what failed without the frames of the plugin and the binding.
@@ -175,16 +182,21 @@ export default function intlify(
     load(id) {
       if (id === RESOLVED + CATALOG) {
         return built(() => {
-          const { code, warnings: lines } = native().catalogModule(
-            config,
-            profile,
-            development,
-            basis
-          )
+          const {
+            code,
+            warnings: lines,
+            fallbacks
+          } = native().catalogModule(config, profile, development, basis)
           if (development) {
             warnedAbout = reportWarnings(devServer, lines, warnedAbout)
-          } else if (lines.length > 0) {
-            this.warn(warned(lines))
+            fellBack = reportFallbacks(devServer, fallbacks, fellBack)
+          } else {
+            if (lines.length > 0) {
+              this.warn(warned(lines))
+            }
+            if (fallbacks.length > 0) {
+              this.info(fallingBack(fallbacks))
+            }
           }
           return code
         })

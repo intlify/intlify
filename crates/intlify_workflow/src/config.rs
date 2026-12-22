@@ -5,8 +5,9 @@
 //!
 //! The file has the project-profile shape: a root with `schemaVersion` and
 //! `profiles`, and one declaration per Profile ID. Only the identity and
-//! locale members of the selected profile are read, and their values are used
-//! as written, after a shape check. The other members a project profile
+//! locale members of the selected profile, and the two that say what may
+//! stand in for a translation, are read, and their values are used as
+//! written, after a shape check. The other members a project profile
 //! declares are accepted and not read; any other member is refused. Nothing
 //! resolves the rest of the profile, and nothing here searches parent
 //! directories for the file.
@@ -20,9 +21,11 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::{OwnerIdentity, OwnerKind, Token};
+use intlify_planning::{Coverage, RequestedLocale};
 use serde_json::{Map, Value};
 
-use crate::identity::{Explained, Warning};
+use crate::coverage::{self, Unused};
+use crate::identity::Warning;
 use crate::place::Place;
 use crate::reason;
 
@@ -47,37 +50,24 @@ pub struct ProjectConfig {
     pub default_requested_locale: String,
     /// The locale message text is written in.
     pub default_source_locale: String,
-    /// Each member of the profile that would change what a build does, but
-    /// that this version does not read yet, where the file writes it.
-    pub unread: Vec<Place>,
+    /// What may meet the requirements of each requested locale, in the order
+    /// of `requested_locales`.
+    pub coverage: Vec<Coverage>,
+    /// What the file writes that changes nothing a build does, at the place
+    /// it writes it.
+    pub warnings: Vec<Warning>,
 }
 
-/// The members of a profile that would change what a build selects, which
-/// this version does not read yet.
-const UNREAD: [&str; 2] = ["messageFallback", "coverage"];
-
 impl ProjectConfig {
-    /// A warning for each member of the profile this version does not read
-    /// yet, at the place the file writes it.
+    /// Each requested locale with what may meet its requirements.
     #[must_use]
-    pub fn unread_warnings(&self) -> Vec<Warning> {
-        self.unread
+    pub fn requested(&self) -> Vec<RequestedLocale> {
+        self.requested_locales
             .iter()
-            .map(|place| {
-                let member = place.text.trim_matches('"').to_owned();
-                Warning {
-                    place: place.clone(),
-                    reason: reason::CONFIG_UNREAD.to_owned(),
-                    explained: Some(Explained {
-                        about: Some(member.clone()),
-                        meaning: format!(
-                            "This version does not read `{member}` yet, so a build uses only the direct translation of each message into each requested locale."
-                        ),
-                        fix: format!(
-                            "Translate each message into each requested locale; remove `{member}`, or keep it for a version that reads it."
-                        ),
-                    }),
-                }
+            .zip(&self.coverage)
+            .map(|(locale, coverage)| RequestedLocale {
+                locale: locale.clone(),
+                coverage: coverage.clone(),
             })
             .collect()
     }
@@ -154,44 +144,34 @@ pub fn read_config(path: &Path, profile: Option<&str>) -> Result<ProjectConfig, 
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|_| ConfigFailure::NotJson(path.to_owned()))?;
-    let mut config = parse(&value, profile, root)?;
-    config.unread = unread(
-        &value,
-        &String::from_utf8_lossy(&bytes),
-        &config.profile,
-        path,
-    );
+    let (mut config, unused) = parse(&value, profile, root)?;
+    let text = String::from_utf8_lossy(&bytes);
+    config.warnings = unused
+        .into_iter()
+        .map(|unused| Warning {
+            place: place_of(&unused.path, &text, &config.profile, path),
+            reason: reason::FALLBACK_UNUSED.to_owned(),
+            explained: Some(unused.explained),
+        })
+        .collect();
     Ok(config)
 }
 
-/// The members of `profile` that this version does not read yet, each where
-/// `text`, the file at `path`, writes its key in the profile, or at line 0
-/// when the text does not say.
-fn unread(value: &Value, text: &str, profile: &str, path: &Path) -> Vec<Place> {
-    let Some(declaration) = value
-        .get("profiles")
-        .and_then(|profiles| profiles.get(profile))
-        .and_then(Value::as_object)
-    else {
-        return Vec::new();
-    };
-    let file = path
-        .file_name()
-        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    UNREAD
-        .iter()
-        .filter(|member| declaration.contains_key(**member))
-        .map(|member| {
-            let (line, column) = key_offset(text, &["profiles", profile, member])
-                .map_or((0, 0), |at| line_and_column(text, at));
-            Place {
-                path: file.clone(),
-                line,
-                column,
-                text: format!("\"{member}\""),
-            }
-        })
-        .collect()
+/// Where `text`, the file at `path`, writes the key that `names` lead to
+/// from `profile`, or line 0 when the text does not say.
+fn place_of(names: &[String], text: &str, profile: &str, path: &Path) -> Place {
+    let mut from_root = vec!["profiles", profile];
+    from_root.extend(names.iter().map(String::as_str));
+    let (line, column) =
+        key_offset(text, &from_root).map_or((0, 0), |at| line_and_column(text, at));
+    Place {
+        path: path
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+        line,
+        column,
+        text: format!("\"{}\"", names.last().map_or("", String::as_str)),
+    }
 }
 
 /// The byte offset at which `text`, a JSON document, writes the key of the
@@ -383,7 +363,7 @@ pub(crate) fn read_bounded(path: &Path) -> Result<Vec<u8>, ConfigFailure> {
     Ok(bytes)
 }
 
-/// The members a profile may declare: the five read here, then the ones a
+/// The members a profile may declare: the seven read here, then the ones a
 /// project profile declares that nothing reads yet.
 const PROFILE_MEMBERS: [&str; 12] = [
     "projectId",
@@ -391,14 +371,17 @@ const PROFILE_MEMBERS: [&str; 12] = [
     "requestedLocales",
     "defaultRequestedLocale",
     "defaultSourceLocale",
+    "messageFallback",
+    "coverage",
     "policies",
     "targetProfiles",
     "deploymentGroups",
-    "coverage",
     "delivery",
     "localeNegotiation",
-    "messageFallback",
 ];
+
+/// How many of [`PROFILE_MEMBERS`] are read.
+const READ_MEMBERS: usize = 7;
 
 /// How an identity is spelled.
 const IDENTITY: &str =
@@ -407,11 +390,13 @@ const IDENTITY: &str =
 /// How a locale is spelled.
 const LOCALE: &str = "subtags of ASCII letters and digits joined by `-`";
 
+/// The configuration `value` declares for the profile `selected`, and what
+/// it writes that changes nothing, which the caller places in the file.
 fn parse(
     value: &Value,
     selected: Option<&str>,
     root: PathBuf,
-) -> Result<ProjectConfig, ConfigFailure> {
+) -> Result<(ProjectConfig, Vec<Unused>), ConfigFailure> {
     let Some(object) = value.as_object() else {
         return Err(shape(vec![problem(
             String::new(),
@@ -485,7 +470,7 @@ fn parse(
             format!("profiles.{id}.{member}"),
             format!(
                 "profile `{id}` has an unknown member `{member}`: the members read are {}",
-                PROFILE_MEMBERS[..5]
+                PROFILE_MEMBERS[..READ_MEMBERS]
                     .iter()
                     .map(|name| format!("`{name}`"))
                     .collect::<Vec<_>>()
@@ -547,12 +532,24 @@ fn parse(
         "the locale the UI text is written in, such as \"en\"",
         &mut problems,
     );
+    // Both name locales, so they are read once the locales are known.
+    let declared = match (&requested_locales, &default_source_locale) {
+        (Some(requested), Some(source)) => Some(coverage::read(
+            &id,
+            declaration,
+            requested,
+            source,
+            &mut problems,
+        )),
+        _ => None,
+    };
     match (
         owner,
         scope,
         requested_locales,
         default_requested_locale,
         default_source_locale,
+        declared,
     ) {
         (
             Some(owner),
@@ -560,16 +557,21 @@ fn parse(
             Some(requested_locales),
             Some(default_requested_locale),
             Some(default_source_locale),
-        ) if problems.is_empty() => Ok(ProjectConfig {
-            root,
-            profile: id,
-            owner,
-            scope,
-            requested_locales,
-            default_requested_locale,
-            default_source_locale,
-            unread: Vec::new(),
-        }),
+            Some(declared),
+        ) if problems.is_empty() => Ok((
+            ProjectConfig {
+                root,
+                profile: id,
+                owner,
+                scope,
+                requested_locales,
+                default_requested_locale,
+                default_source_locale,
+                coverage: declared.coverage,
+                warnings: Vec::new(),
+            },
+            declared.unused,
+        )),
         _ => Err(shape(problems)),
     }
 }
@@ -671,7 +673,7 @@ fn or_problems(problems: Vec<Problem>, failure: ConfigFailure) -> ConfigFailure 
 }
 
 /// `items` quoted as JSON strings and joined by commas.
-fn quoted(items: &[String]) -> String {
+pub(crate) fn quoted(items: &[String]) -> String {
     items
         .iter()
         .map(|item| format!("\"{item}\""))
@@ -721,7 +723,7 @@ mod tests {
     }
 
     fn parsed(value: &Value, selected: Option<&str>) -> Result<ProjectConfig, ConfigFailure> {
-        parse(value, selected, PathBuf::from("project"))
+        parse(value, selected, PathBuf::from("project")).map(|(config, _)| config)
     }
 
     #[test]
@@ -736,95 +738,147 @@ mod tests {
         assert_eq!(config.default_source_locale, "en");
     }
 
-    #[test]
-    fn a_member_a_build_does_not_read_yet_is_kept_where_the_file_writes_it() {
+    /// A configuration file whose profiles are `profiles`, one line each.
+    fn file(profiles: &[&str]) -> String {
+        format!(
+            "{{\n  \"schemaVersion\": \"0\",\n  \"profiles\": {{\n{}\n  }}\n}}\n",
+            profiles.join("\n")
+        )
+    }
+
+    /// A profile `id` over several lines, with `member` on its last, at line
+    /// 7 and column 7 of the profile's own lines.
+    fn written(id: &str, member: &str) -> String {
+        [
+            &format!("    \"{id}\": {{"),
+            "      \"projectId\": \"storefront\",",
+            "      \"selectionScope\": \"storefront.web\",",
+            "      \"requestedLocales\": [\"en\", \"ja\"],",
+            "      \"defaultRequestedLocale\": \"en\",",
+            "      \"defaultSourceLocale\": \"en\",",
+            &format!("      {member}"),
+            "    }",
+        ]
+        .join("\n")
+    }
+
+    /// The place, as `line:column  text`, and what it is about, of each
+    /// warning of the profile `web-app` of the file `text`.
+    fn warned(text: &str) -> Vec<(String, String)> {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("intlify.config.json");
-        let text = concat!(
-            "{\n",
-            "  \"schemaVersion\": \"0\",\n",
-            "  \"profiles\": {\n",
-            "    \"other\": { \"coverage\": {}, \"messageFallback\": {} },\n",
-            "    \"web-app\": {\n",
-            "      \"projectId\": \"storefront\",\n",
-            "      \"selectionScope\": \"storefront.web\",\n",
-            "      \"requestedLocales\": [\"en\"],\n",
-            "      \"defaultRequestedLocale\": \"en\",\n",
-            "      \"defaultSourceLocale\": \"en\",\n",
-            "      \"messageFallback\": {}\n",
-            "    }\n",
-            "  }\n",
-            "}\n",
-        );
-        fs::write(
-            &path,
-            text.replace(
-                "\"other\": { \"coverage\": {}, \"messageFallback\": {} },\n",
-                "",
-            ),
-        )
-        .unwrap();
-        let config = read_config(&path, None).unwrap();
-        assert_eq!(
-            config.unread,
-            [Place {
-                path: "intlify.config.json".to_owned(),
-                line: 10,
-                column: 7,
-                text: "\"messageFallback\"".to_owned(),
-            }]
-        );
-        let warnings = config.unread_warnings();
-        assert_eq!(warnings.len(), 1);
-        assert_eq!(warnings[0].reason, "config_unread");
-        assert_eq!(
-            warnings[0]
-                .explained
-                .as_ref()
-                .and_then(|explained| explained.about.as_deref()),
-            Some("messageFallback")
-        );
-        // Another profile's member is not this profile's, and one this
-        // profile shares is placed in this profile.
         fs::write(&path, text).unwrap();
-        let config = read_config(&path, Some("web-app")).unwrap();
-        assert_eq!(config.unread.len(), 1);
-        assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
-        // A member whose name is written with an escape is found too.
-        fs::write(
-            &path,
-            text.replace(
-                "      \"messageFallback\": {}",
-                "      \"message\\u0046allback\": {}",
-            ),
-        )
-        .unwrap();
-        let config = read_config(&path, Some("web-app")).unwrap();
-        assert_eq!(config.unread.len(), 1);
-        assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
-        let config = read_config(&path, Some("other"));
-        assert!(config.is_err(), "the other profile is not complete");
-        // Another profile that writes this profile's name as a value, and
-        // the member too, is not where this profile's member is.
-        let shadowed = concat!(
-            "{\n",
-            "  \"schemaVersion\": \"0\",\n",
-            "  \"profiles\": {\n",
-            "    \"admin\": { \"projectId\": \"app\", \"coverage\": {} },\n",
-            "    \"app\": {\n",
-            "      \"projectId\": \"storefront\",\n",
-            "      \"selectionScope\": \"storefront.web\",\n",
-            "      \"requestedLocales\": [\"en\"],\n",
-            "      \"defaultRequestedLocale\": \"en\",\n",
-            "      \"defaultSourceLocale\": \"en\",\n",
-            "      \"coverage\": {}\n",
-            "    }\n",
-            "  }\n",
-            "}\n",
+        read_config(&path, Some("web-app"))
+            .unwrap()
+            .warnings
+            .into_iter()
+            .map(|warning| {
+                assert_eq!(warning.reason, "fallback_unused");
+                assert_eq!(warning.place.path, "intlify.config.json");
+                (
+                    format!(
+                        "{}:{}  {}",
+                        warning.place.line, warning.place.column, warning.place.text
+                    ),
+                    warning.explained.unwrap().about.unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn what_changes_nothing_is_reported_where_the_file_writes_it() {
+        let unused = |place: &str, about: &str| vec![(place.to_owned(), about.to_owned())];
+        let order = "\"messageFallback\": { \"ja\": [\"en\"] }";
+        assert_eq!(
+            warned(&file(&[&written("web-app", order)])),
+            unused("10:28  \"ja\"", "messageFallback.ja")
         );
-        fs::write(&path, shadowed).unwrap();
-        let config = read_config(&path, Some("app")).unwrap();
-        assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
+        // A name written with an escape is found too.
+        assert_eq!(
+            warned(&file(&[&written(
+                "web-app",
+                r#""message\u0046allback": { "\u006aa": ["en"] }"#
+            )])),
+            unused("10:33  \"ja\"", "messageFallback.ja")
+        );
+        assert_eq!(
+            warned(&file(&[&written(
+                "web-app",
+                "\"coverage\": { \"rules\": [{ \"requestedLocales\": [\"ja\"], \"mode\": \"fallback-allowed\" }] }"
+            )])),
+            unused("10:21  \"rules\"", "coverage.rules")
+        );
+        assert_eq!(
+            warned(&file(&[&written(
+                "web-app",
+                "\"coverage\": { \"defaultMode\": \"fallback-allowed\" }"
+            )])),
+            unused("10:21  \"defaultMode\"", "coverage.defaultMode")
+        );
+    }
+
+    #[test]
+    fn what_another_profile_writes_is_not_reported_as_this_ones() {
+        let order = "\"messageFallback\": { \"ja\": [\"en\"] }";
+        // The other profile writes the same member before this one, and this
+        // profile's name as a value.
+        let other = "    \"other\": { \"projectId\": \"web-app\", \"messageFallback\": { \"ja\": [\"en\"] } },";
+        assert_eq!(
+            warned(&file(&[other, &written("web-app", order)])),
+            [("11:28  \"ja\"".to_owned(), "messageFallback.ja".to_owned())]
+        );
+        assert!(warned(&file(&[other, &written("web-app", "\"coverage\": {}")])).is_empty());
+    }
+
+    #[test]
+    fn what_may_stand_in_is_read_for_each_requested_locale() {
+        let mut value = profile();
+        value["messageFallback"] = json!({ "ja": [{ "kind": "intent-source-locale" }] });
+        value["coverage"] =
+            json!({ "rules": [{ "requestedLocales": ["ja"], "mode": "fallback-allowed" }] });
+        let read = parsed(&config(&json!({ "web-app": value })), None).unwrap();
+        assert_eq!(
+            read.requested(),
+            [
+                RequestedLocale {
+                    locale: "en".to_owned(),
+                    coverage: Coverage::DirectRequired,
+                },
+                RequestedLocale {
+                    locale: "ja".to_owned(),
+                    coverage: Coverage::FallbackAllowed(vec!["en".to_owned()]),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_problem_of_what_may_stand_in_is_reported_with_the_others() {
+        let mut value = profile();
+        value["selectionScope"] = json!("Storefront Web");
+        value["messageFallback"] = json!({ "fr": ["en"] });
+        value["coverage"] = json!({ "defaultMode": "sometimes" });
+        let fields = |value: &Value| -> Vec<String> {
+            let failure = parsed(&config(&json!({ "web-app": value })), None).unwrap_err();
+            let ConfigFailure::Shape(problems) = failure else {
+                panic!("the configuration is not refused for its shape: {failure}");
+            };
+            problems.into_iter().map(|problem| problem.field).collect()
+        };
+        assert_eq!(
+            fields(&value),
+            [
+                "profiles.web-app.selectionScope",
+                "profiles.web-app.messageFallback.fr",
+                "profiles.web-app.coverage.defaultMode",
+            ]
+        );
+        // Which locales they may name is not known until the requested
+        // locales are, so only those are reported.
+        value["selectionScope"] = json!("storefront.web");
+        value["requestedLocales"] = json!([]);
+        assert_eq!(fields(&value), ["profiles.web-app.requestedLocales"]);
     }
 
     #[test]
@@ -879,10 +933,13 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_without_such_members_warns_of_nothing() {
+    fn a_profile_that_says_nothing_of_it_requires_every_translation() {
         let config = parsed(&config(&json!({ "web-app": profile() })), None).unwrap();
-        assert!(config.unread.is_empty());
-        assert!(config.unread_warnings().is_empty());
+        assert_eq!(
+            config.coverage,
+            [Coverage::DirectRequired, Coverage::DirectRequired]
+        );
+        assert!(config.warnings.is_empty());
     }
 
     #[test]
@@ -998,7 +1055,7 @@ mod tests {
             [
                 "the configuration root has an unknown member `fmt`: it holds only `$schema`, `schemaVersion` and `profiles`".to_owned(),
                 "the configuration has no `schemaVersion`: write \"schemaVersion\": \"0\"".to_owned(),
-                "profile `web-app` has an unknown member `locales`: the members read are `projectId`, `selectionScope`, `requestedLocales`, `defaultRequestedLocale`, `defaultSourceLocale`".to_owned(),
+                "profile `web-app` has an unknown member `locales`: the members read are `projectId`, `selectionScope`, `requestedLocales`, `defaultRequestedLocale`, `defaultSourceLocale`, `messageFallback`, `coverage`".to_owned(),
                 format!("profile `web-app` has no `projectId`: write an identity such as \"my-app\" ({IDENTITY})"),
                 format!("profile `web-app`: `selectionScope` is not an identity: write {IDENTITY}, such as \"my-app.web\""),
                 format!("profile `web-app`: `requestedLocales` holds \"ja_JP\", which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\""),

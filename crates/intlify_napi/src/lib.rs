@@ -205,8 +205,8 @@ pub fn services_module() -> String {
     intlify_workflow::build::services_module()
 }
 
-/// The module that lists each requested locale's module, with the
-/// diagnostics of the same build that stop nothing.
+/// The module that lists each requested locale's module, with what the same
+/// build reports and does not stop at.
 #[napi(object)]
 pub struct CatalogModule {
     /// The module's code.
@@ -216,10 +216,15 @@ pub struct CatalogModule {
     /// of its own, what it reports and, for a diagnostic of the analysis,
     /// how to fix it.
     pub warnings: Vec<String>,
+    /// What the build shows in another locale than the one requested, as the
+    /// configuration allows: one line for each requested locale that shows
+    /// any.
+    pub fallbacks: Vec<String>,
 }
 
 /// The module that lists each requested locale's module, and the warnings
-/// of the build that made it, from one preparation of the project.
+/// and fallbacks of the build that made it, from one preparation of the
+/// project.
 #[napi]
 pub fn catalog_module(
     env: Env,
@@ -232,6 +237,7 @@ pub fn catalog_module(
     Ok(CatalogModule {
         code: build.catalog_module(),
         warnings: build.warnings().iter().map(ToString::to_string).collect(),
+        fallbacks: build.fallbacks().to_vec(),
     })
 }
 

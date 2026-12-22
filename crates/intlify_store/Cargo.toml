@@ -14,7 +14,7 @@ workspace = true
 # Candidates are parsed and validated by the same message analysis that
 # reads source declarations.
 intlify_authoring = { path = "../intlify_authoring" }
-# A build reads selected translations through the planner's selections.
+# What a translation is selected for is the planner's requirement.
 intlify_planning = { path = "../intlify_planning" }
 # A candidate has to fit the execution profile under the kinds its source
 # fixes.

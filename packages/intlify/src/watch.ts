@@ -161,6 +161,39 @@ export function reportWarnings(
 }
 
 /**
+ * Say what falls back to another locale, once for each list.
+ *
+ * @param server - The dev server, once it is configured.
+ * @param lines - What falls back, one line for each requested locale.
+ * @param reported - The list last reported, joined as it was logged.
+ * @returns The list reported now, which is `reported` when nothing was.
+ */
+export function reportFallbacks(
+  server: DevServer | undefined,
+  lines: readonly string[],
+  reported: string
+): string {
+  const text = lines.join('\n  ')
+  if (server === undefined || text === reported) {
+    return reported
+  }
+  if (lines.length > 0) {
+    server.config.logger.info(`[intlify] ${fallingBack(lines)}`)
+  }
+  return text
+}
+
+/**
+ * Say what falls back, for one log entry.
+ *
+ * @param lines - What falls back, one line for each requested locale.
+ * @returns The text, without a prefix.
+ */
+export function fallingBack(lines: readonly string[]): string {
+  return `${lines.join('\n  ')}\n  \`intlify status\` shows each`
+}
+
+/**
  * Say what the warnings are, for one log entry.
  *
  * @param lines - The warnings, one line each.
