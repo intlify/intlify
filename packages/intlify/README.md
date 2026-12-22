@@ -37,7 +37,7 @@ The commands below are experimental: they exist only in a build of the command l
 
 4. After editing UI text, run `intlify registry update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify registry confirm` commands to choose with.
 
-5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message that has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`, which checks every item and writes each candidate into `.intlify/store`, or writes nothing and names each problem. An item of a count, filled in Japanese, which has no `one` form:
+5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message that has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`, which checks every item and writes each candidate into `.intlify/store`, or writes nothing and names each problem. It takes a candidate that is the same as its `source` in another language too, and warns of it (`candidate_unchanged`), as it may be one left to translate. An item of a count, filled in Japanese, which has no `one` form:
 
    ```json
    {
@@ -90,7 +90,7 @@ Every command takes `--help`, which shows what it takes, with examples, and `--j
 | A `data-` attribute, `srcdoc`, `style`, or a field's `value`; a script in a page that is no module; a file in `public/`, and one imported with `?raw` or `?url`; a module of a dependency, in `node_modules`, and one outside the directory of the project | Not read, and not warned of |
 | Any other string literal or template that holds a letter, in a source file | Asked about (`text-undecided`), as [the next section](#strings-nothing-decides-about) says, and a production build stops while one is undecided |
 
-So no text Intlify knows the destination of is left as written without a word: write UI text with `intent()`, and keep text that must not be translated, such as a brand name or what the user typed, with `noIntent(value, reason)`. A parameter is a value computed at run time too, so a function that writes text it is given, such as `setText(element, text)`, stops where it writes it: write the message in the function, with the values it takes as parameters, or keep text its callers have localized with `noIntent(text, reason)`. A warning, such as `page-text`, does not stop the update; a production build stops at it.
+So no text Intlify knows the destination of is left as written without a word: write UI text with `intent()`, and keep text that must not be translated, such as a brand name or what the user typed, with `noIntent(value, reason)`. Where a string is localized as it is and the same text is kept elsewhere, the commands say so (`text-kept-elsewhere`), as a brand name kept in one place is easily missed in another. A parameter is a value computed at run time too, so a function that writes text it is given, such as `setText(element, text)`, stops where it writes it: write the message in the function, with the values it takes as parameters, or keep text its callers have localized with `noIntent(text, reason)`. A warning, such as `page-text`, does not stop the update; a production build stops at it.
 
 ### Strings nothing decides about
 
@@ -413,6 +413,8 @@ one {{{$count} item, {$total :currency currency=EUR}}}
 )
 ```
 
+A value the code has formatted already is warned of where it is given to a message (`value-preformatted`): what `toLocaleDateString()`, `toFixed()`, and their kin return, or the `format()` of an `Intl` formatter. It is written in the form of whatever locale the code names, not of the one the message is shown in. The analysis knows such a method by its name alone, and follows what it returns through the variables, lists, functions, and members of an object, a class, or a module that pass it on, in every file of the project. It does not follow a parameter of a function, an object that another holds or a function returns, a member of what `new` makes, or what a library returns, so check those yourself. A string the message reads as a date, with `:date`, `:time`, or `:datetime`, is not warned of: it has to be written as `2026-12-24` is, and the message gives it the form of its locale. A value that has to stay in one form, such as a date in a file name, is given with `noIntent(value, reason)`.
+
 ## Loading a locale
 
 `createLocalizer` loads the generated module of the locale it binds, the first time a Localizer binds that locale, and a later Localizer for the same locale reuses it. An application therefore downloads only the locales it shows, and switching back to a locale loads nothing:
@@ -502,6 +504,8 @@ export function render(name: string): void {
 ```
 
 A use of an imported declaration is a use of that declaration: it gives the parameters the declaration takes, and the build stops at the use where they differ. The declaration may be imported by name, renamed, or as the default, and passed on with `export { … } from` or `export *`; a conditional may choose among declarations of the file and imported ones.
+
+The same message declared twice is translated twice, and the commands say so (`message-repeated`). Declare it once, or, where the text means something else in each place, [say what each is for](#saying-what-a-message-is-for).
 
 A declaration is read only as the message of `intent()` or `intentNodes()` and in an export of it. Any other read of its value stops the build where it is read, since a declaration gives no text of its own: handing it to a function, giving it as a parameter, writing it to an element, or renaming it with a `const`. A read in a type position, such as `typeof greeting`, reads no value.
 
