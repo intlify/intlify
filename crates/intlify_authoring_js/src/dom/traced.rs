@@ -321,7 +321,9 @@ struct Writes<'w> {
 }
 
 impl Writes<'_> {
-    /// Whether `object`, through member reads, is a table's binding.
+    /// Whether `object`, through member reads, is the binding of a table
+    /// that holds text. An object that holds nothing is as good as one of
+    /// anything else: no text is read out of it.
     fn of_table(&self, object: &Expression<'_>) -> bool {
         match transparent(object) {
             Expression::Identifier(identifier) => identifier
@@ -329,7 +331,7 @@ impl Writes<'_> {
                 .get()
                 .and_then(|reference| self.scoping.get_reference(reference).symbol_id())
                 .and_then(|symbol| self.traces.get(symbol))
-                .is_some_and(|held| matches!(held, Traced::Table(_))),
+                .is_some_and(|held| matches!(held, Traced::Table(entries) if !entries.is_empty())),
             Expression::StaticMemberExpression(member) => self.of_table(&member.object),
             Expression::ComputedMemberExpression(member) => self.of_table(&member.object),
             _ => false,
@@ -670,6 +672,15 @@ mod tests {
     fn a_write_to_a_value_or_a_function_is_no_table_write() {
         assert_eq!(
             written("const save = intent('Save')\nfunction label() { return intent('Hi') }\nsave.x = 1\nlabel.y = 2\n"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_write_to_an_object_that_holds_no_text_is_no_table_write() {
+        // Such as one that is filled later, and shown nowhere.
+        assert_eq!(
+            written("const cache = {}\ncache[key] = value\ncache.a.b = value\ndelete cache[key]\n"),
             Vec::<String>::new()
         );
     }
