@@ -8,7 +8,7 @@
 
 mod support;
 
-use intlify_authoring::{detail as shared, OccurrenceRole, ReasonFamily, UnitOutcome};
+use intlify_authoring::{detail as shared, OccurrenceRole, ReasonFamily, Severity, UnitOutcome};
 use intlify_authoring_js::{detail, Grammar, JsLimitKind, UnitAnalysis};
 use support::{
     analyze, at, diagnostics, expect, limits, nth, occurrence, profile, source, try_analyze,
@@ -69,6 +69,72 @@ fn a_shorthand_proto_is_an_ordinary_property() {
     let analysis = analyze(&text);
     assert_eq!(diagnostics(&analysis), []);
     assert_eq!(analysis.outcome(), UnitOutcome::Checked);
+}
+
+/// What each warning of `analysis` is, the parameter it names, and its range.
+fn warnings(analysis: &UnitAnalysis) -> Vec<(&str, Option<&str>, (u64, u64))> {
+    analysis
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| {
+            assert_eq!(diagnostic.severity(), Severity::Warning);
+            let range = diagnostic.location().range().expect("a range");
+            (
+                diagnostic.detail().expect("a detail").as_str(),
+                diagnostic.parameter(),
+                (range.start(), range.end()),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_value_the_code_formats_is_warned_about_and_supplied() {
+    let text = source(
+        "const price = (n) => `$${n.toFixed(2)}`\n\
+         render(intent('{$total} on {$date}', { total: price(sum), date: day.toLocaleDateString('en-US') }))\n",
+    );
+    let analysis = analyze(&text);
+    let total = at(&text, "price(sum)");
+    let date = at(&text, "day.toLocaleDateString('en-US')");
+    assert_eq!(
+        warnings(&analysis),
+        [
+            ("value-preformatted", Some("total"), total),
+            ("value-preformatted", Some("date"), date),
+        ]
+    );
+    assert_eq!(analysis.outcome(), UnitOutcome::Checked);
+    assert_eq!(
+        supplied(&analysis),
+        [vec![("total".to_owned(), total), ("date".to_owned(), date)]]
+    );
+}
+
+#[test]
+fn the_strings_of_a_value_the_code_formats_are_asked_about_too() {
+    let text = source(
+        "render(intent('{$total} {$when}', { total: 'USD ' + sum.toFixed(2), when: day ? day.toLocaleDateString('en-US') : 'Never' }))\n",
+    );
+    let profile = profile().with_text_check(true);
+    let analysis = try_analyze(Grammar::JsModule, &text, &profile, &limits()).unwrap();
+    assert_eq!(
+        warnings(&analysis),
+        [
+            ("text-undecided", None, at(&text, "'USD '")),
+            (
+                "value-preformatted",
+                Some("total"),
+                at(&text, "'USD ' + sum.toFixed(2)")
+            ),
+            (
+                "value-preformatted",
+                Some("when"),
+                at(&text, "day ? day.toLocaleDateString('en-US') : 'Never'")
+            ),
+            ("text-undecided", None, at(&text, "'Never'")),
+        ]
+    );
 }
 
 #[test]

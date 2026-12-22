@@ -335,6 +335,13 @@ pub fn text_undecided_rest() -> Detail {
     Detail::literal("text-undecided-rest")
 }
 
+/// A value a use gives a message is a string the code formats, such as what
+/// `toLocaleDateString()` gives.
+#[must_use]
+pub fn value_preformatted() -> Detail {
+    Detail::literal("value-preformatted")
+}
+
 /// A host bound on one literal or one use site was exhausted.
 ///
 /// The shared crate names its own bounds in the record's limit. A host bound
@@ -511,6 +518,7 @@ mod tests {
             (text_unfollowed(), "text-unfollowed"),
             (text_undecided(), "text-undecided"),
             (text_undecided_rest(), "text-undecided-rest"),
+            (value_preformatted(), "value-preformatted"),
             (limit(JsLimitKind::InputSegments), "input-segments"),
             (limit(JsLimitKind::AliasChain), "alias-chain"),
             (limit(JsLimitKind::TrackedOrigins), "tracked-origins"),

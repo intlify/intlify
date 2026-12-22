@@ -28,7 +28,7 @@ use intlify_authoring::{
 };
 
 use super::failure::ProducerFailure;
-use super::record::{Analyzed, KeptStrings, UnitRecord};
+use super::record::{Analyzed, KeptStrings, KeptText, UnitRecord};
 use super::unit::{
     bounded, check_invocation, is_member, missing_member, sorted_by_unit, sorted_members,
     UnitMember,
@@ -73,6 +73,7 @@ pub struct AssembledInventory {
     outcome: Outcome,
     artifact: InventoryArtifact,
     kept: Box<[KeptStrings]>,
+    kept_texts: Box<[KeptText]>,
     diagnostics: Box<[Diagnostic]>,
 }
 
@@ -114,6 +115,13 @@ impl AssembledInventory {
     #[must_use]
     pub fn kept(&self) -> &[KeptStrings] {
         &self.kept
+    }
+
+    /// Borrow the text of each string every unit keeps as written, by an
+    /// annotation or in `noIntent()`, in unit order.
+    #[must_use]
+    pub fn kept_texts(&self) -> &[KeptText] {
+        &self.kept_texts
     }
 
     /// Borrow every unit's diagnostics, in reporting order.
@@ -182,7 +190,7 @@ pub(crate) fn assemble<A: Analyzed>(
     )
     .map_err(|_| ProducerFailure::InvalidScope)?;
     let mut diagnostics = Vec::new();
-    let mut kept = Vec::new();
+    let (mut kept, mut kept_texts) = (Vec::new(), Vec::new());
     for record in &read {
         builder.unit(UnitResult::new(record.source.clone(), record.outcome));
         let facts = &record.facts;
@@ -193,7 +201,8 @@ pub(crate) fn assemble<A: Analyzed>(
         for exclusion in facts.exclusions() {
             builder.exclusion(exclusion.clone());
         }
-        kept.extend(record.kept.iter().cloned());
+        kept.extend(record.kept.strings.iter().cloned());
+        kept_texts.extend(record.kept.texts.iter().cloned());
         diagnostics.extend(record.diagnostics.iter().cloned());
     }
     let inventory = builder.finish().map_err(ProducerFailure::Inventory)?;
@@ -211,6 +220,7 @@ pub(crate) fn assemble<A: Analyzed>(
         outcome,
         artifact,
         kept: kept.into_boxed_slice(),
+        kept_texts: kept_texts.into_boxed_slice(),
         diagnostics: diagnostics.into_boxed_slice(),
     })
 }

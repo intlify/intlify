@@ -29,7 +29,7 @@ use std::path::Path;
 
 use intlify_authoring::explanation::Explanation;
 
-use crate::identity::{Explained, Warning};
+use crate::identity::Warning;
 use crate::kept::{Kept, KeptBy};
 use crate::place::{on_one_line, Lines, Place};
 use crate::sources::MODULE_UNREAD;
@@ -198,7 +198,7 @@ pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
         Ok(Some(source)) => source,
         Ok(None) => return Vec::new(),
         Err(why) => {
-            return vec![warning(
+            return vec![Warning::explained_by(
                 Place {
                     path: PAGE.to_owned(),
                     line: 1,
@@ -206,6 +206,7 @@ pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
                     text: why.to_owned(),
                 },
                 &PAGE_UNREAD,
+                None,
             )];
         }
     };
@@ -219,7 +220,8 @@ pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
 pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
     let lines = Lines::of(Cow::Borrowed(source));
     let warned = |at: usize, text: String, explanation: &Explanation| {
-        (at, warning(place_of(&lines, path, at, &text), explanation))
+        let place = place_of(&lines, path, at, &text);
+        (at, Warning::explained_by(place, explanation, None))
     };
     let Held { runs, modules } = held_in(source);
     let mut found: Vec<(usize, Warning)> = runs
@@ -239,6 +241,19 @@ pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
 /// each run of text and each attribute a reader is told of an element marked
 /// `translate="no"`, or in one. None without a page that is read.
 pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
+    page_kept_texts(root)
+        .into_iter()
+        .map(|(_, place)| Kept {
+            by: KeptBy::Translate,
+            place,
+            others: Vec::new(),
+            reason: None,
+        })
+        .collect()
+}
+
+/// Each text [`page_kept`] gives, whole, as a reader sees it, and its place.
+pub(crate) fn page_kept_texts(root: &Path) -> Vec<(String, Place)> {
     let Ok(Some(source)) = read_page(root) else {
         return Vec::new();
     };
@@ -247,11 +262,9 @@ pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
         .runs
         .into_iter()
         .filter(|run| run.kept)
-        .map(|run| Kept {
-            by: KeptBy::Translate,
-            place: place_of(&lines, PAGE, run.at, &quoted(&run.text)),
-            others: Vec::new(),
-            reason: None,
+        .map(|run| {
+            let place = place_of(&lines, PAGE, run.at, &quoted(&run.text));
+            (decoded(&run.text), place)
         })
         .collect()
 }
@@ -271,18 +284,6 @@ fn place_of(lines: &Lines<'_>, path: &str, at: usize, text: &str) -> Place {
 /// `text` as a place shows it: in quotation marks, and shortened.
 fn quoted(text: &str) -> String {
     format!("'{}'", shortened(text))
-}
-
-fn warning(place: Place, explanation: &Explanation) -> Warning {
-    Warning {
-        place,
-        reason: explanation.code.to_owned(),
-        explained: Some(Explained {
-            about: None,
-            meaning: explanation.meaning.to_owned(),
-            fix: explanation.fix.to_owned(),
-        }),
-    }
 }
 
 /// The page of the project at `root`: none when there is none, and why it

@@ -23,6 +23,7 @@ use crate::binding::IntrinsicSymbols;
 use crate::detail;
 use crate::dom;
 use crate::explicit;
+use crate::formatted;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::linked::Linked;
 use crate::metadata;
@@ -30,7 +31,7 @@ use crate::parse::{self, Reading};
 use crate::producer::candidate::{overlapping, Recognized, Target};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::hand_over::{hand_over, warn_unassembled, HandedOver, Outputs, Settling};
-use crate::producer::record::{Analyzed, KeptStrings, UnitFacts, UnitRecord};
+use crate::producer::record::{Analyzed, Keeps, KeptStrings, KeptText, UnitFacts, UnitRecord};
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
 use crate::profile::JsAuthoringProfile;
@@ -115,7 +116,14 @@ impl UnitAnalysis {
     /// order.
     #[must_use]
     pub fn kept(&self) -> &[KeptStrings] {
-        &self.record.kept
+        &self.record.kept.strings
+    }
+
+    /// Borrow the text of each string the unit keeps as written, by an
+    /// annotation or in `noIntent()`, in source order.
+    #[must_use]
+    pub fn kept_texts(&self) -> &[KeptText] {
+        &self.record.kept.texts
     }
 
     /// Warn of the strings nothing decides about, with `room` more records
@@ -294,7 +302,7 @@ pub(crate) enum Classification {
 pub(crate) struct Classified {
     pub(crate) recognized: Recognized,
     pub(crate) undecided: Undecided,
-    pub(crate) kept: Box<[KeptStrings]>,
+    pub(crate) kept: Keeps,
     pub(crate) reporter: Reporter,
     pub(crate) work: UnitWork,
     pub(crate) outside_profile: u64,
@@ -449,8 +457,8 @@ where
     // What is declared, or reported already, needs no asking about, and is
     // not kept.
     let mut undecided = Undecided::default();
-    let mut strings = Vec::new();
-    if profile.asks() || !kept.is_empty() {
+    let mut keeps = Keeps::default();
+    if profile.asks() || !kept.is_empty() || !recognized.exclusions.is_empty() {
         let mut decided = reporter.ranges();
         decided.extend(recognized.declarations.iter().map(|declared| {
             let range = declared.occurrence.range();
@@ -462,11 +470,22 @@ where
             decided,
             kept,
         };
-        (undecided, strings) = undecided::ask(
+        (undecided, keeps) = undecided::ask(
             &parsed,
             known,
             limits.undecided_strings,
             &reporter,
+            cancelled,
+        )?;
+    }
+    // A value the code formats may hold other strings, which are asked about
+    // as they are anywhere, so what is said of the value comes after.
+    if !bindings.is_empty() {
+        formatted::warn(
+            &parsed,
+            &intrinsics,
+            &linked.formats,
+            &mut reporter,
             cancelled,
         )?;
     }
@@ -475,7 +494,7 @@ where
     Ok(Classification::Read(Classified {
         recognized,
         undecided,
-        kept: strings.into_boxed_slice(),
+        kept: keeps,
         reporter,
         work,
         outside_profile,
@@ -536,7 +555,7 @@ fn failed(
             source: reporter.source().clone(),
             outcome: UnitOutcome::Failed,
             facts: UnitFacts::default(),
-            kept: Box::default(),
+            kept: Keeps::default(),
             diagnostics: reporter.into_diagnostics(),
             basis,
             profile,

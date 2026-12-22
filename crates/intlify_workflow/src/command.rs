@@ -24,6 +24,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use intlify_store::CandidateWarning;
 use serde_json::json;
 
 use crate::args::{self, Asked, Given, Misuse};
@@ -990,8 +991,8 @@ fn execute(
 }
 
 /// What an import took into the Store, what it left, and each translation
-/// that asks something of a call that its source does not: all of them, as
-/// the import cannot be run again to show the rest.
+/// its author is told something of, those told the same together: all of
+/// them, as the import cannot be run again to show the rest.
 fn imported_text(imported: &sync::Imported) -> String {
     let left = text::count(imported.left, "optional item", "optional items");
     if imported.count == 0 {
@@ -1009,27 +1010,39 @@ fn imported_text(imported: &sync::Imported) -> String {
     if imported.left > 0 {
         let _ = writeln!(receipt, "Left {left} empty");
     }
-    if !imported.warnings.is_empty() {
+    let mut asking = Vec::new();
+    let mut unchanged = Vec::new();
+    for (subject, warning) in &imported.warnings {
+        match warning {
+            CandidateWarning::NumberFunction(_) => asking.push(format!("{subject}: {warning}")),
+            CandidateWarning::Unchanged => unchanged.push(subject.to_string()),
+        }
+    }
+    let translations = |items: &[String]| text::count(items.len(), "translation", "translations");
+    if !asking.is_empty() {
         let _ = writeln!(
             receipt,
             "\nWarning: {} {} something of a call that its source does not",
-            text::sentence(&text::count(
-                imported.warnings.len(),
-                "translation",
-                "translations"
-            )),
-            if imported.warnings.len() == 1 {
-                "asks"
-            } else {
-                "ask"
-            }
+            text::sentence(&translations(&asking)),
+            if asking.len() == 1 { "asks" } else { "ask" }
         );
-        let items: Vec<String> = imported
-            .warnings
-            .iter()
-            .map(|(subject, warning)| format!("{subject}: {warning}"))
-            .collect();
-        receipt.push_str(&text::indented(&items));
+        receipt.push_str(&text::indented(&asking));
+    }
+    if !unchanged.is_empty() {
+        let _ = writeln!(
+            receipt,
+            "\nWarning: {} {} source\n  fix: {}",
+            text::sentence(&translations(&unchanged)),
+            if unchanged.len() == 1 {
+                "is the same as its"
+            } else {
+                "are the same as their"
+            },
+            report::UNCHANGED_FIX,
+        );
+        for item in &unchanged {
+            let _ = writeln!(receipt, "    {item}");
+        }
     }
     receipt
 }
@@ -1714,6 +1727,7 @@ fn reported(report: &UpdateReport, options: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identity::About;
     use crate::kept::KeptBy;
     use crate::place::Place;
 
@@ -1833,7 +1847,7 @@ mod tests {
             },
             reason: reason.to_owned(),
             explained: explained.map(|(about, meaning, fix)| crate::identity::Explained {
-                about: about.map(str::to_owned),
+                about: about.map(|name| About::Name(name.to_owned())),
                 meaning: meaning.to_owned(),
                 fix: fix.to_owned(),
             }),
@@ -4454,6 +4468,41 @@ mod tests {
         assert_eq!(warning["place"]["path"], "src/app.ts");
     }
 
+    #[test]
+    fn an_import_takes_a_candidate_that_is_its_source_and_says_so() {
+        let dir = project_of(2);
+        for line in [
+            "init --project mail --target-locale ja --target-locale en-GB --no-agents",
+            "sync",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let path = dir.path().join(WORK_SET);
+        let mut set: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for item in set["items"].as_array_mut().unwrap() {
+            // One is translated into Japanese; every other candidate is the
+            // source, which is a translation into the English of Britain.
+            item["candidate"] = if item["locale"] == "ja" && item["source"] == "Text 0" {
+                json!("文 0")
+            } else {
+                item["source"].clone()
+            };
+        }
+        std::fs::write(&path, serde_json::to_vec(&set).unwrap()).unwrap();
+        let imported = json_of(&run(&args("import --json"), dir.path()).unwrap());
+        assert_eq!(imported["store"]["imported"], 4);
+        let warnings = imported["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(warnings[0]["reason"], "candidate_unchanged");
+        assert_eq!(warnings[0]["locale"], "ja");
+        assert_eq!(warnings[0]["place"]["text"], "'Text 1'");
+        // It is a translation all the same.
+        let checked = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(checked.exit_code, 0, "{}", checked.stderr);
+    }
+
     /// A project in a new directory whose one unit writes `count` texts.
     fn project_of(count: usize) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -4740,7 +4789,7 @@ mod tests {
                 .map(|n| {
                     (
                         subject(n),
-                        intlify_store::CandidateWarning::NumberFunction("count".to_owned()),
+                        CandidateWarning::NumberFunction("count".to_owned()),
                     )
                 })
                 .collect(),
@@ -4785,6 +4834,66 @@ mod tests {
             warned.lines().all(|line| line.starts_with("  src/app.ts:")),
             "{six}"
         );
+    }
+
+    #[test]
+    fn an_import_lists_what_is_the_same_as_its_source_with_what_to_do() {
+        let warned = |warnings: &[(usize, CandidateWarning)]| {
+            imported_text(&sync::Imported {
+                count: 4,
+                left: 0,
+                warnings: warnings
+                    .iter()
+                    .map(|(n, warning)| {
+                        let subject = intlify_sync::Subject {
+                            requirement: intlify_planning::Requirement {
+                                intent_id: format!("{n:032x}"),
+                                revision: "r1".to_owned(),
+                                locale: "ja".to_owned(),
+                            },
+                            place: format!("src/app.ts:{n}:9"),
+                            text: "'Save'".to_owned(),
+                        };
+                        (subject, warning.clone())
+                    })
+                    .collect(),
+            })
+        };
+        assert_eq!(
+            warned(&[(3, CandidateWarning::Unchanged)]),
+            concat!(
+                "Imported 4 translations into .intlify/store\n",
+                "\n",
+                "Warning: 1 translation is the same as its source\n",
+                "  fix: To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.\n",
+                "    src/app.ts:3:9  'Save'  in ja\n",
+            )
+        );
+        // Those told the same are together, whichever comes first.
+        let both = warned(&[
+            (1, CandidateWarning::Unchanged),
+            (2, CandidateWarning::NumberFunction("n".to_owned())),
+            (3, CandidateWarning::Unchanged),
+        ]);
+        let lines: Vec<&str> = both
+            .lines()
+            .map(|line| line.split_once(": the source").map_or(line, |(at, _)| at))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "Imported 4 translations into .intlify/store",
+                "",
+                "Warning: 1 translation asks something of a call that its source does not",
+                "  src/app.ts:2:9  'Save'  in ja",
+                "",
+                "Warning: 2 translations are the same as their source",
+                lines[6],
+                "    src/app.ts:1:9  'Save'  in ja",
+                "    src/app.ts:3:9  'Save'  in ja",
+            ]
+        );
+        assert!(lines[6].starts_with("  fix: To translate it"), "{both}");
     }
 
     #[test]

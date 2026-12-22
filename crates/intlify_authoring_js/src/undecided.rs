@@ -57,7 +57,7 @@ use crate::explicit::PROBE_INTERVAL;
 use crate::metadata::{key, Key};
 use crate::parse::Parsed;
 use crate::producer::failure::ProducerFailure;
-use crate::producer::record::KeptStrings;
+use crate::producer::record::{Keeps, KeptStrings, KeptText};
 use crate::producer::report::Reporter;
 use crate::profile::{shown_attribute, sink_attribute, JsAuthoringProfile};
 use crate::span::{Ranges, SpanReporter};
@@ -128,7 +128,7 @@ const FIRST_QUIET_METHODS: [&str; 18] = [
 
 /// The methods that only say whether something is in what they are called
 /// on, or where: that is searched, and shown by no such call.
-const SEARCHES: [&str; 7] = [
+pub(crate) const SEARCHES: [&str; 7] = [
     "endsWith",
     "includes",
     "indexOf",
@@ -140,7 +140,7 @@ const SEARCHES: [&str; 7] = [
 
 /// The methods whose value is made from what they are given, as it is from
 /// what they are called on.
-const COMPOSITIONS: [&str; 6] = [
+pub(crate) const COMPOSITIONS: [&str; 6] = [
     "concat",
     "join",
     "padEnd",
@@ -301,14 +301,14 @@ fn around(mut spans: impl Iterator<Item = Span>) -> Option<Span> {
 
 /// Find the strings of the unit that nothing decides about, when the profile
 /// asks about them, to warn of `listed` of them one by one at most, and what
-/// the annotations keep.
+/// the annotations and the calls of `noIntent()` keep.
 pub(crate) fn ask<C>(
     parsed: &Parsed<'_>,
     known: Known<'_>,
     listed: u64,
     reporter: &Reporter,
     cancelled: &C,
-) -> Result<(Undecided, Vec<KeptStrings>), ProducerFailure>
+) -> Result<(Undecided, Keeps), ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -329,8 +329,10 @@ where
         statement: None,
         quiet: false,
         of_super: 0,
+        keeping: false,
         asked: Vec::new(),
         strings: BTreeMap::new(),
+        texts: Vec::new(),
         visited: 0,
         cancelled,
         failure: None,
@@ -340,14 +342,14 @@ where
         return Err(failure);
     }
     let decided = Ranges::new(known.decided);
-    let mut kept = Vec::with_capacity(asker.strings.len());
+    let mut strings = Vec::with_capacity(asker.strings.len());
     for (statement, spans) in &asker.strings {
         let mut ranges = spans
             .iter()
             .filter(|span| !decided.hold(**span))
             .map(|span| reporter.range(*span));
         if let Some(first) = ranges.next() {
-            kept.push(KeptStrings {
+            strings.push(KeptStrings {
                 source: reporter.source().clone(),
                 first: first?,
                 others: ranges.collect::<Result<_, _>>()?,
@@ -355,15 +357,31 @@ where
             });
         }
     }
+    let texts = asker
+        .texts
+        .into_iter()
+        .filter(|(span, _)| !decided.hold(*span))
+        .map(|(span, text)| {
+            Ok(KeptText {
+                text,
+                source: reporter.source().clone(),
+                range: reporter.range(span)?,
+            })
+        })
+        .collect::<Result<_, ProducerFailure>>()?;
+    let keeps = Keeps {
+        strings: strings.into_boxed_slice(),
+        texts,
+    };
     if !known.profile.asks() {
-        return Ok((Undecided::default(), kept));
+        return Ok((Undecided::default(), keeps));
     }
     let undecided = asker
         .asked
         .into_iter()
         .filter(|span| !decided.hold(*span))
         .collect();
-    Ok((Undecided::new(undecided, listed), kept))
+    Ok((Undecided::new(undecided, listed), keeps))
 }
 
 /// Put in `held` the variables `pattern` binds, for good, to the value it is
@@ -501,10 +519,15 @@ struct Asker<'s, C: ?Sized> {
     quiet: bool,
     /// How many arguments of `super()` hold no text, in the class being read.
     of_super: usize,
+    /// Whether the node being read is in a value `noIntent()` keeps.
+    keeping: bool,
     /// The strings asked about, in source order.
     asked: Vec<Span>,
     /// The strings of each statement that is kept, in source order.
     strings: BTreeMap<Key, Vec<Span>>,
+    /// The text of each string that is kept and joins no value, in source
+    /// order.
+    texts: Vec<(Span, Box<str>)>,
     visited: u32,
     cancelled: &'s C,
     failure: Option<ProducerFailure>,
@@ -645,16 +668,23 @@ where
         self.statement = statement;
     }
 
-    /// Ask about the string at `span`, unless the place it is written in
-    /// holds no text or the statement whose own it is is kept.
-    fn ask(&mut self, span: Span) {
+    /// Ask about the string at `span`, which is `text` when it joins no
+    /// value, unless the place it is written in holds no text, `noIntent()`
+    /// keeps it, or the statement whose own it is is kept.
+    fn ask(&mut self, span: Span, text: Option<&str>) {
         if self.quiet {
             return;
         }
-        match self
+        let statement = self
             .statement
-            .filter(|statement| self.kept.contains_key(statement))
-        {
+            .filter(|statement| self.kept.contains_key(statement));
+        if self.keeping || statement.is_some() {
+            self.texts.extend(text.map(|text| (span, text.into())));
+        }
+        if self.keeping {
+            return;
+        }
+        match statement {
             Some(statement) => self.strings.entry(statement).or_default().push(span),
             None => self.asked.push(span),
         }
@@ -886,8 +916,16 @@ where
             return;
         }
         match self.intrinsic(&call.callee) {
-            // All it holds is kept as written, for the reason it gives.
-            Some(Intrinsic::NoIntent) => return,
+            // All its value holds is kept as written, for the reason beside
+            // it.
+            Some(Intrinsic::NoIntent) => {
+                if let Some(value) = call.arguments.first() {
+                    let around = std::mem::replace(&mut self.keeping, true);
+                    self.visit_argument(value);
+                    self.keeping = around;
+                }
+                return;
+            }
             // Its message is decided, and not what chooses the message. A
             // string among the values it is shown with is not either: the
             // message is translated around it.
@@ -951,13 +989,18 @@ where
 
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
         if has_letter(&literal.value, literal.lone_surrogates) {
-            self.ask(literal.span);
+            let whole = (!literal.lone_surrogates).then_some(literal.value.as_str());
+            self.ask(literal.span, whole);
         }
     }
 
     fn visit_template_literal(&mut self, template: &TemplateLiteral<'a>) {
         if template.quasis.iter().any(element_has_letter) {
-            self.ask(template.span);
+            let whole = match template.quasis.as_slice() {
+                [only] if !only.lone_surrogates => only.value.cooked.as_deref(),
+                _ => None,
+            };
+            self.ask(template.span, whole);
         }
         for expression in &template.expressions {
             self.visit_expression(expression);

@@ -921,7 +921,7 @@ mod tests {
                         "{}:{}  {}",
                         warning.place.line, warning.place.column, warning.place.text
                     ),
-                    warning.explained.unwrap().about.unwrap(),
+                    warning.explained.unwrap().about.unwrap().whole(),
                 )
             })
             .collect()

@@ -909,6 +909,65 @@ fn what_each_annotation_keeps_is_said_with_its_reason() {
     }
 }
 
+/// The text of each string `text` keeps as written, and its source, under a
+/// profile that asks about the others or not.
+fn kept_texts(text: &str, asks: bool) -> Vec<(String, String)> {
+    let profile = dom_profile().with_text_check(asks);
+    let analysis = try_analyze(Grammar::JsModule, text, &profile, &limits()).unwrap();
+    analysis
+        .kept_texts()
+        .iter()
+        .map(|kept| {
+            let range = kept.range();
+            let at = |offset| usize::try_from(offset).expect("a small unit");
+            (
+                kept.text().to_owned(),
+                text[at(range.start())..at(range.end())].to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_text_of_each_string_kept_is_said_as_the_program_holds_it() {
+    let text = source(
+        "export const brand = noIntent('Acme\\u0020Mail', 'The brand')\n\
+         /* @intlify { \"noIntent\": \"Names of modes\" } */\n\
+         const MODES = ['dark', `light`, '#', `${brand} mode`, document.querySelector('main')]\n\
+         /* @intlify { \"noIntent\": \"What no character spells\" } */\n\
+         const BROKEN = ['a\\uD800', `a\\uD800`]\n\
+         const other = 'Asked'\n",
+    );
+    // It is said whether the other strings are asked about or not.
+    for asks in [true, false] {
+        assert_eq!(
+            kept_texts(&text, asks),
+            [
+                ("Acme Mail".to_owned(), "'Acme\\u0020Mail'".to_owned()),
+                ("dark".to_owned(), "'dark'".to_owned()),
+                ("light".to_owned(), "`light`".to_owned()),
+            ]
+        );
+    }
+}
+
+#[test]
+fn what_no_intent_keeps_is_every_string_its_value_may_be() {
+    let text = source(
+        "export const show = (x, map) => [\n  \
+         noIntent(x ? 'One' : 'Other', 'A name'),\n  \
+         noIntent(map.get('key') ?? 'Nobody', 'A user name'),\n  \
+         noIntent(() => 'In a function', 'A name'),\n  \
+         noIntent(`Hello ${x}`, 'A name'),\n  \
+         x === noIntent('compared', 'A name'),\n]\n",
+    );
+    let kept: Vec<String> = kept_texts(&text, false)
+        .into_iter()
+        .map(|(kept, _)| kept)
+        .collect();
+    assert_eq!(kept, ["One", "Other", "Nobody", "In a function"]);
+}
+
 #[test]
 fn a_string_that_stops_the_analysis_is_not_kept_with_the_others() {
     let text = source(
@@ -927,6 +986,11 @@ fn a_string_that_stops_the_analysis_is_not_kept_with_the_others() {
         panic!("one annotation keeps strings: {:?}", analysis.kept());
     };
     assert_eq!(strings_of(kept, &text), ["'dark'", "'light'"]);
+    let texts: Vec<String> = kept_texts(&text, true)
+        .into_iter()
+        .map(|(kept, _)| kept)
+        .collect();
+    assert_eq!(texts, ["dark", "light"]);
 }
 
 #[test]

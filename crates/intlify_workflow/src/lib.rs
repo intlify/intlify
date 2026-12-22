@@ -49,6 +49,7 @@ pub mod identity;
 pub mod imports;
 pub mod kept;
 mod limits;
+pub mod notes;
 pub mod place;
 mod project;
 mod reason;

@@ -21,8 +21,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use intlify_authoring::{
     analyze_message, markup_nests, AnalysisWorkspace, AuthoringLimits, ByteRange, Detail,
-    Diagnostic, IntegrityDigest, MessageInput, MessageProjection, Occurrence, OccurrenceRole,
-    OwnerIdentity, SourceSnapshot, VersionedIdentity,
+    Diagnostic, IntegrityDigest, MessageBody, MessageInput, MessageProjection, Occurrence,
+    OccurrenceRole, OwnerIdentity, PatternPart, SourceSnapshot, VersionedIdentity,
 };
 use intlify_execution::{compare_translation, prepare, Kind, Unsupported};
 use intlify_planning::Requirement;
@@ -121,13 +121,17 @@ impl fmt::Display for CandidateFailure {
 }
 
 /// A candidate that validated, with what it asks of a call that its source
-/// does not.
+/// does not, and whether it says anything its source does not.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Validated {
     /// The candidate's projection.
     pub message: MessageProjection,
     /// What a call may find failing in the candidate's locale alone.
     pub warnings: Vec<CandidateWarning>,
+    /// Whether the candidate is the source again, with a word in it. That is
+    /// a translation into a locale of the same language, and hardly into
+    /// another, which only a caller that knows both locales can tell.
+    pub unchanged: bool,
 }
 
 /// Why a Store supplies no definition for a requirement.
@@ -143,12 +147,15 @@ pub enum Unsupplied {
     Invalid(CandidateFailure),
 }
 
-/// Something a valid candidate asks of a call that its source does not.
+/// Something to tell the author of a valid candidate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CandidateWarning {
-    /// It formats with a numeric function a parameter the source leaves
-    /// unannotated, which a call may give text.
+    /// It asks of a call what its source does not: it formats with a numeric
+    /// function a parameter the source leaves unannotated, which a call may
+    /// give text.
     NumberFunction(String),
+    /// It is the same as its source, for a locale of another language.
+    Unchanged,
 }
 
 impl fmt::Display for CandidateWarning {
@@ -158,6 +165,9 @@ impl fmt::Display for CandidateWarning {
                 f,
                 "the source leaves ${name} unannotated, so a call may give it text, which the candidate formats with a numeric function and fails in this locale alone"
             ),
+            Self::Unchanged => {
+                f.write_str("the candidate is the same as its source, so the message shows untranslated in this locale")
+            }
         }
     }
 }
@@ -420,7 +430,8 @@ impl Store {
 
 /// Validate a candidate against its `source` message, the source's
 /// parameter names, and the kinds the source fixes for them, and give its
-/// projection with what it asks of a call that the source does not. The
+/// projection with what it asks of a call that the source does not, and
+/// whether it is the source again. The
 /// candidate has to use exactly the source's names, fit the execution
 /// profile under those kinds, keep whether each parameter is an ordinal
 /// number, and keep the source's markup; its declarations, variants, and
@@ -453,12 +464,27 @@ pub fn validate_candidate(
         return Err(CandidateFailure::Unsupported(Unsupported::MarkupUnnested));
     }
     Ok(Validated {
+        unchanged: message == source && has_word(&message),
         message,
         warnings: numeric
             .into_iter()
             .map(CandidateWarning::NumberFunction)
             .collect(),
     })
+}
+
+/// Whether some pattern of `message` has text with a letter in it, which
+/// reads otherwise in another language.
+fn has_word(message: &MessageProjection) -> bool {
+    let has_word = |parts: &[PatternPart]| {
+        parts.iter().any(|part| {
+            matches!(part, PatternPart::Text(text) if text.value.chars().any(char::is_alphabetic))
+        })
+    };
+    match &message.body {
+        MessageBody::Pattern(body) => has_word(&body.parts),
+        MessageBody::Match(body) => body.variants.iter().any(|variant| has_word(&variant.parts)),
+    }
 }
 
 fn analyze(
@@ -912,6 +938,48 @@ mod tests {
             ),
             Err(CandidateFailure::Parameters { .. })
         ));
+    }
+
+    #[test]
+    fn a_candidate_that_is_its_source_again_is_told_when_it_has_a_word() {
+        let count = vec!["count".to_owned()];
+        let unchanged = |source: &str, mf2: &str| {
+            let (names, kinds): (&[String], &[Kind]) = if source.contains("$count") {
+                (&count, &[Kind::Number])
+            } else {
+                (&[], &[])
+            };
+            validate_candidate(&owner(), source, names, kinds, mf2, false)
+                .unwrap()
+                .unchanged
+        };
+        for (source, mf2) in [
+            ("Save", "Save"),
+            // Another spelling of the same message.
+            ("Save", "{{Save}}"),
+            ("保存", "保存"),
+            ("{$count :number} left", "{$count :number} left"),
+            (
+                ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count} left}}",
+                ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count} left}}",
+            ),
+        ] {
+            assert!(unchanged(source, mf2), "{source}: {mf2}");
+        }
+        for (source, mf2) in [
+            ("Save", "保存"),
+            ("Save", "save"),
+            ("{$count :number} left", "残り {$count :number}"),
+            // No word of either could be translated.
+            ("12:30", "12:30"),
+            ("{$count :number} / 10", "{$count :number} / 10"),
+            (
+                ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count}}}",
+                ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count}}}",
+            ),
+        ] {
+            assert!(!unchanged(source, mf2), "{source}: {mf2}");
+        }
     }
 
     #[test]

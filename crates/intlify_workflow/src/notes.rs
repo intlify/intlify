@@ -1,0 +1,427 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! What two places of a project say of one text together.
+//!
+//! A text kept as written in one place and localized in another, or a
+//! message declared in more than one, may be what its author wants: a word
+//! is a brand here and UI text there, and two messages that read alike may
+//! mean different things. But it is also what a slip looks like, and neither
+//! place shows it. So each is a note for the author, with the other places:
+//! a warning the commands list, which fails no check and stops no build.
+//!
+//! What the author has decided makes no note: a text written with `intent()`
+//! is localized on purpose, whatever is kept elsewhere, and messages that
+//! read alike and say what each is for are different ones.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use intlify_authoring::explanation::Explanation;
+use intlify_authoring::{
+    MessageBody, MessageProjection, NonemptyText, OccurrenceRole, PatternPart,
+};
+
+use crate::analysis::Analysis;
+use crate::identity::{About, Warning};
+use crate::place::{Place, Places};
+use crate::sources::CapturedUnit;
+
+/// What the note on a localized text that is kept as written elsewhere
+/// means, and what to do about it.
+pub const TEXT_KEPT_ELSEWHERE: Explanation = Explanation {
+    code: "text-kept-elsewhere",
+    meaning: "This string is localized, but the same text is kept as written elsewhere, so a translation may change it in one place alone; this stops nothing.",
+    fix: "If it must stay as written here too, such as a brand name, write it with `noIntent(text, reason)`. If it is UI text here, write it with `intent()`, which says so.",
+};
+
+/// What the note on a message declared in more than one place means, and
+/// what to do about it.
+pub const MESSAGE_REPEATED: Explanation = Explanation {
+    code: "message-repeated",
+    meaning: "The same message is declared in more than one place, so it is translated more than once, and its translations may differ; this stops nothing.",
+    fix: "Declare it once with `mf2`, and use the declaration in each place with `intent()`; it is then a new message, to be translated once more. If it means something else in one of them, say what each is for with a `description`, in an annotation before a statement that declares it alone.",
+};
+
+/// The notes on the project whose sources are `units`, analyzed as
+/// `analysis`, and whose page keeps each text of `page` as written: on each
+/// string that is localized and kept elsewhere, then on each message that is
+/// repeated, at its first place, each in the order of the sources.
+pub(crate) fn of_project(
+    units: &[CapturedUnit],
+    analysis: &Analysis,
+    page: Vec<(String, Place)>,
+) -> Vec<Warning> {
+    let places = Places::new(units);
+    let kept = kept_by_text(&places, analysis, page);
+    let mut notes = Vec::new();
+    // The places of each message, by what it says and what it is for.
+    let mut messages: Vec<Vec<Place>> = Vec::new();
+    let mut indexes: BTreeMap<(String, Option<&str>), usize> = BTreeMap::new();
+    for declaration in analysis.inventory.inventory().declarations() {
+        let projection = declaration.projection();
+        let place = places.of(declaration.occurrence());
+        // A string written as it is where it is shown is localized without a
+        // word of its author's. Whether it should be comes before whether it
+        // is repeated.
+        let elsewhere = text_alone(&projection.message)
+            .filter(|_| declaration.occurrence().role() == OccurrenceRole::UiLiteral)
+            .and_then(|text| kept.get(&collapsed(text)));
+        if let Some(elsewhere) = elsewhere {
+            let about = About::Places("kept at", Arc::clone(elsewhere));
+            notes.push(Warning::explained_by(
+                place,
+                &TEXT_KEPT_ELSEWHERE,
+                Some(about),
+            ));
+            continue;
+        }
+        let says = serde_json::to_string(&projection.message).expect("a message serializes");
+        let is_for = projection.description.as_ref().map(NonemptyText::as_str);
+        let index = *indexes.entry((says, is_for)).or_insert(messages.len());
+        if index == messages.len() {
+            messages.push(Vec::new());
+        }
+        messages[index].push(place);
+    }
+    for places in messages {
+        if let [first, others @ ..] = places.as_slice() {
+            if !others.is_empty() {
+                let others = others.iter().map(Place::location).collect();
+                let about = About::Places("also at", others);
+                notes.push(Warning::explained_by(
+                    first.clone(),
+                    &MESSAGE_REPEATED,
+                    Some(about),
+                ));
+            }
+        }
+    }
+    notes
+}
+
+/// Where each text is kept as written: in the sources, then in the page.
+fn kept_by_text(
+    places: &Places<'_>,
+    analysis: &Analysis,
+    page: Vec<(String, Place)>,
+) -> BTreeMap<String, Arc<[String]>> {
+    let mut kept: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let sources = analysis.kept_texts.iter().map(|text| {
+        let place = places.at(text.source(), Some(text.range()));
+        (text.text().to_owned(), place)
+    });
+    for (text, place) in sources.chain(page) {
+        kept.entry(collapsed(&text))
+            .or_default()
+            .push(place.location());
+    }
+    kept.into_iter()
+        .map(|(text, places)| (text, places.into()))
+        .collect()
+}
+
+/// The text of `message`, when it is text alone.
+fn text_alone(message: &MessageProjection) -> Option<&str> {
+    let MessageBody::Pattern(body) = &message.body else {
+        return None;
+    };
+    match &*body.parts {
+        [PatternPart::Text(text)] => Some(&text.value),
+        _ => None,
+    }
+}
+
+/// `text` with each run of white space as one space, and none around it, as
+/// a page shows it.
+fn collapsed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::analysis;
+    use crate::config::read_config;
+    use crate::html::{page_kept_texts, PAGE};
+    use crate::project::capture_and_analyze;
+    use crate::test_support::CONFIG;
+
+    /// The imports each unit of a fixture starts with.
+    const IMPORTS: &str = "import { intent, mf2, noIntent } from 'intlify'\n";
+
+    /// The notes on a project with `units` and the page `page`: the code of
+    /// each, where it is with the text there, and what it is about.
+    fn notes(units: &[(&str, &str)], page: &str) -> Vec<(String, String, String)> {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        for (path, text) in units {
+            fs::write(dir.path().join(path), format!("{IMPORTS}{text}")).unwrap();
+        }
+        fs::write(dir.path().join(PAGE), page).unwrap();
+        let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+        let context = analysis::context_for(&config).unwrap();
+        let (units, analysis) =
+            capture_and_analyze(&config, &context, &BTreeMap::new()).expect("nothing stops");
+        of_project(&units, &analysis, page_kept_texts(&config.root))
+            .into_iter()
+            .map(|note| {
+                assert!(!note.stops_a_check());
+                let about = note.explained.expect("a note is explained").about;
+                (
+                    note.reason,
+                    note.place.to_string(),
+                    about.expect("a note names the other places").to_string(),
+                )
+            })
+            .collect()
+    }
+
+    fn note(code: &Explanation, place: &str, about: &str) -> (String, String, String) {
+        (code.code.to_owned(), place.to_owned(), about.to_owned())
+    }
+
+    /// A function that writes `value` where its text is shown.
+    fn shows(value: &str) -> String {
+        format!("export function render(): void {{\n  document.querySelector('#a')!.textContent = {value}\n}}\n")
+    }
+
+    #[test]
+    fn a_string_localized_as_it_is_and_kept_elsewhere_is_noted_where_it_is_localized() {
+        for (keeps, at) in [
+            ("export const brand = noIntent('Acme Mail', 'The brand')\n", "2:31"),
+            (
+                "/* @intlify { \"noIntent\": \"Names of products\" } */\nexport const PRODUCTS = ['Acme Mail', 'Acme Chat']\n",
+                "3:26",
+            ),
+        ] {
+            assert_eq!(
+                notes(&[("src/app.ts", &shows("'Acme Mail'")), ("src/brand.ts", keeps)], ""),
+                [note(
+                    &TEXT_KEPT_ELSEWHERE,
+                    "src/app.ts:3:47  'Acme Mail'",
+                    &format!("kept at src/brand.ts:{at}")
+                )],
+                "{keeps}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_the_page_keeps_is_one_that_is_kept() {
+        // The page spells it with a line break and a character reference.
+        assert_eq!(
+            notes(
+                &[("src/app.ts", &shows("'Tom & Jerry’s Mail'"))],
+                "<title translate=\"no\">Tom &amp; Jerry’s\n  Mail</title>\n"
+            ),
+            [note(
+                &TEXT_KEPT_ELSEWHERE,
+                "src/app.ts:3:47  'Tom & Jerry’s Mail'",
+                "kept at index.html:1:23"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_text_is_the_same_whatever_its_white_space() {
+        for (shown, keeps) in [
+            ("'Acme  Mail'", "'Acme Mail'"),
+            ("'Acme Mail'", "'Acme  Mail'"),
+            ("' Acme Mail'", "'Acme Mail '"),
+        ] {
+            assert_eq!(
+                notes(
+                    &[
+                        ("src/app.ts", &shows(shown)),
+                        (
+                            "src/brand.ts",
+                            &format!("export const brand = noIntent({keeps}, 'The brand')\n")
+                        ),
+                    ],
+                    ""
+                ),
+                [note(
+                    &TEXT_KEPT_ELSEWHERE,
+                    &format!("src/app.ts:3:47  {shown}"),
+                    "kept at src/brand.ts:2:31"
+                )],
+                "{shown} and {keeps}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_kept_in_more_places_than_one_names_them() {
+        assert_eq!(
+            notes(
+                &[
+                    ("src/app.ts", &shows("'Acme'")),
+                    (
+                        "src/a.ts",
+                        "export const a = noIntent('Acme', 'The brand')\n"
+                    ),
+                    (
+                        "src/b.ts",
+                        "export const b = noIntent('Acme', 'The brand')\n"
+                    ),
+                ],
+                "<h1 translate=\"no\">Acme</h1>\n"
+            ),
+            [note(
+                &TEXT_KEPT_ELSEWHERE,
+                "src/app.ts:3:47  'Acme'",
+                "kept at src/a.ts:2:27, src/b.ts:2:27, and index.html:1:20"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_text_localized_on_purpose_is_not_noted_for_what_is_kept() {
+        let brand = "export const brand = noIntent('Acme', 'The brand')\n";
+        for value in [
+            "intent('Acme')",
+            "intent(acme)",
+            "noIntent('Acme', 'The brand')",
+            "'Acme!'",
+            "'Acme{#icon/}'",
+        ] {
+            let app = format!("const acme = mf2`Acme`\n{}", shows(value));
+            let app = if value == "intent(acme)" {
+                app
+            } else {
+                shows(value)
+            };
+            assert_eq!(
+                notes(&[("src/app.ts", &app), ("src/brand.ts", brand)], ""),
+                [],
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_message_declared_again_is_noted_at_its_first_place() {
+        // However each is written, and wherever it is shown.
+        for (first, column, again, at) in [
+            ("'Search'", 47, shows("'Search'"), "3:47"),
+            ("'Search'", 47, shows("intent('Search')"), "3:54"),
+            (
+                "intent('Search')",
+                54,
+                "export const search = mf2`Search`\n".to_owned(),
+                "2:23",
+            ),
+            (
+                "'Search'",
+                47,
+                "export function render(field: HTMLInputElement): void {\n  field.placeholder = intent('Search')\n}\n"
+                    .to_owned(),
+                "3:30",
+            ),
+        ] {
+            let text = first.trim_start_matches("intent(").trim_end_matches(')');
+            assert_eq!(
+                notes(&[("src/a.ts", &shows(first)), ("src/b.ts", &again)], ""),
+                [note(
+                    &MESSAGE_REPEATED,
+                    &format!("src/a.ts:3:{column}  {text}"),
+                    &format!("also at src/b.ts:{at}")
+                )],
+                "{first} and {again}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_message_that_repeats_is_noted_once_in_the_order_of_the_sources() {
+        let units = [
+            (
+                "src/a.ts",
+                "export const one = () => intent('One')\nexport const two = () => intent('{$n} left', { n: 1 })\n",
+            ),
+            (
+                "src/b.ts",
+                "export const two = () => intent('{$n} left', { n: 2 })\nexport const one = () => intent('One')\nexport const three = () => intent('Three')\n",
+            ),
+            ("src/c.ts", "export const one = () => intent('One')\n"),
+        ];
+        assert_eq!(
+            notes(&units, ""),
+            [
+                note(
+                    &MESSAGE_REPEATED,
+                    "src/a.ts:2:33  'One'",
+                    "also at src/b.ts:3:33 and src/c.ts:2:33"
+                ),
+                note(
+                    &MESSAGE_REPEATED,
+                    "src/a.ts:3:33  '{$n} left'",
+                    "also at src/b.ts:2:33"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_declaration_used_in_many_places_is_declared_once() {
+        let app = "const search = mf2`Search`\nexport const label = () => intent(search)\nexport const hint = () => intent(search)\n";
+        assert_eq!(notes(&[("src/app.ts", app)], ""), []);
+    }
+
+    #[test]
+    fn messages_that_say_what_each_is_for_are_not_one_message() {
+        let described = |what: &str| {
+            format!(
+                "/* @intlify {{ \"description\": \"{what}\" }} */\nexport const save = mf2`Open`\n"
+            )
+        };
+        let (adjective, verb) = (described("A file that is open"), described("Opens a file"));
+        let plain = "export const save = mf2`Open`\n";
+        assert_eq!(
+            notes(&[("src/a.ts", &adjective), ("src/b.ts", &verb)], ""),
+            []
+        );
+        assert_eq!(
+            notes(&[("src/a.ts", &adjective), ("src/b.ts", plain)], ""),
+            []
+        );
+        // The same thing said of both leaves them one.
+        assert_eq!(
+            notes(&[("src/a.ts", &verb), ("src/b.ts", &verb)], ""),
+            [note(
+                &MESSAGE_REPEATED,
+                "src/a.ts:3:21  mf2`Open`",
+                "also at src/b.ts:3:21"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_text_that_is_repeated_and_kept_is_noted_for_what_is_kept_alone() {
+        let kept = "kept at index.html:1:20";
+        assert_eq!(
+            notes(
+                &[
+                    ("src/a.ts", &shows("'Acme'")),
+                    ("src/b.ts", &shows("'Acme'"))
+                ],
+                "<h1 translate=\"no\">Acme</h1>\n"
+            ),
+            [
+                note(&TEXT_KEPT_ELSEWHERE, "src/a.ts:3:47  'Acme'", kept),
+                note(&TEXT_KEPT_ELSEWHERE, "src/b.ts:3:47  'Acme'", kept),
+            ]
+        );
+    }
+
+    #[test]
+    fn texts_are_compared_as_a_page_shows_them() {
+        assert_eq!(collapsed("  Acme\n\t Mail\u{a0}"), "Acme Mail");
+        assert_eq!(collapsed("Acme"), "Acme");
+        assert_ne!(collapsed("Acme"), collapsed("acme"));
+    }
+}

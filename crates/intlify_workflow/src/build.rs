@@ -45,8 +45,8 @@ use crate::kept::{self, Kept};
 use crate::limits::identity_limits;
 use crate::place::{place_in, Place, Places};
 use crate::project::{
-    capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir,
-    warnings as analysis_warnings,
+    capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir, warned,
+    warned_and_noted,
 };
 use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
 use crate::sources::{CapturedUnit, UnitKind};
@@ -470,7 +470,12 @@ pub struct Listing<M> {
 /// compilation: what `intlify status` shows. Nothing is written.
 pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFailure> {
     let compiled = compile_project(config, &BTreeMap::new())?;
-    let found = warnings_of(config, &compiled.units, &compiled.analysis);
+    let mut found = config.warnings.clone();
+    found.extend(warned_and_noted(
+        config,
+        &compiled.units,
+        &compiled.analysis,
+    ));
     let mut kept = kept::of_units(
         &compiled.units,
         compiled.analysis.inventory.inventory(),
@@ -484,9 +489,9 @@ pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFai
     })
 }
 
-/// The project's warnings, as `intlify status` lists them, whatever keeps a
-/// build of it from being made: a diagnostic that stops the analysis, a
-/// message without an ID, or one without a translation.
+/// The project's warnings, as `intlify status` lists them but for its notes,
+/// whatever keeps a build of it from being made: a diagnostic that stops the
+/// analysis, a message without an ID, or one without a translation.
 pub fn project_warnings(config: &ProjectConfig) -> Result<Vec<Warning>, BuildFailure> {
     let context = analysis::context_for(config)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
@@ -507,8 +512,7 @@ fn warnings_of(
     analysis: &Analysis,
 ) -> Vec<Warning> {
     let mut found = config.warnings.clone();
-    found.extend(analysis_warnings(units, &analysis.diagnostics));
-    found.extend(crate::html::page_warnings(&config.root));
+    found.extend(warned(config, units, analysis));
     found
 }
 
@@ -666,8 +670,8 @@ fn prepare_with(
     } = compile_project(config, overrides)?;
     let inventory = analysis.inventory.inventory();
     let mut warnings = warnings_of(config, &units, &analysis);
-    // These are the warnings `intlify status` lists; the build's own about
-    // the translations it links, added below, stop nothing.
+    // These are the warnings `intlify status` lists, but for its notes; the
+    // build's own about the translations it links, added below, stop nothing.
     let listed = warnings.len();
 
     // Handles in Intent ID order.
@@ -4040,6 +4044,36 @@ mod tests {
         // one that is no unit are none of the build's.
         for path in ["src/App.ts", "src/made.ts", "lib/app.ts", "src.app.ts"] {
             assert!(!build.read(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_build_leaves_out_the_notes_a_command_lists() {
+        let (dir, config) = project(APP);
+        fs::write(
+            dir.path().join(crate::html::PAGE),
+            "<h1 translate=\"no\">Save</h1>\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("src/again.ts"),
+            "import { intent } from 'intlify'\nexport const again = () => intent('Welcome')\n",
+        )
+        .unwrap();
+        update(&config).unwrap();
+        let reasons = |warnings: &[Warning]| {
+            warnings
+                .iter()
+                .map(|warning| warning.reason.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            reasons(&listed(&config).unwrap().warnings),
+            ["text-kept-elsewhere", "message-repeated"]
+        );
+        for mode in [Mode::Production, Mode::Development] {
+            let build = prepare_for(&config, &BTreeMap::new(), mode).unwrap();
+            assert_eq!(reasons(build.warnings()), [""; 0], "{mode:?}");
         }
     }
 

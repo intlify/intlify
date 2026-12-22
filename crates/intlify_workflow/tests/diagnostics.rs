@@ -25,6 +25,8 @@ fn the_table_of_diagnostics_lists_every_code_with_what_a_report_says() {
             &intlify_workflow::html::PAGE_TEXT,
             &intlify_workflow::html::PAGE_UNREAD,
             &intlify_workflow::sources::MODULE_UNREAD,
+            &intlify_workflow::notes::TEXT_KEPT_ELSEWHERE,
+            &intlify_workflow::notes::MESSAGE_REPEATED,
         ])
         .map(|explanation| {
             format!(

@@ -711,6 +711,26 @@ mod tests {
                         export const help = mf2`Read {#link}the docs{/link}.`\n";
 
     #[test]
+    fn a_value_another_unit_formats_is_warned_of_where_a_message_is_given_it() {
+        let format = "export const price = (n) => n.toFixed(2)\nexport const unit = 'pcs'\nexport default { price, unit }\n";
+        for (import, price, unit) in [
+            ("{ price, unit }", "price(1)", "unit"),
+            ("* as fmt", "fmt.price(1)", "fmt.unit"),
+            ("fmt", "fmt.price(1)", "fmt.unit"),
+        ] {
+            let app = text(&format!(
+                "import {import} from './format'\nintent('{{$total}}', {{ total: {price} }})\nintent('{{$unit}}', {{ unit: {unit} }})",
+            ));
+            let units = [("app", app.as_str()), ("format", format)];
+            assert_eq!(
+                reported(&linked(&units)),
+                [("app".to_owned(), "value-preformatted".to_owned())],
+                "{import}"
+            );
+        }
+    }
+
+    #[test]
     fn markup_a_use_of_another_unit_assembles_is_not_warned_of() {
         let help = format!("{HELP}intent(help)\n");
         let page = format!(
