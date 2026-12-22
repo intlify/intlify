@@ -270,6 +270,31 @@ fn a_sync_with_nothing_to_translate_removes_the_work_set_that_was_there() {
     assert_eq!(outcome(dir.path()), "unchanged");
 }
 
+/// Whoever fills the work set reads the texts in the order the sources have
+/// them, which is the order `intlify status` lists them in.
+#[test]
+fn a_work_set_has_the_messages_in_the_order_of_the_sources() {
+    let dir = example_project();
+    fs::remove_dir_all(dir.path().join(".intlify/store")).unwrap();
+    assert_eq!(intlify(dir.path(), &["sync"]).exit_code, 0);
+    let status = intlify(dir.path(), &["status"]);
+    let listed: Vec<&str> = status
+        .stdout
+        .lines()
+        .skip(1)
+        .map(|row| row.split('\t').next().unwrap())
+        .collect();
+    let set = work_set(dir.path());
+    let places: Vec<&str> = set["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["locale"] == "ja")
+        .map(|item| item["place"].as_str().unwrap())
+        .collect();
+    assert_eq!(places, listed);
+}
+
 /// Fill every item of the work set in `dir` with the candidate `fill` gives
 /// for its source and locale.
 fn fill_work_set(dir: &Path, fill: impl Fn(&str, &str) -> String) {

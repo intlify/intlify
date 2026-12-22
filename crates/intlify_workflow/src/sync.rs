@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use intlify_planning::{resolve, RequestedLocale, Requirement, Resolution};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::{
-    answer, derive_work_set, export, in_order, keep_filled, read_filled, revision, Need,
+    answer, derive_work_set, export, in_order, keep_filled, place_key, read_filled, revision, Need,
     SourceMessage, SyncFailure, WorkItem,
 };
 
@@ -410,10 +410,12 @@ pub struct Listed {
     pub locales: Vec<(String, LocaleState)>,
 }
 
-/// Each message the sources declare, in Intent ID order, with the state of
-/// its translations, and the warnings of the analysis. Nothing is written.
+/// Each message the sources declare, in the order they have them, with the
+/// state of its translations, and the warnings of the analysis. Nothing is
+/// written.
 pub fn list(config: &ProjectConfig) -> Result<(Vec<Listed>, Vec<Warning>), SyncError> {
-    let (messages, warnings) = listed(config).map_err(SyncError::Build)?;
+    let (mut messages, warnings) = listed(config).map_err(SyncError::Build)?;
+    messages.sort_by(|left, right| place_key(&left.place).cmp(&place_key(&right.place)));
     let store = read_store(config).map_err(SyncError::Store)?;
     Ok((states(config, &store, messages), warnings))
 }

@@ -92,6 +92,52 @@ fn the_check_fails_on_text_in_index_html_until_it_is_marked_to_stay_as_written()
     assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
 }
 
+/// The table, the document, and what a check names all have the messages in
+/// the order the sources do.
+#[test]
+fn the_status_lists_the_messages_in_the_order_of_the_sources() {
+    let dir = example_project();
+    // Without a Store, the check names a translation of every message.
+    fs::remove_dir_all(dir.path().join(".intlify/store")).unwrap();
+    let table: Vec<(String, u64, u64)> = intlify(dir.path(), &["status"])
+        .stdout
+        .lines()
+        .skip(1)
+        .map(|row| {
+            let mut place = row.split('\t').next().unwrap().rsplitn(3, ':');
+            let mut number = || place.next().unwrap().parse().unwrap();
+            let (column, line) = (number(), number());
+            (place.next().unwrap().to_owned(), line, column)
+        })
+        .collect();
+    let mut ordered = table.clone();
+    ordered.sort();
+    assert_eq!(table, ordered);
+
+    let places = |listed: &Value| -> Vec<(String, u64, u64)> {
+        let mut places: Vec<(String, u64, u64)> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|listed| {
+                let place = &listed["place"];
+                (
+                    place["path"].as_str().unwrap().to_owned(),
+                    place["line"].as_u64().unwrap(),
+                    place["column"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        // An issue is named for each locale of its message.
+        places.dedup();
+        places
+    };
+    let listed = common::json_stdout(&intlify(dir.path(), &["status", "--json"]));
+    assert_eq!(places(&listed["messages"]), ordered);
+    let failed = error_of(&intlify(dir.path(), &["status", "--check", "--json"]));
+    assert_eq!(places(&failed["issues"]), ordered);
+}
+
 /// Request the Japanese of Japan in the project in `dir` too, with
 /// `members` written into the profile.
 fn request_regional(dir: &Path, members: &Value) {

@@ -897,10 +897,10 @@ fn to_fill(synced: &sync::Synced) -> &'static str {
 }
 
 /// Each message with the state of its translations, as a table on
-/// standard output, in the order of their places; and on standard error,
-/// the warnings of the analysis and how many messages lack a current
-/// translation, with what to run when some do. On a terminal, a blank line
-/// parts the table from what follows it.
+/// standard output; and on standard error, the warnings of the analysis
+/// and how many messages lack a current translation, with what to run when
+/// some do. On a terminal, a blank line parts the table from what follows
+/// it.
 fn listed_text(
     messages: &[sync::Listed],
     warnings: &[Warning],
@@ -908,9 +908,7 @@ fn listed_text(
     terminal: Terminal,
     check: bool,
 ) -> CommandOutput {
-    let mut sorted: Vec<&sync::Listed> = messages.iter().collect();
-    sorted.sort_by_key(|listed| place_key(&listed.message.place));
-    let locales: Vec<String> = sorted
+    let locales: Vec<String> = messages
         .first()
         .map(|listed| {
             listed
@@ -926,7 +924,7 @@ fn listed_text(
         .filter_map(|locale| fallback_line(locale, &fallbacks_of(messages, locale)))
         .collect();
     header.extend(locales);
-    let rows: Vec<Vec<String>> = sorted
+    let rows: Vec<Vec<String>> = messages
         .iter()
         .map(|listed| {
             let message = &listed.message;
@@ -1082,15 +1080,6 @@ fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Opti
         });
     }
     (!parts.is_empty()).then(|| format!("The check failed: {}.", parts.join(" and ")))
-}
-
-/// The order of a place written as `path:line:column`: by its path, then
-/// its line and column as numbers.
-fn place_key(place: &str) -> (String, usize, usize) {
-    let mut parts = place.rsplitn(3, ':');
-    let column = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
-    let line = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
-    (parts.next().unwrap_or_default().to_owned(), line, column)
 }
 
 /// Run `operation` as `execute` does, reporting in one JSON document.
@@ -3789,34 +3778,6 @@ mod tests {
             )
             .as_deref(),
             Some("The check failed: 1 warning remains.")
-        );
-    }
-
-    #[test]
-    fn the_status_lists_each_message_in_the_order_of_its_place() {
-        let messages = [
-            listed_at("src/b.ts:1:1", "0a"),
-            listed_at("src/app.ts:10:3", "1b"),
-            listed_at("src/app.ts:9:30", "2c"),
-            listed_at("src/app.ts:9:4", "3d"),
-        ];
-        let output = in_context(|context| {
-            listed_text(&messages, &[], context, Terminal { stdout: false }, false)
-        });
-        let places: Vec<&str> = output
-            .stdout
-            .lines()
-            .skip(1)
-            .map(|line| line.split('\t').next().unwrap())
-            .collect();
-        assert_eq!(
-            places,
-            [
-                "src/app.ts:9:4",
-                "src/app.ts:9:30",
-                "src/app.ts:10:3",
-                "src/b.ts:1:1"
-            ]
         );
     }
 

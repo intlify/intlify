@@ -401,7 +401,7 @@ pub enum Need {
 
 /// Derive the work set: every message in every requested locale other than
 /// the source's in which `need` says a translation would serve, the required
-/// items first, each in Intent ID and locale order.
+/// items first, each in the order the sources have them.
 ///
 /// `need` judges a translation as a build does, so a record that no longer
 /// validates, or that a build would refuse against the source message, leaves
@@ -479,17 +479,30 @@ pub fn revision(
 }
 
 /// Put `items` in the order of a work set: what a build stops without, then
-/// what was asked to be revised, then what may do without, each in Intent ID
-/// and locale order.
+/// what was asked to be revised, then what may do without, each in the order
+/// of their places, and of their locales at one place.
 pub fn in_order(items: &mut [WorkItem]) {
-    let key = |item: &WorkItem| (item.optional, item.revised().is_none());
-    items.sort_by(|left, right| {
-        (key(left), &left.intent_id, &left.locale).cmp(&(
-            key(right),
-            &right.intent_id,
-            &right.locale,
-        ))
-    });
+    items.sort_by(|left, right| position(left).cmp(&position(right)));
+}
+
+/// What decides where `item` comes in a work set.
+fn position(item: &WorkItem) -> impl Ord + '_ {
+    (
+        item.optional,
+        item.revised().is_none(),
+        place_key(&item.place),
+        &item.locale,
+    )
+}
+
+/// The order of a place written as `path:line:column`: by its path, then by
+/// its line and its column, as numbers.
+#[must_use]
+pub fn place_key(place: &str) -> (&str, usize, usize) {
+    let mut parts = place.rsplitn(3, ':');
+    let mut number = || parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+    let (column, line) = (number(), number());
+    (parts.next().unwrap_or_default(), line, column)
 }
 
 /// The locales a message has to get a translation into, so that a build stops
@@ -1858,9 +1871,18 @@ mod tests {
     }
 
     #[test]
-    fn items_are_in_intent_id_order_and_then_in_locale_order() {
+    fn items_are_in_the_order_of_their_places_and_then_in_locale_order() {
+        let placed = |id: &str, place: &str| SourceMessage {
+            place: place.to_owned(),
+            ..message(id, "Save", &[])
+        };
         let items = derive_work_set(
-            &messages(),
+            &[
+                placed("a", "src/b.ts:1:1"),
+                placed("b", "src/a.ts:10:3"),
+                placed("c", "src/a.ts:9:30"),
+                placed("d", "src/a.ts:9:4"),
+            ],
             &["ja".to_owned(), "fr-CA".to_owned()],
             "en",
             &Store::new(&owner()),
@@ -1872,8 +1894,27 @@ mod tests {
                 .iter()
                 .map(|item| (item.intent_id.as_str(), item.locale.as_str()))
                 .collect::<Vec<_>>(),
-            [("a", "fr-CA"), ("a", "ja"), ("b", "fr-CA"), ("b", "ja")]
+            [
+                ("d", "fr-CA"),
+                ("d", "ja"),
+                ("c", "fr-CA"),
+                ("c", "ja"),
+                ("b", "fr-CA"),
+                ("b", "ja"),
+                ("a", "fr-CA"),
+                ("a", "ja"),
+            ]
         );
+    }
+
+    #[test]
+    fn a_place_is_ordered_by_its_path_and_then_by_numbers() {
+        assert_eq!(place_key("src/app.ts:21:8"), ("src/app.ts", 21, 8));
+        // A path may hold a colon itself.
+        assert_eq!(place_key("src/a:b.ts:3:40"), ("src/a:b.ts", 3, 40));
+        assert!(place_key("src/app.ts:9:30") < place_key("src/app.ts:10:3"));
+        assert!(place_key("src/app.ts:9:4") < place_key("src/app.ts:9:30"));
+        assert!(place_key("src/app.ts:99:1") < place_key("src/b.ts:1:1"));
     }
 
     #[test]
