@@ -221,8 +221,9 @@ impl<U> Link<U> {
 }
 
 /// Link every message for every requested locale. `usable` gives the
-/// definition selected for the message at an index of `messages` in a locale
-/// other than `source_locale`, or why there is none that can be used.
+/// definition of the message at an index of `messages` in a locale, the one
+/// its source declares in `source_locale` among them, or why there is none
+/// that can be used.
 pub fn link<U>(
     messages: &[Message],
     requested: &[RequestedLocale],
@@ -235,13 +236,7 @@ pub fn link<U>(
     for requested in requested {
         let mut linked = Vec::with_capacity(messages.len());
         for (index, message) in messages.iter().enumerate() {
-            let resolution = resolve(requested, |locale| {
-                if locale == source_locale {
-                    Ok(message.source.clone())
-                } else {
-                    usable(index, locale)
-                }
-            });
+            let resolution = resolve(requested, |locale| usable(index, locale));
             let requirement = || Requirement {
                 intent_id: message.intent_id.clone(),
                 revision: message.revision.clone(),
@@ -444,8 +439,9 @@ mod tests {
         }
     }
 
-    /// The definitions of `messages` that `selected` holds, by message and
-    /// locale, and `missing` for any other.
+    /// The definitions of `messages`: what each source declares in English,
+    /// those `selected` holds by message and locale, and `missing` for any
+    /// other.
     fn selected<'a>(
         messages: &'a [Message],
         selected: &[(&str, &str, &str)],
@@ -455,6 +451,9 @@ mod tests {
             .map(|(id, locale, value)| (((*id).to_owned(), (*locale).to_owned()), text(value)))
             .collect();
         move |index, locale| {
+            if locale == "en" {
+                return Ok(messages[index].source.clone());
+            }
             selected
                 .get(&(messages[index].intent_id.clone(), locale.to_owned()))
                 .cloned()
@@ -549,6 +548,39 @@ mod tests {
                 stand_in("a", "fr-CA", "fr"),
                 stand_in("b", "fr-CA", "en"),
             ]
+        );
+    }
+
+    #[test]
+    fn a_source_definition_that_cannot_be_used_stands_in_for_nothing() {
+        let messages = [message("a", "Save"), message("b", "Welcome")];
+        let requested = [
+            falling_back("fr", &["en", "de"]),
+            falling_back("fr-CA", &["en"]),
+        ];
+        let having = selected(
+            &messages,
+            &[("a", "de", "Speichern"), ("b", "de", "Willkommen")],
+        );
+        // The source of the first message is refused, not of the second.
+        let link = link(&messages, &requested, "en", |index, locale| {
+            if locale == "en" && index == 0 {
+                Err("refused")
+            } else {
+                having(index, locale)
+            }
+        });
+        assert_eq!(
+            link.linked.definitions[0],
+            [defined("Speichern", "de"), defined("Welcome", "en")]
+        );
+        assert_eq!(
+            link.unmet,
+            [Unmet {
+                requirement: requirement("a", "fr-CA"),
+                direct: "missing",
+                tried: vec![("en".to_owned(), "refused")],
+            }]
         );
     }
 

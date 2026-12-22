@@ -1309,6 +1309,11 @@ mod tests {
             message: intlify_sync::SourceMessage {
                 intent_id: id.to_owned(),
                 revision: "r1".to_owned(),
+                definition: serde_json::from_value(json!({
+                    "declarations": [],
+                    "body": { "kind": "pattern", "parts": [] },
+                }))
+                .unwrap(),
                 mf2_source: "Hi".to_owned(),
                 parameters: Vec::new(),
                 kinds: Vec::new(),

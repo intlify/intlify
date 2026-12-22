@@ -50,7 +50,9 @@ use crate::project::{
 use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
 use crate::sources::{CapturedUnit, UnitKind};
 use crate::sync::{read_store, store_dir};
-use crate::translations::{fallback_line, tried_clause, usable, Judged, TranslationProblem};
+use crate::translations::{
+    fallback_line, translation_mends, tried_clause, usable, Judged, TranslationProblem,
+};
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
@@ -464,6 +466,7 @@ fn messages_of(
             Ok(SourceMessage {
                 intent_id,
                 revision: intent.intent_revision().as_str().to_owned(),
+                definition: projection.message.clone(),
                 mf2_source: declaration.mf2_source().to_owned(),
                 parameters: projection.parameters.to_vec(),
                 kinds,
@@ -631,12 +634,13 @@ fn prepare_with(
             let judged = Judged {
                 intent_id: &message.intent_id,
                 revision: &message.revision,
+                definition: &message.source,
                 mf2_source: intents[index].1.mf2_source(),
                 parameters: &message.parameters,
                 kinds: &kinds[index],
                 assembled: message.outputs.parts,
             };
-            usable(&store, &judged, locale)
+            usable(&store, &judged, &config.default_source_locale, locale)
         },
     );
     // A production build needs every requirement met; a development build
@@ -1032,16 +1036,16 @@ fn requirements_of(unmet: Vec<Unmet<TranslationProblem>>) -> Vec<Requirement> {
 
 /// The failure of a production build that leaves `unmet` requirements: each
 /// translation it cannot use, in the order of the places of the messages and
-/// then of the requested locales. A translation into a locale `Intl` does
-/// not accept is named alone, once no other is left, since no translation
-/// mends it, unless another locale might have stood in.
+/// then of the requested locales. One that no translation mends, as `Intl`
+/// accepts neither its locale nor any that might have stood in, is named
+/// alone, once no other is left.
 fn unmet_failure(
     unmet: Vec<Unmet<TranslationProblem>>,
     places: &BTreeMap<String, Place>,
 ) -> BuildFailure {
-    let (refused, unusable): (Vec<_>, Vec<_>) = unmet.into_iter().partition(|unmet| {
-        unmet.direct == TranslationProblem::LocaleRefused && unmet.tried.is_empty()
-    });
+    let (unusable, refused): (Vec<_>, Vec<_>) = unmet
+        .into_iter()
+        .partition(|unmet| translation_mends(&unmet.direct, &unmet.tried));
     if let (Some(first), true) = (refused.into_iter().next(), unusable.is_empty()) {
         return BuildFailure::Locale(Box::new(UnusableLocale {
             place: places.get(&first.requirement.intent_id).cloned(),
@@ -3492,6 +3496,76 @@ mod tests {
                 ("'Welcome'".to_owned(), "x-demo".to_owned()),
                 ("mf2`Hello {$name}!`".to_owned(), "en".to_owned()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_source_intl_refuses_is_passed_over_for_the_next_in_order() {
+        let config = CONFIG
+            .replace("[\"en\"]", "[\"en\", \"fr\"]")
+            .replace(
+                "\"defaultSourceLocale\": \"en\"",
+                "\"defaultSourceLocale\": \"x-demo\"",
+            )
+            .replace(
+                "\"deploymentGroups\": {}",
+                concat!(
+                    "\"deploymentGroups\": {},\n",
+                    "      \"messageFallback\": { \"fr\": [{ \"kind\": \"intent-source-locale\" }, \"en\"] },\n",
+                    "      \"coverage\": { \"rules\": [{ \"requestedLocales\": [\"fr\"], \"mode\": \"fallback-allowed\" }] }",
+                ),
+            );
+        let (dir, config) = project_in(&config, APP);
+        let messages = source_messages(&config).unwrap();
+        store_in(
+            &dir,
+            "en",
+            &[
+                (of(&messages, "Hello"), "Hi {$name}"),
+                (of(&messages, "Save"), "Save it"),
+                (of(&messages, "Welcome"), "Hi"),
+            ],
+        );
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        assert_eq!(
+            shown_in(&build, &messages, "fr"),
+            [
+                ("'Save'".to_owned(), "x-demo".to_owned()),
+                ("'Welcome'".to_owned(), "x-demo".to_owned()),
+                ("mf2`Hello {$name}!`".to_owned(), "en".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_locale_intl_refuses_is_named_alone_when_its_order_leads_to_another_it_refuses() {
+        let config = CONFIG
+            .replace("[\"en\"]", "[\"en\", \"x-demo\", \"x-other\"]")
+            .replace(
+                "\"deploymentGroups\": {}",
+                concat!(
+                    "\"deploymentGroups\": {},\n",
+                    "      \"messageFallback\": { \"x-demo\": [\"x-other\"] },\n",
+                    "      \"coverage\": { \"rules\": [{ \"requestedLocales\": [\"x-demo\"], \"mode\": \"fallback-allowed\" }] }",
+                ),
+            );
+        let (dir, config) = project_in(&config, APP);
+        let messages = source_messages(&config).unwrap();
+        for locale in ["x-demo", "x-other"] {
+            store_in(
+                &dir,
+                locale,
+                &[
+                    (of(&messages, "Hello"), "Demo {$name}"),
+                    (of(&messages, "Save"), "Demo save"),
+                    (of(&messages, "Welcome"), "Demo welcome"),
+                ],
+            );
+        }
+        // No translation mends it, so none is asked for.
+        assert_eq!(
+            prepare(&config, &BTreeMap::new()).unwrap_err().to_string(),
+            "a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name}!`  in x-demo: it may format numbers, dates, or times, or select plural forms, for x-demo, which Intl does not accept as a locale"
         );
     }
 

@@ -27,7 +27,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use intlify_authoring::OwnerIdentity;
+use intlify_authoring::{MessageProjection, OwnerIdentity};
 use intlify_execution::Kind;
 use intlify_planning::Requirement;
 use intlify_store::{
@@ -49,7 +49,9 @@ pub struct SourceMessage {
     pub intent_id: String,
     /// The Intent revision.
     pub revision: String,
-    /// The message in its source locale, in MF2.
+    /// The definition its source declares.
+    pub definition: MessageProjection,
+    /// The same definition, in MF2.
     pub mf2_source: String,
     /// Its canonical parameter names.
     pub parameters: Vec<String>,
@@ -592,6 +594,11 @@ mod tests {
         SourceMessage {
             intent_id: id.to_owned(),
             revision: format!("rev-{id}"),
+            definition: serde_json::from_value(serde_json::json!({
+                "declarations": [],
+                "body": { "kind": "pattern", "parts": [] }
+            }))
+            .unwrap(),
             mf2_source: mf2.to_owned(),
             parameters: parameters.iter().map(|name| (*name).to_owned()).collect(),
             kinds: vec![Kind::Text; parameters.len()],

@@ -2985,11 +2985,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn status_calls_a_translation_a_build_refuses_for_its_locale_invalid() {
-        // The engine's `Intl` takes no private use tag as a locale, so a
-        // build refuses a translation into one that formats a number; a text
-        // alone constructs no locale service and is taken.
+    /// A project of a text and a count written in `source`, translated into
+    /// each of `targets`. The engine's `Intl` takes no private use tag, such
+    /// as `x-demo`, as a locale, so a build refuses a definition in one that
+    /// formats a number; a text alone constructs no locale service and is
+    /// taken.
+    fn inbox_translated(source: &str, targets: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("src")).unwrap();
         std::fs::write(
@@ -2998,7 +2999,7 @@ mod tests {
         )
         .unwrap();
         for line in [
-            "init --project mail --target-locale x-demo --no-agents",
+            &format!("init --project mail --source-locale {source} --target-locale {targets} --no-agents"),
             "registry update",
             "sync",
         ] {
@@ -3019,6 +3020,81 @@ mod tests {
         std::fs::write(&path, work.to_string()).unwrap();
         let import = run(&args("import"), dir.path()).unwrap();
         assert_eq!(import.exit_code, 0, "{}", import.stderr);
+        dir
+    }
+
+    /// Let `locale` of the project in `dir` fall back in `order`, and
+    /// request it when it is not requested.
+    fn let_fall_back(dir: &Path, locale: &str, order: &serde_json::Value) {
+        let path = dir.join(DEFAULT_CONFIG);
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for profile in config["profiles"].as_object_mut().unwrap().values_mut() {
+            let requested = profile["requestedLocales"].as_array_mut().unwrap();
+            if !requested.contains(&json!(locale)) {
+                requested.push(json!(locale));
+            }
+            profile["messageFallback"] = json!({ locale: order });
+            profile["coverage"] = json!({
+                "rules": [{ "requestedLocales": [locale], "mode": "fallback-allowed" }],
+            });
+        }
+        std::fs::write(&path, config.to_string()).unwrap();
+    }
+
+    #[test]
+    fn status_falls_back_past_a_source_a_build_refuses() {
+        let dir = inbox_translated("x-demo", "en");
+        let source = json!({ "kind": "intent-source-locale" });
+        let_fall_back(dir.path(), "fr", &json!([source, "en"]));
+        let status = run(&args("status"), dir.path()).unwrap();
+        let french: Vec<(&str, &str)> = status
+            .stdout
+            .lines()
+            .skip(1)
+            .map(|line| {
+                let cells: Vec<&str> = line.split('\t').collect();
+                (cells[1], *cells.last().unwrap())
+            })
+            .collect();
+        assert_eq!(
+            french,
+            [
+                ("'Team inbox'", "fallback x-demo (missing)"),
+                ("'{$n :number} drafts'", "fallback en (missing)"),
+            ]
+        );
+        // Without another to stand in, a build stops, and so does a check.
+        let source = json!({ "kind": "intent-source-locale" });
+        let_fall_back(dir.path(), "fr", &json!([source]));
+        let checked = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(checked["issues"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            checked["issues"][0]["message"],
+            "'{$n :number} drafts' has no translation in fr; no fallback can be used (x-demo: not valid, as Intl does not accept x-demo as a locale)"
+        );
+    }
+
+    #[test]
+    fn status_asks_for_no_sync_where_every_locale_tried_is_one_a_build_refuses() {
+        let dir = inbox_translated("en", "x-demo,x-other");
+        let_fall_back(dir.path(), "x-demo", &json!(["x-other"]));
+        let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(error["issues"].as_array().unwrap().len(), 2);
+        assert_eq!(error["next"], json!([]));
+        let text = run(&args("status"), dir.path()).unwrap();
+        assert!(!text.stderr.contains("intlify sync"), "{}", text.stderr);
+        assert!(
+            text.stderr
+                .contains("`Intl` does not accept `x-demo`, `x-other`"),
+            "{}",
+            text.stderr
+        );
+    }
+
+    #[test]
+    fn status_calls_a_translation_a_build_refuses_for_its_locale_invalid() {
+        let dir = inbox_translated("en", "x-demo");
         let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
         let states: std::collections::BTreeMap<String, serde_json::Value> = listed["messages"]
             .as_array()
@@ -3436,6 +3512,11 @@ mod tests {
             message: intlify_sync::SourceMessage {
                 intent_id: id.to_owned(),
                 revision: "r1".to_owned(),
+                definition: serde_json::from_value(json!({
+                    "declarations": [],
+                    "body": { "kind": "pattern", "parts": [] },
+                }))
+                .unwrap(),
                 mf2_source: "Hi".to_owned(),
                 parameters: Vec::new(),
                 kinds: Vec::new(),

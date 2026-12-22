@@ -22,7 +22,7 @@ use intlify_sync::{
 use crate::build::{listed, source_messages, BuildFailure};
 use crate::config::ProjectConfig;
 use crate::identity::Warning;
-use crate::translations::{usable, Judged, TranslationProblem};
+use crate::translations::{translation_mends, usable, Judged, TranslationProblem};
 
 /// Where the Store is kept, below the project root.
 pub const STORE_DIR: &str = ".intlify/store";
@@ -220,14 +220,11 @@ impl LocaleState {
     }
 
     /// Whether a build stops for want of a definition that a translation
-    /// would supply. One into a locale `Intl` does not accept supplies none,
-    /// unless another locale may stand in.
+    /// would supply, into the locale or into one that may stand in for it.
     #[must_use]
     pub fn wants_translation(&self) -> bool {
         match self {
-            Self::Lacking { problem, tried } => {
-                *problem != TranslationProblem::LocaleRefused || !tried.is_empty()
-            }
+            Self::Lacking { problem, tried } => translation_mends(problem, tried),
             Self::Source | Self::Translated | Self::Fallback { .. } => false,
         }
     }
@@ -293,11 +290,7 @@ fn state(
     }
     let judged = Judged::from(message);
     let resolution = resolve(requested, |locale| {
-        if locale == source_locale {
-            Ok(())
-        } else {
-            usable(store, &judged, locale).map(|_| ())
-        }
+        usable(store, &judged, source_locale, locale).map(|_| ())
     });
     match resolution {
         Resolution::Direct(()) => LocaleState::Translated,

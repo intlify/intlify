@@ -1,10 +1,11 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Whether a build can use the translation the Store holds of a message.
+//! Whether a build can use the definition of a message in a locale: the one
+//! its source declares, or the translation the Store holds.
 //!
 //! A production build, a development build, and `intlify status` all ask
-//! `usable`, so that one never refuses a translation another takes. What
+//! `usable`, so that one never refuses a definition another takes. What
 //! stands in for a translation that cannot be used is the planner's to say.
 
 use std::collections::BTreeMap;
@@ -19,14 +20,16 @@ use intlify_target_web::refuses_locale;
 
 use crate::text::count;
 
-/// What judging the translations of a message needs of it.
+/// What judging the definitions of a message needs of it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Judged<'a> {
     /// The Intent ID.
     pub(crate) intent_id: &'a str,
     /// The Intent revision.
     pub(crate) revision: &'a str,
-    /// The message in its source locale, in MF2.
+    /// The definition its source declares.
+    pub(crate) definition: &'a MessageProjection,
+    /// The same definition, in MF2.
     pub(crate) mf2_source: &'a str,
     /// Its canonical parameter names.
     pub(crate) parameters: &'a [String],
@@ -41,6 +44,7 @@ impl<'a> From<&'a SourceMessage> for Judged<'a> {
         Self {
             intent_id: &message.intent_id,
             revision: &message.revision,
+            definition: &message.definition,
             mf2_source: &message.mf2_source,
             parameters: &message.parameters,
             kinds: &message.kinds,
@@ -49,7 +53,7 @@ impl<'a> From<&'a SourceMessage> for Judged<'a> {
     }
 }
 
-/// Why a build cannot use the translation of a message into a locale.
+/// Why a build cannot use the definition of a message in a locale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TranslationProblem {
     /// No translation is selected.
@@ -62,9 +66,10 @@ pub enum TranslationProblem {
     /// translation mends it.
     Invalid(String),
     /// A translation of the message is selected and passes what
-    /// `intlify import` checks, and a build refuses it: it formats a number
-    /// or finds a plural category for a locale the engine's `Intl` does not
-    /// accept. No other translation mends it; a locale `Intl` accepts does.
+    /// `intlify import` checks, or its source declares it, and a build
+    /// refuses it: it formats a number or finds a plural category for a
+    /// locale the engine's `Intl` does not accept. No other translation
+    /// mends it; a locale `Intl` accepts does.
     LocaleRefused,
 }
 
@@ -93,34 +98,40 @@ impl TranslationProblem {
     }
 }
 
-/// The definition of `message` that `store` selects in `locale`, a locale
-/// other than the source's, when a build can use it.
+/// The definition of `message` in `locale`, when a build can use it: the one
+/// its source declares in `source_locale`, and the one `store` selects in any
+/// other.
 ///
 /// # Errors
 ///
-/// Returns why a build cannot use the translation into `locale`.
+/// Returns why a build cannot use the definition in `locale`.
 pub(crate) fn usable(
     store: &Store,
     message: &Judged<'_>,
+    source_locale: &str,
     locale: &str,
 ) -> Result<MessageProjection, TranslationProblem> {
-    let definition = store
-        .supply(
-            &Requirement {
-                intent_id: message.intent_id.to_owned(),
-                revision: message.revision.to_owned(),
-                locale: locale.to_owned(),
-            },
-            message.mf2_source,
-            message.parameters,
-            message.kinds,
-            message.assembled,
-        )
-        .map_err(|why| match why {
-            Unsupplied::Missing => TranslationProblem::Missing,
-            Unsupplied::Stale => TranslationProblem::Stale,
-            Unsupplied::Invalid(failure) => TranslationProblem::Invalid(refusal(&failure)),
-        })?;
+    let definition = if locale == source_locale {
+        message.definition.clone()
+    } else {
+        store
+            .supply(
+                &Requirement {
+                    intent_id: message.intent_id.to_owned(),
+                    revision: message.revision.to_owned(),
+                    locale: locale.to_owned(),
+                },
+                message.mf2_source,
+                message.parameters,
+                message.kinds,
+                message.assembled,
+            )
+            .map_err(|why| match why {
+                Unsupplied::Missing => TranslationProblem::Missing,
+                Unsupplied::Stale => TranslationProblem::Stale,
+                Unsupplied::Invalid(failure) => TranslationProblem::Invalid(refusal(&failure)),
+            })?
+    };
     let refused = prepare(&definition, message.parameters, message.kinds)
         .is_ok_and(|prepared| refuses_locale(&prepared, locale));
     if refused {
@@ -128,6 +139,18 @@ pub(crate) fn usable(
     } else {
         Ok(definition)
     }
+}
+
+/// Whether a translation would give a message the definition a locale lacks:
+/// one into the locale itself, whose problem is `direct`, or into one that
+/// was `tried` in its place. None into a locale `Intl` does not accept does.
+pub(crate) fn translation_mends(
+    direct: &TranslationProblem,
+    tried: &[(String, TranslationProblem)],
+) -> bool {
+    std::iter::once(direct)
+        .chain(tried.iter().map(|(_, problem)| problem))
+        .any(|problem| *problem != TranslationProblem::LocaleRefused)
 }
 
 /// Why no locale that might have stood in for a translation does, as a
@@ -237,9 +260,29 @@ mod tests {
         store
     }
 
-    /// What judging the translation of `Hello, {$name}!`, at `revision`,
-    /// says of `store` in `locale`.
-    fn judged(
+    /// What the Store makes of `mf2`, as the definition of a message that
+    /// takes `name`.
+    fn defined(mf2: &str) -> MessageProjection {
+        let requirement = Requirement {
+            intent_id: "g".to_owned(),
+            revision: "r1".to_owned(),
+            locale: "ja".to_owned(),
+        };
+        holding("ja", mf2)
+            .supply(
+                &requirement,
+                mf2,
+                &["name".to_owned()],
+                &[Kind::TextOrNumber],
+                false,
+            )
+            .unwrap()
+    }
+
+    /// What judging `Hello, {$name}!`, written in `source_locale`, at
+    /// `revision`, says of `store` in `locale`.
+    fn judged_from(
+        source_locale: &str,
         store: &Store,
         revision: &str,
         locale: &str,
@@ -249,13 +292,25 @@ mod tests {
             &Judged {
                 intent_id: "g",
                 revision,
+                definition: &defined("Hello, {$name}!"),
                 mf2_source: "Hello, {$name}!",
                 parameters: &["name".to_owned()],
                 kinds: &[Kind::TextOrNumber],
                 assembled: false,
             },
+            source_locale,
             locale,
         )
+    }
+
+    /// What judging the translation of `Hello, {$name}!`, written in
+    /// English, at `revision`, says of `store` in `locale`.
+    fn judged(
+        store: &Store,
+        revision: &str,
+        locale: &str,
+    ) -> Result<MessageProjection, TranslationProblem> {
+        judged_from("en", store, revision, locale)
     }
 
     #[test]
@@ -293,6 +348,41 @@ mod tests {
         // One that formats none needs no locale service.
         let store = holding("x-demo", "Hello, {$name :string}!");
         assert!(judged(&store, "r1", "x-demo").is_ok());
+    }
+
+    #[test]
+    fn the_source_defines_its_own_locale_unless_intl_refuses_it() {
+        // What the Store holds is no translation into the source's locale.
+        let store = holding("en", "Hi, {$name}!");
+        assert_eq!(judged(&store, "r1", "en"), Ok(defined("Hello, {$name}!")));
+        assert_eq!(
+            judged_from("x-demo", &store, "r1", "x-demo"),
+            Err(TranslationProblem::LocaleRefused)
+        );
+    }
+
+    #[test]
+    fn a_translation_mends_all_but_what_only_another_locale_does() {
+        let refused = || TranslationProblem::LocaleRefused;
+        let mends = |direct, tried: Vec<TranslationProblem>| {
+            let tried: Vec<_> = tried
+                .into_iter()
+                .map(|problem| ("fr".to_owned(), problem))
+                .collect();
+            translation_mends(&direct, &tried)
+        };
+        assert!(mends(TranslationProblem::Missing, vec![]));
+        assert!(mends(TranslationProblem::Stale, vec![refused()]));
+        assert!(mends(
+            TranslationProblem::Invalid("it is empty".to_owned()),
+            vec![]
+        ));
+        assert!(!mends(refused(), vec![]));
+        assert!(!mends(refused(), vec![refused(), refused()]));
+        assert!(mends(
+            refused(),
+            vec![refused(), TranslationProblem::Missing]
+        ));
     }
 
     #[test]
