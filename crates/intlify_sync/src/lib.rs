@@ -631,7 +631,7 @@ pub fn keep_filled(items: &mut [WorkItem], previous: &[WorkItem]) -> Kept {
     }
     let mut kept = 0;
     for item in items.iter_mut() {
-        let entry = filled.get(&item.requirement());
+        let entry = filled.remove(&item.requirement());
         if let Some(entry) = entry.filter(|entry| made_for(entry, item)) {
             entry.candidate.clone_into(&mut item.candidate);
             kept += 1;
@@ -1195,6 +1195,23 @@ mod tests {
             }
         );
         assert_eq!(items[0].candidate, "一つめ");
+    }
+
+    #[test]
+    fn a_candidate_is_kept_on_one_item_of_its_key() {
+        // As with a locale that is requested twice.
+        let mut items = derived(&messages()[1..], &locales(), "en", &Store::default());
+        items.push(items[0].clone());
+        let previous = filled(&items[..1], &[("a", "保存")]);
+        assert_eq!(
+            keep_filled(&mut items, &previous),
+            Kept {
+                kept: 1,
+                dropped: 0
+            }
+        );
+        assert_eq!(items[0].candidate, "保存");
+        assert_eq!(items[1].candidate, "");
     }
 
     #[test]
