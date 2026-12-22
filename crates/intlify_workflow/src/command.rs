@@ -55,6 +55,9 @@ pub struct CommandOutput {
     pub stdout: String,
     /// Text for standard error.
     pub stderr: String,
+    /// Whether standard error is written first, which shows where both go
+    /// to one place: a receipt comes before the line a script reads.
+    pub stderr_first: bool,
 }
 
 impl CommandOutput {
@@ -63,6 +66,18 @@ impl CommandOutput {
             exit_code: 0,
             stdout,
             stderr: String::new(),
+            stderr_first: false,
+        }
+    }
+
+    /// The output of a command that ended with `exit_code` and has only
+    /// `stderr` to say.
+    fn stopped(exit_code: i32, stderr: String) -> Self {
+        Self {
+            exit_code,
+            stdout: String::new(),
+            stderr,
+            stderr_first: false,
         }
     }
 }
@@ -136,11 +151,7 @@ fn helped(command: &Command, reporter: Reporter) -> CommandOutput {
 fn misused(misuse: &Misuse, reporter: Reporter) -> CommandOutput {
     let failure = report::usage_failure(misuse);
     match reporter {
-        Reporter::Text => CommandOutput {
-            exit_code: failure.exit_code(),
-            stdout: String::new(),
-            stderr: text::error(&failure, &[]),
-        },
+        Reporter::Text => CommandOutput::stopped(failure.exit_code(), text::error(&failure, &[])),
         Reporter::Json => failed(&failure),
     }
 }
@@ -148,11 +159,7 @@ fn misused(misuse: &Misuse, reporter: Reporter) -> CommandOutput {
 /// The output of a command that failed as `failure` says, with `--json`:
 /// nothing on standard output, and the error document on standard error.
 fn failed(failure: &Failure) -> CommandOutput {
-    CommandOutput {
-        exit_code: failure.exit_code(),
-        stdout: String::new(),
-        stderr: failure.line(),
-    }
+    CommandOutput::stopped(failure.exit_code(), failure.line())
 }
 
 /// The output of a command that succeeded, with `--json`: `document` on
@@ -165,11 +172,10 @@ fn succeeded(document: &serde_json::Value) -> CommandOutput {
 /// error on standard error, whose lists point at the command run with
 /// `--json` to show them all.
 fn failed_text(failure: &Failure, context: &Context<'_>) -> CommandOutput {
-    CommandOutput {
-        exit_code: failure.exit_code(),
-        stdout: String::new(),
-        stderr: text::error(failure, &with_json(context)),
-    }
+    CommandOutput::stopped(
+        failure.exit_code(),
+        text::error(failure, &with_json(context)),
+    )
 }
 
 /// The command of `context` again, with `--json`, which shows every item of
@@ -183,8 +189,8 @@ fn with_json(context: &Context<'_>) -> Vec<String> {
 }
 
 /// The output of a command that succeeded, for a reader: `receipt` on
-/// standard error, and on standard output, when that is not a terminal,
-/// `identifier`, the file or directory the command wrote, if any.
+/// standard error, and after it on standard output, when that is not a
+/// terminal, `identifier`, the file or directory the command wrote, if any.
 fn receipted(terminal: Terminal, identifier: Option<&str>, receipt: String) -> CommandOutput {
     CommandOutput {
         exit_code: 0,
@@ -193,6 +199,7 @@ fn receipted(terminal: Terminal, identifier: Option<&str>, receipt: String) -> C
             _ => String::new(),
         },
         stderr: receipt,
+        stderr_first: true,
     }
 }
 
@@ -296,11 +303,10 @@ fn verify_release(
     };
     match reporter {
         Reporter::Json => failed(&failure),
-        Reporter::Text => CommandOutput {
-            exit_code: failure.exit_code(),
-            stdout: String::new(),
-            stderr: text::error(&failure, &verify_line(given.operand.as_deref(), &options)),
-        },
+        Reporter::Text => CommandOutput::stopped(
+            failure.exit_code(),
+            text::error(&failure, &verify_line(given.operand.as_deref(), &options)),
+        ),
     }
 }
 
@@ -1017,10 +1023,12 @@ fn listed_text(
         }
         None => 0,
     };
+    // The table comes first: what follows it is about it.
     CommandOutput {
         exit_code,
         stdout,
         stderr,
+        stderr_first: false,
     }
 }
 
@@ -1289,7 +1297,7 @@ fn message_json(listed: &sync::Listed) -> serde_json::Value {
         "id": message.intent_id,
         "revision": message.revision,
         "place": report::place_of(&message.place, &message.text),
-        "source": message.mf2_source,
+        "source": intlify_sync::simplest(&message.mf2_source),
         "usage": message.usage,
         "locales": locales,
         "fallbacks": fallbacks,
@@ -2655,7 +2663,8 @@ mod tests {
             result["place"],
             json!({ "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox!'" })
         );
-        assert_eq!(result["source"], "{{Team inbox!}}");
+        // As the work set writes it.
+        assert_eq!(result["source"], "Team inbox!");
         assert_eq!(result["usage"], "text-content");
 
         // It gives the warnings of the analysis too.

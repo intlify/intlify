@@ -29,6 +29,9 @@ pub struct CliRunResult {
     pub exit_code: i32,
     pub stdout: String,
     pub stderr: String,
+    /// Whether standard error is written first, which shows where both go
+    /// to one place, such as a log.
+    pub stderr_first: bool,
 }
 
 impl CliRunResult {
@@ -37,6 +40,7 @@ impl CliRunResult {
             exit_code: 0,
             stdout,
             stderr: String::new(),
+            stderr_first: false,
         }
     }
 }
@@ -112,6 +116,7 @@ pub(crate) fn render_operational_error(
             exit_code: 2,
             stdout: String::new(),
             stderr: format!("error: {}\n", error.message),
+            stderr_first: false,
         },
         Reporter::Json => CliRunResult {
             exit_code: 2,
@@ -120,6 +125,7 @@ pub(crate) fn render_operational_error(
                 serialize_envelope(command, project_root, vec![error])
             ),
             stderr: String::new(),
+            stderr_first: false,
         },
     }
 }

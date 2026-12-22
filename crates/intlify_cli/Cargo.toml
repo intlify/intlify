@@ -61,6 +61,10 @@ name = "status"
 required-features = ["experimental"]
 
 [[test]]
+name = "streams"
+required-features = ["experimental"]
+
+[[test]]
 name = "sync"
 required-features = ["experimental"]
 

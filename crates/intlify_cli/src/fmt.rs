@@ -728,11 +728,7 @@ fn render_skipped_stdin(
         }
     };
     if reporter == Reporter::Text && !execution.operation.is_check() {
-        return CliRunResult {
-            exit_code: 0,
-            stdout: original.to_owned(),
-            stderr: String::new(),
-        };
+        return CliRunResult::success(original.to_owned());
     }
 
     render_fmt_report(
@@ -1387,6 +1383,7 @@ fn render_run_output(
             exit_code: output.report.exit_code(),
             stdout: output.stdout,
             stderr: output.stderr,
+            stderr_first: false,
         },
         Reporter::Json => render_fmt_report(reporter, project_root, output.report),
     }
@@ -1398,6 +1395,7 @@ fn render_fmt_report(reporter: Reporter, project_root: &Path, report: FmtReport)
             exit_code: report.exit_code(),
             stdout: String::new(),
             stderr: render_text_errors(&report.errors),
+            stderr_first: false,
         },
         Reporter::Json => {
             let exit_code = report.exit_code();
@@ -1411,6 +1409,7 @@ fn render_fmt_report(reporter: Reporter, project_root: &Path, report: FmtReport)
                     serialize_json_envelope(COMMAND, project_root, summary, results, errors)
                 ),
                 stderr: String::new(),
+                stderr_first: false,
             }
         }
     }

@@ -661,7 +661,7 @@ fn made_for(entry: &WorkItem, item: &WorkItem, store: &Store) -> bool {
 /// pattern alone is written as the simple message it quotes, unless that
 /// starts with whitespace, a bidirectional mark, or `.`, which a simple
 /// message cannot start with.
-fn simplest(mf2: &str) -> &str {
+pub fn simplest(mf2: &str) -> &str {
     let Some(pattern) = mf2
         .strip_prefix("{{")
         .and_then(|rest| rest.strip_suffix("}}"))
