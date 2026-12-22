@@ -4,19 +4,20 @@ What the analysis of the sources, the configuration, and `index.html` report. [T
 
 ## Warnings
 
-What stops nothing is reported as a warning, each at its place: by `intlify registry update`, `intlify registry confirm`, and `intlify status` on standard error, by the dev server in its log, and by a build through Vite's warnings. Where a diagnostic stops a command or a build, those about the sources and about the text in `index.html` come with it, so one run names every text to fix.
+What stops nothing is reported as a warning, at each place it is about: by `intlify registry update`, `intlify registry confirm`, and `intlify status` on standard error, by the dev server in its log, and by a build through Vite's warnings. Where a diagnostic stops a command or a build, those about the sources and about the text in `index.html` come with it, so one run names every text to fix.
 
 ## Diagnostics
 
-`intlify registry update` and a build stop at a diagnostic that blocks the analysis, and report one that stops nothing as a warning. Each names its place and the text there, then its code, what the code means, and how to fix it:
+`intlify registry update` and a build stop at a diagnostic that blocks the analysis, and report one that stops nothing as a warning. The text a command, a build, or the dev server writes names each kind once, by its code, with what the code means and how to fix it, and then each place it is at, with the text there, one line each:
 
 ```text
-src/page.ts:35:26  'Hello, ' + view.name + '!'
-    sink-value-dynamic: A value computed at run time is written to `textContent`, so it cannot be translated as one message.
-    fix: Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a brand name or a name the user typed.
+sink-value-dynamic: A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message and would be shown as it is.
+fix: Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a brand name or a name the user typed.
+  src/page.ts:35:26  'Hello, ' + view.name + '!'
+  src/page.ts:41:22  'Seats: ' + seats
 ```
 
-A diagnostic about one parameter names it after the code, as in `parameter-missing ($name)`, and one about a bound of the analysis names the bound. A message that is not valid MF2 is reported by the parser's code, such as `unclosed-expression`, with the parser's description of what is wrong.
+A place a diagnostic about one parameter is at names the parameter before its text, as in `src/app.ts:3:5  ($name)  intent('Hi {$who}')`, and one about a bound of the analysis names the bound. A message that is not valid MF2 is reported by the parser's code, such as `unclosed-expression`, with the parser's description of what is wrong. With `--json`, each diagnostic is an item of its own, with its code, what it means, how to fix it, and its place.
 
 | Code | What it means | How to fix it |
 | --- | --- | --- |
