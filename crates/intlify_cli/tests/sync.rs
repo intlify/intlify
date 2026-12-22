@@ -947,6 +947,37 @@ fn a_revision_of_a_translation_that_changed_meanwhile_is_refused() {
 }
 
 #[test]
+fn a_revision_does_not_replace_a_translation_broken_meanwhile() {
+    let dir = example_project();
+    revise_save(dir.path());
+    let store = dir.path().join(".intlify/store/ja.json");
+    let before = fs::read_to_string(&store).unwrap();
+    // Edited by hand, it asks for a parameter the message does not have.
+    let broken = before.replace("\"保存\"", "\"{$document}を保存\"");
+    assert_ne!(broken, before);
+    fs::write(&store, &broken).unwrap();
+    let refused = intlify(dir.path(), &["import", "--json"]);
+    assert_eq!(refused.exit_code, 1, "{}", refused.stdout);
+    let error: Value = serde_json::from_str(&refused.stderr).unwrap();
+    assert_eq!(error["issues"].as_array().unwrap().len(), 1);
+    assert_eq!(error["issues"][0]["reason"], "translation_changed");
+    assert_eq!(error["issues"][0]["locale"], "ja");
+    assert_eq!(fs::read_to_string(&store).unwrap(), broken);
+    // A sync asks for what a build stops without now, and does not fill it
+    // with the candidate made from the other translation.
+    let synced = intlify(dir.path(), &["sync"]);
+    assert!(
+        synced.stderr.contains("Dropped 1 filled candidate"),
+        "{}",
+        synced.stderr
+    );
+    let items = work_set(dir.path())["items"].as_array().unwrap().clone();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].get("optional").is_none());
+    assert_eq!(items[0]["candidate"], "");
+}
+
+#[test]
 fn a_revision_made_before_the_message_changed_is_dropped() {
     let dir = example_project();
     let place = place_of(dir.path(), "'Save'");

@@ -621,8 +621,9 @@ pub struct Kept {
 /// `previous` with exactly its key (Intent ID, revision, and locale) holds,
 /// so that writing the work set again keeps what was filled. The first
 /// filled entry of a key counts, as when the work set is answered; an empty
-/// candidate is not filled.
-pub fn keep_filled(items: &mut [WorkItem], previous: &[WorkItem]) -> Kept {
+/// candidate is not filled. One that revises a translation is kept for the
+/// one it was made from, which `store` says.
+pub fn keep_filled(items: &mut [WorkItem], previous: &[WorkItem], store: &Store) -> Kept {
     let mut filled: BTreeMap<Requirement, &WorkItem> = BTreeMap::new();
     let mut all = 0;
     for entry in previous.iter().filter(|entry| !entry.candidate.is_empty()) {
@@ -632,7 +633,7 @@ pub fn keep_filled(items: &mut [WorkItem], previous: &[WorkItem]) -> Kept {
     let mut kept = 0;
     for item in items.iter_mut() {
         let entry = filled.remove(&item.requirement());
-        if let Some(entry) = entry.filter(|entry| made_for(entry, item)) {
+        if let Some(entry) = entry.filter(|entry| made_for(entry, item, store)) {
             entry.candidate.clone_into(&mut item.candidate);
             kept += 1;
         }
@@ -643,10 +644,17 @@ pub fn keep_filled(items: &mut [WorkItem], previous: &[WorkItem]) -> Kept {
     }
 }
 
-/// Whether what `entry`, which has the key of `item`, was written from is what
-/// the item shows, so its candidate replaces no translation it did not show.
-fn made_for(entry: &WorkItem, item: &WorkItem) -> bool {
-    item.revised().is_none() || item.revised() == entry.revised()
+/// Whether `entry`, which has the key of `item`, was made for the translation
+/// `store` selects. One that revises a translation was when that is still the
+/// one selected, or none is; the item shows it only when a build can use it.
+/// One that revises none was unless the item asks to revise one.
+fn made_for(entry: &WorkItem, item: &WorkItem, store: &Store) -> bool {
+    match entry.revised() {
+        Some(revised) => store
+            .translation(&item.requirement())
+            .is_none_or(|selected| selected.mf2_source == revised),
+        None => item.revised().is_none(),
+    }
 }
 
 /// The simplest MF2 that means the same as `mf2`, a valid message: a quoted
@@ -743,15 +751,17 @@ pub struct Answer {
 /// one too. Every entry has to answer an item, but for one that is not filled
 /// and is optional, or is beside another with its key: that asks nothing.
 /// Otherwise nothing is returned to select. An entry that revises a
-/// translation has to have been written from the one selected now. A
-/// candidate for a message in `assembled`, the Intent IDs of the messages a
-/// current use assembles into DOM nodes, also has to nest its open and close
-/// markup. `revising` gives the item that would revise the translation there
-/// is of an entry's message, to say why a filled entry answers nothing.
+/// translation has to have been written from the one `store` selects now,
+/// even when a build refuses that one. A candidate for a message in
+/// `assembled`, the Intent IDs of the messages a current use assembles into
+/// DOM nodes, also has to nest its open and close markup. `revising` gives
+/// the item that would revise the translation there is of an entry's
+/// message, to say why a filled entry answers nothing.
 pub fn answer(
     owner: &OwnerIdentity,
     current: &[WorkItem],
     filled: &[WorkItem],
+    store: &Store,
     assembled: &BTreeSet<String>,
     revising: impl Fn(&WorkItem) -> Option<WorkItem>,
 ) -> Result<Answer, SyncFailure> {
@@ -786,7 +796,7 @@ pub fn answer(
             rejections.push(Rejection::Missing(item.subject()));
             continue;
         };
-        if !made_for(entry, item) {
+        if !made_for(entry, item, store) {
             rejections.push(Rejection::Changed(item.subject()));
             continue;
         }
@@ -888,7 +898,8 @@ mod tests {
         filled: &[WorkItem],
         assembled: &BTreeSet<String>,
     ) -> Result<Answer, SyncFailure> {
-        answer(owner, current, filled, assembled, |_| None)
+        let store = Store::default();
+        answer(owner, current, filled, &store, assembled, |_| None)
     }
 
     fn message(id: &str, mf2: &str, parameters: &[&str]) -> SourceMessage {
@@ -1150,7 +1161,7 @@ mod tests {
         let mut previous = items.clone();
         previous[0].candidate = "受信トレイ".to_owned();
         assert_eq!(
-            keep_filled(&mut items, &previous),
+            keep_filled(&mut items, &previous, &Store::default()),
             Kept {
                 kept: 1,
                 dropped: 0
@@ -1171,7 +1182,11 @@ mod tests {
         other_locale.candidate = "Boîte".to_owned();
         let unfilled = items[1].clone();
         assert_eq!(
-            keep_filled(&mut items, &[revised, other_locale, unfilled]),
+            keep_filled(
+                &mut items,
+                &[revised, other_locale, unfilled],
+                &Store::default()
+            ),
             Kept {
                 kept: 0,
                 dropped: 2
@@ -1188,7 +1203,7 @@ mod tests {
         let mut second = items[0].clone();
         second.candidate = "二つめ".to_owned();
         assert_eq!(
-            keep_filled(&mut items, &[first, second]),
+            keep_filled(&mut items, &[first, second], &Store::default()),
             Kept {
                 kept: 1,
                 dropped: 1
@@ -1204,7 +1219,7 @@ mod tests {
         items.push(items[0].clone());
         let previous = filled(&items[..1], &[("a", "保存")]);
         assert_eq!(
-            keep_filled(&mut items, &previous),
+            keep_filled(&mut items, &previous, &Store::default()),
             Kept {
                 kept: 1,
                 dropped: 0
@@ -1964,11 +1979,13 @@ mod tests {
         let store = in_french();
         let item = revision(&messages()[1], "fr", "en", &store).unwrap();
         let answer = |entry: WorkItem| {
-            answered(
+            answer(
                 &owner(),
                 std::slice::from_ref(&item),
                 &[entry],
+                &store,
                 &BTreeSet::new(),
+                |_| None,
             )
         };
         let revised = |shown: Option<Current>, candidate: &str| WorkItem {
@@ -2004,7 +2021,8 @@ mod tests {
     #[test]
     fn a_revision_of_a_translation_that_is_gone_answers_the_item_it_left() {
         // Another edit removed the translation, so the message needs one.
-        let items = canadian(&in_french(), |id| (id == "a").then(|| one_of(&["fr-CA"])));
+        let store = in_french();
+        let items = canadian(&store, |id| (id == "a").then(|| one_of(&["fr-CA"])));
         let entry = WorkItem {
             optional: true,
             current: Some(current("fr-CA", "Enregistrer")),
@@ -2014,11 +2032,57 @@ mod tests {
         assert_eq!(entry.revised(), Some("Enregistrer"));
         // A work set written again keeps the candidate for it as well.
         let mut again = items.clone();
-        let kept = keep_filled(&mut again, std::slice::from_ref(&entry));
+        let kept = keep_filled(&mut again, std::slice::from_ref(&entry), &store);
         assert_eq!((kept.kept, kept.dropped), (1, 0));
         assert_eq!(again[0].candidate, "Sauvegarder");
         let answer = answered(&owner(), &items, &[entry], &BTreeSet::new()).unwrap();
         assert_eq!(answer.translations.len(), 1);
+    }
+
+    /// What becomes of a filled revision of the French translation `shown`
+    /// where a build refuses the one there is, which its item does not show:
+    /// whether a work set written again keeps it, and its answer.
+    fn where_a_build_refuses_the_french(shown: &str) -> (bool, Result<Answer, SyncFailure>) {
+        let store = in_french();
+        let items = derive_work_set(
+            &messages()[1..],
+            &["fr".to_owned()],
+            "en",
+            &store,
+            |_, locale| Some(one_of(&[locale])),
+            &[],
+        );
+        assert_eq!((items[0].optional, items[0].revised()), (false, None));
+        let entry = WorkItem {
+            optional: true,
+            current: Some(current("fr", shown)),
+            candidate: "Sauvegarder".to_owned(),
+            ..items[0].clone()
+        };
+        let mut again = items.clone();
+        let kept = keep_filled(&mut again, std::slice::from_ref(&entry), &store);
+        assert_eq!(kept.kept + kept.dropped, 1);
+        let assembled = BTreeSet::new();
+        let answer = answer(&owner(), &items, &[entry], &store, &assembled, |_| None);
+        (kept.kept == 1, answer)
+    }
+
+    #[test]
+    fn a_revision_is_not_taken_over_another_translation_a_build_refuses() {
+        let (kept, answer) = where_a_build_refuses_the_french("Autre");
+        assert!(!kept);
+        assert!(
+            matches!(&answer, Err(SyncFailure::Rejected(rejections)) if matches!(rejections.as_slice(), [Rejection::Changed(_)])),
+            "{answer:?}"
+        );
+    }
+
+    #[test]
+    fn a_revision_of_the_translation_a_build_has_come_to_refuse_is_taken() {
+        // As when a use of the message changed, and the translation did not.
+        let (kept, answer) = where_a_build_refuses_the_french("Enregistrer");
+        assert!(kept);
+        assert_eq!(answer.unwrap().translations[0].mf2_source, "Sauvegarder");
     }
 
     #[test]
@@ -2036,6 +2100,7 @@ mod tests {
             &owner(),
             &[],
             entries,
+            &Store::default(),
             &BTreeSet::new(),
             |entry| translated.then(|| revising(entry)),
         ) {
@@ -2073,7 +2138,7 @@ mod tests {
                 ..item.clone()
             };
             let mut items = [item.clone()];
-            let kept = keep_filled(&mut items, &[previous]);
+            let kept = keep_filled(&mut items, &[previous], &store);
             assert_eq!(items[0].candidate.is_empty(), kept.kept == 0);
             (kept.kept, kept.dropped)
         };

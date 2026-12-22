@@ -158,7 +158,7 @@ pub fn sync(config: &ProjectConfig, revise: &[String]) -> Result<Synced, SyncErr
         .collect();
     add_missing(&mut items, revised);
     in_order(&mut items);
-    let kept = keep_filled(&mut items, &previous);
+    let kept = keep_filled(&mut items, &previous, &store);
     export(&path, &items).map_err(SyncError::Sync)?;
     let revisions = items.iter().filter(|item| item.revised().is_some()).count();
     let required = items.iter().filter(|item| !item.optional).count();
@@ -278,9 +278,14 @@ pub fn import(config: &ProjectConfig) -> Result<Imported, SyncError> {
         .filter(|message| message.assembled)
         .map(|message| message.intent_id.clone())
         .collect();
-    let answered = answer(&config.owner, &current, &filled, &assembled, |entry| {
-        revising(config, &messages, &store, entry)
-    })
+    let answered = answer(
+        &config.owner,
+        &current,
+        &filled,
+        &store,
+        &assembled,
+        |entry| revising(config, &messages, &store, entry),
+    )
     .map_err(SyncError::Sync)?;
     let count = answered.translations.len();
     if count == 0 {
