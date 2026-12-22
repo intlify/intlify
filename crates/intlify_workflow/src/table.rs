@@ -339,6 +339,16 @@ pub(crate) const RESTORE: Opt = Opt {
     shared: false,
 };
 
+pub(crate) const REVISE: Opt = Opt {
+    name: "revise",
+    short: None,
+    takes: Takes::Each,
+    hint: "PLACE",
+    default: None,
+    summary: "Also write an item to revise each translation of the message at this place",
+    shared: false,
+};
+
 pub(crate) const CHECK: Opt = Opt {
     name: "check",
     short: None,
@@ -437,13 +447,17 @@ pub(crate) const COMMANDS: [Command; 10] = [
         summary: "Write the untranslated messages to a work set",
         usage: "[options]",
         operand: None,
-        options: &[],
+        options: &[&REVISE],
         without: &[],
-        examples: &["intlify sync"],
+        examples: &["intlify sync", "intlify sync --revise <PLACE>"],
         notes: &[
             "Writes .intlify/work-set.json, one item for each message and locale without a \
-             translation, and removes it when there is none. Running it again keeps each \
-             candidate already filled for a message whose text has not changed.",
+             translation, and removes it when there is none. An item is optional where the \
+             configuration lets the locale fall back. Running it again keeps each candidate \
+             already filled for a message that has not changed.",
+            "A place is path:line:column, as intlify status shows it, and --revise may name \
+             several, each after its own. Such an item shows the translation there is, which \
+             its candidate replaces once it is filled and imported.",
         ],
     },
     Command {
@@ -455,9 +469,10 @@ pub(crate) const COMMANDS: [Command; 10] = [
         without: &[],
         examples: &["intlify import"],
         notes: &[
-            "Every item of .intlify/work-set.json needs a valid candidate; otherwise nothing \
-             is imported, and every problem is listed. An import that succeeds removes the \
-             work set.",
+            "Every item of .intlify/work-set.json needs a valid candidate, but for an optional \
+             one, which may be left empty; otherwise nothing is imported, and every problem is \
+             listed. The work set is removed once a translation is imported from it; with \
+             nothing filled, and nothing that has to be, it is kept.",
         ],
     },
     Command {

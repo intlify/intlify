@@ -294,19 +294,19 @@ impl Store {
         ))
     }
 
-    /// Whether a translation of `requirement`'s Intent into its locale is
+    /// The translation of `requirement`'s Intent into its locale that is
     /// selected for another revision than `requirement`'s, as after the
     /// source message changed.
-    fn selects_another_revision(&self, requirement: &Requirement) -> bool {
+    pub fn earlier(&self, requirement: &Requirement) -> Option<&Translation> {
         // The records of one Intent are together, in the order of their keys.
         let first = (requirement.intent_id.clone(), String::new(), String::new());
         self.by_requirement
             .range(first..)
-            .map(|(key, _)| key)
-            .take_while(|(intent_id, _, _)| *intent_id == requirement.intent_id)
-            .any(|(_, revision, locale)| {
+            .take_while(|((intent_id, _, _), _)| *intent_id == requirement.intent_id)
+            .find(|((_, revision, locale), _)| {
                 *locale == requirement.locale && *revision != requirement.revision
             })
+            .map(|(_, translation)| translation)
     }
 
     /// The definition the Store supplies for `requirement`: the translation
@@ -329,7 +329,7 @@ impl Store {
         assembles: bool,
     ) -> Result<MessageProjection, Unsupplied> {
         let (Some(owner), Some(translation)) = (&self.owner, self.translation(requirement)) else {
-            return Err(if self.selects_another_revision(requirement) {
+            return Err(if self.earlier(requirement).is_some() {
                 Unsupplied::Stale
             } else {
                 Unsupplied::Missing
@@ -1168,21 +1168,29 @@ mod tests {
     }
 
     #[test]
-    fn another_revision_is_one_of_the_same_intent_and_locale() {
+    fn an_earlier_translation_is_one_of_the_same_intent_and_locale() {
         let mut store = Store::new(&owner());
         // The records of other Intents sort before and after the one asked
         // about, and so does its own in another locale.
         store.select([
-            translation("a", "r1", "ja", "訳"),
+            translation("a", "r1", "ja", "別の訳"),
             translation("b", "r1", "fr", "Traduction"),
             translation("b", "r1", "ja", "訳"),
             translation("ba", "r1", "de", "Text"),
         ]);
-        assert!(store.selects_another_revision(&requirement("b", "r2", "ja")));
-        assert!(store.selects_another_revision(&requirement("b", "r0", "ja")));
-        assert!(!store.selects_another_revision(&requirement("b", "r1", "ja")));
-        assert!(!store.selects_another_revision(&requirement("b", "r2", "de")));
-        assert!(!store.selects_another_revision(&requirement("c", "r2", "ja")));
-        assert!(!Store::new(&owner()).selects_another_revision(&requirement("b", "r2", "ja")));
+        let earlier = |id: &str, revision: &str, locale: &str| {
+            store
+                .earlier(&requirement(id, revision, locale))
+                .map(|translation| translation.mf2_source.as_str())
+        };
+        assert_eq!(earlier("b", "r2", "ja"), Some("訳"));
+        assert_eq!(earlier("b", "r0", "ja"), Some("訳"));
+        assert_eq!(earlier("b", "r1", "ja"), None);
+        assert_eq!(earlier("b", "r2", "de"), None);
+        assert_eq!(earlier("c", "r2", "ja"), None);
+        assert_eq!(
+            Store::new(&owner()).earlier(&requirement("b", "r2", "ja")),
+            None
+        );
     }
 }

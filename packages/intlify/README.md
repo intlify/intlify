@@ -35,7 +35,7 @@ The commands below are experimental: they exist only in a build of the command l
 
 4. After editing UI text, run `intlify registry update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify registry confirm` commands to choose with.
 
-5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message whose text has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`, which checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. An item of a count, filled in Japanese, which has no `one` form:
+5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message that has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`, which checks every item and writes each candidate into `.intlify/store`, or writes nothing and names each problem. An item of a count, filled in Japanese, which has no `one` form:
 
    ```json
    {
@@ -53,6 +53,10 @@ The commands below are experimental: they exist only in a build of the command l
    ```
 
    Write only `candidate`. The rest says what to translate: `source` is the message in MF2, `parameters` what it takes and of which kind, `description` what the source says the message is for, and `place` and `text` where it is written. A message of several lines, such as one with `.match`, is still one JSON string, with each line break written as `\n`, as in `source`.
+
+   When a message changed since it was translated, its item shows the translation from before as `previous`, to start from. An item with `"optional": true` may be left empty, as its locale [falls back to another](./docs/configuration.md#falling-back-to-another-locale), or as it is there to revise a translation. Its `current` is what a build shows there now, as the `message` and the `locale` it is written in; it has none where a build stops now. Once another item of the same work set is filled in, the locale may show that instead.
+
+   To revise a translation, name its message by the place `intlify status` shows, as in `intlify sync --revise src/app.ts:9:23`. The work set then also has an optional item for each locale the message is translated into, with the translation there is as its `current`. `intlify import` replaces each one whose `candidate` is filled, and leaves the others as they are. The items to translate in the same work set have to be filled as well.
 
    `intlify status` shows each message, its ID, and the state of its translation into each requested locale; with `--check`, it also exits `1` when a production build would stop for a translation that is missing, stale, or not valid, or a warning remains, such as of text in `index.html`, so a script or a coding agent can stop on it. A message that [falls back to another locale](./docs/configuration.md#falling-back-to-another-locale), shown as `fallback`, passes the check without a translation of its own, and a warning of the configuration does not fail it.
 
@@ -84,7 +88,7 @@ A warning stops nothing. `noIntent(value, reason)` keeps text as written without
 | `intlify.config.json` | The configuration | Yes |
 | `.intlify/registry/` | The identity registry: each message's ID, and copies of the sources it was updated from | Yes |
 | `.intlify/store/` | The imported translations, one file for each locale | Yes |
-| `.intlify/work-set.json` | The work set `intlify sync` writes; a successful `intlify import` removes it | No |
+| `.intlify/work-set.json` | The work set `intlify sync` writes; `intlify import` removes it once it imports a translation from it | No |
 
 Intlify reads the source files under `src`, not HTML files: text in `index.html`, such as its `<title>`, is not localized. `intlify registry update`, `intlify status`, and a build warn of each run of it (`page-text`), unless its element, or one it is in, is marked `translate="no"`. A page that is there and not read, such as one larger than 1 MiB, one that is not UTF-8 text, or a link that leads out of the project, is warned of as such (`page-unread`), since its text is not checked. Write UI text from code, such as `document.title = intent('Inbox')`, and mark text that stays the same in every locale, such as a language's own name, with `translate="no"`.
 

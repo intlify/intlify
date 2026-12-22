@@ -1119,6 +1119,18 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
                 clause(&store.to_string())
             ),
         ),
+        SyncError::NoMessage(place) => Failure::new(
+            &reason::UNKNOWN_PLACE,
+            &format!(
+                "Can't revise a translation: no message is declared at {place}, so nothing was written."
+            ),
+        )
+        .with("place", place.clone())
+        .then(Next::of(
+            "status",
+            context.options,
+            "To see each message with its place",
+        )),
         SyncError::Sync(intlify_sync::SyncFailure::Io(path, io::ErrorKind::NotFound)) => {
             Failure::new(
                 &reason::WORK_SET_MISSING,
@@ -1169,8 +1181,36 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
                         format!("{} items are", rejections.len())
                     }
                 ),
-            )
-            .then(Next::of(
+            );
+            // But for a candidate to correct, the work set was written for
+            // other messages or translations than there are now.
+            if !rejections
+                .iter()
+                .all(|rejection| matches!(rejection, intlify_sync::Rejection::Invalid(..)))
+            {
+                failure = failure.then(Next::of(
+                    "sync",
+                    context.options,
+                    "To write the work set again, keeping each candidate an item still takes",
+                ));
+            }
+            // What an entry was written from is not what is there now, which
+            // a new item shows.
+            let revise: Vec<String> = to_revise(rejections)
+                .into_iter()
+                .flat_map(|place| option_words("--revise", place))
+                .collect();
+            if !revise.is_empty() {
+                failure = failure.then(
+                    Next::of(
+                        "sync",
+                        context.options,
+                        "To revise a translation there is now, in a new, empty item",
+                    )
+                    .options(&revise),
+                );
+            }
+            failure = failure.then(Next::of(
                 "import",
                 context.options,
                 "After fixing each issue in .intlify/work-set.json",
@@ -1182,6 +1222,22 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
     }
 }
 
+/// The places of the messages whose translations `rejections` would have
+/// replaced, each once, in their order.
+fn to_revise(rejections: &[intlify_sync::Rejection]) -> Vec<&str> {
+    let mut places: Vec<&str> = Vec::new();
+    for rejection in rejections {
+        if let intlify_sync::Rejection::Translated(subject)
+        | intlify_sync::Rejection::Changed(subject) = rejection
+        {
+            if !places.contains(&subject.place.as_str()) {
+                places.push(&subject.place);
+            }
+        }
+    }
+    places
+}
+
 /// One refused item or entry, for a reader: where its message is, and why.
 fn rejection_text(rejection: &intlify_sync::Rejection) -> String {
     match rejection {
@@ -1190,6 +1246,12 @@ fn rejection_text(rejection: &intlify_sync::Rejection) -> String {
         }
         intlify_sync::Rejection::Unsolicited(subject) => {
             format!("{subject}: the entry answers nothing that needs a translation now")
+        }
+        intlify_sync::Rejection::Translated(subject) => {
+            format!("{subject}: it has a translation already")
+        }
+        intlify_sync::Rejection::Changed(subject) => {
+            format!("{subject}: its translation changed since the entry was written")
         }
         intlify_sync::Rejection::Invalid(subject, failure) => format!("{subject}: {failure}"),
     }
@@ -1222,6 +1284,16 @@ fn rejected(rejection: &intlify_sync::Rejection) -> Value {
             subject,
             reason::ENTRY_UNSOLICITED,
             "the entry answers nothing that needs a translation now",
+        ),
+        intlify_sync::Rejection::Translated(subject) => item(
+            subject,
+            reason::ENTRY_TRANSLATED,
+            "it has a translation already",
+        ),
+        intlify_sync::Rejection::Changed(subject) => item(
+            subject,
+            reason::TRANSLATION_CHANGED,
+            "its translation changed since the entry was written",
         ),
         intlify_sync::Rejection::Invalid(subject, failure) => {
             item(subject, reason::CANDIDATE_INVALID, &failure.to_string())
@@ -2388,6 +2460,20 @@ mod tests {
                 commands(&update),
                 ["intlify registry update --cwd app --config web.json --profile web"]
             );
+            let unknown = sync_failure(&SyncError::NoMessage("src/a.ts:1:1".to_owned()), context);
+            assert_eq!(
+                (unknown.reason.name, unknown.exit_code()),
+                ("unknown_place", 2)
+            );
+            assert_eq!(
+                unknown.message,
+                "Can't revise a translation: no message is declared at src/a.ts:1:1, so nothing was written."
+            );
+            assert_eq!(
+                commands(&unknown),
+                ["intlify status --cwd app --config web.json --profile web"]
+            );
+            assert_eq!(unknown.data["place"], "src/a.ts:1:1");
             let store = sync_failure(
                 &SyncError::Store(intlify_store::StoreFailure::Io(
                     path.clone(),
@@ -2467,10 +2553,75 @@ mod tests {
             ),
             (json!("entry_unsolicited"), Value::Null)
         );
+        // The work set lacks an item there is now, or has one there is none
+        // for, so a new one comes first.
+        let written_again = [
+            "intlify sync --cwd app --config web.json --profile web",
+            "intlify import --cwd app --config web.json --profile web",
+        ];
+        assert_eq!(commands(&failure), written_again);
+        assert_eq!(commands(&one), written_again);
+        let refused = |rejections| {
+            within("import", |context| {
+                sync_failure(
+                    &SyncError::Sync(intlify_sync::SyncFailure::Rejected(rejections)),
+                    context,
+                )
+            })
+        };
+        let unsolicited = || intlify_sync::Rejection::Unsolicited(subject(""));
+        let invalid = || {
+            intlify_sync::Rejection::Invalid(
+                subject("src/app.ts:2:9"),
+                intlify_store::CandidateFailure::Empty,
+            )
+        };
+        assert_eq!(commands(&refused(vec![unsolicited()])), written_again);
         assert_eq!(
-            commands(&failure),
-            ["intlify import --cwd app --config web.json --profile web"]
+            commands(&refused(vec![invalid(), unsolicited()])),
+            written_again
         );
+        // A candidate alone is corrected where it is.
+        assert_eq!(commands(&refused(vec![invalid()])), written_again[1..]);
+        // An entry for a message that has a translation, or that revises
+        // another than there is, is sent back to a sync that shows it.
+        let replaced = within("import", |context| {
+            sync_failure(
+                &SyncError::Sync(intlify_sync::SyncFailure::Rejected(vec![
+                    intlify_sync::Rejection::Changed(subject("src/app.ts:2:9")),
+                    intlify_sync::Rejection::Translated(subject("src/app.ts:4:9")),
+                    intlify_sync::Rejection::Translated(subject("src/app.ts:2:9")),
+                ])),
+                context,
+            )
+        });
+        assert_eq!(
+            replaced.issues[..2]
+                .iter()
+                .map(|issue| (issue["reason"].clone(), issue["message"].clone()))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    json!("translation_changed"),
+                    json!("its translation changed since the entry was written")
+                ),
+                (
+                    json!("entry_translated"),
+                    json!("it has a translation already")
+                ),
+            ]
+        );
+        assert_eq!(
+            commands(&replaced),
+            [
+                "intlify sync --cwd app --config web.json --profile web",
+                "intlify sync --cwd app --config web.json --profile web --revise src/app.ts:2:9 --revise src/app.ts:4:9",
+                "intlify import --cwd app --config web.json --profile web",
+            ]
+        );
+        assert!(replaced.details[0]
+            .ends_with("in ja: its translation changed since the entry was written"));
+        assert!(replaced.details[1].ends_with("in ja: it has a translation already"));
         let warned = import_warning(
             &subject("src/app.ts:2:9"),
             &intlify_store::CandidateWarning::NumberFunction("count".to_owned()),

@@ -84,6 +84,13 @@ impl TranslationProblem {
         }
     }
 
+    /// Whether a translation, or another one, into the locale mends it. None
+    /// does into a locale `Intl` does not accept.
+    #[must_use]
+    pub fn mended_by_translation(&self) -> bool {
+        *self != Self::LocaleRefused
+    }
+
     /// What is wrong with the translation into `locale`, as a clause.
     #[must_use]
     pub fn clause(&self, locale: &str) -> String {
@@ -143,14 +150,14 @@ pub(crate) fn usable(
 
 /// Whether a translation would give a message the definition a locale lacks:
 /// one into the locale itself, whose problem is `direct`, or into one that
-/// was `tried` in its place. None into a locale `Intl` does not accept does.
+/// was `tried` in its place.
 pub(crate) fn translation_mends(
     direct: &TranslationProblem,
     tried: &[(String, TranslationProblem)],
 ) -> bool {
     std::iter::once(direct)
         .chain(tried.iter().map(|(_, problem)| problem))
-        .any(|problem| *problem != TranslationProblem::LocaleRefused)
+        .any(TranslationProblem::mended_by_translation)
 }
 
 /// Why no locale that might have stood in for a translation does, as a
