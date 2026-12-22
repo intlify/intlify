@@ -738,13 +738,17 @@ fn execute(
         Operation::Sync => match sync::sync(&config) {
             Ok(synced) => receipted(
                 terminal,
-                (synced.items > 0).then_some(WORK_SET),
+                (synced.items() > 0).then_some(WORK_SET),
                 synced_text(&synced, options),
             ),
             Err(failure) => sync_failed(&failure),
         },
         Operation::Import => match sync::import(&config) {
-            Ok(imported) => receipted(terminal, Some(STORE_DIR), imported_text(&imported, context)),
+            Ok(imported) => receipted(
+                terminal,
+                (imported.count > 0).then_some(STORE_DIR),
+                imported_text(&imported, context),
+            ),
             Err(failure) => sync_failed(&failure),
         },
         Operation::Status { check } => match sync::list(&config) {
@@ -754,13 +758,25 @@ fn execute(
     }
 }
 
-/// What an import took into the Store, and each translation that asks
-/// something of a call that its source does not.
+/// What an import took into the Store, what it left, and each translation
+/// that asks something of a call that its source does not.
 fn imported_text(imported: &sync::Imported, context: &Context<'_>) -> String {
+    let left = text::count(imported.left, "optional item", "optional items");
+    if imported.count == 0 {
+        let rest = if imported.left > 0 {
+            format!("; {left} may stay empty")
+        } else {
+            String::new()
+        };
+        return format!("No candidate is filled in {WORK_SET}, so nothing was imported{rest}\n");
+    }
     let mut receipt = format!(
         "Imported {} into {STORE_DIR}\n",
         text::count(imported.count, "translation", "translations")
     );
+    if imported.left > 0 {
+        let _ = writeln!(receipt, "Left {left} empty");
+    }
     if !imported.warnings.is_empty() {
         let _ = writeln!(
             receipt,
@@ -789,15 +805,13 @@ fn imported_text(imported: &sync::Imported, context: &Context<'_>) -> String {
 /// What a sync wrote, what it kept of the filled candidates before it, and
 /// what to do next; the command it suggests carries `options`.
 fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
-    let mut out = if synced.items > 0 {
-        format!(
-            "Wrote {} to {WORK_SET}\n",
-            text::count(synced.items, "item to translate", "items to translate")
-        )
+    let written = synced.items() > 0;
+    let mut out = if written {
+        format!("Wrote {} to {WORK_SET}\n", written_items(synced))
     } else if synced.removed {
-        format!("Every requested locale is translated, so {WORK_SET} was removed\n")
+        format!("Nothing is left to translate, so {WORK_SET} was removed\n")
     } else {
-        "Every requested locale is translated; there is no work set to fill\n".to_owned()
+        "Nothing is left to translate; there is no work set to fill\n".to_owned()
     };
     if synced.kept > 0 {
         let _ = writeln!(
@@ -809,17 +823,46 @@ fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
     if synced.dropped > 0 {
         let _ = writeln!(
             out,
-            "Dropped {} whose message changed or needs no translation now",
+            "Dropped {} whose message changed or that no item needs now",
             text::count(synced.dropped, "filled candidate", "filled candidates")
         );
     }
-    if synced.items > 0 {
+    if written {
         out.push_str(&text::next_steps(&[(
-            "Fill each candidate in MF2, then import the work set".to_owned(),
+            to_fill(synced).to_owned(),
             vec![intlify_line("import", options)],
+        )]));
+    } else if !synced.refused.is_empty() {
+        let refused: Vec<&str> = synced.refused.iter().map(String::as_str).collect();
+        out.push_str(&text::next_steps(&[(
+            report::refused_locales_fix(&refused),
+            Vec::new(),
         )]));
     }
     out
+}
+
+/// The items a sync wrote, by what a build does without each.
+fn written_items(synced: &sync::Synced) -> String {
+    [
+        (synced.required, "item to translate", "items to translate"),
+        (synced.optional, "optional item", "optional items"),
+    ]
+    .into_iter()
+    .filter(|(items, ..)| *items > 0)
+    .map(|(items, one, many)| text::count(items, one, many))
+    .collect::<Vec<_>>()
+    .join(" and ")
+}
+
+/// What to do with the work set a sync wrote: only the candidate of an item
+/// a build stops without has to be filled.
+fn to_fill(synced: &sync::Synced) -> &'static str {
+    if synced.required == synced.items() {
+        "Fill each candidate in MF2, then import the work set"
+    } else {
+        "Fill each candidate in MF2 (one marked optional may stay empty), then import the work set"
+    }
 }
 
 /// Each message with the state of its translations, as a table on
@@ -926,13 +969,7 @@ fn listed_text(
         // A translation into a locale `Intl` does not accept needs another
         // locale; any other that a message lacks, a translation.
         let mut steps = Vec::new();
-        let translatable = messages.iter().any(|listed| {
-            listed
-                .locales
-                .iter()
-                .any(|(_, state)| state.wants_translation())
-        });
-        if translatable {
+        if messages.iter().any(translatable) {
             steps.push((
                 "To translate, write the work set, fill each candidate in it, and import it"
                     .to_owned(),
@@ -1067,8 +1104,12 @@ fn execute_json(
         },
         Operation::Import => match sync::import(&config) {
             Ok(imported) => succeeded(&json!({
-                "store": { "path": STORE_DIR, "imported": imported.count },
-                "outcome": "imported",
+                "store": {
+                    "path": STORE_DIR,
+                    "imported": imported.count,
+                    "left": imported.left,
+                },
+                "outcome": if imported.count > 0 { "imported" } else { "unchanged" },
                 "warnings": imported
                     .warnings
                     .iter()
@@ -1097,12 +1138,16 @@ fn execute_json(
 /// What a sync wrote, and the import to run after filling it, as a JSON
 /// document; the import is given `options`.
 fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
-    let written = synced.items > 0;
+    let written = synced.items() > 0;
     let next = if written {
         vec![Next::of(
             "import",
             options,
-            "After filling each candidate in .intlify/work-set.json",
+            if synced.required == synced.items() {
+                "After filling each candidate in .intlify/work-set.json"
+            } else {
+                "After filling each candidate in .intlify/work-set.json (one marked optional may stay empty)"
+            },
         )]
     } else {
         Vec::new()
@@ -1110,7 +1155,9 @@ fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
     json!({
         "workSet": {
             "path": written.then_some(WORK_SET),
-            "items": synced.items,
+            "items": synced.items(),
+            "required": synced.required,
+            "optional": synced.optional,
             "kept": synced.kept,
             "dropped": synced.dropped,
         },
@@ -1155,15 +1202,24 @@ fn lacking(listed: &sync::Listed) -> bool {
         .any(|(_, state)| matches!(state, sync::LocaleState::Lacking { .. }))
 }
 
+/// Whether a build stops for `listed` in some requested locale, and a
+/// translation mends that.
+fn translatable(listed: &sync::Listed) -> bool {
+    listed
+        .locales
+        .iter()
+        .any(|(_, state)| state.wants_translation())
+}
+
 /// Each message with the state of its translations, the warnings of the
-/// analysis, and the sync to run when a message lacks a current
-/// translation, as a JSON document; the sync is given `options`.
+/// analysis, and the sync to run when a translation would give a message
+/// what it lacks, as a JSON document; the sync is given `options`.
 fn listed_json(
     messages: &[sync::Listed],
     warnings: &[Warning],
     options: &[String],
 ) -> serde_json::Value {
-    let next = if messages.iter().any(lacking) {
+    let next = if messages.iter().any(translatable) {
         vec![Next::of(
             "sync",
             options,
@@ -1438,11 +1494,10 @@ mod tests {
 
     #[test]
     fn a_sync_that_removed_the_work_set_says_so() {
-        let synced = |items, removed| sync::Synced {
-            items,
-            kept: 0,
-            dropped: 0,
+        let synced = |required, removed| sync::Synced {
+            required,
             removed,
+            ..sync::Synced::default()
         };
         let outcome = |synced: &sync::Synced| synced_json(synced, &[])["outcome"].clone();
         assert_eq!(outcome(&synced(0, true)), "removed");
@@ -2224,7 +2279,7 @@ mod tests {
         assert_eq!(
             (sync["workSet"].clone(), sync["outcome"].clone()),
             (
-                json!({ "path": ".intlify/work-set.json", "items": 1, "kept": 0, "dropped": 0 }),
+                json!({ "path": ".intlify/work-set.json", "items": 1, "required": 1, "optional": 0, "kept": 0, "dropped": 0 }),
                 json!("written")
             )
         );
@@ -2266,7 +2321,7 @@ mod tests {
         assert_eq!(
             (imported["store"].clone(), imported["outcome"].clone()),
             (
-                json!({ "path": ".intlify/store", "imported": 1 }),
+                json!({ "path": ".intlify/store", "imported": 1, "left": 0 }),
                 json!("imported")
             )
         );
@@ -2278,7 +2333,7 @@ mod tests {
                 nothing["next"].clone()
             ),
             (
-                json!({ "path": null, "items": 0, "kept": 0, "dropped": 0 }),
+                json!({ "path": null, "items": 0, "required": 0, "optional": 0, "kept": 0, "dropped": 0 }),
                 json!("unchanged"),
                 json!([])
             )
@@ -2661,7 +2716,7 @@ mod tests {
         let changed = json_of(&run(&args("sync --json"), dir.path()).unwrap());
         assert_eq!(
             changed["workSet"],
-            json!({ "path": ".intlify/work-set.json", "items": 2, "kept": 1, "dropped": 1 })
+            json!({ "path": ".intlify/work-set.json", "items": 2, "required": 2, "optional": 0, "kept": 1, "dropped": 1 })
         );
         assert_eq!(changed["outcome"], "written");
         assert_eq!(
@@ -2718,19 +2773,19 @@ mod tests {
 
     #[test]
     fn a_sync_says_what_it_kept_and_dropped_of_what_was_filled() {
-        let synced = |items, kept, dropped| sync::Synced {
-            items,
+        let synced = |required, kept, dropped| sync::Synced {
+            required,
             kept,
             dropped,
-            removed: false,
+            ..sync::Synced::default()
         };
         assert_eq!(
             synced_text(&synced(2, 1, 1), &args("--config web.json")),
-            "Wrote 2 items to translate to .intlify/work-set.json\nKept 1 filled candidate from the work set that was there\nDropped 1 filled candidate whose message changed or needs no translation now\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import --config web.json\n"
+            "Wrote 2 items to translate to .intlify/work-set.json\nKept 1 filled candidate from the work set that was there\nDropped 1 filled candidate whose message changed or that no item needs now\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import --config web.json\n"
         );
         assert_eq!(
             synced_text(&synced(0, 0, 2), &[]),
-            "Every requested locale is translated; there is no work set to fill\nDropped 2 filled candidates whose message changed or needs no translation now\n"
+            "Nothing is left to translate; there is no work set to fill\nDropped 2 filled candidates whose message changed or that no item needs now\n"
         );
         assert_eq!(
             synced_text(&synced(3, 0, 0), &[]),
@@ -3093,6 +3148,72 @@ mod tests {
     }
 
     #[test]
+    fn a_sync_asks_for_no_translation_into_a_locale_no_build_takes() {
+        let dir = inbox_translated("en", "x-demo");
+        let nothing = "Nothing is left to translate; there is no work set to fill\n";
+        // The build stops at the count, and no other translation mends it.
+        let synced = run(&args("sync"), dir.path()).unwrap();
+        assert_eq!(
+            (synced.exit_code, synced.stderr),
+            (
+                0,
+                format!(
+                    "{nothing}\nNext steps:\n  {}\n",
+                    report::refused_locales_fix(&["x-demo"])
+                )
+            )
+        );
+        // Nor does one where the count falls back to its source, and there
+        // the build goes on.
+        let_fall_back(dir.path(), "x-demo", &json!(["en"]));
+        let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
+        assert_eq!(listed["summary"]["fallback"], 1);
+        assert_eq!(run(&args("sync"), dir.path()).unwrap().stderr, nothing);
+    }
+
+    #[test]
+    fn a_sync_requires_the_translation_that_stands_in_for_a_locale_no_build_takes() {
+        let dir = inbox_translated("en", "x-demo");
+        // German may show the English, and a build stops for `x-demo` until
+        // there is one in German.
+        let path = dir.path().join(DEFAULT_CONFIG);
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for profile in config["profiles"].as_object_mut().unwrap().values_mut() {
+            profile["requestedLocales"] = json!(["en", "de", "x-demo"]);
+            profile["messageFallback"] = json!({ "x-demo": ["de"], "de": ["en"] });
+            profile["coverage"] = json!({ "defaultMode": "fallback-allowed" });
+        }
+        std::fs::write(&path, config.to_string()).unwrap();
+        let synced = json_of(&run(&args("sync --json"), dir.path()).unwrap());
+        assert_eq!(
+            (
+                synced["workSet"]["required"].clone(),
+                synced["workSet"]["optional"].clone()
+            ),
+            (json!(1), json!(1))
+        );
+        let refused = error_of(&run(&args("import --json"), dir.path()).unwrap());
+        assert_eq!(refused["issues"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            (
+                refused["issues"][0]["locale"].clone(),
+                refused["issues"][0]["place"]["text"].clone()
+            ),
+            (json!("de"), json!("'{$n :number} drafts'"))
+        );
+        let path = dir.path().join(WORK_SET);
+        let mut work: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        work["items"][0]["candidate"] = json!("{$n :number} Entwürfe");
+        std::fs::write(&path, work.to_string()).unwrap();
+        for line in ["import", "status --check"] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+    }
+
+    #[test]
     fn status_calls_a_translation_a_build_refuses_for_its_locale_invalid() {
         let dir = inbox_translated("en", "x-demo");
         let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
@@ -3116,7 +3237,8 @@ mod tests {
         );
         assert_eq!(listed["summary"]["invalid"], 1);
         // No new translation mends it, so the check asks for another
-        // locale, not for sync.
+        // locale, not for sync, and neither does the list.
+        assert_eq!(listed["next"], json!([]));
         let text = run(&args("status --check"), dir.path()).unwrap();
         assert_eq!(text.exit_code, 1);
         assert!(!text.stderr.contains("intlify sync"), "{}", text.stderr);
@@ -3780,6 +3902,7 @@ mod tests {
         };
         let imported = |count: usize, warned: usize| sync::Imported {
             count,
+            left: 0,
             warnings: (1..=warned)
                 .map(|n| {
                     (
@@ -3800,6 +3923,23 @@ mod tests {
         assert_eq!(
             imported_text(&imported(1, 0), &context),
             "Imported 1 translation into .intlify/store\n"
+        );
+        // What it left empty is counted, and an import of nothing says so.
+        let left = |count: usize, left: usize| sync::Imported {
+            left,
+            ..imported(count, 0)
+        };
+        assert_eq!(
+            imported_text(&left(3, 2), &context),
+            "Imported 3 translations into .intlify/store\nLeft 2 optional items empty\n"
+        );
+        assert_eq!(
+            imported_text(&left(0, 1), &context),
+            "No candidate is filled in .intlify/work-set.json, so nothing was imported; 1 optional item may stay empty\n"
+        );
+        assert_eq!(
+            imported_text(&left(0, 0), &context),
+            "No candidate is filled in .intlify/work-set.json, so nothing was imported\n"
         );
         let one = imported_text(&imported(2, 1), &context);
         assert!(
@@ -3823,15 +3963,15 @@ mod tests {
 
     #[test]
     fn a_sync_says_what_it_wrote_kept_and_dropped() {
-        let synced = |items, kept, dropped| sync::Synced {
-            items,
+        let synced = |required, kept, dropped| sync::Synced {
+            required,
             kept,
             dropped,
-            removed: false,
+            ..sync::Synced::default()
         };
         assert_eq!(
             synced_text(&synced(0, 0, 0), &[]),
-            "Every requested locale is translated; there is no work set to fill\n"
+            "Nothing is left to translate; there is no work set to fill\n"
         );
         // A work set that was there, with nothing left in it, is removed.
         assert_eq!(
@@ -3842,14 +3982,14 @@ mod tests {
                 },
                 &[]
             ),
-            "Every requested locale is translated, so .intlify/work-set.json was removed\nDropped 1 filled candidate whose message changed or needs no translation now\n"
+            "Nothing is left to translate, so .intlify/work-set.json was removed\nDropped 1 filled candidate whose message changed or that no item needs now\n"
         );
         assert_eq!(
             synced_text(&synced(1, 1, 2), &["--cwd".to_owned(), "app".to_owned()]),
             concat!(
                 "Wrote 1 item to translate to .intlify/work-set.json\n",
                 "Kept 1 filled candidate from the work set that was there\n",
-                "Dropped 2 filled candidates whose message changed or needs no translation now\n",
+                "Dropped 2 filled candidates whose message changed or that no item needs now\n",
                 "\nNext steps:\n",
                 "  Fill each candidate in MF2, then import the work set:\n",
                 "    intlify import --cwd app\n",
@@ -3858,6 +3998,57 @@ mod tests {
         assert_eq!(
             synced_text(&synced(3, 2, 1), &[]).lines().nth(1),
             Some("Kept 2 filled candidates from the work set that was there")
+        );
+    }
+
+    #[test]
+    fn a_sync_tells_apart_what_has_to_be_filled_from_what_may_be() {
+        let synced = |required, optional| sync::Synced {
+            required,
+            optional,
+            ..sync::Synced::default()
+        };
+        let lines = |synced: &sync::Synced| -> Vec<String> {
+            synced_text(synced, &[])
+                .lines()
+                .filter(|line| !line.is_empty() && !line.starts_with("    "))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(
+            lines(&synced(1, 3)),
+            [
+                "Wrote 1 item to translate and 3 optional items to .intlify/work-set.json",
+                "Next steps:",
+                "  Fill each candidate in MF2 (one marked optional may stay empty), then import the work set:",
+            ]
+        );
+        assert_eq!(
+            lines(&synced(2, 1))[0],
+            "Wrote 2 items to translate and 1 optional item to .intlify/work-set.json"
+        );
+        assert_eq!(
+            lines(&synced(0, 1)),
+            [
+                "Wrote 1 optional item to .intlify/work-set.json",
+                "Next steps:",
+                "  Fill each candidate in MF2 (one marked optional may stay empty), then import the work set:",
+            ]
+        );
+        let document = synced_json(&synced(1, 3), &[]);
+        assert_eq!(
+            document["workSet"],
+            json!({
+                "path": WORK_SET, "items": 4, "required": 1, "optional": 3, "kept": 0, "dropped": 0,
+            })
+        );
+        assert_eq!(
+            document["next"][0]["when"],
+            "After filling each candidate in .intlify/work-set.json (one marked optional may stay empty)"
+        );
+        assert_eq!(
+            synced_json(&synced(1, 0), &[])["next"][0]["when"],
+            "After filling each candidate in .intlify/work-set.json"
         );
     }
 
@@ -4005,7 +4196,7 @@ mod tests {
             (sync.stdout.as_str(), sync.stderr.as_str()),
             (
                 "",
-                "Every requested locale is translated; there is no work set to fill\n"
+                "Nothing is left to translate; there is no work set to fill\n"
             )
         );
     }

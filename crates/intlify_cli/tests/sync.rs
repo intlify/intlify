@@ -10,7 +10,7 @@ use std::path::Path;
 
 use intlify_workflow::build::prepare;
 use intlify_workflow::config::read_config;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 mod common;
 
@@ -57,7 +57,7 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
     let dir = example_project();
     assert_eq!(
         intlify(dir.path(), &["sync"]).stderr,
-        "Every requested locale is translated; there is no work set to fill\n"
+        "Nothing is left to translate; there is no work set to fill\n"
     );
     let path = dir.path().join("src/app.ts");
     let text = fs::read_to_string(&path).unwrap();
@@ -235,8 +235,6 @@ fn sync_refuses_a_source_the_registry_does_not_cover() {
     assert!(!dir.path().join(WORK_SET).exists());
 }
 
-/// Fill every item of the work set in `dir` with the candidate `fill` gives
-/// for its source and locale.
 /// A sync with nothing left to translate removes the work set that was
 /// there, and says so; run again, it changes nothing.
 #[test]
@@ -272,6 +270,8 @@ fn a_sync_with_nothing_to_translate_removes_the_work_set_that_was_there() {
     assert_eq!(outcome(dir.path()), "unchanged");
 }
 
+/// Fill every item of the work set in `dir` with the candidate `fill` gives
+/// for its source and locale.
 fn fill_work_set(dir: &Path, fill: impl Fn(&str, &str) -> String) {
     let mut set = work_set(dir);
     for item in set["items"].as_array_mut().unwrap() {
@@ -615,4 +615,336 @@ fn a_translation_that_drops_or_unnests_a_link_is_refused() {
     );
     let moved = import_with("{#link}ガイド{/link}を読んでください。");
     assert_eq!(moved.exit_code, 0, "{}", moved.stderr);
+}
+
+/// Request the Japanese of Japan in the project in `dir` too, which falls
+/// back to Japanese.
+fn fall_back_to_japanese(dir: &Path) {
+    let path = dir.join("intlify.config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let profile = &mut config["profiles"]["web-app"];
+    profile["requestedLocales"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("ja-JP"));
+    profile["messageFallback"] = json!({ "ja-JP": ["ja"] });
+    profile["coverage"] = json!({
+        "rules": [{ "requestedLocales": ["ja-JP"], "mode": "fallback-allowed" }],
+    });
+    fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+}
+
+/// The Store's file of `locale` of the project in `dir`, or nothing when
+/// there is none.
+fn stored(dir: &Path, locale: &str) -> Vec<(String, String)> {
+    let path = dir.join(format!(".intlify/store/{locale}.json"));
+    let Ok(bytes) = fs::read(path) else {
+        return Vec::new();
+    };
+    let file: Value = serde_json::from_slice(&bytes).unwrap();
+    file["translations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|translation| {
+            (
+                translation["intentId"].as_str().unwrap().to_owned(),
+                translation["mf2Source"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Edit the items of the work set in `dir`.
+fn edit_work_set(dir: &Path, edit: impl Fn(&mut Value)) {
+    let mut work = work_set(dir);
+    for item in work["items"].as_array_mut().unwrap() {
+        edit(item);
+    }
+    fs::write(
+        dir.join(".intlify/work-set.json"),
+        serde_json::to_vec(&work).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_message_that_falls_back_is_an_optional_item() {
+    let dir = example_project();
+    fall_back_to_japanese(dir.path());
+    let messages = stored(dir.path(), "ja").len();
+    let synced = intlify(dir.path(), &["sync"]);
+    assert_eq!(synced.exit_code, 0, "{}", synced.stderr);
+    assert!(
+        synced.stderr.starts_with(&format!(
+            "Wrote {messages} optional items to .intlify/work-set.json\n"
+        )),
+        "{}",
+        synced.stderr
+    );
+    let items = work_set(dir.path())["items"].as_array().unwrap().clone();
+    let japanese = stored(dir.path(), "ja");
+    for item in &items {
+        assert_eq!(item["optional"], true);
+        assert_eq!(item["locale"], "ja-JP");
+        // Each shows what a build shows without it.
+        assert_eq!(item["current"]["locale"], "ja");
+        let shown = item["current"]["message"].as_str().unwrap();
+        assert!(japanese
+            .iter()
+            .any(|(id, mf2)| item["intentId"] == id.as_str() && mf2 == shown));
+    }
+    // Nothing is filled, so nothing is imported, and the file stays. The
+    // standard output names no path, as none was written.
+    let nothing = intlify(dir.path(), &["import"]);
+    assert_eq!((nothing.exit_code, nothing.stdout.as_str()), (0, ""));
+    assert_eq!(
+        nothing.stderr,
+        format!(
+            "No candidate is filled in .intlify/work-set.json, so nothing was imported; {messages} optional items may stay empty\n"
+        )
+    );
+    let nothing = intlify(dir.path(), &["import", "--json"]);
+    assert_eq!(nothing.exit_code, 0, "{}", nothing.stderr);
+    let document: Value = serde_json::from_str(&nothing.stdout).unwrap();
+    assert_eq!(document["outcome"], "unchanged");
+    assert_eq!(
+        document["store"],
+        json!({ "path": ".intlify/store", "imported": 0, "left": messages })
+    );
+    assert!(dir.path().join(".intlify/work-set.json").exists());
+    assert!(stored(dir.path(), "ja-JP").is_empty());
+    // One is filled: it alone is imported, and a build shows it.
+    edit_work_set(dir.path(), |item| {
+        if item["current"]["message"] == "保存" {
+            item["candidate"] = json!("保存する");
+        }
+    });
+    let imported = intlify(dir.path(), &["import"]);
+    assert_eq!(imported.exit_code, 0, "{}", imported.stderr);
+    assert_eq!(
+        imported.stderr,
+        format!(
+            "Imported 1 translation into .intlify/store\nLeft {} optional items empty\n",
+            messages - 1
+        )
+    );
+    assert!(!dir.path().join(".intlify/work-set.json").exists());
+    let regional = stored(dir.path(), "ja-JP");
+    assert_eq!(regional.len(), 1);
+    assert_eq!(regional[0].1, "保存する");
+    let module = locale_module(dir.path(), "ja-JP");
+    assert!(module.contains("保存する") && module.contains("ようこそ"));
+}
+
+#[test]
+fn an_item_a_build_stops_without_has_to_be_filled_beside_optional_ones() {
+    let dir = example_project();
+    fall_back_to_japanese(dir.path());
+    // Without its Russian, the welcome is required there and optional in
+    // the Japanese of Japan.
+    let store = dir.path().join(".intlify/store/ru.json");
+    let mut ru: Value = serde_json::from_slice(&fs::read(&store).unwrap()).unwrap();
+    let removed = ru["translations"].as_array_mut().unwrap().remove(0);
+    fs::write(&store, serde_json::to_vec(&ru).unwrap()).unwrap();
+    assert_eq!(intlify(dir.path(), &["sync"]).exit_code, 0);
+    let work = work_set(dir.path());
+    // The required item comes first.
+    assert_eq!(work["items"][0]["locale"], "ru");
+    assert_eq!(work["items"][0]["intentId"], removed["intentId"]);
+    assert!(work["items"][0].get("optional").is_none());
+    let refused = intlify(dir.path(), &["import", "--json"]);
+    assert_eq!(refused.exit_code, 1);
+    let error: Value = serde_json::from_str(&refused.stderr).unwrap();
+    assert_eq!(error["issues"].as_array().unwrap().len(), 1);
+    assert_eq!(error["issues"][0]["reason"], "candidate_invalid");
+    assert_eq!(error["issues"][0]["locale"], "ru");
+    // The file cannot make it optional.
+    edit_work_set(dir.path(), |item| item["optional"] = json!(true));
+    assert_eq!(intlify(dir.path(), &["import"]).exit_code, 1);
+    edit_work_set(dir.path(), |item| {
+        if item["locale"] == "ru" {
+            item["candidate"] = removed["mf2Source"].clone();
+        }
+    });
+    let imported = intlify(dir.path(), &["import"]);
+    assert_eq!(imported.exit_code, 0, "{}", imported.stderr);
+}
+
+/// Change `Save` of the project in `dir` to `Save now`, which keeps the
+/// message's ID and makes its translations earlier ones.
+fn change_save(dir: &Path) {
+    let unit = dir.join("src/app.ts");
+    let source = fs::read_to_string(&unit).unwrap();
+    let edited = source.replacen("'Save'", "'Save now'", 1);
+    assert_ne!(edited, source);
+    fs::write(&unit, edited).unwrap();
+    let updated = intlify(dir, &["registry", "update"]);
+    assert_eq!(updated.exit_code, 0, "{}", updated.stderr);
+}
+
+/// Japanese of Japan shows the Japanese, so a message that changed is
+/// translated again for both by the one item for Japanese.
+#[test]
+fn a_text_that_two_locales_share_is_translated_once() {
+    let dir = example_project();
+    fall_back_to_japanese(dir.path());
+    let messages = stored(dir.path(), "ja").len();
+    change_save(dir.path());
+    let synced = intlify(dir.path(), &["sync"]);
+    assert!(
+        synced.stderr.starts_with(&format!(
+            "Wrote 2 items to translate and {messages} optional items to .intlify/work-set.json\n"
+        )),
+        "{}",
+        synced.stderr
+    );
+    let items = work_set(dir.path())["items"].as_array().unwrap().clone();
+    let changed: Vec<(&str, bool, bool)> = items
+        .iter()
+        .filter(|item| item["source"] == "Save now")
+        .map(|item| {
+            (
+                item["locale"].as_str().unwrap(),
+                item["optional"] == true,
+                item.get("current").is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            ("ja", false, false),
+            ("ru", false, false),
+            ("ja-JP", true, false)
+        ]
+    );
+    // What is left to fill is named, and only that.
+    let refused = |filled: &[&str]| {
+        edit_work_set(dir.path(), |item| {
+            if item["source"] == "Save now" {
+                let fill = filled.contains(&item["locale"].as_str().unwrap());
+                item["candidate"] = json!(if fill { "今すぐ保存" } else { "" });
+            }
+        });
+        let refused = intlify(dir.path(), &["import", "--json"]);
+        assert_eq!(refused.exit_code, 1);
+        let error: Value = serde_json::from_str(&refused.stderr).unwrap();
+        let issues = error["issues"].as_array().unwrap();
+        issues
+            .iter()
+            .map(|issue| issue["locale"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(refused(&[]), ["ja", "ru"]);
+    // Japanese shows no text of Japan in its place.
+    assert_eq!(refused(&["ja-JP", "ru"]), ["ja"]);
+    edit_work_set(dir.path(), |item| {
+        let fill = item["source"] == "Save now" && item["locale"] != "ja-JP";
+        item["candidate"] = json!(if fill { "今すぐ保存" } else { "" });
+    });
+    let imported = intlify(dir.path(), &["import"]);
+    assert_eq!(imported.exit_code, 0, "{}", imported.stderr);
+    assert_eq!(
+        imported.stderr,
+        format!(
+            "Imported 2 translations into .intlify/store\nLeft {messages} optional items empty\n"
+        )
+    );
+    assert!(locale_module(dir.path(), "ja-JP").contains("今すぐ保存"));
+}
+
+/// Japanese may show the English here, and Japanese of Japan only the
+/// Japanese, which has to be filled, as it serves both. One into Japanese of
+/// Japan alone, once filled, does as well.
+#[test]
+fn a_translation_that_is_filled_serves_in_place_of_the_one_asked_for() {
+    let dir = example_project();
+    fall_back_to_japanese(dir.path());
+    let path = dir.path().join("intlify.config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let profile = &mut config["profiles"]["web-app"];
+    profile["messageFallback"]["ja"] = json!(["en"]);
+    profile["coverage"]["rules"][0]["requestedLocales"] = json!(["ja", "ja-JP"]);
+    fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+    change_save(dir.path());
+    // Each locale the changed message has an item for, whether that is
+    // optional, and what a build shows there now.
+    let synced = || {
+        let synced = intlify(dir.path(), &["sync"]);
+        assert_eq!(synced.exit_code, 0, "{}", synced.stderr);
+        let items = work_set(dir.path())["items"].as_array().unwrap().clone();
+        items
+            .into_iter()
+            .filter(|item| item["source"] == "Save now")
+            .map(|item| {
+                (
+                    item["locale"].as_str().unwrap().to_owned(),
+                    item["optional"] == true,
+                    item["current"]["locale"].clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let marks = |marks: [(&str, bool, Value); 3]| {
+        marks.map(|(locale, optional, shown)| (locale.to_owned(), optional, shown))
+    };
+    assert_eq!(
+        synced(),
+        marks([
+            ("ja", false, Value::Null),
+            ("ru", false, Value::Null),
+            ("ja-JP", true, Value::Null)
+        ])
+    );
+    let fill = |filled: &[&str]| {
+        edit_work_set(dir.path(), |item| {
+            let fill =
+                item["source"] == "Save now" && filled.contains(&item["locale"].as_str().unwrap());
+            item["candidate"] = json!(if fill { "今すぐ保存" } else { "" });
+        });
+    };
+    fill(&["ru"]);
+    let refused = intlify(dir.path(), &["import"]);
+    assert_eq!(refused.exit_code, 1);
+    assert!(
+        refused
+            .stderr
+            .contains("'Save now'  in ja: the candidate is empty\n"),
+        "{}",
+        refused.stderr
+    );
+    // Written again, the work set asks for no more than is left to fill.
+    fill(&["ru", "ja-JP"]);
+    assert_eq!(
+        synced(),
+        marks([
+            ("ja-JP", false, Value::Null),
+            ("ru", false, Value::Null),
+            ("ja", true, json!("en"))
+        ])
+    );
+    let imported = intlify(dir.path(), &["import"]);
+    assert_eq!(imported.exit_code, 0, "{}", imported.stderr);
+    assert!(locale_module(dir.path(), "ja-JP").contains("今すぐ保存"));
+    assert!(!locale_module(dir.path(), "ja").contains("今すぐ保存"));
+}
+
+#[test]
+fn an_item_shows_the_translation_made_before_its_message_changed() {
+    let dir = example_project();
+    change_save(dir.path());
+    assert_eq!(intlify(dir.path(), &["sync"]).exit_code, 0);
+    let items = work_set(dir.path())["items"].as_array().unwrap().clone();
+    let shown: Vec<(&str, &str)> = items
+        .iter()
+        .map(|item| {
+            assert_eq!(item["source"], "Save now");
+            (
+                item["locale"].as_str().unwrap(),
+                item["previous"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(shown, [("ja", "保存"), ("ru", "Сохранить")]);
 }

@@ -442,8 +442,9 @@ pub(crate) const COMMANDS: [Command; 10] = [
         examples: &["intlify sync"],
         notes: &[
             "Writes .intlify/work-set.json, one item for each message and locale without a \
-             translation, and removes it when there is none. Running it again keeps each \
-             candidate already filled for a message whose text has not changed.",
+             translation, and removes it when there is none. An item is optional where the \
+             configuration lets the locale fall back. Running it again keeps each candidate \
+             already filled for a message that has not changed.",
         ],
     },
     Command {
@@ -455,9 +456,9 @@ pub(crate) const COMMANDS: [Command; 10] = [
         without: &[],
         examples: &["intlify import"],
         notes: &[
-            "Every item of .intlify/work-set.json needs a valid candidate; otherwise nothing \
-             is imported, and every problem is listed. An import that succeeds removes the \
-             work set.",
+            "Every item of .intlify/work-set.json needs a valid candidate, but for an optional \
+             one, which may be left empty; otherwise nothing is imported, and every problem is \
+             listed. An import that succeeds removes the work set.",
         ],
     },
     Command {

@@ -4,23 +4,31 @@
 //! Explicit localization synchronization for the experimental workflow.
 //!
 //! The work set holds one work item for every message and requested locale
-//! other than the source's that has no translation selected for exactly its
-//! Intent ID and revision. It is derived from the current inputs every time,
-//! never stored as truth.
+//! other than the source's that a translation would serve. It is derived from
+//! the current inputs every time, never stored as truth. An item is required
+//! when a build stops without a translation, and optional when it shows a
+//! definition in another locale in the meantime, as the configuration allows.
+//! It is optional too when another item of the work set asks for the
+//! translation it will show, so a text that several locales share is written
+//! once.
 //!
 //! Exporting writes the work set as a request file: per item, only what a
 //! translator may see, with an empty candidate to fill. The message is
-//! written in the simplest MF2 that means the same, and where it is declared
-//! and its source text come along as context, outside the item's key.
-//! Exporting dispatches nothing and writes nothing to the Store.
+//! written in the simplest MF2 that means the same, and where it is declared,
+//! its source text, what a build shows now, and the translation of an earlier
+//! revision come along as context, outside the item's key. Exporting
+//! dispatches nothing and writes nothing to the Store.
 //!
 //! Importing a filled file is one complete synchronization: the work set is
 //! derived again, each item is answered by the entry with exactly its key,
-//! and only when every item has a valid candidate and no entry is
-//! unsolicited are they all selected at once. Text, order, or position in
-//! the file never associates an entry with an item; a rejection names an
-//! item or entry by where its message is declared.
+//! and only when every required item has a valid candidate, every optional one
+//! a valid candidate or none, and no entry is unsolicited are they all
+//! selected at once. Which items are required is what the project says now,
+//! given the entries that are filled, never what the file says of an item. Text,
+//! order, or position in the file never associates an entry with an item; a
+//! rejection names an item or entry by where its message is declared.
 
+use std::cmp::Reverse;
 use std::collections::{btree_map, BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 use std::fs;
@@ -106,8 +114,38 @@ pub struct WorkItem {
     /// What the author said about the message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Whether the candidate may stay empty, as a build has something to
+    /// show without it, now or once the required items are filled. The
+    /// project decides that again when the file is imported.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub optional: bool,
+    /// What a build shows now, for an optional item; none when it shows
+    /// nothing until another item is filled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<Current>,
+    /// The translation of an earlier revision of the message, in MF2, when
+    /// the message changed since it was translated; context like `place`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<String>,
     /// The translation, in MF2; empty until filled.
     pub candidate: String,
+}
+
+/// What a build shows for a message in a locale before its item is filled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Current {
+    /// The locale the definition is written in, which stands in for the
+    /// item's own.
+    pub locale: String,
+    /// The definition, in MF2.
+    pub message: String,
+}
+
+/// Whether a member that is off is left out of the file.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// One parameter of a work item.
@@ -182,6 +220,7 @@ impl WorkItem {
             .collect()
     }
 
+    /// The requirement a translation of it would meet, its key.
     fn requirement(&self) -> Requirement {
         Requirement {
             intent_id: self.intent_id.clone(),
@@ -323,65 +362,189 @@ impl fmt::Display for SyncFailure {
     }
 }
 
+/// What a message needs of a translation, in a requested locale.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Need {
+    /// A build stops until the message has a translation into one of these
+    /// locales: the locale itself, when one into it would serve, and those
+    /// whose definition may stand in, each of which has a need of its own.
+    Required(Vec<String>),
+    /// A build shows the definition in this locale without a translation.
+    Optional(String),
+}
+
 /// Derive the work set: every message in every requested locale other than
-/// the source's without a translation selected for exactly it, in Intent ID
-/// and locale order.
+/// the source's in which `need` says a translation would serve, the required
+/// items first, each in Intent ID and locale order.
 ///
-/// A translation counts only as a build would link and check it: a record
-/// that no longer validates, whose parameter names are not the message's,
-/// that a build would refuse against the source message, or whose markup
-/// does not nest where a use now assembles the message, leaves the message
-/// to translate again.
+/// `need` judges a translation as a build does, so a record that no longer
+/// validates, or that a build would refuse against the source message, leaves
+/// the message to translate again.
+///
+/// An item is required when a build stops without its translation and no
+/// other required one would serve instead. Of translations that would serve
+/// alike, one that `filled`, the entries of a work set, already has is the
+/// one required.
 pub fn derive_work_set(
     messages: &[SourceMessage],
     requested: &[String],
     source_locale: &str,
     store: &Store,
+    need: impl Fn(&SourceMessage, &str) -> Option<Need>,
+    filled: &[WorkItem],
 ) -> Vec<WorkItem> {
+    let filled: BTreeSet<Requirement> = filled
+        .iter()
+        .filter(|entry| !entry.candidate.is_empty())
+        .map(WorkItem::requirement)
+        .collect();
     let mut items = Vec::new();
-    for locale in requested.iter().filter(|locale| *locale != source_locale) {
-        for message in messages {
-            let requirement = Requirement {
-                intent_id: message.intent_id.clone(),
-                revision: message.revision.clone(),
-                locale: locale.clone(),
+    for message in messages {
+        let needs: Vec<(&str, Need)> = requested
+            .iter()
+            .filter(|locale| *locale != source_locale)
+            .filter_map(|locale| Some((locale.as_str(), need(message, locale)?)))
+            .collect();
+        let required = required(&needs, |locale| filled.contains(&needed(message, locale)));
+        for (locale, need) in &needs {
+            let optional = !required.contains(locale);
+            let current = match need {
+                Need::Optional(shown) if optional => {
+                    definition_in(message, shown, source_locale, store)
+                }
+                Need::Required(serving) if !serves(serving, locale) => continue,
+                Need::Optional(_) | Need::Required(_) => None,
             };
-            let supplied = store.supply(
-                &requirement,
-                &message.mf2_source,
-                &message.parameters,
-                &message.kinds,
-                message.assembled,
-            );
-            if supplied.is_err() {
-                items.push(WorkItem {
-                    intent_id: message.intent_id.clone(),
-                    intent_revision: message.revision.clone(),
-                    locale: locale.clone(),
-                    source_locale: source_locale.to_owned(),
-                    place: message.place.clone(),
-                    text: message.text.clone(),
-                    usage: message.usage.clone(),
-                    source: simplest(&message.mf2_source).to_owned(),
-                    parameters: message
-                        .parameters
-                        .iter()
-                        .zip(&message.kinds)
-                        .map(|(name, kind)| Parameter {
-                            name: name.clone(),
-                            kind: (*kind).into(),
-                        })
-                        .collect(),
-                    description: message.description.clone(),
-                    candidate: String::new(),
-                });
-            }
+            items.push(item(
+                message,
+                locale,
+                source_locale,
+                store,
+                optional,
+                current,
+            ));
         }
     }
     items.sort_by(|left, right| {
-        (&left.intent_id, &left.locale).cmp(&(&right.intent_id, &right.locale))
+        (left.optional, &left.intent_id, &left.locale).cmp(&(
+            right.optional,
+            &right.intent_id,
+            &right.locale,
+        ))
     });
     items
+}
+
+/// The locales a message has to get a translation into, so that a build stops
+/// at none of `needs`. `filled` says whether an entry has the one into a
+/// locale already.
+fn required<'a>(needs: &'a [(&'a str, Need)], filled: impl Fn(&str) -> bool) -> BTreeSet<&'a str> {
+    let mut unmet: Vec<(&str, &[String])> = needs
+        .iter()
+        .filter_map(|(locale, need)| match need {
+            Need::Required(serving) => Some((*locale, serving.as_slice())),
+            Need::Optional(_) => None,
+        })
+        .collect();
+    let mut required: BTreeSet<&str> = unmet
+        .iter()
+        .filter_map(|(_, serving)| match serving {
+            [only] => Some(only.as_str()),
+            _ => None,
+        })
+        .collect();
+    loop {
+        unmet.retain(|(_, serving)| !required.iter().any(|locale| serves(serving, locale)));
+        // For the rest, one that is filled comes first, then the one that
+        // serves most of them, then one a build does not stop at, as it then
+        // shows the translation too, and then the first a build tries.
+        let next = unmet
+            .iter()
+            .flat_map(|(_, serving)| serving.iter().map(String::as_str))
+            .min_by_key(|next| {
+                let served = unmet.iter().filter(|(_, serving)| serves(serving, next));
+                (
+                    !filled(next),
+                    Reverse(served.count()),
+                    unmet.iter().any(|(locale, _)| locale == next),
+                )
+            });
+        let Some(next) = next else {
+            return required;
+        };
+        required.insert(next);
+    }
+}
+
+/// Whether a translation into `locale` is one of `serving`.
+fn serves(serving: &[String], locale: &str) -> bool {
+    serving.iter().any(|serving| serving == locale)
+}
+
+/// The definition of `message` in `locale`: what its source declares, in the
+/// simplest MF2, or the translation `store` selects for this revision.
+fn definition_in(
+    message: &SourceMessage,
+    locale: &str,
+    source_locale: &str,
+    store: &Store,
+) -> Option<Current> {
+    let text = if locale == source_locale {
+        simplest(&message.mf2_source)
+    } else {
+        &store.translation(&needed(message, locale))?.mf2_source
+    };
+    Some(Current {
+        locale: locale.to_owned(),
+        message: text.to_owned(),
+    })
+}
+
+/// The requirement of `message` in `locale`.
+fn needed(message: &SourceMessage, locale: &str) -> Requirement {
+    Requirement {
+        intent_id: message.intent_id.clone(),
+        revision: message.revision.clone(),
+        locale: locale.to_owned(),
+    }
+}
+
+/// The item for a translation of `message` into `locale`, where a build
+/// shows `current` now.
+fn item(
+    message: &SourceMessage,
+    locale: &str,
+    source_locale: &str,
+    store: &Store,
+    optional: bool,
+    current: Option<Current>,
+) -> WorkItem {
+    WorkItem {
+        intent_id: message.intent_id.clone(),
+        intent_revision: message.revision.clone(),
+        locale: locale.to_owned(),
+        source_locale: source_locale.to_owned(),
+        place: message.place.clone(),
+        text: message.text.clone(),
+        usage: message.usage.clone(),
+        source: simplest(&message.mf2_source).to_owned(),
+        parameters: message
+            .parameters
+            .iter()
+            .zip(&message.kinds)
+            .map(|(name, kind)| Parameter {
+                name: name.clone(),
+                kind: (*kind).into(),
+            })
+            .collect(),
+        description: message.description.clone(),
+        optional,
+        current,
+        previous: store
+            .earlier(&needed(message, locale))
+            .map(|translation| translation.mf2_source.clone()),
+        candidate: String::new(),
+    }
 }
 
 /// What writing a work set again kept of the filled candidates of the one
@@ -390,8 +553,9 @@ pub fn derive_work_set(
 pub struct Kept {
     /// Filled candidates copied onto the item with exactly their key.
     pub kept: usize,
-    /// Filled candidates whose key no item has any more: the message
-    /// changed, was removed, or has a translation now.
+    /// Filled candidates that no item takes: the message changed, was
+    /// removed, or has a translation now, or another entry with the same key
+    /// is filled before it.
     pub dropped: usize,
 }
 
@@ -402,10 +566,12 @@ pub struct Kept {
 /// candidate is not filled.
 pub fn keep_filled(items: &mut [WorkItem], previous: &[WorkItem]) -> Kept {
     let mut filled: BTreeMap<Requirement, &str> = BTreeMap::new();
+    let mut all = 0;
     for entry in previous.iter().filter(|entry| !entry.candidate.is_empty()) {
         filled
             .entry(entry.requirement())
             .or_insert(entry.candidate.as_str());
+        all += 1;
     }
     let mut kept = 0;
     for item in items.iter_mut() {
@@ -416,7 +582,7 @@ pub fn keep_filled(items: &mut [WorkItem], previous: &[WorkItem]) -> Kept {
     }
     Kept {
         kept,
-        dropped: filled.len(),
+        dropped: all - kept,
     }
 }
 
@@ -502,15 +668,20 @@ pub fn read_filled(path: &Path) -> Result<Vec<WorkItem>, SyncFailure> {
 pub struct Answer {
     /// The translations to select.
     pub translations: Vec<Translation>,
+    /// How many optional items were left without a candidate.
+    pub left: usize,
     /// Each item whose candidate asks something of a call, and what.
     pub warnings: Vec<(Subject, CandidateWarning)>,
 }
 
-/// Answer the current work set from filled entries. Every item needs the
-/// entry with exactly its key and a valid candidate, and every entry has to
-/// answer an item; otherwise nothing is returned to select. A candidate for
-/// a message in `assembled`, the Intent IDs of the messages a current use
-/// assembles into DOM nodes, also has to nest its open and close markup.
+/// Answer the current work set from filled entries. Every required item
+/// needs the entry with exactly its key and a valid candidate; an optional
+/// one may do without an entry or a candidate, and otherwise needs a valid
+/// one too. Every entry has to answer an item, but for one that is not filled
+/// and is optional, or is beside another with its key: that asks nothing.
+/// Otherwise nothing is returned to select. A candidate for a message in
+/// `assembled`, the Intent IDs of the messages a current use assembles into
+/// DOM nodes, also has to nest its open and close markup.
 pub fn answer(
     owner: &OwnerIdentity,
     current: &[WorkItem],
@@ -520,9 +691,14 @@ pub fn answer(
     let mut entries: BTreeMap<Requirement, &WorkItem> = BTreeMap::new();
     let mut rejections = Vec::new();
     for entry in filled {
-        // The first entry with a key answers it; a later one is unsolicited.
+        // The first filled entry with a key answers it; a later filled one is
+        // unsolicited.
         match entries.entry(entry.requirement()) {
             btree_map::Entry::Vacant(slot) => {
+                slot.insert(entry);
+            }
+            btree_map::Entry::Occupied(_) if entry.candidate.is_empty() => {}
+            btree_map::Entry::Occupied(mut slot) if slot.get().candidate.is_empty() => {
                 slot.insert(entry);
             }
             btree_map::Entry::Occupied(_) => {
@@ -532,46 +708,52 @@ pub fn answer(
     }
     let mut translations = Vec::with_capacity(current.len());
     let mut warnings = Vec::new();
+    let mut left = 0;
     for item in current {
-        let requirement = item.requirement();
-        match entries.remove(&requirement) {
-            None => rejections.push(Rejection::Missing(item.subject())),
-            Some(entry) => {
-                match validate_candidate(
-                    owner,
-                    &item.source,
-                    &item.names(),
-                    &item.kinds(),
-                    &entry.candidate,
-                    assembled.contains(&item.intent_id),
-                ) {
-                    Ok(validated) => {
-                        warnings.extend(
-                            validated
-                                .warnings
-                                .into_iter()
-                                .map(|warning| (item.subject(), warning)),
-                        );
-                        translations.push(Translation {
-                            intent_id: item.intent_id.clone(),
-                            intent_revision: item.intent_revision.clone(),
-                            definition_locale: item.locale.clone(),
-                            mf2_source: entry.candidate.clone(),
-                        });
-                    }
-                    Err(failure) => rejections.push(Rejection::Invalid(item.subject(), failure)),
-                }
+        let entry = entries.remove(&item.requirement());
+        if item.optional && entry.is_none_or(|entry| entry.candidate.is_empty()) {
+            left += 1;
+            continue;
+        }
+        let Some(entry) = entry else {
+            rejections.push(Rejection::Missing(item.subject()));
+            continue;
+        };
+        match validate_candidate(
+            owner,
+            &item.source,
+            &item.names(),
+            &item.kinds(),
+            &entry.candidate,
+            assembled.contains(&item.intent_id),
+        ) {
+            Ok(validated) => {
+                warnings.extend(
+                    validated
+                        .warnings
+                        .into_iter()
+                        .map(|warning| (item.subject(), warning)),
+                );
+                translations.push(Translation {
+                    intent_id: item.intent_id.clone(),
+                    intent_revision: item.intent_revision.clone(),
+                    definition_locale: item.locale.clone(),
+                    mf2_source: entry.candidate.clone(),
+                });
             }
+            Err(failure) => rejections.push(Rejection::Invalid(item.subject(), failure)),
         }
     }
     rejections.extend(
         entries
             .into_values()
+            .filter(|entry| !(entry.optional && entry.candidate.is_empty()))
             .map(|entry| Rejection::Unsolicited(entry.subject())),
     );
     if rejections.is_empty() {
         Ok(Answer {
             translations,
+            left,
             warnings,
         })
     } else {
@@ -588,6 +770,41 @@ mod tests {
 
     fn owner() -> OwnerIdentity {
         OwnerIdentity::new(OwnerKind::Application, "storefront").unwrap()
+    }
+
+    /// The work set of a project that requires every translation, as the
+    /// Store alone judges them.
+    fn derived(
+        messages: &[SourceMessage],
+        requested: &[String],
+        source_locale: &str,
+        store: &Store,
+    ) -> Vec<WorkItem> {
+        derive_work_set(
+            messages,
+            requested,
+            source_locale,
+            store,
+            |message, locale| {
+                store
+                    .supply(
+                        &needed(message, locale),
+                        &message.mf2_source,
+                        &message.parameters,
+                        &message.kinds,
+                        message.assembled,
+                    )
+                    .is_err()
+                    .then(|| one_of(&[locale]))
+            },
+            &[],
+        )
+    }
+
+    /// What a message needs where a build stops without a translation into
+    /// one of `locales`.
+    fn one_of(locales: &[&str]) -> Need {
+        Need::Required(locales.iter().map(|&locale| locale.to_owned()).collect())
     }
 
     fn message(id: &str, mf2: &str, parameters: &[&str]) -> SourceMessage {
@@ -649,7 +866,7 @@ mod tests {
     #[test]
     fn the_work_set_is_every_untranslated_message_of_another_locale() {
         let mut store = Store::new(&owner());
-        let items = derive_work_set(&messages(), &locales(), "en", &store);
+        let items = derived(&messages(), &locales(), "en", &store);
         assert_eq!(
             items
                 .iter()
@@ -664,13 +881,13 @@ mod tests {
             definition_locale: "ja".to_owned(),
             mf2_source: "保存".to_owned(),
         }]);
-        let items = derive_work_set(&messages(), &locales(), "en", &store);
+        let items = derived(&messages(), &locales(), "en", &store);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].intent_id, "b");
         // A translation of an older revision does not cover the current one.
         let mut changed = messages();
         changed[1].revision = "rev-a2".to_owned();
-        assert_eq!(derive_work_set(&changed, &locales(), "en", &store).len(), 2);
+        assert_eq!(derived(&changed, &locales(), "en", &store).len(), 2);
     }
 
     #[test]
@@ -692,7 +909,7 @@ mod tests {
                 mf2_source: "こんにちは、{$user}！".to_owned(),
             },
         ]);
-        let items = derive_work_set(&messages(), &locales(), "en", &store);
+        let items = derived(&messages(), &locales(), "en", &store);
         assert_eq!(
             items
                 .iter()
@@ -721,7 +938,7 @@ mod tests {
             definition_locale: "ja".to_owned(),
             mf2_source: "{$name :number} さん".to_owned(),
         }]);
-        let items = derive_work_set(&messages(), &locales(), "en", &store);
+        let items = derived(&messages(), &locales(), "en", &store);
         assert!(items.iter().any(|item| item.intent_id == "b"));
     }
 
@@ -742,7 +959,7 @@ mod tests {
             definition_locale: "ja".to_owned(),
             mf2_source: ".input {$count :number}\n.match $count\n* {{{$count} 番目}}".to_owned(),
         }]);
-        let items = derive_work_set(&[counted], &locales(), "en", &store);
+        let items = derived(&[counted], &locales(), "en", &store);
         assert_eq!(items.len(), 1);
     }
 
@@ -758,11 +975,11 @@ mod tests {
         }]);
         // Formatted to text only, the markup shows nothing, and the record
         // supplies the message.
-        assert!(derive_work_set(&[help.clone()], &locales(), "en", &store).is_empty());
+        assert!(derived(&[help.clone()], &locales(), "en", &store).is_empty());
         // Once a use assembles the message, its revision unchanged, the
         // record cannot be assembled and the message is listed again.
         help.assembled = true;
-        let items = derive_work_set(&[help], &locales(), "en", &store);
+        let items = derived(&[help], &locales(), "en", &store);
         assert_eq!(items.len(), 1);
         // An import checks a candidate against the uses the sources have.
         let answers = filled(&items, &[("h", "{/link}ガイド{#link}を読んでください。")]);
@@ -788,7 +1005,7 @@ mod tests {
 
     #[test]
     fn a_candidate_that_formats_a_text_parameter_as_a_number_is_rejected() {
-        let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let items = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         let answers = filled(&items, &[("a", "保存"), ("b", "{$name :number} さん")]);
         let Err(SyncFailure::Rejected(rejections)) =
             answer(&owner(), &items, &answers, &BTreeSet::new())
@@ -808,7 +1025,7 @@ mod tests {
     fn a_candidate_may_select_on_a_number_parameter() {
         let mut counted = message("c", "{$count :number} items", &["count"]);
         counted.kinds = vec![Kind::Number];
-        let items = derive_work_set(&[counted], &locales(), "en", &Store::new(&owner()));
+        let items = derived(&[counted], &locales(), "en", &Store::new(&owner()));
         let answers = filled(
             &items,
             &[(
@@ -829,7 +1046,7 @@ mod tests {
     fn a_candidate_that_formats_an_unannotated_parameter_as_a_number_is_answered_with_a_warning() {
         let mut used = message("d", "Used by {$name}", &["name"]);
         used.kinds = vec![Kind::TextOrNumber];
-        let items = derive_work_set(&[used], &locales(), "en", &Store::new(&owner()));
+        let items = derived(&[used], &locales(), "en", &Store::new(&owner()));
         let answers = filled(&items, &[("d", "{$name :number} が使用中")]);
         let answered = answer(&owner(), &items, &answers, &BTreeSet::new()).unwrap();
         assert_eq!(answered.translations.len(), 1);
@@ -844,7 +1061,7 @@ mod tests {
 
     #[test]
     fn writing_the_work_set_again_keeps_each_filled_candidate_of_its_key() {
-        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let mut items = derived(&messages(), &locales(), "en", &Store::default());
         let mut previous = items.clone();
         previous[0].candidate = "受信トレイ".to_owned();
         assert_eq!(
@@ -860,7 +1077,7 @@ mod tests {
 
     #[test]
     fn a_filled_candidate_of_another_revision_or_locale_is_dropped() {
-        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let mut items = derived(&messages(), &locales(), "en", &Store::default());
         let mut revised = items[0].clone();
         revised.intent_revision = "sha256:another".to_owned();
         revised.candidate = "古い訳".to_owned();
@@ -880,7 +1097,7 @@ mod tests {
 
     #[test]
     fn the_first_filled_entry_of_a_key_is_kept() {
-        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let mut items = derived(&messages(), &locales(), "en", &Store::default());
         let mut first = items[0].clone();
         first.candidate = "一つめ".to_owned();
         let mut second = items[0].clone();
@@ -889,7 +1106,7 @@ mod tests {
             keep_filled(&mut items, &[first, second]),
             Kept {
                 kept: 1,
-                dropped: 0
+                dropped: 1
             }
         );
         assert_eq!(items[0].candidate, "一つめ");
@@ -899,7 +1116,7 @@ mod tests {
     fn the_request_file_reads_back_and_an_empty_work_set_removes_it() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".intlify/work-set.json");
-        let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let items = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         export(&path, &items).unwrap();
         assert_eq!(read_filled(&path).unwrap(), items);
         export(&path, &[]).unwrap();
@@ -911,7 +1128,7 @@ mod tests {
     fn a_work_set_larger_than_a_request_file_may_be_read_is_not_written() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".intlify/work-set.json");
-        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let mut items = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         export(&path, &items).unwrap();
         let before = fs::read(&path).unwrap();
         // Filled candidates kept by a sync make the work set larger.
@@ -938,7 +1155,7 @@ mod tests {
 
     #[test]
     fn a_complete_filled_work_set_answers_every_item() {
-        let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let current = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         let mut reversed = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         reversed.reverse();
         let translations = answer(&owner(), &current, &reversed, &BTreeSet::new())
@@ -951,7 +1168,7 @@ mod tests {
 
     #[test]
     fn a_missing_unsolicited_or_invalid_answer_rejects_them_all() {
-        let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let current = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         // An empty candidate.
         let rejected = answer(
             &owner(),
@@ -999,12 +1216,11 @@ mod tests {
     }
 
     #[test]
-    fn a_later_entry_with_the_same_key_is_unsolicited() {
-        let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+    fn a_later_filled_entry_with_the_same_key_is_unsolicited() {
+        let current = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         let mut twice = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         let mut later = twice[0].clone();
         later.place = "src/a.ts:7:9".to_owned();
-        later.candidate = String::new();
         twice.push(later);
         let SyncFailure::Rejected(rejections) =
             answer(&owner(), &current, &twice, &BTreeSet::new()).unwrap_err()
@@ -1017,8 +1233,24 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_entry_beside_a_filled_one_asks_nothing() {
+        let current = derived(&messages(), &locales(), "en", &Store::new(&owner()));
+        let filled = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
+        let empty = WorkItem {
+            candidate: String::new(),
+            ..filled[0].clone()
+        };
+        for at in [0, filled.len()] {
+            let mut entries = filled.clone();
+            entries.insert(at, empty.clone());
+            let answer = answer(&owner(), &current, &entries, &BTreeSet::new()).unwrap();
+            assert_eq!(answer.translations.len(), 2, "at {at}");
+        }
+    }
+
+    #[test]
     fn an_invalid_candidate_is_named_by_the_item_it_answers() {
-        let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let current = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         let mut answers = filled(&current, &[("b", "こんにちは、{$name}！")]);
         answers[0].place = "src/elsewhere.ts:1:1".to_owned();
         let SyncFailure::Rejected(rejections) =
@@ -1033,7 +1265,7 @@ mod tests {
 
     #[test]
     fn each_item_carries_where_its_message_is_declared() {
-        let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let items = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         assert_eq!(items[0].place, "src/a.ts:2:9");
         assert_eq!(items[0].text, "'a'");
     }
@@ -1042,7 +1274,7 @@ mod tests {
     fn each_parameter_carries_the_kind_its_source_fixes() {
         let mut counted = message("c", "{$count :number} by {$name}", &["count", "name"]);
         counted.kinds = vec![Kind::Number, Kind::Text];
-        let items = derive_work_set(&[counted], &locales(), "en", &Store::new(&owner()));
+        let items = derived(&[counted], &locales(), "en", &Store::new(&owner()));
         assert_eq!(
             items[0].parameters,
             [
@@ -1079,7 +1311,7 @@ mod tests {
         let mut labelled = message("l", "Search", &[]);
         labelled.usage = Some("aria-label".to_owned());
         let explicit = message("e", "Searching", &[]);
-        let items = derive_work_set(
+        let items = derived(
             &[labelled, explicit],
             &locales(),
             "en",
@@ -1128,7 +1360,7 @@ mod tests {
 
     #[test]
     fn an_item_holds_its_message_in_the_simplest_mf2() {
-        let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let items = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         assert_eq!(items[0].source, "Save");
         assert_eq!(items[1].source, "Hello {$name}!");
     }
@@ -1148,6 +1380,497 @@ mod tests {
         .unwrap();
         let items = read_filled(&path).unwrap();
         assert_eq!((items[0].place.as_str(), items[0].text.as_str()), ("", ""));
+    }
+
+    fn translated(id: &str, revision: &str, locale: &str, mf2: &str) -> Translation {
+        Translation {
+            intent_id: id.to_owned(),
+            intent_revision: revision.to_owned(),
+            definition_locale: locale.to_owned(),
+            mf2_source: mf2.to_owned(),
+        }
+    }
+
+    /// A Store whose French says `Save` and the greeting.
+    fn in_french() -> Store {
+        let mut store = Store::new(&owner());
+        store.select([
+            translated("a", "rev-a", "fr", "Enregistrer"),
+            translated("b", "rev-b", "fr", "Bonjour {$name}"),
+        ]);
+        store
+    }
+
+    /// The work set of `store` in Canadian French, where `need` says what
+    /// each message may do without.
+    fn canadian(store: &Store, need: impl Fn(&str) -> Option<Need>) -> Vec<WorkItem> {
+        derive_work_set(
+            &messages(),
+            &["en".to_owned(), "fr-CA".to_owned()],
+            "en",
+            store,
+            |message, _| need(&message.intent_id),
+            &[],
+        )
+    }
+
+    fn optional(locale: &str) -> Need {
+        Need::Optional(locale.to_owned())
+    }
+
+    fn current(locale: &str, message: &str) -> Current {
+        Current {
+            locale: locale.to_owned(),
+            message: message.to_owned(),
+        }
+    }
+
+    #[test]
+    fn an_optional_item_says_what_a_build_shows_without_it() {
+        let items = canadian(&in_french(), |id| {
+            Some(optional(if id == "a" { "en" } else { "fr" }))
+        });
+        assert!(items.iter().all(|item| item.optional));
+        // The source stands in as the simplest message, French as its Store
+        // holds it.
+        assert_eq!(items[0].current, Some(current("en", "Save")));
+        assert_eq!(items[1].current, Some(current("fr", "Bonjour {$name}")));
+        let items = canadian(&in_french(), |_| Some(one_of(&["fr-CA"])));
+        assert!(items
+            .iter()
+            .all(|item| !item.optional && item.current.is_none()));
+        assert!(canadian(&in_french(), |_| None).is_empty());
+    }
+
+    #[test]
+    fn the_required_items_come_first() {
+        let items = canadian(&in_french(), |id| {
+            if id == "a" {
+                Some(optional("fr"))
+            } else {
+                Some(one_of(&["fr-CA"]))
+            }
+        });
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (item.intent_id.as_str(), item.optional))
+                .collect::<Vec<_>>(),
+            [("b", false), ("a", true)]
+        );
+    }
+
+    #[test]
+    fn an_item_shows_the_translation_made_before_its_message_changed() {
+        let mut store = in_french();
+        store.select([translated("a", "rev-older", "fr-CA", "Sauvegarder")]);
+        for need in [one_of(&["fr-CA"]), optional("fr")] {
+            let items = canadian(&store, |_| Some(need.clone()));
+            let of = |id: &str| items.iter().find(|item| item.intent_id == id).unwrap();
+            assert_eq!(of("a").previous.as_deref(), Some("Sauvegarder"), "{need:?}");
+            assert_eq!(of("b").previous, None, "{need:?}");
+        }
+    }
+
+    /// The items of `Save` in the locales of `needs`, requested in this
+    /// order, each as its locale and whether it is optional, with `filled`,
+    /// a candidate for each locale, to answer them from.
+    fn shared(needs: &[(&str, Need)], filled: &[(&str, &str)]) -> Vec<(String, bool)> {
+        let message = messages().remove(1);
+        assert_eq!(message.intent_id, "a");
+        let requested: Vec<String> = needs
+            .iter()
+            .map(|(locale, _)| (*locale).to_owned())
+            .collect();
+        let store = in_french();
+        let derived = |filled: &[WorkItem]| {
+            derive_work_set(
+                std::slice::from_ref(&message),
+                &requested,
+                "en",
+                &store,
+                |_, locale| {
+                    let (_, need) = needs.iter().find(|(each, _)| *each == locale)?;
+                    Some(need.clone())
+                },
+                filled,
+            )
+        };
+        let entries: Vec<WorkItem> = derived(&[])
+            .into_iter()
+            .filter_map(|item| {
+                let (_, candidate) = filled.iter().find(|(locale, _)| *locale == item.locale)?;
+                Some(WorkItem {
+                    candidate: (*candidate).to_owned(),
+                    ..item
+                })
+            })
+            .collect();
+        derived(&entries)
+            .into_iter()
+            .map(|item| (item.locale, item.optional))
+            .collect()
+    }
+
+    /// `items`, as `shared` returns them.
+    fn marks(items: &[(&str, bool)]) -> Vec<(String, bool)> {
+        items
+            .iter()
+            .map(|(locale, optional)| ((*locale).to_owned(), *optional))
+            .collect()
+    }
+
+    #[test]
+    fn a_text_that_two_locales_share_is_required_once() {
+        let french = ("fr", one_of(&["fr"]));
+        let canadian = ("fr-CA", one_of(&["fr-CA", "fr"]));
+        let expected = marks(&[("fr", false), ("fr-CA", true)]);
+        assert_eq!(shared(&[french.clone(), canadian.clone()], &[]), expected);
+        // The order the locales are requested in makes no difference.
+        assert_eq!(shared(&[canadian, french.clone()], &[]), expected);
+        // Nor does one that would serve being further down.
+        let canadian = ("fr-CA", one_of(&["fr-CA", "ja", "fr"]));
+        assert_eq!(
+            shared(&[canadian, ("ja", optional("en")), french], &[]),
+            marks(&[("fr", false), ("fr-CA", true), ("ja", true)])
+        );
+    }
+
+    #[test]
+    fn a_locale_that_waits_for_another_has_nothing_to_show_yet() {
+        let items = derive_work_set(
+            &messages()[1..],
+            &["fr".to_owned(), "fr-CA".to_owned()],
+            "en",
+            &Store::new(&owner()),
+            |_, locale| {
+                Some(if locale == "fr" {
+                    one_of(&["fr"])
+                } else {
+                    one_of(&["fr-CA", "fr"])
+                })
+            },
+            &[],
+        );
+        assert_eq!(items[1].locale, "fr-CA");
+        assert!(items[1].optional);
+        assert_eq!(items[1].current, None);
+    }
+
+    #[test]
+    fn the_translation_that_serves_most_locales_is_required() {
+        let canadian = ("fr-CA", one_of(&["fr-CA", "fr"]));
+        let belgian = ("fr-BE", one_of(&["fr-BE", "fr"]));
+        // French shows English without one, so it serves French as well.
+        let french = ("fr", optional("en"));
+        let expected = marks(&[("fr", false), ("fr-CA", true)]);
+        assert_eq!(shared(&[canadian.clone(), french], &[]), expected);
+        // French has one to come from France, which serves neither of the
+        // others.
+        let french = ("fr", one_of(&["fr", "fr-FR"]));
+        let of_france = ("fr-FR", one_of(&["fr-FR"]));
+        assert_eq!(
+            shared(&[canadian, belgian, french, of_france], &[]),
+            marks(&[
+                ("fr", false),
+                ("fr-FR", false),
+                ("fr-BE", true),
+                ("fr-CA", true)
+            ])
+        );
+        // A build stops at one of the two that serve Canadian French, and
+        // not at the other.
+        let canadian = ("fr-CA", one_of(&["fr-CA", "fr-BE", "fr"]));
+        let belgian = ("fr-BE", optional("en"));
+        let french = ("fr", one_of(&["fr", "ja"]));
+        let japanese = ("ja", optional("en"));
+        assert_eq!(
+            shared(&[canadian, belgian, french, japanese], &[]),
+            marks(&[
+                ("fr", false),
+                ("fr-BE", true),
+                ("fr-CA", true),
+                ("ja", true)
+            ])
+        );
+    }
+
+    #[test]
+    fn the_first_of_two_locales_that_stand_in_for_each_other_is_required() {
+        assert_eq!(
+            shared(
+                &[
+                    ("fr-CA", one_of(&["fr-CA", "fr"])),
+                    ("fr", one_of(&["fr", "fr-CA"]))
+                ],
+                &[]
+            ),
+            marks(&[("fr-CA", false), ("fr", true)])
+        );
+    }
+
+    #[test]
+    fn a_locale_that_no_translation_serves_requires_the_first_that_stands_in() {
+        let german = ("de", optional("en"));
+        let french = ("fr", optional("en"));
+        assert_eq!(
+            shared(&[("x-demo", one_of(&["de"])), german.clone()], &[]),
+            marks(&[("de", false)])
+        );
+        assert_eq!(
+            shared(&[french, german, ("x-demo", one_of(&["de", "fr"]))], &[]),
+            marks(&[("de", false), ("fr", true)])
+        );
+    }
+
+    #[test]
+    fn a_required_item_says_nothing_of_what_a_build_shows() {
+        let items = derive_work_set(
+            &messages()[1..],
+            &["de".to_owned(), "x-demo".to_owned()],
+            "en",
+            &Store::new(&owner()),
+            |_, locale| {
+                Some(if locale == "de" {
+                    optional("en")
+                } else {
+                    one_of(&["de"])
+                })
+            },
+            &[],
+        );
+        let [item] = items.as_slice() else {
+            panic!("{items:?}");
+        };
+        assert_eq!(
+            (item.locale.as_str(), item.optional, &item.current),
+            ("de", false, &None)
+        );
+    }
+
+    #[test]
+    fn of_translations_that_serve_alike_the_filled_one_is_required() {
+        let needs = [("fr", optional("en")), ("fr-CA", one_of(&["fr-CA", "fr"]))];
+        assert_eq!(
+            shared(&needs, &[("fr-CA", "Sauvegarder")]),
+            marks(&[("fr-CA", false), ("fr", true)])
+        );
+        // An entry that is not filled does not count.
+        assert_eq!(
+            shared(&needs, &[("fr-CA", "")]),
+            marks(&[("fr", false), ("fr-CA", true)])
+        );
+        let needs = [
+            ("fr-CA", one_of(&["fr-CA", "fr"])),
+            ("fr", one_of(&["fr", "fr-CA"])),
+        ];
+        assert_eq!(
+            shared(&needs, &[("fr", "Enregistrer")]),
+            marks(&[("fr", false), ("fr-CA", true)])
+        );
+    }
+
+    #[test]
+    fn a_translation_that_is_filled_does_not_serve_where_none_may_stand_in() {
+        assert_eq!(
+            shared(
+                &[("fr", one_of(&["fr"])), ("fr-CA", one_of(&["fr-CA", "fr"]))],
+                &[("fr-CA", "Sauvegarder")]
+            ),
+            marks(&[("fr", false), ("fr-CA", true)])
+        );
+    }
+
+    #[test]
+    fn an_entry_of_another_message_or_revision_does_not_count_as_filled() {
+        let store = Store::new(&owner());
+        let derived = |filled: &[WorkItem]| {
+            derive_work_set(
+                &messages(),
+                &["fr".to_owned(), "fr-CA".to_owned()],
+                "en",
+                &store,
+                |message, locale| {
+                    (message.intent_id == "a").then(|| {
+                        if locale == "fr" {
+                            optional("en")
+                        } else {
+                            one_of(&["fr-CA", "fr"])
+                        }
+                    })
+                },
+                filled,
+            )
+        };
+        let canadian = |items: Vec<WorkItem>| {
+            let mut items = items.into_iter();
+            items.find(|item| item.locale == "fr-CA").unwrap()
+        };
+        let optional_after = |id: &str, revision: &str| {
+            let entry = WorkItem {
+                intent_id: id.to_owned(),
+                intent_revision: revision.to_owned(),
+                candidate: "Sauvegarder".to_owned(),
+                ..canadian(derived(&[]))
+            };
+            canadian(derived(&[entry])).optional
+        };
+        assert!(!optional_after("a", "rev-a"));
+        assert!(optional_after("b", "rev-a"));
+        assert!(optional_after("a", "rev-older"));
+    }
+
+    #[test]
+    fn items_are_in_intent_id_order_and_then_in_locale_order() {
+        let items = derive_work_set(
+            &messages(),
+            &["ja".to_owned(), "fr-CA".to_owned()],
+            "en",
+            &Store::new(&owner()),
+            |_, locale| Some(one_of(&[locale])),
+            &[],
+        );
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (item.intent_id.as_str(), item.locale.as_str()))
+                .collect::<Vec<_>>(),
+            [("a", "fr-CA"), ("a", "ja"), ("b", "fr-CA"), ("b", "ja")]
+        );
+    }
+
+    /// The candidates of `items`, by Intent ID, as `answers` fills them.
+    fn answer_of(
+        items: &[WorkItem],
+        answers: &[(&str, &str)],
+    ) -> Result<Vec<(String, String)>, Vec<Rejection>> {
+        match answer(&owner(), items, &filled(items, answers), &BTreeSet::new()) {
+            Ok(answer) => Ok(answer
+                .translations
+                .into_iter()
+                .map(|translation| (translation.intent_id, translation.mf2_source))
+                .collect()),
+            Err(SyncFailure::Rejected(rejections)) => Err(rejections),
+            Err(other) => panic!("{other}"),
+        }
+    }
+
+    #[test]
+    fn an_optional_item_may_be_left_empty_and_a_required_one_may_not() {
+        let items = canadian(&in_french(), |id| {
+            if id == "a" {
+                Some(optional("fr"))
+            } else {
+                Some(one_of(&["fr-CA"]))
+            }
+        });
+        assert_eq!(
+            answer_of(&items, &[("b", "Allô {$name}")]),
+            Ok(vec![("b".to_owned(), "Allô {$name}".to_owned())])
+        );
+        assert_eq!(
+            answer_of(&items, &[("a", "Sauvegarder"), ("b", "Allô {$name}")])
+                .unwrap()
+                .len(),
+            2
+        );
+        let rejections = answer_of(&items, &[("a", "Sauvegarder")]).unwrap_err();
+        assert!(
+            matches!(rejections.as_slice(), [Rejection::Invalid(subject, CandidateFailure::Empty)] if subject.requirement.intent_id == "b"),
+            "{rejections:?}"
+        );
+        // A filled one is checked as any other, and refuses them all.
+        let rejections = answer_of(&items, &[("a", "{$"), ("b", "Allô {$name}")]).unwrap_err();
+        assert!(
+            matches!(rejections.as_slice(), [Rejection::Invalid(subject, CandidateFailure::Invalid(_))] if subject.requirement.intent_id == "a"),
+            "{rejections:?}"
+        );
+    }
+
+    #[test]
+    fn the_optional_items_left_empty_are_counted_with_or_without_an_entry() {
+        let items = canadian(&in_french(), |_| Some(optional("fr")));
+        let left = |entries: &[WorkItem]| {
+            let answer = answer(&owner(), &items, entries, &BTreeSet::new()).unwrap();
+            (answer.translations.len(), answer.left)
+        };
+        assert_eq!(left(&items), (0, 2));
+        assert_eq!(left(&items[..1]), (0, 2));
+        assert_eq!(left(&[]), (0, 2));
+        assert_eq!(left(&filled(&items, &[("a", "Sauvegarder")])), (1, 1));
+    }
+
+    #[test]
+    fn the_project_and_not_the_file_says_which_items_are_required() {
+        let items = canadian(&in_french(), |_| Some(one_of(&["fr-CA"])));
+        // The file was written while the configuration let them fall back,
+        // or was edited to say so.
+        let mut entries = filled(&items, &[("a", "Sauvegarder")]);
+        for entry in &mut entries {
+            entry.optional = true;
+        }
+        let failure = answer(&owner(), &items, &entries, &BTreeSet::new()).unwrap_err();
+        assert!(
+            matches!(&failure, SyncFailure::Rejected(rejections) if matches!(rejections.as_slice(), [Rejection::Invalid(_, CandidateFailure::Empty)])),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn an_optional_entry_that_is_not_filled_answers_nothing_and_asks_nothing() {
+        let items = canadian(&in_french(), |_| Some(optional("fr")));
+        let mut entries = filled(&items, &[("a", "Sauvegarder")]);
+        let rejections =
+            |entries: &[WorkItem]| match answer(&owner(), &[], entries, &BTreeSet::new()) {
+                Err(SyncFailure::Rejected(rejections)) => rejections,
+                other => panic!("{other:?}"),
+            };
+        assert_eq!(
+            rejections(&entries),
+            [Rejection::Unsolicited(entries[0].subject())]
+        );
+        // One that is not optional has something to say even when empty.
+        entries[1].optional = false;
+        assert_eq!(rejections(&entries).len(), 2);
+    }
+
+    #[test]
+    fn the_file_writes_what_an_item_has_and_reads_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("work-set.json");
+        let mut store = in_french();
+        store.select([translated("a", "rev-older", "fr-CA", "Sauvegarder")]);
+        let items = canadian(&store, |id| {
+            if id == "a" {
+                Some(optional("fr"))
+            } else {
+                Some(one_of(&["fr-CA"]))
+            }
+        });
+        export(&path, &items).unwrap();
+        assert_eq!(read_filled(&path).unwrap(), items);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains(concat!(
+                "      \"parameters\": [],\n",
+                "      \"optional\": true,\n",
+                "      \"current\": {\n",
+                "        \"locale\": \"fr\",\n",
+                "        \"message\": \"Enregistrer\"\n",
+                "      },\n",
+                "      \"previous\": \"Sauvegarder\",\n",
+                "      \"candidate\": \"\"\n",
+            )),
+            "{text}"
+        );
+        // The required one has none of the three.
+        for member in ["optional", "current", "previous"] {
+            assert_eq!(
+                text.matches(&format!("\"{member}\"")).count(),
+                1,
+                "{member}"
+            );
+        }
     }
 
     #[test]
