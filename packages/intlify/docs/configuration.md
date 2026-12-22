@@ -35,7 +35,7 @@
 
 A profile needs the five from `projectId` to `defaultSourceLocale`; `messageFallback` and `coverage` are about [falling back to another locale](#falling-back-to-another-locale), and `sources` about [the files that are no source files](#files-that-are-no-source-files) and [asking about every string](#asking-about-every-string). It may also declare `policies`, `targetProfiles`, `deploymentGroups`, `delivery`, and `localeNegotiation`, which nothing reads yet; any other member is refused. Every problem of the file is reported at once. A locale is checked for its form only, so `jp` is taken as written.
 
-The registry keeps `projectId` and `selectionScope` from when it is made, and `defaultSourceLocale` from the first `intlify registry update`: changing one after that stops the commands until the old value is back. Otherwise remove `.intlify/registry` beside the configuration file and run `intlify registry init` and then `intlify registry update`, each with the `--config` and `--profile` you give the other commands; they give every message a new ID, so no translation in `.intlify/store` applies any more. A locale may be added to `requestedLocales` at any time: `intlify sync` then lists every message to translate into it.
+The registry keeps `projectId` and `selectionScope` from when it is made, and `defaultSourceLocale` from its first update, which `intlify init` makes unless it is run with `--no-register`: changing one after that stops the commands until the old value is back. Otherwise remove `.intlify/registry` beside the configuration file and run `intlify registry init` and then `intlify registry update`, each with the `--config` and `--profile` you give the other commands; they give every message a new ID, so no translation in `.intlify/store` applies any more. A locale may be added to `requestedLocales` at any time: `intlify sync` then lists every message to translate into it.
 
 ## Files that are no source files
 
@@ -47,7 +47,7 @@ The registry keeps `projectId` and `selectionScope` from when it is made, and `d
 
 ## Asking about every string
 
-Intlify asks about each string of the source files that it cannot tell is text a reader sees (`text-undecided`), as [the README](../README.md#strings-nothing-decides-about) shows, and a production build stops while one is undecided. `"sources": { "textCheck": "off" }` turns this off for the whole project, for one that finds such strings another way. Text nobody decided about is then shown as written without a word, but where Intlify knows text is shown, such as `textContent` or `alert()`, anything but a decided value still stops.
+Intlify asks about each string of the source files that it cannot tell is text a reader sees (`text-undecided`), as [the README](../README.md#strings-nothing-decides-about) shows, and a production build stops while one is undecided. `"sources": { "textCheck": "off" }` turns this off for the whole project, for one that finds such strings another way; `intlify init --no-register` writes it. Text nobody decided about is then shown as written without a word, but where Intlify knows text is shown, such as `textContent` or `alert()`, anything but a decided value still stops.
 
 ## Falling back to another locale
 
