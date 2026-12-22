@@ -10,7 +10,7 @@ Coding agents: read [AGENTS.md](./AGENTS.md) in this package before changing UI 
 
 The commands below are experimental: they exist only in a build of the command line with its `experimental` feature, and what they write is marked as test-owned. Intlify builds an application only with Vite for now, Vite+ included, through its plugin `intlify/vite`.
 
-1. Create the configuration file, and give each message an ID:
+1. Create the configuration file, and have Intlify read the sources:
 
    ```sh
    intlify init --target-locale ja
@@ -18,9 +18,47 @@ The commands below are experimental: they exist only in a build of the command l
 
    `intlify init` writes `intlify.config.json` with one profile, `app`, which leaves the tests and the mocks under `src` out of the source files with [four patterns](./docs/configuration.md#files-that-are-no-source-files), and creates the registry in `.intlify/registry`. It also points coding agents at this package's guide, in a short section it adds to the `AGENTS.md` beside the configuration file, a file it creates when there is none; in a monorepo, that is the package's `AGENTS.md`, not the root's. A `CLAUDE.md` beside it keeps Claude Code from reading `AGENTS.md`, so one that is there gets the line `@AGENTS.md` at its top, unless it has the line already, with nothing above it that may open code or HTML. One that is a link, or that Git wrote as a file in place of one, is left alone: when it leads to another file than the `AGENTS.md` beside it, add the line to that file yourself. Do so, too, in a `CLAUDE.md` in another directory, such as `@../AGENTS.md` in `.claude/CLAUDE.md`. `--no-agents` leaves both files alone. `init` asks nothing and writes nothing over an existing configuration file or registry. When it cannot write one of these files, it tries to put the others back as they were, and tells you when the section may still be in `AGENTS.md`. `--source-locale` names the locale UI text is written in (`en` by default), `--target-locale` each locale to translate it into, and `--project` the project's ID (by default made from the `package.json` name, else the directory's name). A locale that shares most of its text with another, as `fr-CA` does with `fr`, may [fall back to it](./docs/configuration.md#falling-back-to-another-locale), so that only the messages that differ are translated.
 
-   Then it reads the sources, as `intlify registry update` does: it gives each message in them an ID, and names each string only its author can decide about, as [Strings nothing decides about](#strings-nothing-decides-about) shows. Where text would be shown that it cannot localize, it names each place, gives no ID, and exits `1`; what it wrote stays, so fix each place and run `intlify registry update`, not `init` again. A coding agent can settle that list, since [its guide](./AGENTS.md#deciding-about-each-string) says how to decide about each, and `--json` gives it all of them. `--no-register` reads no source, and turns the check of every string [off](./docs/configuration.md#asking-about-every-string); the first `intlify registry update` then gives the IDs.
+2. Settle what `init` names. It reads the sources as `intlify registry update` does: it gives each message in them an ID, and names each place where text would be shown as written, and each string only its author can decide about. Of `src/counter.ts`,
 
-2. Add the plugin to the Vite configuration:
+   ```ts
+   const STATES = ['idle', 'busy']
+
+   export function show(element: HTMLElement, state: string, count: number): void {
+     element.className = STATES.includes(state) ? state : 'unknown'
+     element.innerHTML = `Count is ${count}`
+   }
+   ```
+
+   it says, with what each means and how to fix it:
+
+   ```text
+   Error: Couldn't read the sources. 1 diagnostic stops the command.
+     text-unfollowed: Text is shown through something Intlify does not localize, …
+       src/counter.ts:5:23  `Count is ${count}`
+
+   Warning: The project has 2 warnings that stop a production build
+     text-undecided: Nothing says whether a reader sees this string, …
+       src/counter.ts:1:17  'idle'
+       src/counter.ts:1:25  'busy'
+   ```
+
+   A reader sees the first, so it becomes a message. No reader sees the names of the states, so an annotation says that they stay as written, and why:
+
+   ```ts
+   import { intent } from 'intlify'
+
+   /* @intlify { "noIntent": "The names of the states" } */
+   const STATES = ['idle', 'busy']
+
+   export function show(element: HTMLElement, state: string, count: number): void {
+     element.className = STATES.includes(state) ? state : 'unknown'
+     element.textContent = intent('Count is {$count :number}', { count })
+   }
+   ```
+
+   `{$count :number}` writes the count as the locale does, such as `1,000`; `{$count}` alone writes its digits, `1000`. [Strings nothing decides about](#strings-nothing-decides-about) shows each choice there is. Where an error stops it, `init` gives no ID and exits `1`, but what it wrote stays: fix each place and run `intlify registry update`, not `init` again, until nothing is named. A coding agent can settle the list, since [its guide](./AGENTS.md#deciding-about-each-string) says how to decide about each, and `--json` gives it all of them; `intlify status --kept` then lists each text it kept as written, with the reason, for you to read. `--no-register` reads no source, and turns the check of every string [off](./docs/configuration.md#asking-about-every-string); the first `intlify registry update` then gives the IDs.
+
+3. Add the plugin to the Vite configuration:
 
    ```ts
    import intlify from 'intlify/vite'
@@ -31,13 +69,23 @@ The commands below are experimental: they exist only in a build of the command l
    })
    ```
 
-   A Vite+ project imports `defineConfig` from `vite-plus` instead. `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify registry update` runs. A build never updates the registry. A production build stops while a warning remains that fails `intlify status --check`, whether the application loads the runtime or not, at the text of another page it serves than `index.html`, and at a module of the project it bundles that Intlify does not read, such as one outside `src`; it names each it stops at, and `stopOnWarnings: false` builds anyway. The dev server logs each of them once, as it finds it, and stops at none. Its pages also [check themselves while they run](#checking-the-running-page), and name in the console and in the log what they show that did not pass through Intlify; `devCheck: false` turns that off.
+   A Vite+ project imports `defineConfig` from `vite-plus` instead. The plugin takes, all of them optional:
 
-3. Write UI text in the source, in the source locale. A string literal written to `textContent`, `innerText`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, written to directly or through a `const` in the function that found or made it, is localized as it is; write anything else with `intent()`, and text that stays as written with `noIntent()`. Anything else written where Intlify knows text is shown, such as to an element reached through an object, an array, or a parameter, or through `innerHTML` or `alert()`, stops `intlify registry update` and the build where it is written, so no UI text is left as written without a word; [What Intlify follows](#what-intlify-follows) lists each such place. Create a Localizer and instantiate the entry module, as [Files and Localizers](#files-and-localizers) shows.
+   | Option | What it does |
+   | --- | --- |
+   | `config` | Names the configuration file, relative to the Vite root (`intlify.config.json` by default) |
+   | `profile` | Names the profile, when the file declares several |
+   | `devUpdates` | With `true`, the dev server updates the registry as source files change. Without it, a new message makes its module fail on the dev server until `intlify registry update` runs. A build never updates the registry |
+   | `stopOnWarnings` | With `false`, a production build goes on where [a warning](./docs/diagnostics.md#warnings) would stop it |
+   | `devCheck` | With `false`, the pages of the dev server do not [check themselves while they run](#checking-the-running-page) |
 
-4. After editing UI text, run `intlify registry update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify registry confirm` commands to choose with.
+   Vite builds a worker with the plugins of its `worker.plugins` alone, so a project whose worker uses Intlify names the plugin there too: `worker: { plugins: () => [intlify()] }`.
 
-5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message that has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`, which checks every item and writes each candidate into `.intlify/store`, or writes nothing and names each problem. It takes a candidate that is the same as its `source` in another language too, and warns of it (`candidate_unchanged`), as it may be one left to translate. An item of a count, filled in Japanese, which has no `one` form:
+4. Write UI text in the source, in the source locale: as a string literal on an element [Intlify follows](#where-text-is-shown), such as `save.textContent = 'Save'`, and with `intent()` anywhere else. Keep text that stays as written with `noIntent()`. Then have the entry module create a Localizer for the locale it shows and instantiate the rest for it, as [Files and Localizers](#files-and-localizers) shows, and set the document's `lang`.
+
+5. After editing UI text, run `intlify registry update`. It gives each new message an ID, and names what is left to decide about, as `init` does. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify registry confirm` commands to choose with.
+
+6. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message that has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`, which checks every item and writes each candidate into `.intlify/store`, or writes nothing and names each problem. It takes a candidate that is the same as its `source` in another language too, and warns of it (`candidate_unchanged`), as it may be one left to translate. An item of a count, filled in Japanese, which has no `one` form:
 
    ```json
    {
@@ -60,37 +108,60 @@ The commands below are experimental: they exist only in a build of the command l
 
    To revise a translation, name its message by the place `intlify status` shows, as in `intlify sync --revise src/app.ts:9:23`. The work set then also has an optional item for each locale the message is translated into, with the translation there is as its `current`, which is in the item's own `locale`. `intlify import` replaces each one whose `candidate` is filled, and leaves the others as they are. The items to translate in the same work set have to be filled as well. They come first, then the items that revise a translation, then the other optional ones, each group in the order of the source.
 
-   `intlify status` shows each message, its ID, and the state of its translation into each requested locale; with `--check`, it also exits `1` while a translation is missing, stale, or not valid, or a warning remains, such as of text in `index.html`, so a script or a coding agent can stop on it. A production build stops at each of these too, and at what only a build finds, such as a module it bundles from outside `src`. A message that [falls back to another locale](./docs/configuration.md#falling-back-to-another-locale), shown as `fallback`, passes the check without a translation of its own, and [some warnings](./docs/diagnostics.md#warnings), such as one of the configuration, do not fail it. It also says how much text the project keeps as written on purpose, with `noIntent()`, with an annotation, or with `translate="no"` in `index.html`; `--kept` lists each of them in place of the messages, with its place and the reason given for it, for whoever checks that none of it is text a reader would want in their own language.
+   `intlify status` shows each message, its ID, and the state of its translation into each requested locale; with `--check`, it also exits `1` while a translation is missing, stale, or not valid, or a warning remains, such as of text in `index.html`, so a script or a coding agent can stop on it. A production build stops at each of these too, and at what only a build finds, such as a module it bundles from outside `src`. A message that [falls back to another locale](./docs/configuration.md#falling-back-to-another-locale), shown as `fallback`, passes the check without a translation of its own, and [some warnings](./docs/diagnostics.md#warnings), such as one of the configuration, do not fail it. It also says how much text the project keeps as written on purpose, with `noIntent()`, with an annotation, or with `translate="no"` in `index.html`; `--kept` lists each of them in place of the messages, with its place and the reason given for it, for whoever checks that none of it is text a reader would want in their own language; the table shows the start of a long one, and `--json` holds it whole.
 
-6. Build. A production build stops while a translation it needs is missing, stale (the message changed since it was translated), or not valid, and names each by its message and locale, with the commands that make it. It stops too while a warning remains that fails `intlify status --check`, as step 2 says. It is made from one state of the project: when the configuration, the identity registry, the Store, or a source changes while it runs, it stops and names what changed, such as `the Store changed during the build`. Beside its output, it writes `intlify-release.json`, the Release manifest, which records what the build read, the definition each message selected in each locale, and the digest of each file that holds a generated module or a lowered unit; two builds of the same project write the same manifest. `intlify release verify <dir>` checks a copy of the output, such as a deployment, against it (`dir` is `dist` unless named): it names each file that is missing, differs, or is not a regular file inside the directory, as a link that leads out of it, and a manifest changed after the build, and exits `1`.
+7. Build. A production build stops while a translation it needs is missing, stale (the message changed since it was translated), or not valid, and names each by its message and locale, with the commands that make it. It stops too while [a warning](./docs/diagnostics.md#warnings) remains that fails `intlify status --check`, whether the application loads the runtime or not, and at what only it sees: the text of another page it serves than `index.html`, and a module it bundles that Intlify does not read, such as one outside `src`. The dev server logs the same, and stops at none. A build is made from one state of the project: when the configuration, the identity registry, the Store, or a source changes while it runs, it stops and names what changed, such as `the Store changed during the build`. Beside its output, it writes `intlify-release.json`, the Release manifest, which records what the build read, the definition each message selected in each locale, and the digest of each file that holds a generated module or a lowered unit; two builds of the same project write the same manifest. `intlify release verify <dir>` checks a copy of the output, such as a deployment, against it (`dir` is `dist` unless named): it names each file that is missing, differs, or is not a regular file inside the directory, as a link that leads out of it, and a manifest changed after the build, and exits `1`.
 
 ### Commands, the configuration, and diagnostics
 
-Every command takes `--help`, which shows what it takes, with examples, and `--json`, which makes what it writes one JSON document. [docs/commands.md](./docs/commands.md) describes the options every command takes, what a command writes, its JSON documents, and each `reason` and exit code; [docs/configuration.md](./docs/configuration.md) describes the configuration file; and [docs/diagnostics.md](./docs/diagnostics.md) lists each diagnostic, what it means, and how to fix it.
+Every command takes `--help`, which shows what it takes, with examples, and `--json`, which makes what it writes one JSON document. [docs/commands.md](./docs/commands.md) describes the options every command takes, what a command writes, its JSON documents, and each `reason` and exit code; [docs/configuration.md](./docs/configuration.md) describes the configuration file; [docs/functions.md](./docs/functions.md) lists each function a message may use, with its options and their values; and [docs/diagnostics.md](./docs/diagnostics.md) lists each diagnostic, what it means, and how to fix it.
 
 ### What Intlify follows
 
-| Written | What happens |
-| --- | --- |
-| A string literal written to `textContent` or `innerText` of an element from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, directly or through a `const`, in the function that found or made it | Localized as it is |
-| A string literal written to `ariaLabel`, `title`, `placeholder`, or `alt` of such an element, or set with `setAttribute()` as `aria-label`, `title`, `placeholder`, or `alt` | Localized as it is |
-| `intent()`, an `mf2` declaration, and `intentNodes()` | Localized wherever they are |
-| `noIntent(value, reason)`, a value read from a `const` that holds `intent()` or `noIntent()`, from an object literal of them, or from a function that returns one, an empty string, which clears text, and a condition or a `\|\|` or `??` of them | Shown as it is, wherever it is written, unless it is added with `+=` |
-| Any value but an empty string added with `+=`, `\|\|=`, or another operator to text where it is shown, which builds the text from pieces | Stops the update and the build (`sink-compound-assignment`) |
-| Any other value, computed at run time, written to `textContent` or `innerText` of any element | Stops the update and the build (`sink-value-dynamic`) |
-| Any other value, computed at run time, written to `ariaLabel`, `title`, `placeholder`, or `alt` of an element Intlify follows or finds through the document, or set as one of those attributes with `setAttribute()` | Stops the update and the build (`attribute-value-dynamic`) |
-| A string literal written as in the first two rows, but where Intlify cannot follow the element from where it was found or made: in another function, such as an event listener (`receiver-captured`), through a `let` or `var` declared with it (`receiver-binding-unsupported`), or after code that may have changed it, such as a call it was passed to (`receiver-evidence-invalidated`) | Stops the update and the build |
-| A string literal written to `textContent` or `innerText` of any other element, such as a parameter or one in an array, to `ariaLabel`, `title`, `placeholder`, or `alt` of an element found through the document another way, or set as one of those attributes with `setAttribute()` on anything. An element found another way is one of the document's, such as its `body`; one an element is related to, such as its `parentElement`; one a query such as `querySelector()` or `closest()` finds; an item of what a query such as `querySelectorAll()` finds, or of `document.images` or an element's `children`; or a `const` that holds one, or a loop's variable over such a list | Stops the update and the build (`receiver-unproven`) |
-| Anything else shown through `innerHTML`, `outerHTML`, `outerText`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `new Text()`, `document.write()`, `document.writeln()`, `document.title`, `alert()`, `confirm()`, or `prompt()`, its question or the answer it offers, of the global or of a `const` that holds the document, or named through `window`, `globalThis`, `self`, `parent`, or `top`, such as `window.alert()`; set as `aria-description`, `aria-placeholder`, `aria-roledescription`, or `aria-valuetext`, by its property or with `setAttribute()`; or set as an attribute in a way Intlify does not localize: with an optional call (`?.`), spelled in another case, with more arguments than two, or with `setAttributeNS()` | Stops the update and the build (`text-unfollowed`) |
-| A string literal, a template literal or one tagged with `String.raw`, a string another value is added to, or a condition that may give one, inserted with `append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, or `replaceChildren()` | Stops the update and the build (`text-unfollowed`) |
-| A name or a call inserted with them, which may give an element; `append()` with two or three arguments of something that is no node found through the document, as `FormData` and `URLSearchParams` have; and a function of these names of an import, such as a library's `A.prepend()` | Not read as text shown there; a string literal or a template in one is asked about, as the last row says |
-| Anything written to `ariaLabel`, `title`, `placeholder`, or `alt` of something with no known origin, such as a parameter or `this.el`, or of what is no element, such as a `dataset` or the document | Not read: objects that are no elements have these names too, such as a book's `title` |
-| Text in an HTML page, and the value of an attribute of it a reader is told: one HTML lists as translatable, such as `alt`, `placeholder`, `title`, the `label` of an `option`, the `value` of a button, or the `content` of a `meta` description, and an `aria-` attribute that holds text, such as `aria-label` | Not read; each one with a letter in it, in `index.html` and in each other page a build serves, is warned of (`page-text`), and a production build stops at it. None is where `translate="no"` is set, on its element or on one it is in, unless `translate="yes"` is set closer to it |
-| A module of the project a build bundles that Intlify does not read: one outside `src`, in a hidden directory, written in a page between the tags of a `<script type="module">`, or a `.tsx`, `.jsx`, `.cts`, or `.cjs` file | Not read; warned of (`module-unread`), and a production build stops at it |
-| A `data-` attribute, `srcdoc`, `style`, or a field's `value`; a script in a page that is no module; a file in `public/`, and one imported with `?raw` or `?url`; a module of a dependency, in `node_modules`, and one outside the directory of the project | Not read, and not warned of |
-| Any other string literal or template that holds a letter, in a source file | Asked about (`text-undecided`), as [the next section](#strings-nothing-decides-about) says, and a production build stops while one is undecided |
+Text a reader sees either becomes a message, or is kept as written with a mark that says why. Each of these checks finds what the ones before it cannot:
 
-So no text Intlify knows the destination of is left as written without a word: write UI text with `intent()`, and keep text that must not be translated, such as a brand name or what the user typed, with `noIntent(value, reason)`. Where a string is localized as it is and the same text is kept elsewhere, the commands say so (`text-kept-elsewhere`), as a brand name kept in one place is easily missed in another. A parameter is a value computed at run time too, so a function that writes text it is given, such as `setText(element, text)`, stops where it writes it: write the message in the function, with the values it takes as parameters, or keep text its callers have localized with `noIntent(text, reason)`. A warning, such as `page-text`, does not stop the update, but most stop a production build, as [the warnings](./docs/diagnostics.md#warnings) say.
+| What it looks at | Who says it | What it stops |
+| --- | --- | --- |
+| [Each value written where Intlify knows text is shown](#where-text-is-shown), such as `textContent`, `innerHTML`, `document.title`, or `alert()` | The commands, the dev server, a build | All of them, where it is written |
+| [Every other string of the source files](#strings-nothing-decides-about), since only its author knows whether a reader sees it | The commands, the dev server, a build | `intlify status --check` and a production build |
+| [Text outside the source files](#text-outside-the-source-files): in an HTML page, or in a module Intlify does not read | The commands for `index.html`; the dev server and a build for all of it | `intlify status --check` for `index.html`; a production build for all of it |
+| [What a page shows while it runs](#checking-the-running-page), such as what a server answers or a library writes | A page of the dev server, in its console and in the server's log | Nothing; a test can ask for it |
+
+So write UI text with `intent()`, and keep text that must not be translated, such as a brand name or what the user typed, with `noIntent(value, reason)`. `intlify status --kept` lists every text kept as written, each with its reason.
+
+#### Where text is shown
+
+| Written to | `intent()`, `noIntent()`, or an empty string | A string literal | Anything else |
+| --- | --- | --- | --- |
+| `textContent` or `innerText` | Shown | Localized as it is, on an element Intlify follows; stops on any other | Stops (`sink-value-dynamic`) |
+| `ariaLabel`, `title`, `placeholder`, or `alt` of an element, or `aria-label`, `title`, `placeholder`, or `alt` with `setAttribute()` | Shown | The same | Stops (`attribute-value-dynamic`) |
+| Any other place Intlify knows text is shown | Shown | Stops (`text-unfollowed`) | Stops (`text-unfollowed`) |
+| Any of them with `+=`, `\|\|=`, or another operator, which builds the text from pieces | Stops (`sink-compound-assignment`), but for an empty string | Stops | Stops |
+
+- **The first column** also holds `intentNodes()`, and a value read from a `const` or an object literal that holds one of them, or from a function that returns one. A condition, a `||`, or a `??` is read branch by branch, each as its own column says.
+- **An element Intlify follows** is one from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, written to directly or through a `const`, in the function that found or made it. A literal written to an element it cannot follow stops: in another function, such as an event listener (`receiver-captured`), through a `let` or `var` declared with it (`receiver-binding-unsupported`), after code that may have changed it, such as a call it was passed to (`receiver-evidence-invalidated`), or on any other element, such as `document.body`, one of a list, or a parameter (`receiver-unproven`). Write the text there with `intent()`.
+- **Any other place** is `innerHTML`, `outerHTML`, `outerText`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `new Text()`, `document.write()`, `document.writeln()`, `document.title`, `alert()`, `confirm()`, and `prompt()`, with the answer it offers; `aria-description`, `aria-placeholder`, `aria-roledescription`, and `aria-valuetext`, by property or with `setAttribute()`; and an attribute set in a way Intlify does not localize: with an optional call (`?.`), spelled in another case, with more arguments than two, or with `setAttributeNS()`. A global counts too when it is named through `window`, `globalThis`, `self`, `parent`, or `top`, or through a `const` that holds the document.
+- **`append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, and `replaceChildren()`** stop at an argument that is text as it is spelled: a literal, a template, a string another value is added to, or a condition that may give one (`text-unfollowed`). A name or a call, which may give an element, is not read as text there, nor is an `append()` with two or three arguments of something that is no node found through the document, as `FormData` and `URLSearchParams` have, or a function of these names of an import, such as a library's `A.prepend()`. A string literal or a template in one of these is asked about, as below.
+- **`ariaLabel`, `title`, `placeholder`, and `alt` of something with no known origin**, such as a parameter or `this.el`, or of what is no element, such as a `dataset` or the document, are not read, since objects that are no elements have these names too, such as a book's `title`. A string literal written there is asked about, as below.
+
+Markup set through `innerHTML` is one string, so no text in it can become a message. Take the text out, keep the markup that is left with `noIntent()`, and write each text into its element:
+
+```ts
+const view = document.querySelector('#view')!
+view.innerHTML = noIntent(
+  `<h1></h1>
+<button id="add" type="button"></button>`,
+  'Markup without text'
+)
+view.querySelector('h1')!.textContent = intent('Drafts')
+view.querySelector('#add')!.textContent = intent('Add a draft')
+```
+
+Leave no text in it: what `noIntent()` keeps is shown as written in every locale, and no check says so again.
+
+A parameter is a value computed at run time, so a function that writes text it is given, such as `setText(element, text)`, stops where it writes it. Write the message in the function, with the values it takes as parameters. Where its callers localize the text, put it into the element with `element.replaceChildren(text)` or `element.append(text)`, which take a name as it is, rather than keep whatever they give with `noIntent(text, reason)`: the page then still [names a text no caller localized](#checking-the-running-page).
+
+Where a string is localized as it is and the same text is kept elsewhere, the commands say so (`text-kept-elsewhere`), as a brand name kept in one place is easily missed in another.
 
 ### Strings nothing decides about
 
@@ -115,7 +186,7 @@ export function statusLabel(state: 'saving' | 'saved'): string {
 
 A string given to a message as a value, such as `'Date'` in `intent('Sort by {$field}', { field: 'Date' })`, stays as written while the text around it is translated. Write a message for each, or one that [chooses its text by the value](#text-chosen-by-a-value), since a translation may word the whole differently; `intent('Date')` as the value translates it on its own.
 
-An annotation with `noIntent` keeps every string of the statement's own, and none inside a function, a class, or a block that the statement holds; one with no string to keep is reported (`metadata-keeps-nothing`). Its value is the reason, for whoever reads the code next. It does not keep text the statement itself shows, such as one written to `textContent`: use `noIntent()` there (`metadata-keeps-message`).
+An annotation with `noIntent` keeps every string of the statement's own, and none inside a function, a class, or a block that the statement holds; one with no string to keep is reported (`metadata-keeps-nothing`). An `intent()` in the statement is still a message. Its value is the reason, for whoever reads the code next. It does not keep text the statement itself shows, such as one written to `textContent`: use `noIntent()` there (`metadata-keeps-message`).
 
 A string is not asked about where it is never text a reader sees:
 
@@ -128,7 +199,7 @@ A string is not asked about where it is never text a reader sees:
 | A selector, a tag, the name of an event or an element, a place in one | `querySelector()`, `querySelectorAll()`, `closest()`, `matches()`, `getElementById()`, `getElementsByClassName()` and its kin, `createElement()`, `createElementNS()`, `attachShadow()`, and the first argument of `addEventListener()`, `removeEventListener()`, `new Event()`, `new KeyboardEvent()` and its kin, `customElements.define()`, `customElements.whenDefined()`, and `insertAdjacentElement()` and its kin |
 | A class, an attribute's name, and the value of one that holds no text | `classList.add()` and its kin, `getAttribute()`, `hasAttribute()`, `removeAttribute()`, `toggleAttribute()`, and `setAttribute()` of `action`, `class`, `dir`, `for`, `href`, `id`, `lang`, `method`, `name`, `rel`, `role`, `src`, `style`, `target`, `type`, a `data-` attribute, or an `aria-` attribute that is no text, such as `aria-expanded` |
 | A property that holds no text | The properties of those names, `className` and `htmlFor`, and each of a `style` and a `dataset`, with `setProperty()`, `getPropertyValue()`, and `removeProperty()` |
-| A URL | `fetch()`, `open()`, `location.assign()`, `new URL()`, `new URLSearchParams()`, `new Request()`, `new Headers()`, `new WebSocket()`, `new EventSource()` |
+| A URL, and how to load it | `fetch()`, `open()`, `location.assign()`, `new URL()`, `new URLSearchParams()`, `new Request()`, `new Headers()`, `new WebSocket()`, `new EventSource()`, `new Worker()`, `new SharedWorker()` |
 | A locale or a format | `Intl`, `toLocaleString()`, `toLocaleUpperCase()` and their kin, `new RegExp()`, `new Date()`, and a function of `intlify/runtime`, such as `createLocalizer()` |
 | What only a developer reads | `console.log()` and its kin, `new Error()` and its kin, `new DOMException()`, and `super()` in a class that extends one of them |
 
@@ -137,6 +208,15 @@ Such a place takes no text in anything the value written there is made of, such 
 These are all of them. A string anywhere else is asked about, even one you can tell no reader sees, such as the `'done'` of `{ type: 'done' }`, the path given to `history.pushState()`, or the `'true'` of `setAttribute('disabled', 'true')`.
 
 A project that decides about its strings another way turns this off with [`textCheck`](./docs/configuration.md#asking-about-every-string). What stops where it is shown still stops.
+
+### Text outside the source files
+
+Intlify reads the source files under `src`, and nothing else becomes a message. It looks at what a build serves and bundles beside them, though, so that no text there is left as written without a word:
+
+- **HTML pages.** The text of `index.html`, its `<title>` included, and of each other page a build serves, and the value of each attribute of theirs a reader is told, where either holds a letter: one HTML lists as translatable, such as `alt`, `placeholder`, `title`, the `label` of an `option`, the `value` of a button, or the `content` of a `meta` description, and an `aria-` attribute that holds text, such as `aria-label` (`page-text`). Write UI text from code instead, such as `document.title = intent('Inbox')`, and mark an element whose text stays the same in every locale, such as a language's own name in a language switcher, with `translate="no"`. An element in it marked `translate="yes"` is checked again. A page that is there and cannot be read, such as one larger than 1 MiB, one that is not UTF-8 text, or a link that leads out of the project, is warned of as such (`page-unread`).
+- **Modules.** A module of the project a build bundles that Intlify does not read: one outside `src`, one in a hidden directory, one written in a page between the tags of a `<script type="module">`, a `.tsx`, `.jsx`, `.cts`, or `.cjs` file, or one the configuration [excludes](./docs/configuration.md#files-that-are-no-source-files) (`module-unread`). Move it, or the text in it, into a source file.
+
+No check tells of the text in a stylesheet's `content`, a web app manifest, a `data-` attribute, `srcdoc`, a `style`, or a field's `value`; in a script of a page that is no module, a file in `public/`, or one imported with `?raw` or `?url`; or in a module of a dependency, in `node_modules`, or outside the directory of the project: look for UI text there yourself. What a JSON file holds is a value computed at run time where the code shows it.
 
 ### Checking the running page
 
@@ -209,9 +289,7 @@ The message's item in the work set shows it as its `description`. The statement 
 | `intlify.config.json` | The configuration | Yes |
 | `.intlify/registry/` | The identity registry: each message's ID, and copies of the sources it was updated from | Yes |
 | `.intlify/store/` | The imported translations, one file for each locale | Yes |
-| `.intlify/work-set.json` | The work set `intlify sync` writes; `intlify import` removes it once it imports a translation from it | No |
-
-Intlify reads the source files under `src`, not HTML files: text in `index.html`, such as its `<title>`, is not localized, nor is an attribute of it a reader is told, such as an image's `alt`. `intlify registry update`, `intlify status`, and a build warn of each with a letter in it (`page-text`), unless its element, or one it is in, is marked `translate="no"` and none closer to it `translate="yes"`; so does a build, and the dev server, of each other page it serves, and a production build stops at them. A page that is there and not read, such as one larger than 1 MiB, one that is not UTF-8 text, or a link that leads out of the project, is warned of as such (`page-unread`), since its text is not checked. Write UI text from code, such as `document.title = intent('Inbox')`, and mark text that stays the same in every locale, such as a language's own name, with `translate="no"`.
+| `.intlify/work-set.json` | The work set `intlify sync` writes; `intlify import` removes it once it imports a translation from it | No: name it in `.gitignore` |
 
 ## A small application
 
@@ -268,25 +346,28 @@ export function render(count: number, price: Amount, backedUp: Date): void {
 }
 ```
 
-`src/main.ts`, the entry module, chooses the locale, sets the document's language, and waits for the locale's module with a top-level `await` before it renders:
+`src/main.ts`, the entry module, chooses the locale, sets the document's language, and waits for the locale's module with a top-level `await` before it renders. No reader sees the locale tags and the currency code in it, so an annotation says of each that it stays as written:
 
 ```ts
 import { createLocalizer } from 'intlify/runtime'
 
 import * as page from './page'
 
+/* @intlify { "noIntent": "Locale tags" } */
 const requested = ['en', 'ja']
 const asked = new URLSearchParams(location.search).get('locale')
+/* @intlify { "noIntent": "A locale tag" } */
 const locale = asked !== null && requested.includes(asked) ? asked : 'en'
 document.documentElement.lang = locale
 
 const localizer = await createLocalizer({ locale })
+/* @intlify { "noIntent": "A currency code" } */
 localizer
   .instantiate(page)
   .render(3, { value: 12, currency: 'USD' }, new Date(Date.UTC(2026, 11, 20, 23, 30)))
 ```
 
-After `intlify registry update` and `intlify sync`, the four Japanese items are filled in with:
+`intlify init` names nothing to settle here. The four Japanese items `intlify sync` then writes are filled in, in their order, with:
 
 ```text
 .input {$count :number}
@@ -294,14 +375,14 @@ After `intlify registry update` and `intlify sync`, the four Japanese items are 
 0 {{メッセージはありません}}
 * {{{$count} 件のメッセージ}}
 
+始める前に{#link}ガイド{/link}を読んでください。
+
 月額 {$price :currency} のプランです。
 
 最終バックアップ: {$when :date length=long timeZone=UTC}
-
-始める前に{#link}ガイド{/link}を読んでください。
 ```
 
-Once `intlify import` takes them, a build shows `3 messages`, `Your plan costs $12.00 a month.`, `Last backup: December 20, 2026`, and `Read the guide before you start.` in English, and `3 件のメッセージ`, `月額 $12.00 のプランです。`, `最終バックアップ: 2026年12月20日`, and `始める前にガイドを読んでください。` with `?locale=ja`, `guide` and `ガイド` each in the link. The backup, at 23:30 UTC, is on December 20 wherever the page is read.
+Once `intlify import` takes them, a build shows `3 messages`, `Your plan costs $12.00 a month.`, `Last backup: December 20, 2026`, and `Read the guide before you start.` in English, and `3 件のメッセージ`, `月額 $12.00 のプランです。`, `最終バックアップ: 2026年12月20日`, and `始める前にガイドを読んでください。` with `?locale=ja`, `guide` and `ガイド` each in the link. Each value stands between U+2068 and U+2069, which no reader sees and which keep its direction apart from the text's, so a test that reads the page takes them out before it compares. The backup, at 23:30 UTC, is on December 20 wherever the page is read.
 
 ## Numbers and plural forms
 
@@ -387,6 +468,7 @@ const viewers = mf2`.input {$count :integer}
 ```ts
 import type { Amount } from 'intlify'
 
+/* @intlify { "noIntent": "A currency code" } */
 const price: Amount = { value: 1234.5, currency: 'USD' }
 total.textContent = intent('Price: {$price :currency}', { price })
 ```
@@ -416,7 +498,7 @@ A time zone of letters alone, such as `UTC`, needs no quotes (`timeZone=UTC`); o
 
 A value without an offset, such as `2026-12-24` or a `Temporal.PlainDate`, is floating: it reads the same in every time zone, as a due date or a birthday should. Shown with the name of a time zone, under `timeZoneStyle`, it is first placed at that zone's wall-clock time: a time the zone skips moves forward by the skip, and one it repeats takes the earlier instant. `timeZone=input` shows an instant in its own time zone, the offset its string writes or a `ZonedDateTime`'s, and reports a floating value, which has none, as a `bad-operand` failure while showing it in the Localizer's.
 
-The options that shape the text, such as `fields`, `length`, `precision`, and `timeZoneStyle`, take only a literal. `timeZone`, `hour12`, and `calendar` also take a variable, whose value is text: `hour12=$h` takes `'true'` or `'false'`. A literal time zone the build does not know stops the build; one a call gives that the browser does not know is a `bad-option` failure, and the expression is shown in the message's or the Localizer's time zone. A translation keeps the function and the time zone its source gives each date, so it may add the weekday or change the length but not move the moment shown; `intlify import` refuses one that does.
+The options that shape the text, such as `fields`, `length`, `precision`, and `timeZoneStyle`, take only a literal; [docs/functions.md](./docs/functions.md#dates-and-times) lists the values of each. `timeZone`, `hour12`, and `calendar` also take a variable, whose value is text: `hour12=$h` takes `'true'` or `'false'`. A literal time zone the build does not know stops the build; one a call gives that the browser does not know is a `bad-option` failure, and the expression is shown in the message's or the Localizer's time zone. A translation keeps the function and the time zone its source gives each date, so it may add the weekday or change the length but not move the moment shown; `intlify import` refuses one that does.
 
 Dates and times need the browser's `Intl.DateTimeFormat` to accept IANA time zone names and offsets such as `+09:00`, and to name a time zone by its offset (`timeZoneName: 'longOffset'`), which placing a floating value uses.
 
@@ -428,6 +510,7 @@ Code that formats with `Intl` and joins the result to text becomes one message, 
 | --- | --- |
 | `new Intl.NumberFormat(locale).format(n)` | `{$n :number}` |
 | `new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(n)` | `{$n :number maximumFractionDigits=0}` |
+| `new Intl.NumberFormat(locale, { useGrouping: false }).format(n)` | `{$n :number useGrouping=never}` |
 | `new Intl.NumberFormat(locale, { style: 'percent' }).format(n)` | `{$n :percent}` |
 | `new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(n)` | `{$n :currency currency=EUR}`, or `{$n :currency}` given an `Amount` |
 | `new Intl.PluralRules(locale).select(count)`, then a text for each form | `.input {$count :number}`, `.match $count`, and a variant for each form, `*` for the rest |
@@ -435,6 +518,7 @@ Code that formats with `Intl` and joins the result to text becomes one message, 
 | `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(d)` | `{$d :date length=long}` |
 | `new Intl.DateTimeFormat(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(d)` | `{$d :date fields=year-month-day-weekday length=long}` |
 | `new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: 'numeric' }).format(d)` | `{$d :time}` |
+| `new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(d)` | `{$d :time precision=second}` |
 | `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric' }).format(d)` | `{$d :datetime}` |
 | `timeZone: 'UTC'` in the options | `timeZone=UTC` in the expression |
 
@@ -481,8 +565,10 @@ The application chooses the locale. Nothing exports the requested locales at run
 import { createLocalizer } from 'intlify/runtime'
 import * as page from './page'
 
+/* @intlify { "noIntent": "Locale tags" } */
 const requested = ['en', 'ja']
 const asked = new URLSearchParams(location.search).get('locale')
+/* @intlify { "noIntent": "A locale tag" } */
 const locale = asked !== null && requested.includes(asked) ? asked : 'en'
 document.documentElement.lang = locale
 
