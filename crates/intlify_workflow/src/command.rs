@@ -3044,6 +3044,34 @@ mod tests {
     }
 
     #[test]
+    fn a_command_that_stops_at_a_diagnostic_also_names_the_text_of_the_page() {
+        let dir = checked_project("");
+        let unit = dir.path().join("src/app.ts");
+        let source = std::fs::read_to_string(&unit).unwrap();
+        let blocked = source.replace("'Team inbox'", "'Team ' + String(1)");
+        assert_ne!(blocked, source);
+        std::fs::write(&unit, blocked).unwrap();
+        std::fs::write(dir.path().join(crate::html::PAGE), "<title>Inbox</title>\n").unwrap();
+        for line in ["registry update", "sync", "status"] {
+            let text = run(&args(line), dir.path()).unwrap();
+            assert_eq!(text.exit_code, 1, "{line}");
+            assert_eq!(
+                text.stderr
+                    .matches("  index.html:1:8  'Inbox'\n    page-text: ")
+                    .count(),
+                1,
+                "{line}: {}",
+                text.stderr
+            );
+            let error = error_of(&run(&args(&format!("{line} --json")), dir.path()).unwrap());
+            assert_eq!(error["reason"], "blocking_diagnostics", "{line}");
+            assert_eq!(error["issues"][0]["reason"], "sink-value-dynamic", "{line}");
+            assert_eq!(error["warnings"].as_array().unwrap().len(), 1, "{line}");
+            assert_eq!(error["warnings"][0]["reason"], "page-text", "{line}");
+        }
+    }
+
+    #[test]
     fn status_says_so_when_the_sources_declare_no_message() {
         let messages: Vec<sync::Listed> = Vec::new();
         // Piped, the table keeps its header; on a terminal, nothing is

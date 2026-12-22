@@ -4,7 +4,7 @@ What the analysis of the sources, the configuration, and `index.html` report. [T
 
 ## Warnings
 
-What stops nothing is reported as a warning, each at its place: by `intlify registry update`, `intlify registry confirm`, and `intlify status` on standard error, by the dev server in its log, and by a build through Vite's warnings.
+What stops nothing is reported as a warning, each at its place: by `intlify registry update`, `intlify registry confirm`, and `intlify status` on standard error, by the dev server in its log, and by a build through Vite's warnings. Where a diagnostic stops a command or a build, those about the sources and about the text in `index.html` come with it, so one run names every text to fix.
 
 ## Diagnostics
 

@@ -52,7 +52,8 @@ pub(crate) fn read_kept(dir: &Path) -> Result<StoredState, IdentityFailure> {
 
 /// Capture the project's sources, with `overrides` replacing the captured
 /// bytes of units by their path below the project root, and analyze them
-/// under `context`.
+/// under `context`. What blocks the analysis comes with the warnings about
+/// the sources and the page, so that one run names every text to fix.
 pub(crate) fn capture_and_analyze(
     config: &ProjectConfig,
     context: &TestContext,
@@ -68,10 +69,11 @@ pub(crate) fn capture_and_analyze(
         }
     }
     let analysis = analysis::analyze(config, context, &units).map_err(|failure| match failure {
-        AnalysisFailure::Blocked(diagnostics) => IdentityFailure::Blocked(
-            blocking(&units, &diagnostics),
-            warnings(&units, &diagnostics),
-        ),
+        AnalysisFailure::Blocked(diagnostics) => {
+            let mut found = warnings(&units, &diagnostics);
+            found.extend(crate::html::page_warnings(&config.root));
+            IdentityFailure::Blocked(blocking(&units, &diagnostics), found)
+        }
         other => IdentityFailure::Analysis(other),
     })?;
     Ok((units, analysis))
@@ -345,6 +347,48 @@ mod tests {
             .map(|item| item.reason)
             .collect::<Vec<_>>();
         assert_eq!(reasons, ["parameter-missing", "unclosed-expression"]);
+    }
+
+    #[test]
+    fn what_blocks_the_analysis_comes_with_the_warnings_of_the_sources_and_the_page() {
+        let (dir, config) = project();
+        fs::write(
+            dir.path().join("src/app.ts"),
+            concat!(
+                "export function render(name: string): void {\n",
+                "  const heading = document.querySelector('#heading')!\n",
+                "  heading.textContent = 'Hello, ' + name\n",
+                "  heading.append('Welcome')\n",
+                "}\n",
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join(crate::html::PAGE),
+            "<title>Inbox</title>\n<p translate=\"no\">Acme</p>\n",
+        )
+        .unwrap();
+        let context = analysis::context_for(&config).unwrap();
+        let Err(IdentityFailure::Blocked(items, warnings)) =
+            capture_and_analyze(&config, &context, &BTreeMap::new())
+        else {
+            panic!("the value written to the heading blocks the analysis");
+        };
+        assert_eq!(
+            items.iter().map(|item| &item.reason).collect::<Vec<_>>(),
+            ["sink-value-dynamic"]
+        );
+        // The text of the page is among them, though no analysis reads it.
+        assert_eq!(
+            warnings
+                .iter()
+                .map(|warning| (warning.reason.as_str(), warning.place.location()))
+                .collect::<Vec<_>>(),
+            [
+                ("text-unfollowed", "src/app.ts:4:18".to_owned()),
+                ("page-text", "index.html:1:8".to_owned()),
+            ]
+        );
     }
 
     #[test]
