@@ -176,8 +176,7 @@ fn the_check_passes_on_a_locale_that_falls_back_and_fails_where_a_translation_is
     );
     let rows: Vec<&str> = passed.stdout.lines().skip(1).collect();
     assert!(
-        rows.iter()
-            .all(|row| row.ends_with("\tfallback ja (missing)")),
+        rows.iter().all(|row| row.ends_with("\tfallback ja")),
         "{}",
         passed.stdout
     );
@@ -202,7 +201,7 @@ fn the_check_passes_on_a_locale_that_falls_back_and_fails_where_a_translation_is
             .stdout
             .lines()
             .skip(1)
-            .all(|row| row.ends_with("\tfallback en (missing)")),
+            .all(|row| row.ends_with("\tfallback en")),
         "{}",
         shown.stdout
     );

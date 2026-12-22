@@ -23,7 +23,7 @@ Without `--json`, a command writes what it did, its warnings and errors, and wha
 | `stale` | Only a translation made before the message changed | Stops |
 | `invalid` | A translation a build refuses, as when it was edited by hand | Stops |
 
-The table shows a `fallback` with the locale shown and what is wrong with the translation, as in `fallback fr (missing)`, and a line for each locale says how many of its messages fall back and where to. With `--json`, a message's `locales` holds each state, and its `fallbacks` holds, for each locale it falls back in, the `definitionLocale` it is shown in, and the `reason` and `message` of what is wrong with the translation. `intlify status --check` does not fail on a `fallback`, which the configuration allows; require a translation there to have it fail.
+The table shows a `fallback` with the locale shown, as in `fallback fr`, and, where there is a translation, with what keeps a build from using it, as in `fallback fr (stale)`. A line for each locale says how many of its messages fall back and where to. With `--json`, a message's `locales` holds each state, and its `fallbacks` holds, for each locale it falls back in, the `definitionLocale` it is shown in, and the `reason` and `message` of what is wrong with the translation. `intlify status --check` does not fail on a `fallback`, which the configuration allows; require a translation there to have it fail.
 
 ## Machine-readable output
 

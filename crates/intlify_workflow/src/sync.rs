@@ -364,11 +364,16 @@ impl LocaleState {
         }
     }
 
-    /// The state, for a reader: a fallback with the locale shown and what is
-    /// wrong with the translation.
+    /// The state, for a reader: a fallback with the locale shown and, where
+    /// there is a translation, what is wrong with it. That there is none is
+    /// what a fallback is for, and no problem to name.
     #[must_use]
     pub fn shown(&self) -> String {
         match self {
+            Self::Fallback {
+                definition_locale,
+                problem: TranslationProblem::Missing,
+            } => format!("fallback {definition_locale}"),
             Self::Fallback {
                 definition_locale,
                 problem,
@@ -494,6 +499,25 @@ mod tests {
 
     fn one_of(locales: &[&str]) -> Need {
         Need::Required(locales.iter().map(|&locale| locale.to_owned()).collect())
+    }
+
+    #[test]
+    fn a_fallback_is_shown_with_what_is_wrong_with_the_translation_there_is() {
+        use TranslationProblem::{Invalid, LocaleRefused, Missing, Stale};
+        let shown = |problem| {
+            LocaleState::Fallback {
+                definition_locale: "fr".to_owned(),
+                problem,
+            }
+            .shown()
+        };
+        assert_eq!(shown(Missing), "fallback fr");
+        assert_eq!(shown(Stale), "fallback fr (stale)");
+        assert_eq!(
+            shown(Invalid("it is empty".to_owned())),
+            "fallback fr (invalid)"
+        );
+        assert_eq!(shown(LocaleRefused), "fallback fr (invalid)");
     }
 
     #[test]

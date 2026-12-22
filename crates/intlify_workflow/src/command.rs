@@ -3169,8 +3169,8 @@ mod tests {
         assert_eq!(
             french,
             [
-                ("'Team inbox'", "fallback x-demo (missing)"),
-                ("'{$n :number} drafts'", "fallback en (missing)"),
+                ("'Team inbox'", "fallback x-demo"),
+                ("'{$n :number} drafts'", "fallback en"),
             ]
         );
         // Without another to stand in, a build stops, and so does a check.
@@ -3782,7 +3782,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_shows_what_falls_back_with_the_locale_shown_and_why() {
+    fn the_status_shows_what_falls_back_with_the_locale_shown() {
         let falls_back = |place: &str, to: &str, problem: TranslationProblem| {
             let mut listed = listed_at(place, "0a");
             listed.locales[1].1 = sync::LocaleState::Fallback {
@@ -3807,7 +3807,7 @@ mod tests {
             .skip(1)
             .map(|line| line.rsplit('\t').next().unwrap())
             .collect();
-        assert_eq!(states, ["fallback fr (missing)", "fallback en (stale)"]);
+        assert_eq!(states, ["fallback fr", "fallback en (stale)"]);
         // Nothing is left to do, so the check passes and names no command.
         assert_eq!(shown.exit_code, 0);
         assert_eq!(
