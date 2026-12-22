@@ -361,9 +361,10 @@ impl BuildFailure {
 /// settle before one is made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unbegun {
-    /// Why it cannot begin.
+    /// Why it cannot begin, without the warnings it carries besides.
     pub failure: BuildFailure,
-    /// The project's warnings, when `failure` does not name them itself.
+    /// The project's warnings, or those of its configuration alone when its
+    /// sources cannot be read.
     pub warnings: Vec<Warning>,
 }
 
@@ -600,12 +601,11 @@ pub fn prepare(
 /// at once.
 pub fn begin(config: &ProjectConfig) -> Result<Build, Box<Unbegun>> {
     prepare(config, &BTreeMap::new()).map_err(|failure| {
-        let warnings = match failure {
-            // It names them itself, or nothing could be read.
-            BuildFailure::Identity(_) => Vec::new(),
-            _ => project_warnings(config).unwrap_or_default(),
-        };
-        Box::new(Unbegun { failure, warnings })
+        Box::new(Unbegun {
+            // Those of its own are among the project's.
+            failure: failure.without_warnings(),
+            warnings: project_warnings(config).unwrap_or_else(|_| config.warnings.clone()),
+        })
     })
 }
 
@@ -3877,45 +3877,105 @@ mod tests {
         assert_eq!(reasons, [crate::reason::FALLBACK_UNUSED, "page-text"]);
     }
 
-    #[test]
-    fn a_build_that_cannot_begin_says_what_else_the_project_has_to_settle() {
-        let warning = concat!(
-            "\nwarning: the project also has 1 warning(s):",
-            "\n  page-text: ",
-        );
-        // A message without an ID.
-        let more = "  save.textContent = 'Save'\n  save.title = 'Save it'\n";
-        let (dir, _) = project_with_a_page(&APP.replace("  save.textContent = 'Save'\n", more));
-        let path = dir.path().join("intlify.config.json");
-        let config = read_config(&path, None).unwrap();
-        let unbegun = begin(&config).unwrap_err();
-        assert!(matches!(unbegun.failure, BuildFailure::Unresolved(_)));
-        assert_eq!(unbegun.warnings.len(), 1);
-        assert!(unbegun.to_string().contains(warning), "{unbegun}");
-        // A message without a translation.
+    /// Why no build of a project can begin, whose configuration, page and
+    /// unit `app` are each warned of, once `before` changed its directory.
+    fn unbegun_of(app: &str, before: impl FnOnce(&std::path::Path)) -> Unbegun {
+        let (dir, config) = project_with_a_page(APP);
         update(&config).unwrap();
-        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
-        let requested = read_config(&path, None).unwrap();
-        let unbegun = begin(&requested).unwrap_err();
+        fs::write(dir.path().join("src/app.ts"), app).unwrap();
+        let path = dir.path().join("intlify.config.json");
+        let falling = CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]").replace(
+            "\"deploymentGroups\": {}",
+            "\"deploymentGroups\": {},\n      \"messageFallback\": { \"ja\": [\"en\"] }",
+        );
+        fs::write(&path, falling).unwrap();
+        before(dir.path());
+        *begin(&read_config(&path, None).unwrap()).unwrap_err()
+    }
+
+    /// Each warning of such a project, told of once beside what stops it.
+    fn also_warns_of_both(unbegun: &Unbegun) {
+        let said = unbegun.to_string();
+        let warnings = "\nwarning: the project also has 2 warning(s):";
+        assert_eq!(said.matches(warnings).count(), 1, "{said}");
+        for reason in [crate::reason::FALLBACK_UNUSED, "page-text"] {
+            assert_eq!(
+                said.matches(&format!("\n  {reason}: ")).count(),
+                1,
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_build_stopped_by_a_message_without_an_id_says_the_warnings_too() {
+        let more = "  save.textContent = 'Save'\n  save.title = 'Save it'\n";
+        let app = APP.replace("  save.textContent = 'Save'\n", more);
+        let unbegun = unbegun_of(&app, |_| ());
+        assert!(matches!(unbegun.failure, BuildFailure::Unresolved(_)));
+        also_warns_of_both(&unbegun);
+    }
+
+    #[test]
+    fn a_build_stopped_by_a_message_without_a_translation_says_the_warnings_too() {
+        let unbegun = unbegun_of(APP, |_| ());
         assert!(matches!(unbegun.failure, BuildFailure::Translations(_)));
-        assert!(unbegun.to_string().contains(warning), "{unbegun}");
-        // A stop of the analysis names them itself, once.
-        fs::write(
-            dir.path().join("src/app.ts"),
-            APP.replace("intent('Welcome')", "String(1)"),
-        )
-        .unwrap();
-        let unbegun = begin(&config).unwrap_err();
-        assert!(unbegun.warnings.is_empty());
-        assert_eq!(unbegun.to_string().matches(warning).count(), 1);
+        also_warns_of_both(&unbegun);
+    }
+
+    #[test]
+    fn a_build_without_a_registry_says_the_warnings_too() {
+        let unbegun = unbegun_of(APP, |root| {
+            fs::remove_dir_all(root.join(".intlify")).unwrap();
+        });
+        assert!(
+            unbegun
+                .to_string()
+                .starts_with("no identity registry is kept in "),
+            "{unbegun}"
+        );
+        also_warns_of_both(&unbegun);
+    }
+
+    #[test]
+    fn a_build_stopped_by_a_diagnostic_says_the_warnings_once() {
+        let unbegun = unbegun_of(&APP.replace("intent('Welcome')", "String(1)"), |_| ());
+        assert!(unbegun.failure.place().is_some());
+        also_warns_of_both(&unbegun);
+    }
+
+    #[test]
+    fn a_build_whose_sources_cannot_be_read_says_the_warnings_of_the_configuration() {
+        let unbegun = unbegun_of(APP, |root| {
+            fs::remove_dir_all(root.join("src")).unwrap();
+            fs::write(root.join("src"), "").unwrap();
+        });
+        let reasons: Vec<&str> = unbegun
+            .warnings
+            .iter()
+            .map(|warning| warning.reason.as_str())
+            .collect();
+        assert_eq!(reasons, [crate::reason::FALLBACK_UNUSED]);
+    }
+
+    #[test]
+    fn a_failure_without_its_warnings_keeps_what_stopped_the_build() {
+        let (_dir, config) = project_with_a_page(&APP.replace("intent('Welcome')", "String(1)"));
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert!(failure.to_string().contains("page-text"), "{failure}");
         // The dev server, which logs them, is not told of them there.
-        let failure = unbegun.failure.without_warnings();
-        assert!(failure.place().is_some());
-        assert!(!failure.to_string().contains("warning"), "{failure}");
-        // Nothing else is dropped, and a build that begins says what it is.
+        let bare = failure.clone().without_warnings();
+        assert_eq!(bare.place(), failure.place());
+        assert!(bare.place().is_some());
+        assert!(!bare.to_string().contains("warning"), "{bare}");
+        // Nothing else is dropped.
         let changed = BuildFailure::Changed("Store");
         assert_eq!(changed.clone().without_warnings(), changed);
-        fs::write(dir.path().join("src/app.ts"), APP).unwrap();
+    }
+
+    #[test]
+    fn a_build_that_begins_says_what_stops_it() {
+        let (_dir, config) = project_with_a_page(APP);
         update(&config).unwrap();
         assert_eq!(begin(&config).unwrap().stopping().count(), 1);
     }
