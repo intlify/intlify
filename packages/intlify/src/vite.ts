@@ -28,15 +28,24 @@
  *
  * A production build is made from one state of the project. It begins by
  * reading the configuration, the identity registry, the Store and the
- * sources, and every module and unit it generates is made from that state:
- * a build during which any of them changes stops, naming what changed. The
- * catalog, each locale module and each lowered unit carry the same link
- * identity, and the runtime refuses a module of another build. Once the
- * build wrote its output, it writes `intlify-release.json` beside it, the
- * Release manifest, which records what the build read, the definition each
- * message selected in each locale, and the digest of each written file
- * that holds a generated module or a lowered unit. The dev server's
- * modules carry no identity.
+ * sources. While a warning of the project remains that fails
+ * `intlify status --check`, whether the application loads the runtime or
+ * not, or it serves another page than `index.html` with text a reader sees,
+ * it stops once it has read its modules, before it empties the directory it
+ * writes to, and names them all; and it stops where its bundle holds a
+ * module that no analysis reads, such as one outside `src`.
+ * `stopOnWarnings: false` builds anyway. The dev server logs the same where
+ * it starts, and what is new as it comes, and stops at none; a test run,
+ * which serves its tests too, leaves out the page and the module. Every
+ * module and unit a production build generates is made from the state it
+ * began from: a build during which any of them changes stops, naming what
+ * changed. The catalog, each locale module and each lowered unit carry the
+ * same link identity, and the runtime refuses a module of another build.
+ * Once the build wrote its output, it writes `intlify-release.json` beside
+ * it, the Release manifest, which records what the build read, the
+ * definition each message selected in each locale, and the digest of each
+ * written file that holds a generated module or a lowered unit. The dev
+ * server's modules carry no identity.
  *
  * A requested locale the configuration lets fall back shows a message it has
  * no translation of in another locale. A build and the dev server log how
@@ -57,23 +66,40 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
+import { isHeld } from './bundled.ts'
 import { nativeBinding } from './native.ts'
+import { merged, stopped, warned } from './warnings.ts'
 import {
   configPath,
   fallingBack,
   invalidateGenerated,
   isWatchedChange,
+  madeFrom,
+  ownPath,
+  PAGE,
+  pagePath,
+  projectPath,
   reportFallbacks,
   reportUntranslated,
   reportWarnings,
   RESOLVED,
-  scheduleReload,
+  schedule,
   unitPath,
-  warned
+  unreadPath
 } from './watch.ts'
 
-import type { BuildBasis, FailurePlace, NativeBinding, ReleaseOutput } from './native.ts'
-import type { DevServer, PendingReload } from './watch.ts'
+import type {
+  BuildBasis,
+  FailurePlace,
+  NativeBinding,
+  ProjectWarnings,
+  ReleaseOutput,
+  ServedPage,
+  UnreadModule,
+  WarningKind
+} from './native.ts'
+import type { Told } from './warnings.ts'
+import type { DevServer, Pending } from './watch.ts'
 import type { Plugin } from 'vite'
 
 export { isKept, unitPath } from './watch.ts'
@@ -91,6 +117,33 @@ export interface IntlifyOptions {
    * are created, changed or deleted (default: `false`). Builds never do.
    */
   readonly devUpdates?: boolean
+  /**
+   * Stop a production build while a warning remains that fails
+   * `intlify status --check`, or when the build serves another page with
+   * text a reader sees or bundles a module no analysis reads (default:
+   * `true`). The dev server never stops at a warning.
+   */
+  readonly stopOnWarnings?: boolean
+}
+
+/**
+ * What a build of one environment began from and found, or what the dev
+ * server serves.
+ */
+type State = {
+  /** What a production build began from. */
+  basis?: BuildBasis
+  /** The project's warnings that stop a production build. */
+  stopping: readonly WarningKind[]
+  /**
+   * The module IDs of the units lowered, kept across the builds of a watch,
+   * which may reuse a unit lowered before without lowering it again.
+   */
+  readonly lowered: Set<string>
+  /** Each page served whose text the project's warnings do not name, by its file. */
+  readonly pages: Map<string, ServedPage>
+  /** Each module read that no analysis reads, by its ID. */
+  readonly unread: Map<string, UnreadModule>
 }
 
 const CATALOG = 'virtual:intlify/locales'
@@ -113,10 +166,16 @@ export default function intlify(
 ): Plugin {
   let config = configPath(process.cwd(), options.config)
   let development = false
+  // Whether a test runner serves the project. It serves the tests and pages
+  // of its own beside the application, and neither is what a build bundles.
+  let testing = false
+  // Whether this bundles a worker, which is a build within the application's.
+  let inWorker = false
   let reported = ''
-  let warnedAbout = ''
   let fellBack = ''
+  let told: Told = new Map()
   const profile = options.profile ?? null
+  const stopOnWarnings = options.stopOnWarnings ?? true
   // On the dev server, a failed build is shown where it is about; a build
   // shows what failed without the frames of the plugin and the binding.
   const built = <T>(build: () => T): T => {
@@ -127,12 +186,53 @@ export default function intlify(
     }
   }
   let devServer: DevServer | undefined
-  const reload: PendingReload = { timer: undefined }
-  // What the production build being made began from, and the module IDs of
-  // the units lowered, kept across the builds of a watch, which may reuse a
-  // unit lowered before without lowering it again.
-  let basis: BuildBasis | undefined
-  const lowered = new Set<string>()
+  const reload: Pending = { timer: undefined }
+  const log: Pending = { timer: undefined }
+  // Each environment is built by itself, which may be at the same time as
+  // another. The dev server serves them all as one application.
+  const states = new WeakMap<object, State>()
+  let latest = begun()
+  const stateOf = (context: unknown): State => {
+    const { environment } = (context ?? {}) as { readonly environment?: object }
+    if (development || environment === undefined) {
+      return latest
+    }
+    const state = states.get(environment) ?? begun()
+    states.set(environment, state)
+    return state
+  }
+  // Say what a production build stops at, or only warn of it when the build
+  // is told to go on.
+  const stopAt = (context: { warn(message: string): void }, kinds: readonly WarningKind[]) => {
+    if (kinds.length === 0) {
+      return
+    }
+    if (stopOnWarnings) {
+      throw bare(new Error(stopped(kinds)))
+    }
+    context.warn(warned(kinds))
+  }
+  // Log the project's warnings, and what only the build tool finds, but what
+  // a reader was told of before.
+  const logSoon = () => {
+    if (testing) {
+      return
+    }
+    schedule(log, () => {
+      const { pages, unread } = latest
+      let project: ProjectWarnings
+      try {
+        project = native().projectWarnings(config, profile)
+      } catch {
+        // Each module that needs the project shows why it cannot be read.
+        return
+      }
+      const outside = native().outsideWarnings([...pages.values()], [...unread.values()])
+      const now = reportWarnings(devServer, merged(project.kinds, outside), told)
+      // What only a whole build finds is not gone while none can be made.
+      told = project.whole ? now : new Map([...told, ...now])
+    })
+  }
   return {
     name: 'intlify',
     enforce: 'pre',
@@ -144,12 +244,85 @@ export default function intlify(
     configResolved(resolved) {
       config = configPath(resolved.root, options.config)
       development = resolved.command === 'serve'
+      inWorker = resolved.isWorker
+      // Vite runs a plugin that was given no name too.
+      const plugins = resolved.plugins as readonly { readonly name?: string }[]
+      testing = plugins.some(({ name }) => name?.startsWith('vitest'))
     },
     configureServer(server) {
       devServer = server as unknown as DevServer
+      latest = begun()
+      told = new Map()
     },
     buildStart() {
-      basis = development ? undefined : built(() => native().buildBasis(config, profile))
+      if (development) {
+        logSoon()
+        return
+      }
+      const state = stateOf(this)
+      latest = state
+      state.pages.clear()
+      state.unread.clear()
+      if (this.meta.watchMode) {
+        // Before anything stops the build, or nothing would start it again.
+        for (const path of madeFrom(config)) {
+          this.addWatchFile(path)
+        }
+      }
+      const { basis, stopping, passing } = built(() => native().buildStart(config, profile))
+      state.basis = basis
+      // The build of the application gives the project's warnings, whether
+      // it loads the runtime or not; that of a worker in it has no more.
+      state.stopping = inWorker ? [] : stopping
+      if (!inWorker && passing.length > 0) {
+        this.warn(warned(passing))
+      }
+    },
+    transformIndexHtml: {
+      // Before another plugin changes the page, as its file holds it.
+      order: 'pre',
+      handler(html, { filename }) {
+        const { pages } = stateOf(this)
+        const path = pagePath(config, filename, development)
+        if (path !== undefined && pages.get(filename)?.html !== html) {
+          pages.set(filename, { path, html })
+          if (development) {
+            logSoon()
+          }
+        }
+        return undefined
+      }
+    },
+    buildEnd(error) {
+      if (development) {
+        clearTimeout(log.timer)
+        return
+      }
+      if (error !== undefined) {
+        return
+      }
+      const { stopping, pages } = stateOf(this)
+      const outside = pages.size > 0 ? native().outsideWarnings([...pages.values()], []) : []
+      stopAt(this, merged(stopping, outside))
+    },
+    generateBundle(_options, bundle) {
+      if (development) {
+        return
+      }
+      // Only now is it known which modules the bundle holds.
+      const { unread } = stateOf(this)
+      const chunks = Object.values(bundle).filter(output => output.type === 'chunk')
+      const held: UnreadModule[] = []
+      for (const [id, module] of unread) {
+        if (isHeld(this, chunks, id)) {
+          held.push(module)
+          // A build may write its modules in several formats.
+          unread.delete(id)
+        }
+      }
+      if (held.length > 0) {
+        stopAt(this, native().outsideWarnings([], held))
+      }
     },
     resolveId(id, importer, resolveOptions) {
       if (id === CATALOG || id === SERVICES || id.startsWith(LOCALE)) {
@@ -182,22 +355,20 @@ export default function intlify(
     load(id) {
       if (id === RESOLVED + CATALOG) {
         return built(() => {
-          const {
-            code,
-            warnings: kinds,
-            warned: count,
-            fallbacks
-          } = native().catalogModule(config, profile, development, basis)
+          const { code, warnings, fallbacks } = native().catalogModule(
+            config,
+            profile,
+            development,
+            stateOf(this).basis
+          )
+          if (testing) {
+            // A test run is told of what the application it loads warns of.
+            told = reportWarnings(devServer, warnings, told)
+          }
           if (development) {
-            warnedAbout = reportWarnings(devServer, kinds, count, warnedAbout)
             fellBack = reportFallbacks(devServer, fallbacks, fellBack)
-          } else {
-            if (kinds.length > 0) {
-              this.warn(warned(kinds, count))
-            }
-            if (fallbacks.length > 0) {
-              this.info(fallingBack(fallbacks))
-            }
+          } else if (fallbacks.length > 0) {
+            this.info(fallingBack(fallbacks))
           }
           return code
         })
@@ -209,6 +380,7 @@ export default function intlify(
       if (id.startsWith(RESOLVED + LOCALE)) {
         const locale = id.slice(RESOLVED.length + LOCALE.length)
         return built(() => {
+          const { basis } = stateOf(this)
           const code = native().localeModule(config, profile, locale, development, basis)
           if (development) {
             reported = reportUntranslated(
@@ -223,19 +395,27 @@ export default function intlify(
       return undefined
     },
     transform(code, id) {
+      const { basis, lowered, unread } = stateOf(this)
       const path = unitPath(config, id)
-      if (path === undefined) {
-        return undefined
+      const made =
+        path === undefined
+          ? undefined
+          : built(() => native().transformUnit(config, profile, path, code, development, basis))
+      // A path in `src` may be no file of it: one a plugin makes up, or a
+      // file's name in other letters' case, which some systems take for it.
+      const other = made?.unit === true ? undefined : (path ?? unreadPath(config, id))
+      if (other !== undefined && !unread.has(id)) {
+        unread.set(id, { path: other, file: ownPath(config, other) })
+        if (development) {
+          logSoon()
+        }
       }
-      const unit = built(() =>
-        native().transformUnit(config, profile, path, code, development, basis)
-      )
-      if (unit === null) {
+      if (made?.code === undefined) {
         lowered.delete(id)
         return undefined
       }
       lowered.add(id)
-      return { code: unit, map: null }
+      return { code: made.code, map: null }
     },
     writeBundle: {
       // Once the files are written, after the hooks of the plugins without
@@ -246,10 +426,10 @@ export default function intlify(
       sequential: true,
       handler(options, bundle) {
         const dir = options.dir ?? (options.file === undefined ? undefined : dirname(options.file))
+        const { basis, lowered } = stateOf(this)
         if (basis === undefined || dir === undefined) {
           return
         }
-        const pinned = basis
         const outputs: ReleaseOutput[] = []
         for (const output of Object.values(bundle)) {
           if (output.type === 'chunk') {
@@ -259,7 +439,7 @@ export default function intlify(
             }
           }
         }
-        const source = built(() => native().releaseManifest(config, profile, pinned, outputs))
+        const source = built(() => native().releaseManifest(config, profile, basis, outputs))
         writeFileSync(join(dir, RELEASE_MANIFEST), source)
       }
     },
@@ -268,6 +448,10 @@ export default function intlify(
       // these modules are served to, and it is told first.
       if (this.environment.name !== 'client') {
         return undefined
+      }
+      if (projectPath(config, file) === PAGE) {
+        // Vite serves it again; the project's warnings name its text.
+        logSoon()
       }
       if (!isWatchedChange(config, file)) {
         return undefined
@@ -288,10 +472,20 @@ export default function intlify(
         }
       }
       invalidateGenerated(dev, config)
-      scheduleReload(dev, reload)
+      schedule(reload, () => dev.ws.send({ type: 'full-reload' }))
+      logSoon()
       return []
     }
   }
+}
+
+/**
+ * The state before anything is built or served.
+ *
+ * @returns The state.
+ */
+function begun(): State {
+  return { stopping: [], lowered: new Set(), pages: new Map(), unread: new Map() }
 }
 
 /**

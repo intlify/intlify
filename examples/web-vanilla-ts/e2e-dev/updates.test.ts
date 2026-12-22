@@ -169,7 +169,7 @@ describe('before an edit', () => {
 
   beforeAll(async () => {
     ja = await served('ja')
-    await server.transformRequest('virtual:intlify/locales')
+    await until(() => warnings.length > 0, 'the dev server warned of nothing', 40_000)
   })
 
   test('ja shows the kept Japanese text', () => {
@@ -177,7 +177,7 @@ describe('before an edit', () => {
   })
 
   test('the dev server warns of a translation that formats a parameter the source leaves unannotated', () => {
-    expect(warnings.join('\n')).toContain(`1 diagnostic(s) stop nothing:\n${SEATS}`)
+    expect(warnings.join('\n')).toContain(`1 warning(s):\n${SEATS}`)
   })
 })
 
@@ -274,13 +274,22 @@ describe('after messages whose markup is only formatted to text are written', ()
       "import { intent } from 'intlify'\n\nexport function render(): string {\n  return intent('Created')\n}\n\nexport function help(): string {\n  return intent('Read the {#b}docs{/b}')\n}\n\nexport function more(): string {\n  return intent('Ask {#b}us{/b}')\n}\n"
     )
     await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
-    await server.transformRequest('virtual:intlify/locales')
+    await until(
+      () => warnings.some(warning => warning.includes('markup-not-assembled')),
+      'the dev server did not warn of the markup',
+      40_000
+    )
   })
 
-  test('the dev server warns of each kind once, at each place, and still builds', () => {
-    expect(warnings.join('\n')).toContain(
-      `3 diagnostic(s) stop nothing:\n  ${MARKUP_NOT_ASSEMBLED}\n    src/created.ts:8:17  'Read the {#b}docs{/b}'\n    src/created.ts:12:17  'Ask {#b}us{/b}'\n${SEATS}`
+  test('the dev server warns of each kind once, at each place, and still builds', async () => {
+    expect(warnings).toContain(
+      `[intlify] 2 warning(s):\n  ${MARKUP_NOT_ASSEMBLED}\n    src/created.ts:8:17  'Read the {#b}docs{/b}'\n    src/created.ts:12:17  'Ask {#b}us{/b}'`
     )
+    await expect(server.transformRequest('virtual:intlify/locales')).resolves.not.toBeNull()
+  })
+
+  test('what the dev server warned of before is not said again', () => {
+    expect(warnings.filter(warning => warning.includes('Seats used'))).toHaveLength(1)
   })
 })
 
@@ -379,5 +388,23 @@ describe('after a message moves in one save', () => {
 
   test('the registry stays as it was', () => {
     expect(activeIds()).toEqual(before)
+  })
+})
+
+describe('after the edit is taken back', () => {
+  beforeAll(async () => {
+    const earlier = reloads
+    writeFileSync(app, edited)
+    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
+    // The server logs what is new a moment after the change, if anything is.
+    await new Promise(resolve => setTimeout(resolve, 500))
+  })
+
+  test('the project builds again', async () => {
+    await expect(server.transformRequest('virtual:intlify/locales')).resolves.not.toBeNull()
+  })
+
+  test('what only a whole build finds is not said again', () => {
+    expect(warnings.filter(warning => warning.includes('Seats used'))).toHaveLength(1)
   })
 })

@@ -184,8 +184,8 @@ pub(crate) struct Failure {
     /// Whether `details` are diagnostics, one item for each kind, which a
     /// reader is shown whole.
     pub(crate) grouped: bool,
-    /// The warnings, for a reader: one item for each kind.
-    pub(crate) warned: Vec<String>,
+    /// The warnings, for a reader.
+    pub(crate) warned: Vec<Warning>,
     /// A sentence the error ends with, for a reader.
     pub(crate) note: Option<String>,
 }
@@ -860,7 +860,7 @@ pub(crate) fn identity_failure(
             failure.warnings = warnings.iter().map(warning).collect();
             failure.details = grouped(items);
             failure.grouped = true;
-            failure.warned = grouped(warnings);
+            failure.warned.clone_from(warnings);
             failure
         }
         IdentityFailure::Derive(..) | IdentityFailure::Host(_) => Failure::new(

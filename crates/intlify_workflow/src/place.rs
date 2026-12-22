@@ -3,8 +3,10 @@
 
 //! Where a declaration is, for a reader, from the captured bytes.
 
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use intlify_authoring::{ByteRange, Occurrence, SourceSnapshot};
 
@@ -39,7 +41,13 @@ impl fmt::Display for Place {
 
 /// Turns occurrences into places, from the captured bytes.
 pub(crate) struct Places<'a> {
-    units: BTreeMap<&'a str, &'a CapturedUnit>,
+    units: BTreeMap<&'a str, Captured<'a>>,
+}
+
+/// A captured unit, and its lines once a place in it was asked for.
+struct Captured<'a> {
+    unit: &'a CapturedUnit,
+    lines: OnceCell<Lines<'a>>,
 }
 
 impl<'a> Places<'a> {
@@ -47,7 +55,10 @@ impl<'a> Places<'a> {
         Self {
             units: units
                 .iter()
-                .map(|unit| (unit.snapshot.unit().as_str(), unit))
+                .map(|unit| {
+                    let lines = OnceCell::new();
+                    (unit.snapshot.unit().as_str(), Captured { unit, lines })
+                })
                 .collect(),
         }
     }
@@ -58,20 +69,28 @@ impl<'a> Places<'a> {
 
     /// The captured path of the unit named `unit`.
     pub(crate) fn path(&self, unit: &str) -> Option<&'a str> {
-        self.units.get(unit).map(|captured| captured.path.as_str())
+        self.units
+            .get(unit)
+            .map(|captured| captured.unit.path.as_str())
     }
 
     /// The place of `range` in the unit `source` names, when that unit is
-    /// captured as it is; otherwise, or without a range, only the unit's
-    /// name, at line 0.
+    /// captured as it is; without a range, its file, at line 0; and the
+    /// unit's name, at line 0, when it is not captured.
     pub(crate) fn at(&self, source: &SourceSnapshot, range: Option<ByteRange>) -> Place {
         let unit = source.unit().as_str();
-        match (self.units.get(unit), range) {
-            (Some(captured), Some(range)) if source == &captured.snapshot => {
-                place_in(&captured.path, &captured.bytes, range)
-            }
-            _ => Place {
-                path: unit.to_owned(),
+        let captured = self
+            .units
+            .get(unit)
+            .filter(|captured| source == &captured.unit.snapshot);
+        match (captured, range) {
+            (Some(Captured { unit, lines }), Some(range)) => lines
+                .get_or_init(|| Lines::new(&unit.bytes))
+                .place(&unit.path, range),
+            (captured, _) => Place {
+                path: captured
+                    .map_or(unit, |captured| &captured.unit.path)
+                    .to_owned(),
                 line: 0,
                 column: 0,
                 text: String::new(),
@@ -80,34 +99,123 @@ impl<'a> Places<'a> {
     }
 }
 
+/// How many bytes apart the offsets are whose characters are counted ahead.
+const STEP: usize = 1024;
+
+/// The most characters of a declaration a place shows.
+const SHOWN: usize = 48;
+
+/// The lines of a file, found once, so that the place of each of many
+/// offsets is found without reading what comes before it again.
+pub(crate) struct Lines<'a> {
+    text: Cow<'a, str>,
+    /// Where each line starts.
+    starts: Vec<usize>,
+    /// How many characters come before each [`STEP`]th byte.
+    characters: Vec<usize>,
+}
+
+impl<'a> Lines<'a> {
+    /// The lines of `bytes`, the contents of a file.
+    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+        Self::of(String::from_utf8_lossy(bytes))
+    }
+
+    /// The lines of `text`.
+    pub(crate) fn of(text: Cow<'a, str>) -> Self {
+        let bytes = text.as_bytes();
+        let starts = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+            .collect();
+        let characters = std::iter::once(0)
+            .chain(bytes.chunks(STEP).scan(0, |before, chunk| {
+                *before += characters_in(chunk);
+                Some(*before)
+            }))
+            .collect();
+        Self {
+            text,
+            starts,
+            characters,
+        }
+    }
+
+    /// The line and the column of the byte offset `at`, both from 1, the
+    /// column counted in characters.
+    pub(crate) fn line_and_column(&self, at: usize) -> (usize, usize) {
+        let line = self.starts.partition_point(|start| *start <= at);
+        let start = self.starts[line - 1];
+        (line, self.before(at) - self.before(start) + 1)
+    }
+
+    /// How many characters come before the byte offset `at`.
+    fn before(&self, at: usize) -> usize {
+        let step = at / STEP;
+        self.characters[step] + characters_in(&self.text.as_bytes()[step * STEP..at])
+    }
+
+    /// The place of `range` in the file, whose path is `path`.
+    fn place(&self, path: &str, range: ByteRange) -> Place {
+        let start = offset(range.start()).min(self.text.len());
+        let end = offset(range.end()).clamp(start, self.text.len());
+        let (line, column) = self.line_and_column(start);
+        let declared = &self.text[start..end];
+        let mut text: String = declared.chars().take(SHOWN).collect();
+        if text.len() < declared.len() {
+            text.push('…');
+        }
+        Place {
+            path: path.to_owned(),
+            line,
+            column,
+            text: on_one_line(&text),
+        }
+    }
+}
+
+fn offset(at: u64) -> usize {
+    usize::try_from(at).unwrap_or(usize::MAX)
+}
+
+/// How many characters start in `bytes`, a part of UTF-8 text.
+fn characters_in(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|byte| (**byte & 0xc0) != 0x80).count()
+}
+
 /// The place of `range` in `bytes`, the contents of the file at `path`.
 pub(crate) fn place_in(path: &str, bytes: &[u8], range: ByteRange) -> Place {
-    let text = String::from_utf8_lossy(bytes);
-    let start = (range.start() as usize).min(text.len());
-    let end = (range.end() as usize).min(text.len()).max(start);
-    let before = &text[..start];
-    let line = before.matches('\n').count() + 1;
-    let column = before
-        .rsplit_once('\n')
-        .map_or(before, |(_, last)| last)
-        .chars()
-        .count()
-        + 1;
-    let mut excerpt: String = text[start..end].chars().take(48).collect();
-    if text[start..end].chars().count() > 48 {
-        excerpt.push('…');
+    Lines::new(bytes).place(path, range)
+}
+
+/// `text` with each line break written as `\n`, as the source spells one,
+/// and each other control character as the source would escape it, so that it
+/// stays on the line, and in the column, it is shown in.
+pub(crate) fn on_one_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.chars().peekable();
+    while let Some(ch) = rest.next() {
+        match ch {
+            // A file with `\r\n` at its line ends reads as one with `\n`.
+            '\r' if rest.peek() == Some(&'\n') => {}
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ch if ch.is_control() => {
+                let _ = write!(out, "\\x{:02x}", u32::from(ch));
+            }
+            ch => out.push(ch),
+        }
     }
-    Place {
-        path: path.to_owned(),
-        line,
-        column,
-        text: excerpt.replace('\n', "\\n"),
-    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
+    use intlify_authoring::{OwnerIdentity, OwnerKind};
+    use intlify_authoring_js::Grammar;
+
     use super::*;
+    use crate::sources::{snapshot_of, unit_of, UnitKind};
 
     fn range(start: u64, end: u64) -> ByteRange {
         ByteRange::new(start, end).unwrap()
@@ -138,5 +246,100 @@ mod tests {
         assert_eq!(place.text.chars().count(), 49);
         assert!(place.text.ends_with('…'));
         assert!(!place.text.contains('\n'));
+        // One that is as long as what is shown is whole.
+        let text = "é".repeat(SHOWN);
+        let place = place_in("src/app.ts", text.as_bytes(), range(0, text.len() as u64));
+        assert_eq!(place.text, text);
+    }
+
+    #[test]
+    fn each_offset_of_a_long_file_is_placed_as_if_it_were_counted() {
+        // Lines of one, two, three and four bytes a character, longer and
+        // shorter than a step, and one without a line break at its end.
+        let text = format!(
+            "{}\n{}\r\n\n{}\n{}",
+            "a".repeat(STEP + 1),
+            "é日".repeat(STEP),
+            "𝒳b".repeat(STEP / 3),
+            "end"
+        );
+        let lines = Lines::of(Cow::Borrowed(&text));
+        let (mut line, mut column) = (1, 1);
+        for (at, ch) in text.char_indices() {
+            assert_eq!(lines.line_and_column(at), (line, column), "{at}");
+            (line, column) = if ch == '\n' {
+                (line + 1, 1)
+            } else {
+                (line, column + 1)
+            };
+        }
+        assert_eq!(lines.line_and_column(text.len()), (line, column));
+        assert_eq!(Lines::of(Cow::Borrowed("")).line_and_column(0), (1, 1));
+    }
+
+    #[test]
+    fn many_places_in_one_file_are_found_without_reading_it_for_each() {
+        // On one line and on many: read again for each place, either would
+        // take minutes.
+        for separator in [" ", "\n"] {
+            let text = format!("'a'{separator}").repeat(250_000);
+            let lines = Lines::of(Cow::Owned(text));
+            let started = std::time::Instant::now();
+            let mut last = (0, 0);
+            for index in 0..250_000 {
+                last = lines.line_and_column(index * 4);
+            }
+            assert!(started.elapsed() < std::time::Duration::from_secs(20));
+            let expected = if separator == " " {
+                (1, 249_999 * 4 + 1)
+            } else {
+                (250_000, 1)
+            };
+            assert_eq!(last, expected);
+        }
+    }
+
+    #[test]
+    fn a_control_character_is_written_as_the_source_escapes_it() {
+        for (text, shown) in [
+            ("`Four\r\nFive`", "`Four\\nFive`"),
+            ("`Four\nFive`", "`Four\\nFive`"),
+            ("a\rb\tc", "a\\rb\\tc"),
+            ("\u{1b}[31mRed\u{0}\u{9b}", "\\x1b[31mRed\\x00\\x9b"),
+            ("日本語 é", "日本語 é"),
+        ] {
+            assert_eq!(on_one_line(text), shown);
+        }
+        let place = place_in("src/app.ts", b"`a\r\nb`", range(0, 6));
+        assert_eq!(place.text, "`a\\nb`");
+    }
+
+    #[test]
+    fn a_whole_unit_is_named_by_its_file_and_one_not_captured_by_its_name() {
+        let owner = OwnerIdentity::new(OwnerKind::Application, "storefront").unwrap();
+        let unit = |path: &str, bytes: &[u8]| CapturedUnit {
+            path: path.to_owned(),
+            kind: UnitKind::Script(Grammar::TsModule),
+            bytes: bytes.to_vec(),
+            snapshot: snapshot_of(&owner, &unit_of(path).unwrap(), Grammar::TsModule, bytes),
+        };
+        let units = [unit("src/a.b.ts", b"'a'\n")];
+        let places = Places::new(&units);
+        let named = |place: Place| (place.location(), place.text);
+        let snapshot = &units[0].snapshot;
+        assert_eq!(
+            named(places.at(snapshot, Some(range(0, 3)))),
+            ("src/a.b.ts:1:1".to_owned(), "'a'".to_owned())
+        );
+        assert_eq!(
+            named(places.at(snapshot, None)),
+            ("src/a.b.ts:0:0".to_owned(), String::new())
+        );
+        // The unit as it was, or another one, has no file here.
+        let before = unit("src/a.b.ts", b"'b'\n").snapshot;
+        assert_eq!(
+            named(places.at(&before, Some(range(0, 3)))),
+            ("src.a.b.ts:0:0".to_owned(), String::new())
+        );
     }
 }

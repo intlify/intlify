@@ -14,23 +14,31 @@
 //! The build is prepared for the whole project, so a call about one unit
 //! fails for a declaration in another. Such a failure carries the place of
 //! the first declaration it names as `place`, for the build tool to show it
-//! there.
+//! there. On a dev server it says only what stopped the build: the project's
+//! warnings, which stop nothing there, are what `projectWarnings` gives.
 //!
-//! A production build begins with `buildBasis`, which says what the build
-//! read, and passes that basis to each later call of the same build: a call
-//! that reads another state of the project fails, naming what changed. Its
-//! last call, `releaseManifest`, makes the Release manifest of the outputs
-//! the build tool wrote.
+//! A production build begins with `buildStart`, which says what the build
+//! read and what it warns of, and passes that basis to each later call of
+//! the same build: a call that reads another state of the project fails,
+//! naming what changed. Its last call, `releaseManifest`, makes the Release
+//! manifest of the outputs the build tool wrote. What only the build tool
+//! finds, another page it serves and a module it bundles that no analysis
+//! reads, `outsideWarnings` words as the project's own warnings are.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use intlify_workflow::build::{prepare_for, prepare_pinned, Build, BuildFailure, Mode};
-use intlify_workflow::config::{read_config, ProjectConfig};
-use intlify_workflow::identity::{
-    grouped, options_from_anywhere, update_in_development, UpdateReport,
+use intlify_workflow::build::{
+    self, prepare_for, prepare_pinned, Build, BuildFailure, Mode, Unbegun,
 };
+use intlify_workflow::config::{read_config, ProjectConfig};
+use intlify_workflow::html::warnings_in_page;
+use intlify_workflow::identity::{
+    kinds, options_from_anywhere, update_in_development, UpdateReport, Warning,
+};
+use intlify_workflow::place::Place;
 use intlify_workflow::release::{self, Basis, Output};
+use intlify_workflow::sources::module_unread;
 use napi::bindgen_prelude::Uint8Array;
 use napi::{Env, Error, JsValue, Result};
 use napi_derive::napi;
@@ -120,7 +128,11 @@ fn prepared(
     let config = config_of(config, profile)?;
     match (mode_of(development), basis) {
         (Mode::Production, Some(basis)) => prepare_pinned(&config, &basis.into()),
-        (mode, _) => prepare_for(&config, &BTreeMap::new(), mode),
+        (Mode::Production, None) => prepare_for(&config, &BTreeMap::new(), Mode::Production),
+        // The dev server logs the warnings, and each module it serves would
+        // give them all again.
+        (Mode::Development, _) => prepare_for(&config, &BTreeMap::new(), Mode::Development)
+            .map_err(BuildFailure::without_warnings),
     }
     .map_err(|failure| failed(env, &failure))
 }
@@ -132,7 +144,12 @@ fn reason(failure: &impl ToString) -> Error {
 /// The error of a failed build, with the place of the first declaration it
 /// names as `place`, when it names one.
 fn failed(env: &Env, failure: &BuildFailure) -> Error {
-    let Some(place) = failure.place() else {
+    placed_at(env, failure, failure.place())
+}
+
+/// The error that says `failure`, with `place`, when there is one.
+fn placed_at(env: &Env, failure: &impl ToString, place: Option<&Place>) -> Error {
+    let Some(place) = place else {
         return reason(failure);
     };
     let placed = || -> Result<Error> {
@@ -150,23 +167,160 @@ fn failed(env: &Env, failure: &BuildFailure) -> Error {
     placed().unwrap_or_else(|_| reason(failure))
 }
 
+/// One kind of warning.
+#[napi(object)]
+pub struct WarningKind {
+    /// Its code, what it means and how to fix it, each on a line of its own;
+    /// or a sentence, for one the build reports without a code.
+    pub said: String,
+    /// Each place it is reported at.
+    pub places: Vec<WarnedPlace>,
+}
+
+/// One place a warning is reported at.
+#[napi(object)]
+pub struct WarnedPlace {
+    /// The place, with the text there.
+    pub shown: String,
+    /// The same without the line and the column, which an edit elsewhere in
+    /// the file moves.
+    pub subject: String,
+}
+
+/// Each kind of `warnings`, with its places.
+fn warning_kinds<'a>(warnings: impl IntoIterator<Item = &'a Warning>) -> Vec<WarningKind> {
+    kinds(warnings)
+        .into_iter()
+        .map(|kind| WarningKind {
+            said: kind.said,
+            places: kind
+                .places
+                .into_iter()
+                .map(|place| WarnedPlace {
+                    shown: place.shown,
+                    subject: place.subject,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// How a production build begins: what it read, and what it warns of.
+#[napi(object)]
+pub struct BuildStart {
+    /// What the build read, for each later call of the build to pass back.
+    pub basis: BuildBasis,
+    /// The warnings a production build stops at: those that fail
+    /// `intlify status --check`.
+    pub stopping: Vec<WarningKind>,
+    /// The warnings it goes on with.
+    pub passing: Vec<WarningKind>,
+}
+
 /// Begin a production build: prepare it from the project's files, and say
-/// what it read, for each later call of the build to pass back.
+/// what it read, for each later call of the build to pass back, and what it
+/// warns of. A build that cannot begin says the project's warnings too.
 #[napi]
-pub fn build_basis(env: Env, config: String, profile: Option<String>) -> Result<BuildBasis> {
-    let build = prepared(&env, &config, profile.as_deref(), Some(false), None)?;
+pub fn build_start(env: Env, config: String, profile: Option<String>) -> Result<BuildStart> {
+    let project = config_of(&config, profile.as_deref())?;
+    let build = build::begin(&project)
+        .map_err(|unbegun: Box<Unbegun>| placed_at(&env, &unbegun, unbegun.failure.place()))?;
     let release = build
         .release()
         .ok_or_else(|| Error::from_reason("a production build has no Release"))?;
-    Ok(BuildBasis::from(&release.basis))
+    Ok(BuildStart {
+        basis: BuildBasis::from(&release.basis),
+        stopping: warning_kinds(build.stopping()),
+        passing: warning_kinds(build.passing()),
+    })
+}
+
+/// What a dev server warns of.
+#[napi(object)]
+pub struct ProjectWarnings {
+    /// The warnings.
+    pub kinds: Vec<WarningKind>,
+    /// Whether they are all of a development build. While something keeps
+    /// one from being made, only those of the project are known, and none of
+    /// how a translation formats a parameter.
+    pub whole: bool,
+}
+
+/// What a dev server warns of, which stops at none of it: the warnings of a
+/// development build, and of the project alone while something keeps one
+/// from being made.
+#[napi]
+pub fn project_warnings(
+    env: Env,
+    config: String,
+    profile: Option<String>,
+) -> Result<ProjectWarnings> {
+    let project = config_of(&config, profile.as_deref())?;
+    if let Ok(build) = prepare_for(&project, &BTreeMap::new(), Mode::Development) {
+        return Ok(ProjectWarnings {
+            kinds: warning_kinds(build.warnings()),
+            whole: true,
+        });
+    }
+    build::project_warnings(&project)
+        .map(|warnings| ProjectWarnings {
+            kinds: warning_kinds(&warnings),
+            whole: false,
+        })
+        .map_err(|failure| failed(&env, &failure))
+}
+
+/// A page the build tool serves besides the project's `index.html`.
+#[napi(object)]
+pub struct ServedPage {
+    /// Its path below the project root, with `/` separators.
+    pub path: String,
+    /// Its HTML, as the build tool read it.
+    pub html: String,
+}
+
+/// A module the build bundles that no analysis reads.
+#[napi(object)]
+pub struct UnreadModule {
+    /// Its path below the project root, with `/` separators, as it is
+    /// imported.
+    pub path: String,
+    /// The path of its file, when that is another, such as one in other
+    /// letters' case.
+    pub file: Option<String>,
+}
+
+/// The warnings of each of `pages`, and of each of `modules`. A production
+/// build stops at each of them.
+#[napi]
+pub fn outside_warnings(pages: Vec<ServedPage>, modules: Vec<UnreadModule>) -> Vec<WarningKind> {
+    let mut warnings = Vec::new();
+    for page in &pages {
+        warnings.extend(warnings_in_page(&page.path, &page.html));
+    }
+    warnings.extend(
+        modules
+            .iter()
+            .map(|module| module_unread(&module.path, module.file.as_deref())),
+    );
+    warning_kinds(&warnings)
+}
+
+/// What the build makes of one module.
+#[napi(object)]
+pub struct TransformedUnit {
+    /// Whether the module is a source unit of the project, which the
+    /// analysis read.
+    pub unit: bool,
+    /// Its lowered code; none for a unit that neither uses nor imports an
+    /// authoring intrinsic, and for a module that is no unit.
+    pub code: Option<String>,
 }
 
 /// Lower one source unit of the project for the Web target.
 ///
 /// `path` is the unit's path below the project root with `/` separators, and
-/// `code` its code, which must be the unit's file as it is. Returns `null`
-/// when the unit neither uses nor imports an authoring intrinsic, or `path`
-/// is no unit.
+/// `code` its code, which must be the unit's file as it is.
 #[napi]
 pub fn transform_unit(
     env: Env,
@@ -176,10 +330,15 @@ pub fn transform_unit(
     code: String,
     development: Option<bool>,
     basis: Option<BuildBasis>,
-) -> Result<Option<String>> {
-    prepared(&env, &config, profile.as_deref(), development, basis)?
+) -> Result<TransformedUnit> {
+    let build = prepared(&env, &config, profile.as_deref(), development, basis)?;
+    let code = build
         .transform(&path, &code)
-        .map_err(|failure| failed(&env, &failure))
+        .map_err(|failure| failed(&env, &failure))?;
+    Ok(TransformedUnit {
+        unit: build.read(&path),
+        code,
+    })
 }
 
 /// The generated module that formats the project's messages in `locale`.
@@ -213,14 +372,8 @@ pub fn services_module() -> String {
 pub struct CatalogModule {
     /// The module's code.
     pub code: String,
-    /// The diagnostics of the build that stop nothing, one entry for each
-    /// kind: its code, what it means and how to fix it, each on a line of
-    /// its own, then each place it is reported at, with the text there,
-    /// indented by two spaces; or a sentence and its places, for a
-    /// diagnostic the build reports without a code.
-    pub warnings: Vec<String>,
-    /// How many diagnostics `warnings` holds.
-    pub warned: u32,
+    /// The build's warnings.
+    pub warnings: Vec<WarningKind>,
     /// What the build shows in another locale than the one requested, as the
     /// configuration allows: one line for each requested locale that shows
     /// any.
@@ -241,8 +394,7 @@ pub fn catalog_module(
     let build = prepared(&env, &config, profile.as_deref(), development, basis)?;
     Ok(CatalogModule {
         code: build.catalog_module(),
-        warnings: grouped(build.warnings()),
-        warned: u32::try_from(build.warnings().len()).unwrap_or(u32::MAX),
+        warnings: warning_kinds(build.warnings()),
         fallbacks: build.fallbacks().to_vec(),
     })
 }

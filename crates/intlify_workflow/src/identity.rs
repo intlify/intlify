@@ -24,7 +24,7 @@
 //! ID drawn for an allocation that is not published is never seen again.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::{self, Write as _};
 use std::fs;
 use std::io;
@@ -253,7 +253,7 @@ pub struct Blocking {
     pub explained: Option<Explained>,
 }
 
-/// A diagnostic that stops nothing, at the place it is about.
+/// A diagnostic that does not stop the analysis, at the place it is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warning {
     /// Where it is; only the unit's name at line 0 for a whole unit.
@@ -302,6 +302,16 @@ impl Reported for Blocking {
     }
 }
 
+impl Warning {
+    /// Whether the warning fails `intlify status --check` and stops a
+    /// production build: each one does, but one of the configuration that
+    /// says a fallback is written to no effect.
+    #[must_use]
+    pub fn stops_a_check(&self) -> bool {
+        self.reason != crate::reason::FALLBACK_UNUSED
+    }
+}
+
 impl Reported for Warning {
     fn place(&self) -> &Place {
         &self.place
@@ -316,45 +326,83 @@ impl Reported for Warning {
     }
 }
 
-/// Each kind of diagnostic of `items`, for a reader, one item each: its
-/// code, what it means and how to fix it, once, then each place it is
-/// reported at, indented by two spaces, one line each, with what it is
-/// about when it is about a parameter or a bound. A diagnostic reported
-/// as a sentence rather than a code is a kind of its own. Kinds come in the
-/// order of their first place, and places in the order given.
-pub fn grouped<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a T>) -> Vec<String> {
-    type Kind<'k> = (&'k str, Option<(&'k str, &'k str)>);
-    let mut kinds: Vec<(Kind<'a>, Vec<String>)> = Vec::new();
+/// One kind of diagnostic, for a reader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kind {
+    /// Its code, what it means and how to fix it, each on a line of its
+    /// own; or a sentence, for a diagnostic reported as one rather than a
+    /// code.
+    pub said: String,
+    /// Each place it is reported at.
+    pub places: Vec<Told>,
+}
+
+/// One place a diagnostic is reported at, for a reader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Told {
+    /// The place, with what the diagnostic is about when it is about a
+    /// parameter or a bound, and the text there.
+    pub shown: String,
+    /// The same without the line and the column, so that a reader who was
+    /// told of it is not told again when an edit elsewhere in the file moves
+    /// it.
+    pub subject: String,
+}
+
+impl fmt::Display for Kind {
+    /// What it says once, then each place on a line of its own, indented by
+    /// two spaces.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.said)?;
+        for place in &self.places {
+            write!(f, "\n  {}", place.shown)?;
+        }
+        Ok(())
+    }
+}
+
+/// Each kind of diagnostic of `items`, for a reader, in the order of their
+/// first place, each with its places in the order given.
+pub fn kinds<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a T>) -> Vec<Kind> {
+    type Said<'k> = (&'k str, Option<(&'k str, &'k str)>);
+    let mut kinds: Vec<Kind> = Vec::new();
+    let mut seen: HashMap<Said<'a>, usize> = HashMap::new();
     for item in items {
         let explained = item.explained();
-        let kind = (
+        let (reason, means) = (
             item.reason(),
             explained.map(|explained| (explained.meaning.as_str(), explained.fix.as_str())),
         );
         let place = item.place();
-        let line = match explained.and_then(|explained| explained.about.as_deref()) {
-            Some(about) => format!("{}  ({about})  {}", place.location(), place.text),
-            None => place.to_string(),
+        let line = |at: &str| {
+            let line = match explained.and_then(|explained| explained.about.as_deref()) {
+                Some(about) => format!("{at}  ({about})  {}", place.text),
+                None => format!("{at}  {}", place.text),
+            };
+            line.trim_end().to_owned()
         };
-        let line = line.trim_end().to_owned();
-        match kinds.iter_mut().find(|(seen, _)| *seen == kind) {
-            Some((_, lines)) => lines.push(line),
-            None => kinds.push((kind, vec![line])),
+        let told = Told {
+            shown: line(&place.location()),
+            subject: line(&place.path),
+        };
+        let index = *seen.entry((reason, means)).or_insert(kinds.len());
+        if index == kinds.len() {
+            kinds.push(Kind {
+                said: match means {
+                    Some((meaning, fix)) => format!("{reason}: {meaning}\nfix: {fix}"),
+                    None => reason.to_owned(),
+                },
+                places: Vec::new(),
+            });
         }
+        kinds[index].places.push(told);
     }
     kinds
-        .into_iter()
-        .map(|((reason, explained), lines)| {
-            let mut out = match explained {
-                Some((meaning, fix)) => format!("{reason}: {meaning}\nfix: {fix}"),
-                None => reason.to_owned(),
-            };
-            for line in lines {
-                let _ = write!(out, "\n  {line}");
-            }
-            out
-        })
-        .collect()
+}
+
+/// [`kinds`], each as the text a reader sees.
+pub(crate) fn grouped<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a T>) -> Vec<String> {
+    kinds(items).iter().map(ToString::to_string).collect()
 }
 
 /// Each line of each of `groups`, indented by two spaces, after a line
@@ -364,6 +412,19 @@ fn listed(f: &mut fmt::Formatter<'_>, groups: &[String]) -> fmt::Result {
         write!(f, "\n  {line}")?;
     }
     Ok(())
+}
+
+/// After why something stopped, the project's `warnings`, when it has any.
+pub(crate) fn also_warned(f: &mut fmt::Formatter<'_>, warnings: &[Warning]) -> fmt::Result {
+    if warnings.is_empty() {
+        return Ok(());
+    }
+    write!(
+        f,
+        "\nwarning: the project also has {} warning(s):",
+        warnings.len()
+    )?;
+    listed(f, &grouped(warnings))
 }
 
 /// Why an operation did not complete.
@@ -507,15 +568,7 @@ impl fmt::Display for IdentityFailure {
                     items.len()
                 )?;
                 listed(f, &grouped(items))?;
-                if !warnings.is_empty() {
-                    write!(
-                        f,
-                        "\nwarning: the sources have {} diagnostic(s) that stop nothing:",
-                        warnings.len()
-                    )?;
-                    listed(f, &grouped(warnings))?;
-                }
-                Ok(())
+                also_warned(f, warnings)
             }
             Self::Derive(unit, failure) => write!(
                 f,
@@ -532,6 +585,16 @@ impl fmt::Display for IdentityFailure {
 }
 
 impl IdentityFailure {
+    /// The failure without the warnings it carries besides what stopped the
+    /// operation, for a reader who is told of them elsewhere.
+    #[must_use]
+    pub fn without_warnings(self) -> Self {
+        match self {
+            Self::Blocked(items, _) => Self::Blocked(items, Vec::new()),
+            other => other,
+        }
+    }
+
     /// What to tell the developer: the failure, and when some identity is
     /// not established, the commands that settle it, given `options` first;
     /// when the registry no longer fits the configuration, the commands that
@@ -913,9 +976,10 @@ pub fn update(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> 
 
 /// Update the registry in an explicitly enabled development session: only
 /// proven continuations, new declarations and retirements are published,
-/// and a plan that needs an explicit decision is refused as manual work.
+/// and a plan that needs an explicit decision is refused as manual work. A
+/// refusal carries no warnings: the session tells of those by itself.
 pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> {
-    update_in(config, UpdateMode::Development, &[])
+    update_in(config, UpdateMode::Development, &[]).map_err(IdentityFailure::without_warnings)
 }
 
 /// Keep each ID `choices` name through the edit to the declaration at its
@@ -1530,6 +1594,19 @@ mod tests {
     }
 
     #[test]
+    fn every_warning_but_a_fallback_written_to_no_effect_stops_a_check() {
+        let warning = |reason: &str| Warning {
+            place: place(1, 1, "'a'"),
+            reason: reason.to_owned(),
+            explained: None,
+        };
+        assert!(warning("page-text").stops_a_check());
+        assert!(warning("markup-not-assembled").stops_a_check());
+        assert!(warning("module-unread").stops_a_check());
+        assert!(!warning(crate::reason::FALLBACK_UNUSED).stops_a_check());
+    }
+
+    #[test]
     fn diagnostics_of_one_kind_are_listed_once_under_it_with_every_place() {
         let warning = |line, reason: &str, explained: Option<Explained>| Warning {
             place: place(line, 3, "'a'"),
@@ -1573,6 +1650,33 @@ mod tests {
     }
 
     #[test]
+    fn a_place_is_the_same_subject_wherever_its_line_is() {
+        let warning = |line, about: Option<&str>| Warning {
+            place: place(line, 3, "'a'"),
+            reason: "code-a".to_owned(),
+            explained: Some(Explained {
+                about: about.map(str::to_owned),
+                ..explained("It is a.")
+            }),
+        };
+        let told = |shown: &str, subject: &str| Told {
+            shown: shown.to_owned(),
+            subject: subject.to_owned(),
+        };
+        assert_eq!(
+            kinds(&[warning(9, None), warning(12, None), warning(2, Some("$x"))]),
+            [Kind {
+                said: "code-a: It is a.\nfix: Fix it.".to_owned(),
+                places: vec![
+                    told("src/app.ts:9:3  'a'", "src/app.ts  'a'"),
+                    told("src/app.ts:12:3  'a'", "src/app.ts  'a'"),
+                    told("src/app.ts:2:3  ($x)  'a'", "src/app.ts  ($x)  'a'"),
+                ],
+            }]
+        );
+    }
+
+    #[test]
     fn a_blocked_analysis_lists_each_kind_under_its_heading() {
         let failure = IdentityFailure::Blocked(
             vec![
@@ -1601,7 +1705,7 @@ mod tests {
                 "  fix: Fix it.\n",
                 "    src/app.ts:3:7  'Hi'\n",
                 "    src/app.ts:8:7  'Bye'\n",
-                "warning: the sources have 1 diagnostic(s) that stop nothing:\n",
+                "warning: the project also has 1 warning(s):\n",
                 "  code-b: It is b.\n",
                 "  fix: Fix it.\n",
                 "    src/app.ts:4:3  'b'",
