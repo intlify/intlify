@@ -123,6 +123,7 @@ fn js_limits() -> JsAuthoringLimits {
         tracked_origins: 64,
         proof_steps: 1 << 20,
         annotation_bytes: 4096,
+        undecided_strings: 64,
         authoring: authoring_limits(),
     }
     .validate()

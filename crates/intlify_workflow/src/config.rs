@@ -7,8 +7,9 @@
 //! `profiles`, and one declaration per Profile ID. Only the identity and
 //! locale members of the selected profile, the two that say what may stand
 //! in for a translation, and `sources`, which says which files under `src`
-//! are no source units, are read, and their values are used as written,
-//! after a shape check. The other members a project profile
+//! are no source units and whether each string nothing decides about is
+//! asked about, are read, and their values are used as written, after a
+//! shape check. The other members a project profile
 //! declares are accepted and not read; any other member is refused. Nothing
 //! resolves the rest of the profile, and nothing here searches parent
 //! directories for the file.
@@ -58,6 +59,9 @@ pub struct ProjectConfig {
     pub coverage: Vec<Coverage>,
     /// The files under `src` that are no source units, such as tests.
     pub exclude: Exclude,
+    /// Whether each string of the sources that nothing decides about is
+    /// asked about, with a warning at it.
+    pub text_check: bool,
     /// What the file writes that changes nothing a build does, at the place
     /// it writes it.
     pub warnings: Vec<Warning>,
@@ -390,7 +394,7 @@ const PROFILE_MEMBERS: [&str; 13] = [
 const READ_MEMBERS: usize = 8;
 
 /// The members `sources` may declare.
-const SOURCES_MEMBERS: [&str; 1] = ["exclude"];
+const SOURCES_MEMBERS: [&str; 2] = ["exclude", "textCheck"];
 
 /// How an identity is spelled.
 const IDENTITY: &str =
@@ -541,7 +545,7 @@ fn parse(
         "the locale the UI text is written in, such as \"en\"",
         &mut problems,
     );
-    let exclude = profile.exclude(&mut problems);
+    let sources = profile.sources(&mut problems);
     // Both name locales, so they are read once the locales are known.
     let declared = match (&requested_locales, &default_source_locale) {
         (Some(requested), Some(source)) => Some(coverage::read(
@@ -578,12 +582,30 @@ fn parse(
                 default_requested_locale,
                 default_source_locale,
                 coverage: declared.coverage,
-                exclude,
+                exclude: sources.exclude,
+                text_check: sources.text_check,
                 warnings: Vec::new(),
             },
             declared.unused,
         )),
         _ => Err(shape(problems)),
+    }
+}
+
+/// What `sources` says.
+struct Sources {
+    exclude: Exclude,
+    text_check: bool,
+}
+
+impl Default for Sources {
+    /// What a profile without `sources` says: nothing under `src` is left
+    /// out, and each string is asked about.
+    fn default() -> Self {
+        Self {
+            exclude: Exclude::default(),
+            text_check: true,
+        }
     }
 }
 
@@ -618,13 +640,13 @@ impl Profile<'_> {
         }
     }
 
-    /// The patterns `sources.exclude` holds, none without them, after the
-    /// problems of `sources` are added.
-    fn exclude(&self, problems: &mut Vec<Problem>) -> Exclude {
+    /// What `sources` says, with what a member left out says, after its
+    /// problems are added.
+    fn sources(&self, problems: &mut Vec<Problem>) -> Sources {
         let id = self.id;
         let field = format!("profiles.{id}.sources");
         let Some(sources) = self.declaration.get("sources") else {
-            return Exclude::default();
+            return Sources::default();
         };
         let Some(sources) = sources.as_object() else {
             problems.push(problem(
@@ -633,7 +655,7 @@ impl Profile<'_> {
                     "profile `{id}`: `sources` is not an object: write the files under `src` that are no source units, such as {{ \"exclude\": [\"**/*.test.*\"] }}"
                 ),
             ));
-            return Exclude::default();
+            return Sources::default();
         };
         for member in sources
             .keys()
@@ -642,14 +664,38 @@ impl Profile<'_> {
             problems.push(problem(
                 format!("{field}.{member}"),
                 format!(
-                    "profile `{id}`: `sources` has an unknown member `{member}`: the member read is `exclude`"
+                    "profile `{id}`: `sources` has an unknown member `{member}`: the members read are `exclude` and `textCheck`"
                 ),
             ));
         }
+        let text_check = match sources.get("textCheck") {
+            None => true,
+            Some(Value::String(mode)) if mode == "warn" => true,
+            Some(Value::String(mode)) if mode == "off" => false,
+            Some(other) => {
+                problems.push(problem(
+                    format!("{field}.textCheck"),
+                    format!(
+                        "profile `{id}`: `sources.textCheck` is {other}: write \"warn\" to be asked about each string nothing decides about, or \"off\" not to be"
+                    ),
+                ));
+                true
+            }
+        };
+        Sources {
+            exclude: self.exclude(sources, problems),
+            text_check,
+        }
+    }
+
+    /// The patterns `sources.exclude` holds, none without them, after their
+    /// problems are added.
+    fn exclude(&self, sources: &Map<String, Value>, problems: &mut Vec<Problem>) -> Exclude {
+        let id = self.id;
         let Some(exclude) = sources.get("exclude") else {
             return Exclude::default();
         };
-        let field = format!("{field}.exclude");
+        let field = format!("profiles.{id}.sources.exclude");
         let Some(items) = exclude.as_array() else {
             problems.push(problem(
                 field,
@@ -1160,6 +1206,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn each_string_is_asked_about_unless_the_profile_says_off() {
+        for (sources, asks) in [
+            (None, true),
+            (Some(json!({})), true),
+            (Some(json!({ "exclude": [] })), true),
+            (Some(json!({ "textCheck": "warn" })), true),
+            (Some(json!({ "textCheck": "off" })), false),
+        ] {
+            let mut declaration = profile();
+            if let Some(sources) = &sources {
+                declaration["sources"] = sources.clone();
+            }
+            let config = parsed(&config_of_profile(&declaration), None).unwrap();
+            assert_eq!(config.text_check, asks, "{sources:?}");
+        }
+    }
+
     fn config_of_profile(declaration: &Value) -> Value {
         config(&json!({ "web-app": declaration }))
     }
@@ -1193,7 +1257,15 @@ mod tests {
             ),
             (
                 json!({ "include": ["src/**"] }),
-                "profile `web-app`: `sources` has an unknown member `include`: the member read is `exclude`",
+                "profile `web-app`: `sources` has an unknown member `include`: the members read are `exclude` and `textCheck`",
+            ),
+            (
+                json!({ "textCheck": "error" }),
+                "profile `web-app`: `sources.textCheck` is \"error\": write \"warn\" to be asked about each string nothing decides about, or \"off\" not to be",
+            ),
+            (
+                json!({ "textCheck": false }),
+                "profile `web-app`: `sources.textCheck` is false: write \"warn\" to be asked about each string nothing decides about, or \"off\" not to be",
             ),
         ] {
             let mut declaration = profile();

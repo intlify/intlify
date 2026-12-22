@@ -34,6 +34,7 @@ use crate::producer::record::{Analyzed, UnitFacts, UnitRecord};
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
 use crate::profile::JsAuthoringProfile;
+use crate::undecided;
 use crate::workspace::JsAnalysisWorkspace;
 
 /// What analyzing one unit established.
@@ -404,12 +405,34 @@ where
     }
     // An annotation describes what the recognizers declared, so it is read
     // after them. A profile that can declare nothing has nothing to describe.
+    let mut kept = BTreeSet::new();
     if !bindings.is_empty() || profile.admits_document() {
-        metadata::attach(
+        kept = metadata::attach(
             &parsed,
             text,
             &mut recognized,
             limits,
+            &mut reporter,
+            cancelled,
+        )?;
+    }
+    // What is declared, or reported already, needs no asking about.
+    if profile.asks() {
+        let mut decided = reporter.ranges();
+        decided.extend(recognized.declarations.iter().map(|declared| {
+            let range = declared.occurrence.range();
+            (range.start(), range.end())
+        }));
+        let known = undecided::Known {
+            profile,
+            intrinsics: &intrinsics,
+            decided,
+            kept,
+        };
+        undecided::ask(
+            &parsed,
+            known,
+            limits.undecided_strings,
             &mut reporter,
             cancelled,
         )?;

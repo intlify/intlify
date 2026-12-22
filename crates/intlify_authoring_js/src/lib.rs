@@ -55,6 +55,7 @@ mod span;
 mod syntax;
 #[cfg(test)]
 mod test_support;
+mod undecided;
 mod workspace;
 
 pub use analysis::{analyze_unit, analyze_unit_with_cancellation, UnitAnalysis, UnitWork};

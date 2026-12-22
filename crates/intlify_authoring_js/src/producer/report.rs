@@ -65,6 +65,17 @@ impl Reporter {
         self.at_location(family, detail, Location::Region(region))
     }
 
+    /// Record one host warning, which stops nothing, at a range of the unit.
+    pub(crate) fn warn_at_range(
+        &mut self,
+        family: ReasonFamily,
+        detail: Detail,
+        range: ByteRange,
+    ) -> Result<(), ProducerFailure> {
+        let region = Region::new(self.source.clone(), range).map_err(|_| self.invariant())?;
+        self.record(Severity::Warning, family, detail, Location::Region(region))
+    }
+
     /// Record one host diagnostic at a location.
     pub(crate) fn at_location(
         &mut self,

@@ -9,6 +9,7 @@ use intlify_authoring::{
 };
 
 use crate::analysis::{analyze_linked_unit, UnitAnalysis};
+use crate::detail;
 use crate::limits::JsAuthoringLimits;
 use crate::linked::{linked, Linked, Resolve};
 use crate::producer::assembly::{assemble, AssembledInventory};
@@ -114,22 +115,26 @@ pub fn analyze_linked_scope(
     let linked = linked(profile, &admitted, limits, resolve)?;
     let none = Linked::default();
     let mut workspace = JsAnalysisWorkspace::new();
-    let analyses = admitted
-        .iter()
-        .map(|unit| {
-            let linked = linked.get(unit.snapshot().unit().as_str()).unwrap_or(&none);
-            analyze_linked_unit(
-                context,
-                profile,
-                unit,
-                linked,
-                limits,
-                &mut workspace,
-                &|| false,
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut analyses = analyses;
+    let mut analyses = Vec::with_capacity(admitted.len());
+    // The strings asked about take at most half of the records the scope may
+    // have, in unit order, so that they never fail it.
+    let mut own = *limits;
+    let mut room = limits.authoring.diagnostics / 2;
+    for unit in &admitted {
+        own.undecided_strings = limits.undecided_strings.min(room);
+        let linked = linked.get(unit.snapshot().unit().as_str()).unwrap_or(&none);
+        let analysis = analyze_linked_unit(
+            context,
+            profile,
+            unit,
+            linked,
+            &own,
+            &mut workspace,
+            &|| false,
+        )?;
+        room = room.saturating_sub(asked(&analysis));
+        analyses.push(analysis);
+    }
     settle_across(&mut analyses, limits)?;
     assemble_inventory(
         context,
@@ -140,6 +145,16 @@ pub fn analyze_linked_scope(
         &analyses,
         limits,
     )
+}
+
+/// How many strings of a unit are asked about one by one.
+fn asked(analysis: &UnitAnalysis) -> u64 {
+    let undecided = Some(detail::text_undecided());
+    analysis
+        .diagnostics()
+        .iter()
+        .filter(|diagnostic| diagnostic.detail() == undecided)
+        .count() as u64
 }
 
 /// Settle the uses each unit left to the scope, now that every unit's
@@ -287,6 +302,47 @@ mod tests {
             run(Completeness::Complete, &membership, &units, &generous()),
             Ok(by_steps(Completeness::Complete, &membership, &units))
         );
+    }
+
+    #[test]
+    fn the_strings_a_scope_is_asked_about_leave_room_for_its_other_records() {
+        // Each unit holds six strings nothing decides about. A unit lists
+        // four of them, and the scope six: half of its records.
+        let words = "export const WORDS = ['a', 'b', 'c', 'd', 'e', 'f']\n";
+        let units = supplied(&[("a", words), ("b", words), ("c", words)]);
+        let membership = members(&["a", "b", "c"]);
+        let mut limits = generous();
+        limits.undecided_strings = 4;
+        limits.authoring.diagnostics = 12;
+        let assembled = analyze_scope(
+            &context(),
+            &profile()
+                .with_dom_globals([crate::profile::DomGlobal::Document])
+                .with_text_check(true),
+            SCOPE,
+            Completeness::Complete,
+            &membership,
+            &units,
+            &limits,
+        )
+        .expect("no scope fails for what it is asked about");
+        assert_eq!(assembled.outcome(), Outcome::Checked);
+        let mut listed = std::collections::BTreeMap::<String, (usize, usize)>::new();
+        for diagnostic in assembled.diagnostics() {
+            let Location::Region(region) = diagnostic.location() else {
+                panic!("a string is a region of its unit");
+            };
+            let unit = listed
+                .entry(region.source().unit().as_str().to_owned())
+                .or_default();
+            match diagnostic.detail().map(intlify_authoring::Detail::as_str) {
+                Some("text-undecided") => unit.0 += 1,
+                Some("text-undecided-rest") => unit.1 += 1,
+                other => panic!("{other:?}"),
+            }
+        }
+        let counts: Vec<(usize, usize)> = listed.into_values().collect();
+        assert_eq!(counts, [(4, 1), (2, 1), (0, 1)]);
     }
 
     #[test]

@@ -451,6 +451,7 @@ mod tests {
             source_locale: Some("en".to_owned()),
             surface_class: Some("button".to_owned()),
             description: Some("Pays the order".to_owned()),
+            no_intent: None,
         };
         let declarations = [declared(Source::Authored, Annotation::Valid(values))];
         let [input] = &declaration_inputs(&declarations)[..] else {

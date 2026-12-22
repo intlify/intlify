@@ -106,6 +106,19 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | A profile admitting no DOM global, and a context that does not register the usage profile | `a_profile_admitting_no_dom_global_recognizes_and_counts_nothing`, `a_context_has_to_register_the_usage_profile_this_producer_assigns_from` |
 | What each assignment says about its receiver and value | `each_text_content_assignment_says_what_its_receiver_and_value_are`, `evidence_follows_the_receiver_and_the_walk` |
 
+### Strings nothing decides about
+
+| Requirement | Checked by |
+| --- | --- |
+| Each string literal and each template with a letter is asked about where it may be shown, a template once, and none without a letter | `a_string_with_a_letter_is_asked_about_wherever_it_may_be_shown`, `a_template_is_asked_about_once_for_the_text_it_holds`, `a_lone_surrogate_is_no_letter` |
+| A message, what is kept as written, and what stops where it is written are decided, and asking changes nothing a unit declares | `a_message_and_what_is_kept_as_written_are_decided`, `a_string_that_stops_where_it_is_written_is_not_asked_about_again`, `a_message_that_stops_is_not_asked_about_too`, `asking_changes_nothing_a_unit_declares_and_stops_nothing` |
+| A string among the values a message is given, or the elements it is assembled with, is asked about, but for a message, what is kept as written, and what is no text by the place around it | `a_string_given_to_a_message_as_a_value_is_asked_about`, `a_string_an_element_of_a_message_is_made_with_is_asked_about`, `a_string_beside_a_message_is_asked_about_as_the_place_around_it_says` |
+| Each place where a string is no text a reader sees, by how the code is written, and the strings of a function given to one | `the_name_of_a_module_and_a_directive_hold_no_text`, `a_type_holds_no_text_and_a_value_beside_it_may`, `what_a_value_is_compared_with_is_no_text`, `a_key_is_no_text`, `a_selector_a_tag_and_an_event_are_no_text`, `a_class_and_an_attribute_that_holds_no_text_are_no_text`, `a_property_that_holds_no_text_is_no_text`, `a_url_a_format_and_what_only_a_developer_reads_are_no_text`, `what_an_error_says_is_for_a_developer_however_it_is_made`, `each_attribute_that_holds_no_text_takes_any_value`, `what_an_error_of_the_projects_own_passes_on_is_for_a_developer`, `where_something_is_inserted_is_no_text`, `what_is_only_searched_is_no_text`, `an_append_to_a_list_of_entries_names_what_it_puts_there`, `an_append_to_what_may_be_an_element_may_show_each_argument`, `an_append_of_an_import_may_show_each_argument`, `a_function_of_a_module_that_takes_no_text_is_given_none`, `a_module_that_takes_no_text_is_known_however_it_is_read`, `what_is_under_import_meta_takes_no_text` |
+| Such a place is one for the value written there and what that value is made of, and for nothing that only leads to it, such as what another call is given | `a_value_made_of_what_is_written_holds_what_its_place_does`, `a_string_given_to_a_call_in_a_place_that_holds_no_text_is_asked_about`, `what_leads_to_a_value_is_a_place_of_its_own`, `what_chooses_a_message_is_asked_about_and_the_message_is_not` |
+| An annotation keeps the strings of its statement's own, beside the message it may describe, and never text the statement shows; one with no string to keep is reported | `an_annotation_keeps_the_strings_of_its_statement_alone`, `an_annotation_may_keep_strings_and_describe_the_message_beside_them`, `an_annotation_that_would_keep_text_the_statement_shows_is_reported`, `an_annotation_that_has_no_string_to_keep_is_reported`, `a_type_and_the_name_of_a_module_are_no_string_to_keep` |
+| A new application is asked about whole: each of its texts stops or is asked about | `a_new_application_is_asked_about_whole` |
+| Past a bound, one record stands for the rest of a unit's strings, and a scope's leave room for its other records | `a_unit_of_many_strings_is_asked_about_some_and_the_rest_at_once`, `the_strings_a_scope_is_asked_about_leave_room_for_its_other_records` |
+
 ### DOM receiver aliases
 
 | Requirement | Checked by |
@@ -171,10 +184,11 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | Requirement | Checked by |
 | --- | --- |
 | One annotation means the same above each declaration form | `one_annotation_means_the_same_above_every_declaration_form` |
-| Malformed JSON, invalid encoding, a non-object, duplicate and unknown members, and empty or non-string values are reported and withhold their declaration | `an_invalid_annotation_is_reported_and_withholds_its_declaration`, `an_annotation_is_one_object_of_nonempty_strings_under_three_names` |
+| Malformed JSON, invalid encoding, a non-object, duplicate and unknown members, and empty or non-string values are reported and withhold their declaration | `an_invalid_annotation_is_reported_and_withholds_its_declaration`, `an_annotation_is_one_object_of_nonempty_strings_under_four_names` |
 | Omitted members | `every_member_is_optional` |
 | A line comment and a misspelled block are reported; other comments are not annotations | `only_a_block_comment_starting_with_intlify_is_an_annotation`, `only_a_block_comment_starting_with_the_marker_is_an_annotation` |
-| Exactly one declaration of the next statement; no search past it; no function, block or class-wide application; a misplaced annotation | `an_annotation_describes_exactly_one_declaration_of_the_next_statement` |
+| Exactly one declaration of the next statement; no search past it; no function, block or class-wide application; a misplaced annotation, one at the end of another statement's line, and a `;` that starts a line | `an_annotation_describes_exactly_one_declaration_of_the_next_statement`, `an_annotation_on_the_line_another_statement_ends_is_misplaced`, `a_semicolon_that_starts_a_line_is_no_statement_and_ends_none` |
+| A refused annotation is reported once | `an_annotation_that_was_refused_says_nothing_of_what_follows_it` |
 | A reported annotation leaves the declarations it does not own alone | `a_declaration_a_statement_does_not_own_stays_established` |
 | Two annotations for one statement are both reported and not merged | `two_annotations_before_one_statement_are_both_reported_and_neither_applies` |
 | A use cannot redefine its declaration's metadata | `a_use_of_a_shared_declaration_cannot_redefine_its_metadata` |

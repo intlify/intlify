@@ -18,6 +18,10 @@
 //! use site blocks that declaration or use with an `authoring-resource-limit`
 //! diagnostic, and the rest of the unit is still read. A bound on the
 //! invocation or on a whole unit is an operational failure.
+//!
+//! One bound stops nothing: past the strings of a unit that are asked about
+//! one by one, one record stands for the rest, so that a unit of data is
+//! still read and what is left out of the list is still said.
 
 use intlify_authoring::{AuthoringLimits, AuthoringLimitsError, LimitScope};
 
@@ -135,6 +139,9 @@ pub struct JsAuthoringLimits {
     pub proof_steps: u64,
     /// Bytes of one `@intlify` annotation, its delimiters included.
     pub annotation_bytes: u64,
+    /// Strings of one unit that nothing decides about and that are asked
+    /// about one by one. One record stands for the rest.
+    pub undecided_strings: u64,
     /// The shared crate's bounds, applied to each unit's declarations.
     pub authoring: AuthoringLimits,
 }
@@ -183,6 +190,7 @@ pub(crate) mod tests {
             tracked_origins: 64,
             proof_steps: 1 << 20,
             annotation_bytes: 4096,
+            undecided_strings: 64,
             authoring: AuthoringLimits {
                 declarations: 1024,
                 message_text_bytes: 64 * 1024,

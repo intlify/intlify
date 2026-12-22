@@ -100,6 +100,7 @@ pub fn limits() -> JsAuthoringLimits {
         tracked_origins: 64,
         proof_steps: 1 << 20,
         annotation_bytes: 4096,
+        undecided_strings: 64,
         authoring: AuthoringLimits {
             declarations: 256,
             message_text_bytes: 64 * 1024,

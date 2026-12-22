@@ -25,14 +25,26 @@
 //! A reported annotation that does belong to one declaration keeps that
 //! declaration from being established. What the author wrote about it is not
 //! known, and a default is no stand-in for it.
+//!
+//! An annotation with `noIntent` keeps the strings of the statement's own as
+//! written, and needs no message there: the same nearest statement owns them
+//! as would own a declaration. It keeps no text the statement shows, which is
+//! localized where it is shown, so one before such a statement is reported,
+//! as is one that has no string to keep.
+//!
+//! An annotation at the end of a line that ends another statement is that
+//! line's, not the next one's, and is reported too. A `;` that starts a line,
+//! as code without semicolons writes it before `[` and `(`, is no statement
+//! and ends none.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use intlify_authoring::{Detail, Occurrence, ReasonFamily};
+use intlify_authoring::{Detail, Occurrence, OccurrenceRole, ReasonFamily};
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
-    ArrowFunctionExpression, BlockStatement, Class, Directive, Function, FunctionBody, Program,
-    Statement, StaticBlock, SwitchCase, TSModuleBlock, TSModuleDeclaration,
+    ArrowFunctionExpression, BlockStatement, Class, Directive, Function, FunctionBody,
+    ImportDeclaration, Program, Statement, StaticBlock, SwitchCase, TSModuleBlock,
+    TSModuleDeclaration, TSType,
 };
 use oxc_ast::{AstKind, Comment};
 use oxc_ast_visit::{walk, Visit};
@@ -46,7 +58,7 @@ use crate::producer::annotation::{marked, values, Annotation, Values};
 use crate::producer::candidate::Recognized;
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
-use crate::span::SpanReporter;
+use crate::span::{Ranges, SpanReporter};
 
 /// How many nodes the walk enters between two cancellation probes.
 const PROBE_INTERVAL: u32 = 1024;
@@ -96,7 +108,8 @@ fn read<'t>(comment: &Comment, text: &'t str) -> Reading<'t> {
 }
 
 /// Read the unit's annotations and attach each to the declaration it
-/// describes.
+/// describes, and return the statements whose own strings one keeps as
+/// written.
 ///
 /// It runs after every recognizer, since an annotation describes what they
 /// declared. When the statement after an annotation declares nothing because
@@ -108,17 +121,18 @@ pub(crate) fn attach<C>(
     limits: &JsAuthoringLimits,
     reporter: &mut Reporter,
     cancelled: &C,
-) -> Result<(), ProducerFailure>
+) -> Result<BTreeSet<Key>, ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
+    let mut kept = BTreeSet::new();
     let reported = reporter.ranges();
     let annotations = find(parsed, text, reporter)?;
     if annotations.is_empty() {
-        return Ok(());
+        return Ok(kept);
     }
     let mut checked = check(&annotations, limits, reporter)?;
-    let placement = place(parsed, recognized, cancelled)?;
+    let placement = place(parsed, text, recognized, cancelled)?;
     let before = statements_after(&annotations, &placement.gaps, reporter)?;
     let own = own_declarations(&placement.declared_in);
     let using: BTreeSet<Key> = placement.used_in.into_iter().collect();
@@ -128,12 +142,39 @@ where
             reject_repeated(&group, &annotations, candidates, recognized, reporter)?;
             continue;
         };
+        // One that was refused says nothing more until it is mended.
+        let Some(values) = checked[index].take() else {
+            reject(candidates, recognized);
+            continue;
+        };
+        if values.no_intent.is_some() {
+            kept.insert(statement);
+            let shown = candidates.iter().any(|&candidate| {
+                recognized.declarations[candidate].occurrence.role() == OccurrenceRole::UiLiteral
+            });
+            let refused = if shown {
+                Some(detail::metadata_keeps_message())
+            } else if placement.holding.contains(&statement) {
+                None
+            } else {
+                Some(detail::metadata_keeps_nothing())
+            };
+            if let Some(detail) = refused {
+                reporter.at(
+                    ReasonFamily::AuthoringMetadataInvalid,
+                    detail,
+                    annotations[index].0,
+                )?;
+                reject(candidates, recognized);
+                continue;
+            }
+        }
+        if values.only_keeps() {
+            continue;
+        }
         match target(candidates, statement, &using, &reported) {
             Ok(Some(only)) => {
-                recognized.declarations[only].annotation = match checked[index].take() {
-                    Some(values) => Annotation::Valid(values),
-                    None => Annotation::Rejected,
-                };
+                recognized.declarations[only].annotation = Annotation::Valid(values);
             }
             Ok(None) => {}
             Err(detail) => reporter.at(
@@ -143,7 +184,15 @@ where
             )?,
         }
     }
-    Ok(())
+    Ok(kept)
+}
+
+/// Keep the one declaration of `candidates`, a statement's own, from being
+/// established: what its annotation says about it is not known.
+fn reject(candidates: &[usize], recognized: &mut Recognized) {
+    if let [only] = candidates {
+        recognized.declarations[*only].annotation = Annotation::Rejected;
+    }
 }
 
 /// Find the unit's annotations, each with its comment's span and the text
@@ -207,11 +256,14 @@ struct Placement {
     declared_in: Vec<Option<Key>>,
     /// The statements that own a use of a shared declaration.
     used_in: Vec<Key>,
+    /// The statements that own a string that is no message.
+    holding: BTreeSet<Key>,
 }
 
 /// Walk the unit for the statements an annotation can describe.
 fn place<C>(
     parsed: &Parsed<'_>,
+    text: &str,
     recognized: &Recognized,
     cancelled: &C,
 ) -> Result<Placement, ProducerFailure>
@@ -234,6 +286,8 @@ where
             .map(|used| &used.occurrence),
     );
     let mut placer = Placer {
+        text,
+        comments: &parsed.program.comments,
         openings: Vec::new(),
         frames: Vec::new(),
         gaps: Vec::new(),
@@ -241,6 +295,7 @@ where
         shared: &shared,
         declared_in: vec![None; recognized.declarations.len()],
         used_in: Vec::new(),
+        strings: Vec::new(),
         visited: 0,
         cancelled,
         failure: None,
@@ -251,10 +306,26 @@ where
     }
     let mut gaps = placer.gaps;
     gaps.sort_unstable();
+    let messages = Ranges::new(
+        recognized
+            .declarations
+            .iter()
+            .map(|declared| {
+                let range = declared.occurrence.range();
+                (range.start(), range.end())
+            })
+            .collect(),
+    );
     Ok(Placement {
         gaps,
         declared_in: placer.declared_in,
         used_in: placer.used_in,
+        holding: placer
+            .strings
+            .into_iter()
+            .filter(|&(string, _)| !messages.hold(string))
+            .map(|(_, statement)| statement)
+            .collect(),
     })
 }
 
@@ -329,9 +400,7 @@ fn reject_repeated(
             annotations[index].0,
         )?;
     }
-    if let [only] = candidates {
-        recognized.declarations[*only].annotation = Annotation::Rejected;
-    }
+    reject(candidates, recognized);
     Ok(())
 }
 
@@ -361,6 +430,46 @@ struct Opening {
     directives: Vec<Key>,
 }
 
+/// Whether `character` ends a line of source.
+const fn ends_line(character: char) -> bool {
+    matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
+/// Where an annotation of the statement that starts at `next` may start,
+/// after code that ends at `end`: on a later line than that code, unless the
+/// statement starts on the same one.
+fn free_from(text: &str, end: u32, next: u32) -> u32 {
+    let line = text[end as usize..next as usize].find(ends_line);
+    line.and_then(|line| u32::try_from(line).ok())
+        .map_or(end, |line| end + line)
+}
+
+/// Where the code of the statement or the directive at `at` ends.
+///
+/// The parser ends one with the `;` after it, on whatever line that is. A
+/// `;` that starts a later line was written for the code after it.
+fn code_end(text: &str, comments: &[Comment], at: Key) -> u32 {
+    let (start, end) = (at.0 as usize, at.1 as usize);
+    let Some(code) = text[start..end].strip_suffix(';') else {
+        return at.1;
+    };
+    let mut code = code.trim_end();
+    // Comments may come between the code and its `;`.
+    while let Some(comment) = comments
+        .partition_point(|comment| comment.span.end as usize <= start + code.len())
+        .checked_sub(1)
+        .map(|last| comments[last].span)
+        .filter(|comment| comment.end as usize == start + code.len() && comment.start >= at.0)
+    {
+        code = text[start..comment.start as usize].trim_end();
+    }
+    if text[start + code.len()..end].contains(ends_line) {
+        at.0 + u32::try_from(code.len()).unwrap_or(0)
+    } else {
+        at.1
+    }
+}
+
 /// What the walk is inside of.
 #[derive(Debug, Clone, Copy)]
 enum Frame {
@@ -373,6 +482,9 @@ enum Frame {
 /// Finds where annotations can be and which statement owns each
 /// declaration.
 struct Placer<'p, C: ?Sized> {
+    text: &'p str,
+    /// The unit's comments, in source order.
+    comments: &'p [Comment],
     /// The opening of each statement list about to be read.
     ///
     /// An arrow's expression body is a list of one statement that spans the
@@ -388,6 +500,8 @@ struct Placer<'p, C: ?Sized> {
     declared_in: Vec<Option<Key>>,
     /// The statements that own a use of a shared declaration.
     used_in: Vec<Key>,
+    /// Each string literal and template a statement owns, and that statement.
+    strings: Vec<(Span, Key)>,
     visited: u32,
     cancelled: &'p C,
     failure: Option<ProducerFailure>,
@@ -428,6 +542,11 @@ where
             Some(Frame::Member(statement)) => Some(*statement),
             _ => None,
         };
+        if let (AstKind::StringLiteral(_) | AstKind::TemplateLiteral(_), Some(statement)) =
+            (kind, owner)
+        {
+            self.strings.push((kind.span(), statement));
+        }
         if let Some(&index) = self.declarations.get(&at) {
             self.declared_in[index] = owner;
         }
@@ -477,18 +596,30 @@ where
             walk::walk_statements(self, statements);
             return;
         };
+        // An annotation may follow what opens the list on its line.
         let mut previous = opening.start;
+        let mut free = |placer: &mut Self, at: Key, first: bool| {
+            let from = if first {
+                previous
+            } else {
+                free_from(placer.text, previous, at.0)
+            };
+            placer.gaps.push((from, at.0, at));
+            previous = code_end(placer.text, placer.comments, at);
+        };
+        let mut first = true;
         for directive in opening.directives {
-            self.gaps.push((previous, directive.0, directive));
-            previous = directive.1;
+            free(self, directive, std::mem::replace(&mut first, false));
         }
         for statement in statements {
             if self.failure.is_some() {
                 return;
             }
             let at = key(statement.span());
-            self.gaps.push((previous, at.0, at));
-            previous = at.1;
+            // A `;` alone is no statement an annotation can describe.
+            if !matches!(statement, Statement::EmptyStatement(_)) {
+                free(self, at, std::mem::replace(&mut first, false));
+            }
             self.frames.push(Frame::Member(at));
             self.visit_statement(statement);
             self.frames.pop();
@@ -510,6 +641,11 @@ where
     fn visit_ts_module_declaration(&mut self, module: &TSModuleDeclaration<'a>) {
         self.within(|placer| walk::walk_ts_module_declaration(placer, module));
     }
+
+    // A module's name and a type hold no message and no string to keep.
+    fn visit_import_declaration(&mut self, _import: &ImportDeclaration<'a>) {}
+
+    fn visit_ts_type(&mut self, _type: &TSType<'a>) {}
 }
 
 #[cfg(test)]
@@ -551,7 +687,7 @@ mod tests {
                 &mut reporter(&quiet),
                 &|| true,
             ),
-            Ok(())
+            Ok(BTreeSet::new())
         );
     }
 

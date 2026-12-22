@@ -17,7 +17,7 @@ const SPLIT: &str = "Split the code into smaller functions or files.";
 
 /// Every detail this producer defines, the bounds of [`crate::JsLimitKind`]
 /// included.
-pub const DETAILS: [Explanation; 67] = [
+pub const DETAILS: [Explanation; 71] = [
     explained(
         "unit-not-text",
         "The file is not UTF-8 text.",
@@ -229,6 +229,16 @@ pub const DETAILS: [Explanation; 67] = [
         "Write UI text with `intent()`, such as `document.title = intent('Inbox')`, or with `intentNodes()` from `intlify/dom` when it holds markup, put into the element with `replaceChildren()`. Keep text that must not be translated with `noIntent(text, reason)`.",
     ),
     explained(
+        "text-undecided",
+        "Nothing says whether a reader sees this string, so it would be shown as written if one does.",
+        "If a reader sees it, write it with `intent()`, where the whole text is one message. If none does, or it must stay as written, say so: with `noIntent(text, reason)` around it, or, where no reader sees it, with `/* @intlify { \"noIntent\": \"<reason>\" } */` on the line before the innermost statement that holds it.",
+    ),
+    explained(
+        "text-undecided-rest",
+        "From here on, the file holds more strings nothing decides about than are listed one by one.",
+        "Decide about a statement that holds many at once: `/* @intlify { \"noIntent\": \"<reason>\" } */` before it keeps all of its own as written.",
+    ),
+    explained(
         "units",
         "The project has more source files than the analysis reads at once.",
         SPLIT,
@@ -315,7 +325,7 @@ pub const DETAILS: [Explanation; 67] = [
     ),
     explained(
         "metadata-member-unknown",
-        "The annotation has a member other than `sourceLocale`, `surfaceClass` and `description`.",
+        "The annotation has a member other than `sourceLocale`, `surfaceClass`, `description` and `noIntent`.",
         "Remove the member, or correct its spelling.",
     ),
     explained(
@@ -330,8 +340,8 @@ pub const DETAILS: [Explanation; 67] = [
     ),
     explained(
         "metadata-misplaced",
-        "An annotation is not directly before a statement.",
-        "Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that.",
+        "An annotation is not directly before a statement: it is inside one, after the last, or on the line where another ends.",
+        "Put the annotation on the line before the innermost statement that declares the message or holds the string, inside the function or block that holds it. A class field, a default value, and an arrow function without braces have none: declare the message with `mf2` and annotate that, or keep the string with `noIntent(text, reason)`.",
     ),
     explained(
         "metadata-repeated",
@@ -347,6 +357,16 @@ pub const DETAILS: [Explanation; 67] = [
         "metadata-target-ambiguous",
         "The statement after the annotation declares more than one message, so which one it describes is not known.",
         "Put each message in its own statement, each with its own annotation.",
+    ),
+    explained(
+        "metadata-keeps-message",
+        "The annotation keeps the strings of the statement after it as written, but the statement shows text, which is localized.",
+        "Keep the text that is shown with `noIntent(text, reason)` where it is written, or remove `noIntent` from the annotation.",
+    ),
+    explained(
+        "metadata-keeps-nothing",
+        "The annotation keeps the strings of the statement after it as written, but the statement has none of its own: those inside a function, a class or a block it holds are not its own.",
+        "Put the annotation on the line before the innermost statement that holds the string, inside the function or block that holds it. A class field, a default value, and an arrow function without braces have none: keep the string with `noIntent(text, reason)`. Remove an annotation that has nothing to keep.",
     ),
     explained(
         "metadata-target-reference",

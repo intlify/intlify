@@ -313,6 +313,20 @@ pub fn text_unfollowed() -> Detail {
     Detail::literal("text-unfollowed")
 }
 
+/// A string literal or a template nothing decides about: no message, not
+/// kept as written, and not where a string is never text a reader sees.
+#[must_use]
+pub fn text_undecided() -> Detail {
+    Detail::literal("text-undecided")
+}
+
+/// The strings nothing decides about beyond those a unit is asked about one
+/// by one, from the first of them to the last.
+#[must_use]
+pub fn text_undecided_rest() -> Detail {
+    Detail::literal("text-undecided-rest")
+}
+
 /// A host bound on one literal or one use site was exhausted.
 ///
 /// The shared crate names its own bounds in the record's limit. A host bound
@@ -409,6 +423,20 @@ pub fn metadata_target_ambiguous() -> Detail {
     Detail::literal("metadata-target-ambiguous")
 }
 
+/// The statement after an annotation that keeps its strings as written shows
+/// text of its own, which is localized where it is shown.
+#[must_use]
+pub fn metadata_keeps_message() -> Detail {
+    Detail::literal("metadata-keeps-message")
+}
+
+/// The statement after an annotation that keeps its strings as written has
+/// none of its own.
+#[must_use]
+pub fn metadata_keeps_nothing() -> Detail {
+    Detail::literal("metadata-keeps-nothing")
+}
+
 /// The statement after an annotation only uses a shared declaration, whose
 /// metadata a use cannot redefine.
 #[must_use]
@@ -472,6 +500,8 @@ mod tests {
             (sink_descriptor(), "sink-descriptor"),
             (receiver_unproven(), "receiver-unproven"),
             (text_unfollowed(), "text-unfollowed"),
+            (text_undecided(), "text-undecided"),
+            (text_undecided_rest(), "text-undecided-rest"),
             (limit(JsLimitKind::InputSegments), "input-segments"),
             (limit(JsLimitKind::AliasChain), "alias-chain"),
             (limit(JsLimitKind::TrackedOrigins), "tracked-origins"),
@@ -490,6 +520,8 @@ mod tests {
             (metadata_target_absent(), "metadata-target-absent"),
             (metadata_target_ambiguous(), "metadata-target-ambiguous"),
             (metadata_target_reference(), "metadata-target-reference"),
+            (metadata_keeps_message(), "metadata-keeps-message"),
+            (metadata_keeps_nothing(), "metadata-keeps-nothing"),
         ];
         for (detail, spelling) in details {
             assert_eq!(detail.as_str(), spelling);

@@ -128,9 +128,9 @@ A block comment starting with `@intlify`, followed by one JSON object, describes
 button.textContent = 'Pay now'
 ```
 
-The same comment means the same thing above ordinary UI text, an `intent()` message and an `mf2` declaration. Its members are `sourceLocale`, `surfaceClass` and `description`, each optional and each a nonempty string. Whether a locale canonicalizes, whether a class is in the vocabulary, and how long a value may be are decided by `intlify_authoring`, as they are for values from anywhere else. An annotated class comes before the invocation's default, and there is no default description.
+The same comment means the same thing above ordinary UI text, an `intent()` message and an `mf2` declaration. Its members are `sourceLocale`, `surfaceClass`, `description` and `noIntent`, each optional and each a nonempty string. Whether a locale canonicalizes, whether a class is in the vocabulary, and how long a value may be are decided by `intlify_authoring`, as they are for values from anywhere else. An annotated class comes before the invocation's default, and there is no default description. `noIntent` gives the reason the strings of the statement's own stay as written, and needs no message there.
 
-A declaration belongs to a statement when that statement is the innermost member of a statement list around it, with no function or class in between. So an annotation never describes a whole function or block, and never looks past the next statement. Anything else is reported as `authoring-metadata-invalid`, never ignored:
+A declaration belongs to a statement when that statement is the innermost member of a statement list around it, with no function or class in between. So an annotation never describes a whole function or block, and never looks past the next statement. A `;` that starts a line, as code without semicolons writes it before `[` and `(`, is no statement and ends none. Anything else is reported as `authoring-metadata-invalid`, never ignored:
 
 | Annotation | Detail |
 | --- | --- |
@@ -140,13 +140,15 @@ A declaration belongs to a statement when that statement is the innermost member
 | A member named twice | `metadata-member-duplicate` |
 | Another member, such as a misspelled one | `metadata-member-unknown` |
 | A value that is not a string, or is empty | `metadata-value-not-string`, `metadata-value-empty` |
-| Inside an expression, after the last statement, or before a statement in no list | `metadata-misplaced` |
+| Inside an expression, after the last statement, at the end of a line that ends another, or before a statement in no list | `metadata-misplaced` |
 | Two before one statement; neither applies | `metadata-repeated` |
 | The next statement declares nothing of its own | `metadata-target-absent` |
 | The next statement declares more than one message | `metadata-target-ambiguous` |
 | The next statement only uses a shared declaration, whose metadata a use cannot redefine | `metadata-target-reference` |
+| `noIntent` before a statement that shows text, which is localized | `metadata-keeps-message` |
+| `noIntent` before a statement with no string of its own | `metadata-keeps-nothing` |
 
-A reported annotation that belongs to one declaration keeps that declaration from being established, since what the author wrote about it is not known. An annotation longer than the `annotation_bytes` bound is reported as `authoring-resource-limit`. When the statement after an annotation holds only something already reported, such as a sink whose receiver could not be proven, no second record is made. A profile that registers no intrinsic and admits no DOM global can declare nothing, so it reads no annotation.
+A reported annotation that belongs to one declaration keeps that declaration from being established, since what the author wrote about it is not known. An annotation longer than the `annotation_bytes` bound is reported as `authoring-resource-limit`. When the statement after an annotation holds only something already reported, such as a sink whose receiver could not be proven, no second record is made, nor is one for what follows an annotation whose value was refused. A profile that registers no intrinsic and admits no DOM global can declare nothing, so it reads no annotation.
 
 ## Assembling an inventory
 

@@ -16,12 +16,16 @@ const used = document.querySelector<HTMLInputElement>('#used')!
 const currency = document.querySelector<HTMLSelectElement>('#currency')!
 const viewing = document.querySelector<HTMLInputElement>('#count-viewers')!
 const zone = document.querySelector<HTMLSelectElement>('#zone')!
+/** The locale the page starts in. */
+/* @intlify { "noIntent": "A locale tag" } */
+const START = 'en'
 // The locale chosen last, which the renders after it show.
-let current = 'en'
+let current = START
 // The number of the render started last.
 let latest = 0
 
 /** What the server says while it saves; it is shown as it is, in any locale. */
+/* @intlify { "noIntent": "Server-provided text" } */
 const DETAIL = 'PUT /drafts/3 (2 of 3)'
 
 /**
@@ -101,9 +105,9 @@ async function show(locale: string): Promise<void> {
   document.documentElement.lang = localizer.locale
 }
 
-await show('en')
+await show(START)
 for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-locale]')) {
-  button.addEventListener('click', () => void show(button.dataset.locale ?? 'en'))
+  button.addEventListener('click', () => void show(button.dataset.locale ?? START))
 }
 count.addEventListener('input', () => void show(current))
 pending.addEventListener('change', () => void show(current))

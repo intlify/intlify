@@ -107,11 +107,13 @@ export function mf2(
 /**
  * Mark text that is not localized, with the reason why.
  *
+ * @typeParam T - The type wanted where the text is written, such as a union
+ * of names; `string` where nothing says.
  * @param value - The text, used as it is.
  * @param reason - Why the text is not localized, such as a product name.
  * @returns The text, once a build integration has replaced the call.
  */
-export function noIntent(value: string, reason: string): string {
+export function noIntent<T extends string = string>(value: NoInfer<T>, reason: string): T {
   return notReplaced('noIntent', [value, reason])
 }
 

@@ -6,8 +6,8 @@
 //!
 //! The text starts with the marker as a word, followed by one JSON object. It
 //! has to decode as one object naming no member twice, name only
-//! `sourceLocale`, `surfaceClass` and `description`, and give each a
-//! nonempty string. What a value means, such as whether a locale
+//! `sourceLocale`, `surfaceClass`, `description` and `noIntent`, and give
+//! each a nonempty string. What a value means, such as whether a locale
 //! canonicalizes or a class is in the vocabulary, is decided by
 //! `intlify_authoring`, as it is for a value from anywhere else.
 
@@ -28,6 +28,19 @@ pub(crate) struct Values {
     pub(crate) source_locale: Option<String>,
     pub(crate) surface_class: Option<String>,
     pub(crate) description: Option<String>,
+    /// Why the strings of the statement's own are no text to translate.
+    pub(crate) no_intent: Option<String>,
+}
+
+impl Values {
+    /// Whether the annotation says nothing about a message: it only keeps
+    /// the strings of its statement as written.
+    pub(crate) const fn only_keeps(&self) -> bool {
+        self.no_intent.is_some()
+            && self.source_locale.is_none()
+            && self.surface_class.is_none()
+            && self.description.is_none()
+    }
 }
 
 /// What an annotation says about one declaration.
@@ -74,6 +87,7 @@ pub(crate) fn values(json: &str) -> Result<Values, Detail> {
             "sourceLocale" => &mut found.source_locale,
             "surfaceClass" => &mut found.surface_class,
             "description" => &mut found.description,
+            "noIntent" => &mut found.no_intent,
             _ => return Err(detail::metadata_member_unknown()),
         };
         let Value::String(value) = value else {
@@ -104,13 +118,21 @@ mod tests {
     }
 
     #[test]
-    fn an_annotation_is_one_object_of_nonempty_strings_under_three_names() {
+    fn an_annotation_is_one_object_of_nonempty_strings_under_four_names() {
         assert_eq!(
             values(r#" { "sourceLocale": "en", "surfaceClass": "nav", "description": "Pay" } "#),
             Ok(Values {
                 source_locale: Some("en".to_owned()),
                 surface_class: Some("nav".to_owned()),
                 description: Some("Pay".to_owned()),
+                no_intent: None,
+            })
+        );
+        assert_eq!(
+            values(r#"{ "noIntent": "Locale tags" }"#),
+            Ok(Values {
+                no_intent: Some("Locale tags".to_owned()),
+                ..Values::default()
             })
         );
         assert_eq!(values("{}"), Ok(Values::default()));
