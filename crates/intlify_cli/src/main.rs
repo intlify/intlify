@@ -24,15 +24,18 @@ fn main() -> ExitCode {
     }
 }
 
+/// Write both streams, in the order `result` asks for. One that cannot be
+/// written takes nothing from the other: the command has done its work, and
+/// what the other says of it may be all there is.
 fn write_streams(result: &intlify_cli::CliRunResult) -> io::Result<()> {
     let stdout = || write_to(io::stdout(), &result.stdout);
     let stderr = || write_to(io::stderr(), &result.stderr);
     if result.stderr_first {
-        stderr()?;
-        stdout()
+        let written = stderr();
+        stdout().and(written)
     } else {
-        stdout()?;
-        stderr()
+        let written = stdout();
+        stderr().and(written)
     }
 }
 
