@@ -17,6 +17,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const config = join(root, 'intlify.fallback.config.json')
 const store = join(root, '.intlify/store')
 const regional = join(store, 'ja-JP.json')
+/** What these tests wrote, to remove after them. */
 const written: string[] = []
 
 type Selection = { intentId: string; locale: string; definitionLocale: string }
@@ -64,10 +65,21 @@ async function built(): Promise<{ manifest: string; module: string; logged: Logg
   return { manifest, module: readFileSync(join(outDir, file), 'utf8'), logged }
 }
 
-beforeAll(() => {
-  if (existsSync(regional)) {
-    throw new Error('the example has translations into ja-JP, which these tests write')
+/**
+ * Write a file these tests make, unless one is there.
+ *
+ * @param path - Its path.
+ * @param content - What it holds, as JSON.
+ */
+function writeNew(path: string, content: unknown): void {
+  if (existsSync(path)) {
+    throw new Error(`${path} is there; remove it if an earlier run of these tests left it`)
   }
+  written.push(path)
+  writeFileSync(path, JSON.stringify(content))
+}
+
+beforeAll(() => {
   const own = JSON.parse(readFileSync(join(root, 'intlify.config.json'), 'utf8')) as {
     profiles: Record<string, { requestedLocales: string[] }>
   }
@@ -77,24 +89,21 @@ beforeAll(() => {
     messageFallback: { 'ja-JP': ['ja', { kind: 'intent-source-locale' }] },
     coverage: { rules: [{ requestedLocales: ['ja-JP'], mode: 'fallback-allowed' }] }
   })
-  writeFileSync(config, JSON.stringify(own))
+  writeNew(config, own)
   const japanese = JSON.parse(readFileSync(join(store, 'ja.json'), 'utf8')) as Store
   const save = japanese.translations.find(translation => translation.mf2Source === '保存')
   if (save === undefined) {
     throw new Error('the Japanese Store no longer holds the text these tests change')
   }
-  writeFileSync(
-    regional,
-    JSON.stringify({
-      ...japanese,
-      locale: 'ja-JP',
-      translations: [{ ...save, definitionLocale: 'ja-JP', mf2Source: '保存する' }]
-    })
-  )
+  writeNew(regional, {
+    ...japanese,
+    locale: 'ja-JP',
+    translations: [{ ...save, definitionLocale: 'ja-JP', mf2Source: '保存する' }]
+  })
 })
 
 afterAll(() => {
-  for (const path of [config, regional, ...written.splice(0)]) {
+  for (const path of written.splice(0)) {
     rmSync(path, { recursive: true, force: true })
   }
 })
