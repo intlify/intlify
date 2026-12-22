@@ -52,7 +52,8 @@ use oxc_span::Span;
 
 use self::flow::{Root, Verdict};
 use self::survey::{
-    key, Branch, Candidate, Key, Receiver, Survey, Tracking, Unestablished, Unfollowed, Value,
+    key, Branch, Candidate, Key, Receiver, Shown, Survey, Tracking, Unestablished, Unfollowed,
+    Value,
 };
 pub(crate) use self::traced::Traces;
 use crate::binding::IntrinsicSymbols;
@@ -164,20 +165,15 @@ where
             written,
         )?;
     }
-    for Unfollowed {
-        span,
-        inner,
-        descriptor,
-    } in &survey.unfollowed
-    {
+    for Unfollowed { span, inner, shown } in &survey.unfollowed {
         // A declaration gives no text of its own, which its read says.
         if declaration_reads.contains(&key(*inner)) {
             continue;
         }
-        let reason = if *descriptor {
-            detail::sink_descriptor()
-        } else {
-            detail::text_unfollowed()
+        let reason = match shown {
+            Shown::Text => detail::text_unfollowed(),
+            Shown::Descriptor => detail::sink_descriptor(),
+            Shown::Compound => detail::sink_compound_assignment(),
         };
         reporter.at(ReasonFamily::AuthoringFormUnsupported, reason, *span)?;
     }
@@ -983,12 +979,15 @@ mod tests {
                     field.className = 'Class'\n\
                     field.ariaDescription = 'Description'\n";
         let (found, records) = found(text, &generous());
-        // An optional call is outside the profile too, and what it sets
-        // stops there as text shown outside the profile, as an attribute a
-        // reader is told does.
+        // An attribute sink spelled in another case, set with more arguments
+        // or through an optional call is outside the profile too, and what
+        // it sets stops there as text shown outside the profile, as an
+        // attribute a reader is told does.
         assert_eq!(
             records,
             [
+                ("text-unfollowed", at(text, "'Spelled'")),
+                ("text-unfollowed", at(text, "'Extra'")),
                 ("text-unfollowed", at(text, "'Optional'")),
                 ("text-unfollowed", at(text, "'Optional receiver'")),
                 ("text-unfollowed", at(text, "'Description'")),

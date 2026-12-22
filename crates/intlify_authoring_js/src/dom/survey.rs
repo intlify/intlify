@@ -26,11 +26,11 @@ use intlify_authoring::Detail;
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentTarget,
     BinaryOperator, BindingPattern, CallExpression, Class, Declaration, ExportNamedDeclaration,
-    Expression, Function, IdentifierReference, NewExpression, Program, TSModuleDeclaration,
-    VariableDeclarationKind, VariableDeclarator, WithStatement,
+    Expression, ForOfStatement, ForStatementLeft, Function, IdentifierReference, NewExpression,
+    Program, TSModuleDeclaration, VariableDeclarationKind, VariableDeclarator, WithStatement,
 };
 use oxc_ast_visit::{walk, Visit};
-use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
+use oxc_semantic::{ScopeFlags, Scoping, SymbolFlags, SymbolId};
 use oxc_span::{GetSpan, Span};
 
 use crate::binding::{Intrinsic, IntrinsicSymbols};
@@ -121,10 +121,10 @@ pub(super) enum Value {
         span: Span,
         cooked: Result<Cooked, CookFailure>,
     },
-    /// A conditional expression each branch of which is a literal, an
-    /// explicit `intent()` or `noIntent()`, or such a conditional: its
-    /// literal branches, in source order. The explicit branches are left to
-    /// their recognizer.
+    /// A conditional or logical expression each branch of which is a
+    /// literal, an explicit `intent()` or `noIntent()`, or such an
+    /// expression: its literal branches, in source order. The explicit
+    /// branches are left to their recognizer.
     Conditional(Vec<Branch>),
     /// An `mf2` tag, which declares a message rather than being one to show.
     Descriptor(Span),
@@ -184,14 +184,76 @@ pub(super) struct Survey {
 /// as written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Unfollowed {
-    /// Where the value is written, with its transparent wrappers.
+    /// Where it is reported: the value, with its transparent wrappers, or
+    /// the assignment that adds it.
     pub(super) span: Span,
-    /// Where it is written inside them.
+    /// Where the value is written inside its wrappers.
     pub(super) inner: Span,
-    /// Whether it is an `mf2` tag, which declares a message rather than
-    /// being one to show.
-    pub(super) descriptor: bool,
+    /// What is shown.
+    pub(super) shown: Shown,
 }
+
+/// What a DOM API outside the profile shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Shown {
+    /// A value, which is left as written.
+    Text,
+    /// An `mf2` tag, which declares a message rather than being one to show.
+    Descriptor,
+    /// A value added with an operator such as `+=` to what is shown there,
+    /// which builds text from pieces.
+    Compound,
+}
+
+/// The members of the document that are elements.
+const DOCUMENT_ELEMENTS: [&str; 4] = ["activeElement", "body", "documentElement", "head"];
+
+/// The members of the document that are collections of elements.
+const DOCUMENT_COLLECTIONS: [&str; 3] = ["forms", "images", "links"];
+
+/// The members of an element that are other elements.
+const ELEMENT_RELATIVES: [&str; 6] = [
+    "firstElementChild",
+    "lastElementChild",
+    "nextElementSibling",
+    "offsetParent",
+    "parentElement",
+    "previousElementSibling",
+];
+
+/// The methods of the document or an element that find or make an element.
+const ELEMENT_QUERIES: [&str; 6] = [
+    "cloneNode",
+    "closest",
+    "createElement",
+    "createElementNS",
+    "getElementById",
+    "querySelector",
+];
+
+/// The methods of the document or an element that find a collection of
+/// elements.
+const COLLECTION_QUERIES: [&str; 5] = [
+    "getElementsByClassName",
+    "getElementsByName",
+    "getElementsByTagName",
+    "getElementsByTagNameNS",
+    "querySelectorAll",
+];
+
+/// The methods whose arguments are each a node or a text to insert.
+const INSERTIONS: [&str; 6] = [
+    "after",
+    "append",
+    "before",
+    "prepend",
+    "replaceChildren",
+    "replaceWith",
+];
+
+/// The globals that are the page's window, or another one, whose
+/// properties are the globals of a page.
+const WINDOWS: [&str; 5] = ["globalThis", "parent", "self", "top", "window"];
 
 impl Survey {
     /// Return whether a scope or any scope around it is dynamically scoped.
@@ -228,6 +290,10 @@ pub(super) fn survey(
         stack: Vec::new(),
         declarations: Vec::new(),
         declaring: true,
+        documents: BTreeSet::new(),
+        elements: BTreeSet::new(),
+        collections: BTreeSet::new(),
+        nodes: BTreeSet::new(),
         found: Survey::default(),
     };
     // Every binding is known before any use is read: a function written
@@ -263,6 +329,17 @@ struct Surveyor<'s> {
     declarations: Vec<(Key, Key)>,
     /// Whether this pass only declares bindings. The next one reads uses.
     declaring: bool,
+    /// The `const` bindings that hold the document.
+    documents: BTreeSet<SymbolId>,
+    /// The `const` bindings that hold an element found through the
+    /// document another way than an admitted origin.
+    elements: BTreeSet<SymbolId>,
+    /// The `const` bindings that hold a collection of elements found
+    /// through the document.
+    collections: BTreeSet<SymbolId>,
+    /// The `const` bindings that hold a node other than an element that
+    /// takes what is inserted into it: a fragment or a shadow root.
+    nodes: BTreeSet<SymbolId>,
     found: Survey,
 }
 
@@ -411,6 +488,13 @@ impl Surveyor<'_> {
                 Err(span) => Value::Dynamic { span, inner: span },
             };
         }
+        // `a || b`, `a ?? b` and `a && b` give one of their operands.
+        if let Expression::LogicalExpression(_) = transparent(expression) {
+            let mut branches = Vec::new();
+            if self.branches(expression, &mut branches).is_ok() {
+                return Value::Conditional(branches);
+            }
+        }
         if self.is_descriptor(expression) {
             Value::Descriptor(expression.span())
         } else {
@@ -444,6 +528,10 @@ impl Surveyor<'_> {
             Expression::ConditionalExpression(conditional) => {
                 self.branches(&conditional.consequent, branches)?;
                 self.branches(&conditional.alternate, branches)
+            }
+            Expression::LogicalExpression(logical) => {
+                self.branches(&logical.left, branches)?;
+                self.branches(&logical.right, branches)
             }
             other => Err(other.span()),
         }
@@ -496,14 +584,8 @@ impl Surveyor<'_> {
                 },
                 OriginCall::Admitted { .. } => Tracking::Unestablished(Unestablished::Binding),
             }
-        } else if let Expression::Identifier(aliased) = transparent(init) {
-            let Some(tracking) = self
-                .symbol(aliased)
-                .and_then(|s| self.found.bindings.get(&s))
-            else {
-                return;
-            };
-            match *tracking {
+        } else if let Some(tracking) = self.aliased(init) {
+            match tracking {
                 Tracking::Tracked {
                     origin,
                     root,
@@ -523,9 +605,38 @@ impl Surveyor<'_> {
                 other => other,
             }
         } else {
+            if declarator.kind == VariableDeclarationKind::Const {
+                self.hold(symbol, init);
+            }
             return;
         };
         self.found.bindings.insert(symbol, tracking);
+    }
+
+    /// What the binding `init` names holds, when it is one with a known DOM
+    /// origin.
+    fn aliased(&self, init: &Expression<'_>) -> Option<Tracking> {
+        let Expression::Identifier(aliased) = transparent(init) else {
+            return None;
+        };
+        self.symbol(aliased)
+            .and_then(|symbol| self.found.bindings.get(&symbol))
+            .copied()
+    }
+
+    /// Record what the `const` binding `symbol` holds, when `init` is the
+    /// document, an element found through it, a collection of elements, or
+    /// a fragment or a shadow root.
+    fn hold(&mut self, symbol: SymbolId, init: &Expression<'_>) {
+        if self.is_document(init) {
+            self.documents.insert(symbol);
+        } else if self.element_in_dom(init) {
+            self.elements.insert(symbol);
+        } else if self.collection_in_dom(init) {
+            self.collections.insert(symbol);
+        } else if self.node_in_dom(init) {
+            self.nodes.insert(symbol);
+        }
     }
 
     fn assign(&mut self, assignment: &AssignmentExpression<'_>) {
@@ -535,23 +646,34 @@ impl Surveyor<'_> {
         // The document's title, and markup, show text the profile does not
         // localize.
         let name = member.property.name.as_str();
-        if shown_property(name) || (name == "title" && self.is_global(&member.object, "document")) {
-            self.show(&assignment.right);
+        let compound = assignment.operator != AssignmentOperator::Assign;
+        if shown_property(name) || (name == "title" && self.is_document(&member.object)) {
+            if !compound {
+                self.show(&assignment.right);
+            } else if !is_empty(&assignment.right) {
+                // What is added builds the text from pieces, whatever it is.
+                self.found.unfollowed.push(Unfollowed {
+                    span: assignment.span,
+                    inner: transparent(&assignment.right).span(),
+                    shown: Shown::Compound,
+                });
+            }
             return;
         }
         let Some(sink) = sink_property(name) else {
             return;
         };
         // An attribute property is named the same on objects that are no
-        // elements, so one of a receiver with no known origin is a sink only
-        // where the receiver is found through the document.
-        let element = sink.usage == TEXT_CONTENT_USAGE || self.found_in_dom(&member.object);
+        // elements, such as a `dataset`, so one of a receiver with no known
+        // origin is a sink only where the receiver is an element found
+        // through the document.
+        let element = sink.usage == TEXT_CONTENT_USAGE || self.element_in_dom(&member.object);
         self.write(
             &member.object,
             &assignment.right,
             Written {
                 at: assignment.span,
-                compound: assignment.operator != AssignmentOperator::Assign,
+                compound,
                 usage: sink.usage,
                 element,
             },
@@ -605,7 +727,8 @@ impl Surveyor<'_> {
     }
 
     /// Whether `expression` is the global `name`, by its name alone or as a
-    /// property of the global `window`, `globalThis` or `self`.
+    /// property of a window: the global `window`, `globalThis`, `self`,
+    /// `parent` or `top`.
     fn is_global(&self, expression: &Expression<'_>, name: &str) -> bool {
         match transparent(expression) {
             Expression::Identifier(identifier) => {
@@ -616,30 +739,103 @@ impl Surveyor<'_> {
                     && matches!(
                         transparent(&member.object),
                         Expression::Identifier(holder)
-                            if matches!(holder.name.as_str(), "window" | "globalThis" | "self")
-                                && self.unresolved(holder)
+                            if WINDOWS.contains(&holder.name.as_str()) && self.unresolved(holder)
                     )
             }
             _ => false,
         }
     }
 
-    /// Whether `expression` is found through the document: the standard
-    /// `document`, a member of or a call on something found through it, or a
-    /// binding with a known DOM origin.
-    fn found_in_dom(&self, expression: &Expression<'_>) -> bool {
-        if self.is_global(expression, "document") {
-            return true;
-        }
+    /// Whether `expression` is the binding of one of `held`.
+    fn held_in(&self, expression: &Expression<'_>, held: &BTreeSet<SymbolId>) -> bool {
+        matches!(
+            transparent(expression),
+            Expression::Identifier(identifier)
+                if self.symbol(identifier).is_some_and(|symbol| held.contains(&symbol))
+        )
+    }
+
+    /// Whether `expression` is the document: the global, or a `const` that
+    /// holds it.
+    fn is_document(&self, expression: &Expression<'_>) -> bool {
+        self.is_global(expression, "document") || self.held_in(expression, &self.documents)
+    }
+
+    /// Whether `expression` is a call of one of `methods` on the document
+    /// or an element found through it.
+    fn queried(&self, expression: &Expression<'_>, methods: &[&str]) -> bool {
+        let Expression::CallExpression(call) = transparent(expression) else {
+            return false;
+        };
+        let Expression::StaticMemberExpression(member) = transparent(&call.callee) else {
+            return false;
+        };
+        methods.contains(&member.property.name.as_str())
+            && (self.is_document(&member.object) || self.element_in_dom(&member.object))
+    }
+
+    /// Whether `expression` is an element found through the document: a
+    /// binding with a known DOM origin, a `const` that holds such an
+    /// element, an element of the document such as its `body`, one an
+    /// element is related to such as its `parentElement`, one a query finds,
+    /// or an item of a collection of them.
+    fn element_in_dom(&self, expression: &Expression<'_>) -> bool {
         match transparent(expression) {
-            Expression::Identifier(identifier) => self
-                .symbol(identifier)
-                .is_some_and(|symbol| self.found.bindings.contains_key(&symbol)),
-            Expression::StaticMemberExpression(member) => self.found_in_dom(&member.object),
-            Expression::ComputedMemberExpression(member) => self.found_in_dom(&member.object),
-            Expression::CallExpression(call) => self.found_in_dom(&call.callee),
+            Expression::Identifier(identifier) => self.symbol(identifier).is_some_and(|symbol| {
+                self.found.bindings.contains_key(&symbol) || self.elements.contains(&symbol)
+            }),
+            Expression::StaticMemberExpression(member) => {
+                let name = member.property.name.as_str();
+                (DOCUMENT_ELEMENTS.contains(&name) && self.is_document(&member.object))
+                    || (ELEMENT_RELATIVES.contains(&name) && self.element_in_dom(&member.object))
+            }
+            Expression::ComputedMemberExpression(member) => self.collection_in_dom(&member.object),
+            Expression::CallExpression(_) => self.queried(expression, &ELEMENT_QUERIES),
             _ => false,
         }
+    }
+
+    /// Whether `expression` is a collection of elements found through the
+    /// document: a `const` that holds one, one of the document's, an
+    /// element's `children`, or one a query finds.
+    fn collection_in_dom(&self, expression: &Expression<'_>) -> bool {
+        match transparent(expression) {
+            Expression::Identifier(_) => self.held_in(expression, &self.collections),
+            Expression::StaticMemberExpression(member) => {
+                let name = member.property.name.as_str();
+                (DOCUMENT_COLLECTIONS.contains(&name) && self.is_document(&member.object))
+                    || (name == "children" && self.element_in_dom(&member.object))
+            }
+            Expression::CallExpression(_) => self.queried(expression, &COLLECTION_QUERIES),
+            _ => false,
+        }
+    }
+
+    /// Whether `expression` is a node something is inserted into: the
+    /// document, an element found through it, or a fragment or a shadow
+    /// root, made by the document or held in a `const`.
+    fn node_in_dom(&self, expression: &Expression<'_>) -> bool {
+        self.is_document(expression)
+            || self.element_in_dom(expression)
+            || self.held_in(expression, &self.nodes)
+            || self.queried(expression, &["attachShadow", "createDocumentFragment"])
+            || matches!(
+                transparent(expression),
+                Expression::StaticMemberExpression(member)
+                    if member.property.name == "shadowRoot" && self.element_in_dom(&member.object)
+            )
+    }
+
+    /// Whether `expression` is a binding an import makes, such as a
+    /// library's namespace.
+    fn is_import(&self, expression: &Expression<'_>) -> bool {
+        matches!(
+            transparent(expression),
+            Expression::Identifier(identifier)
+                if self.symbol(identifier).is_some_and(|symbol| {
+                    self.scoping.symbol_flags(symbol).contains(SymbolFlags::Import)
+                })
+        )
     }
 
     /// Record `value` as shown through a DOM API outside the profile, unless
@@ -649,14 +845,18 @@ impl Surveyor<'_> {
             self.found.unfollowed.push(Unfollowed {
                 span: value.span(),
                 inner: transparent(value).span(),
-                descriptor: self.is_descriptor(value),
+                shown: if self.is_descriptor(value) {
+                    Shown::Descriptor
+                } else {
+                    Shown::Text
+                },
             });
         }
     }
 
     /// Whether nothing of `value` is left as written where it is shown: it is
-    /// explicit authoring, traced to it, or empty, or it is a conditional
-    /// expression both branches of which are.
+    /// explicit authoring, traced to it, or empty, or it is a conditional or
+    /// a logical expression each operand it may give of which is.
     fn is_settled(&self, value: &Expression<'_>) -> bool {
         if is_empty(value) || self.is_explicit(value) || self.is_traced(value) {
             return true;
@@ -665,18 +865,23 @@ impl Surveyor<'_> {
             Expression::ConditionalExpression(conditional) => {
                 self.is_settled(&conditional.consequent) && self.is_settled(&conditional.alternate)
             }
+            Expression::LogicalExpression(logical) => {
+                self.is_settled(&logical.left) && self.is_settled(&logical.right)
+            }
             _ => false,
         }
     }
 
     /// Record what `call` shows through a DOM API outside the profile: a
-    /// dialog, a text node, an insertion, what `document.write()` writes, an
-    /// attribute a reader is told, or an attribute sink set through an
-    /// optional call. An argument of `append()` and its kin is a node or a
-    /// text of its own.
+    /// dialog, and the answer a prompt offers, a text node, an insertion,
+    /// what `document.write()` writes, an attribute a reader is told, or an
+    /// attribute sink set in a way the profile does not localize: through
+    /// an optional call, spelled in another case, with more arguments, or
+    /// with `setAttributeNS()`. An argument of `append()` and its kin is a
+    /// node or a text of its own.
     fn shown(&mut self, call: &CallExpression<'_>) {
         let argument = |index: usize| call.arguments.get(index).and_then(Argument::as_expression);
-        if ["alert", "confirm", "prompt"]
+        if ["alert", "confirm"]
             .iter()
             .any(|dialog| self.is_global(&call.callee, dialog))
         {
@@ -685,26 +890,47 @@ impl Surveyor<'_> {
             }
             return;
         }
+        if self.is_global(&call.callee, "prompt") {
+            for shown in [argument(0), argument(1)].into_iter().flatten() {
+                self.show(shown);
+            }
+            return;
+        }
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return;
         };
-        let shown = match member.property.name.as_str() {
-            "createTextNode" if self.is_global(&member.object, "document") => argument(0),
+        let name = member.property.name.as_str();
+        let shown = match name {
+            "createTextNode" if self.is_document(&member.object) => argument(0),
             "insertAdjacentText" | "insertAdjacentHTML" => argument(1),
-            "setAttribute" => argument(0).and_then(static_string).and_then(|name| {
-                let optional = member.optional || call.optional;
-                (shown_attribute(name) || (optional && sink_attribute(name).is_some()))
+            "setAttribute" => argument(0).and_then(static_string).and_then(|attribute| {
+                let lower = attribute.to_ascii_lowercase();
+                // A sink spelled as it is, by a call of two arguments that is
+                // not optional, is read as a write to the sink.
+                let sunk = sink_attribute(attribute).is_some()
+                    && !(member.optional || call.optional)
+                    && call.arguments.len() == 2;
+                ((shown_attribute(&lower) || sink_attribute(&lower).is_some()) && !sunk)
                     .then(|| argument(1))
                     .flatten()
             }),
-            "write" | "writeln" if self.is_global(&member.object, "document") => {
+            "setAttributeNS" => argument(1)
+                .and_then(static_string)
+                .map(str::to_ascii_lowercase)
+                .filter(|attribute| {
+                    shown_attribute(attribute) || sink_attribute(attribute).is_some()
+                })
+                .and_then(|_| argument(2)),
+            "write" | "writeln" if self.is_document(&member.object) => {
                 for written in call.arguments.iter().filter_map(Argument::as_expression) {
                     self.show(written);
                 }
                 None
             }
+            // A library's function of the same name, such as an array's.
+            name if INSERTIONS.contains(&name) && self.is_import(&member.object) => None,
             "append" if self.may_append_an_entry(call, &member.object) => None,
-            "append" | "prepend" | "before" | "after" | "replaceWith" | "replaceChildren" => {
+            name if INSERTIONS.contains(&name) => {
                 for inserted in call.arguments.iter().filter_map(Argument::as_expression) {
                     if self.inserts_text(inserted) {
                         self.show(inserted);
@@ -721,10 +947,10 @@ impl Surveyor<'_> {
 
     /// Whether `call`, an `append()` of `object`, may be the one of
     /// `FormData`, `URLSearchParams` or `Headers`, which takes a name and a
-    /// value: what it is called on is not found through the document, and it
-    /// has as many arguments as theirs.
+    /// value: what it is called on is no node found through the document,
+    /// and it has as many arguments as theirs.
     fn may_append_an_entry(&self, call: &CallExpression<'_>, object: &Expression<'_>) -> bool {
-        matches!(call.arguments.len(), 2 | 3) && !self.found_in_dom(object)
+        matches!(call.arguments.len(), 2 | 3) && !self.node_in_dom(object)
     }
 
     /// Whether `value`, an argument that is a node or a text, is a text left
@@ -736,7 +962,7 @@ impl Surveyor<'_> {
         if self.is_settled(value) {
             return false;
         }
-        if self.is_descriptor(value) {
+        if self.is_descriptor(value) || self.is_raw_string(value) {
             return true;
         }
         match transparent(value) {
@@ -755,6 +981,20 @@ impl Surveyor<'_> {
                 .is_some_and(|last| self.inserts_text(last)),
             _ => false,
         }
+    }
+
+    /// Whether `expression` is a template tagged with the global
+    /// `String.raw`, which gives the template's text.
+    fn is_raw_string(&self, expression: &Expression<'_>) -> bool {
+        matches!(
+            transparent(expression),
+            Expression::TaggedTemplateExpression(tagged)
+                if matches!(
+                    transparent(&tagged.tag),
+                    Expression::StaticMemberExpression(member)
+                        if member.property.name == "raw" && self.is_global(&member.object, "String")
+                )
+        )
     }
 
     /// Whether `expression` is a string as it is spelled: a literal, a
@@ -778,9 +1018,9 @@ impl Surveyor<'_> {
     }
 
     /// Record one write of `value` to a sink of `object`, unless the value is
-    /// explicit authoring, which its own recognizer reads, is written whole
-    /// from a value traced to it, or is an empty literal added to the text
-    /// there.
+    /// explicit authoring, which its own recognizer reads, or a value traced
+    /// to it, written whole, or an empty literal added to the text there.
+    /// Anything else added builds the text from pieces.
     fn write(&mut self, object: &Expression<'_>, value: &Expression<'_>, write: Written) {
         let Written {
             at,
@@ -788,10 +1028,12 @@ impl Surveyor<'_> {
             usage,
             element,
         } = write;
-        if self.is_explicit(value)
-            || (!compound && self.is_traced(value))
-            || (compound && is_empty(value))
-        {
+        let settled = if compound {
+            is_empty(value)
+        } else {
+            self.is_explicit(value) || self.is_traced(value)
+        };
+        if settled {
             return;
         }
         let receiver = self.receiver(object);
@@ -909,6 +1151,22 @@ impl<'a> Visit<'a> for Surveyor<'_> {
             self.declare(declarator);
         }
         walk::walk_variable_declarator(self, declarator);
+    }
+
+    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
+        // Each item of a collection of elements is an element.
+        if self.declaring && self.collection_in_dom(&statement.right) {
+            if let ForStatementLeft::VariableDeclaration(declaration) = &statement.left {
+                for declarator in &declaration.declarations {
+                    if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
+                        if let Some(symbol) = binding.symbol_id.get() {
+                            self.elements.insert(symbol);
+                        }
+                    }
+                }
+            }
+        }
+        walk::walk_for_of_statement(self, statement);
     }
 
     fn visit_export_named_declaration(&mut self, export: &ExportNamedDeclaration<'a>) {

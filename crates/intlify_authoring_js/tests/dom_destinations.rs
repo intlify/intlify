@@ -197,8 +197,14 @@ fn expected(place: Place, kind: Kind, messages: usize, compound: bool) -> Outcom
         Place::Proven { .. } | Place::Captured { .. } | Place::Unknown { .. }
     );
     match (place, kind) {
-        (_, Kind::Settled) | (Place::MaybeNoElement, _) => Outcome::Passes,
-        _ if compound && sink => Outcome::Stops("sink-compound-assignment", Point::Write),
+        // What is added with `+=` builds the text from pieces.
+        _ if compound && (sink || place == Place::Shown) => {
+            Outcome::Stops("sink-compound-assignment", Point::Write)
+        }
+        // A name or a call inserted may be a node.
+        (_, Kind::Settled) | (Place::MaybeNoElement, _) | (Place::Inserted, Kind::Opaque) => {
+            Outcome::Passes
+        }
         (Place::Proven { .. }, Kind::Literal) => Outcome::Localized(messages),
         (Place::Captured { .. }, Kind::Literal) => {
             Outcome::Stops("receiver-captured", Point::Write)
@@ -208,7 +214,6 @@ fn expected(place: Place, kind: Kind, messages: usize, compound: bool) -> Outcom
             Place::Proven { text } | Place::Captured { text } | Place::Unknown { text },
             Kind::Spelled | Kind::Opaque,
         ) => computed(text),
-        (Place::Inserted, Kind::Opaque) => Outcome::Passes,
         (Place::Shown | Place::Inserted, _) => Outcome::Stops("text-unfollowed", Point::Value),
     }
 }
@@ -513,5 +518,215 @@ fn an_aria_attribute_that_holds_no_text_is_no_destination() {
             detail::text_unfollowed(),
             support::at(text, literal)
         ))
+    );
+}
+
+/// The details `text` gives, each with the source of its range.
+fn found(text: &str) -> Vec<(String, String)> {
+    analyze_dom(text)
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| {
+            let intlify_authoring::Location::Region(region) = diagnostic.location() else {
+                panic!("a record points into the unit");
+            };
+            let range = region.range();
+            (
+                diagnostic.detail().expect("a detail").as_str().to_owned(),
+                text[range.start() as usize..range.end() as usize].to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Each of `pairs`, as `found` gives it.
+fn owned(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs
+        .iter()
+        .map(|(detail, source)| ((*detail).to_owned(), (*source).to_owned()))
+        .collect()
+}
+
+#[test]
+fn an_attribute_property_of_what_is_no_element_is_no_destination() {
+    // A `dataset` writes a `data-` attribute, and the document is no
+    // element, though each has these names.
+    let text = "export function render(track) {\n  \
+                const player = document.querySelector('#player')\n  \
+                player.dataset.title = track.name\n  \
+                player.dataset.placeholder = 'search-box'\n  \
+                document.body.dataset.alt = track.id\n  \
+                player.style.title = track.name\n  \
+                document.alt = 'Not an element'\n}\n";
+    assert_eq!(found(text), []);
+}
+
+#[test]
+fn an_element_found_through_the_document_another_way_takes_its_attributes() {
+    let text = "export function render(name) {\n  \
+                const a = document.querySelector('#a')\n  \
+                document.body.title = name\n  \
+                a.parentElement.title = 'Parent'\n  \
+                a.closest('form').ariaLabel = 'Form'\n  \
+                document.images[0].alt = 'Logo'\n  \
+                const img = document.querySelectorAll('img')[0]\n  \
+                img.alt = 'Image'\n  \
+                const first = document.body.firstElementChild\n  \
+                first.title = 'First'\n  \
+                const items = document.getElementsByTagName('li')\n  \
+                items[0].title = 'Item'\n  \
+                a.children[0].title = 'Child'\n  \
+                for (const each of document.querySelectorAll('p')) {\n    each.title = 'Each'\n  }\n}\n";
+    assert_eq!(
+        found(text),
+        owned(&[
+            ("attribute-value-dynamic", "name"),
+            ("receiver-unproven", "'Parent'"),
+            ("receiver-unproven", "'Form'"),
+            ("receiver-unproven", "'Logo'"),
+            ("receiver-unproven", "'Image'"),
+            ("receiver-unproven", "'First'"),
+            ("receiver-unproven", "'Item'"),
+            ("receiver-unproven", "'Child'"),
+            ("receiver-unproven", "'Each'"),
+        ])
+    );
+}
+
+#[test]
+fn a_const_that_holds_the_document_is_the_document() {
+    let text = "export function render(count) {\n  \
+                const doc = document\n  \
+                doc.title = `Inbox (${count})`\n  \
+                doc.write('Written')\n  \
+                doc.body.append(doc.createTextNode('Node'))\n  \
+                doc.body.title = 'Body'\n}\n";
+    assert_eq!(
+        found(text),
+        owned(&[
+            ("text-unfollowed", "`Inbox (${count})`"),
+            ("text-unfollowed", "'Written'"),
+            ("text-unfollowed", "'Node'"),
+            ("receiver-unproven", "'Body'"),
+        ])
+    );
+}
+
+#[test]
+fn what_is_added_with_an_operator_stops_whatever_it_is() {
+    let text = format!(
+        "{PRELUDE}export function render(element) {{\n  \
+         const a = document.querySelector('#a')\n  \
+         const label = intent('Label')\n  \
+         a.textContent += intent('More')\n  \
+         element.textContent += label\n  \
+         element.innerHTML += label\n  \
+         document.title += intent('Title')\n  \
+         element.innerHTML += ''\n  \
+         a.textContent += ''\n}}\n"
+    );
+    assert_eq!(
+        found(&text),
+        owned(&[
+            (
+                "sink-compound-assignment",
+                "a.textContent += intent('More')"
+            ),
+            ("sink-compound-assignment", "element.textContent += label"),
+            ("sink-compound-assignment", "element.innerHTML += label"),
+            (
+                "sink-compound-assignment",
+                "document.title += intent('Title')"
+            ),
+        ])
+    );
+}
+
+#[test]
+fn a_logical_expression_of_settled_values_is_settled() {
+    let text = format!(
+        "{PRELUDE}export function render(element, name) {{\n  \
+         const a = document.querySelector('#a')\n  \
+         a.textContent = intent('Hello') || ''\n  \
+         element.innerHTML = intent('Markup') ?? ''\n  \
+         a.title = intent('Hint') || 'Fallback'\n  \
+         a.textContent = name || 'Guest'\n}}\n"
+    );
+    let analysis = analyze_dom(&text);
+    // A literal one of them may give is localized where a literal is.
+    let messages: Vec<(u64, u64)> = declared(&analysis)
+        .into_iter()
+        .filter(|(role, _)| *role == OccurrenceRole::UiLiteral)
+        .map(|(_, range)| range)
+        .collect();
+    assert_eq!(messages, [support::at(&text, "'Fallback'")]);
+    assert_eq!(
+        found(&text),
+        owned(&[("sink-value-dynamic", "name || 'Guest'")])
+    );
+}
+
+#[test]
+fn the_answer_a_prompt_offers_is_shown_too() {
+    let text = format!(
+        "{PRELUDE}export function render() {{\n  \
+         prompt(intent('Your name?'), 'Anonymous')\n  \
+         prompt(intent('Your city?'), '')\n}}\n"
+    );
+    assert_eq!(found(&text), owned(&[("text-unfollowed", "'Anonymous'")]));
+}
+
+#[test]
+fn an_attribute_set_in_another_way_than_a_sink_reads_stops() {
+    let text = "export function render(element) {\n  \
+                element.setAttribute('TITLE', 'Upper')\n  \
+                element.setAttribute('Aria-Description', 'Mixed')\n  \
+                element.setAttributeNS(null, 'title', 'Namespaced')\n  \
+                element.setAttributeNS(null, 'aria-description', 'Described')\n  \
+                element.setAttributeNS(null, 'data-label', 'Data')\n  \
+                element.setAttribute('alt', 'Alt', 'more')\n}\n";
+    assert_eq!(
+        found(text),
+        owned(&[
+            ("text-unfollowed", "'Upper'"),
+            ("text-unfollowed", "'Mixed'"),
+            ("text-unfollowed", "'Namespaced'"),
+            ("text-unfollowed", "'Described'"),
+            ("text-unfollowed", "'Alt'"),
+        ])
+    );
+}
+
+#[test]
+fn an_insertion_of_a_library_is_no_destination_and_another_window_is_a_window() {
+    let text = "import * as A from 'fp-ts/Array'\n\
+                import R from 'ramda'\n\
+                export function render(builder, xs) {\n  \
+                A.prepend('root')(xs)\n  \
+                R.prepend('first', xs)\n  \
+                builder.append('Built')\n  \
+                parent.alert('Parent')\n  \
+                top.document.title = 'Top'\n  \
+                const fragment = document.createDocumentFragment()\n  \
+                fragment.append('Hello', ' world')\n  \
+                const host = document.querySelector('#host')\n  \
+                const root = host.attachShadow({ mode: 'open' })\n  \
+                root.append('Shadow', ' text')\n  \
+                host.shadowRoot.append('Again', ' here')\n  \
+                document.body.append(String.raw`Raw`)\n}\n";
+    assert_eq!(
+        found(text),
+        owned(&[
+            ("text-unfollowed", "'Built'"),
+            ("text-unfollowed", "'Parent'"),
+            ("text-unfollowed", "'Top'"),
+            ("text-unfollowed", "'Hello'"),
+            ("text-unfollowed", "' world'"),
+            ("text-unfollowed", "'Shadow'"),
+            ("text-unfollowed", "' text'"),
+            ("text-unfollowed", "'Again'"),
+            ("text-unfollowed", "' here'"),
+            ("text-unfollowed", "String.raw`Raw`"),
+        ])
     );
 }
