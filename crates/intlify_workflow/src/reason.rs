@@ -130,8 +130,9 @@ pub(crate) const TRANSLATION_MISSING: &str = "translation_missing";
 pub(crate) const TRANSLATION_STALE: &str = "translation_stale";
 /// A translation of a message is selected, and a build refuses it.
 pub(crate) const TRANSLATION_INVALID: &str = "translation_invalid";
-/// The configuration declares a member this version does not read yet.
-pub(crate) const CONFIG_UNREAD: &str = "config_unread";
+/// The configuration says what stands in for a translation where nothing
+/// may, or lets something stand in and names nothing that would.
+pub(crate) const FALLBACK_UNUSED: &str = "fallback_unused";
 /// A Release manifest's identity is not the digest of its content.
 pub(crate) const IDENTITY_CHANGED: &str = "identity_changed";
 /// A Release manifest names a file outside the output.
@@ -154,7 +155,7 @@ pub(crate) const DETAILS: &[&str] = &[
     NUMBER_FUNCTION_ON_TEXT,
     BUILD_WARNING,
     BUILD_ERROR,
-    CONFIG_UNREAD,
+    FALLBACK_UNUSED,
     TRANSLATION_MISSING,
     TRANSLATION_STALE,
     TRANSLATION_INVALID,

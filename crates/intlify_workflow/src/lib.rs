@@ -11,7 +11,7 @@
 //! build that enables its experimental feature.
 //!
 //! - [`config`] reads the identity and locale members of one profile of
-//!   `intlify.config.json`.
+//!   `intlify.config.json`, and what may stand in for a translation.
 //! - [`sources`] captures the source units under the project's `src`
 //!   directory.
 //! - [`analysis`] analyzes them into one admitted inventory.
@@ -40,6 +40,7 @@ mod args;
 pub mod build;
 pub mod command;
 pub mod config;
+mod coverage;
 mod describe;
 pub mod help;
 pub mod html;

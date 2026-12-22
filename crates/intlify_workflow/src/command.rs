@@ -966,7 +966,7 @@ fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Opti
     let lacking = messages.iter().filter(|listed| lacking(listed)).count();
     let warned = warnings
         .iter()
-        .filter(|warning| warning.reason != crate::reason::CONFIG_UNREAD)
+        .filter(|warning| warning.reason != crate::reason::FALLBACK_UNUSED)
         .count();
     let mut parts = Vec::new();
     if lacking > 0 {
@@ -2696,7 +2696,7 @@ mod tests {
     }
 
     #[test]
-    fn status_warns_of_a_member_of_the_configuration_a_build_does_not_read() {
+    fn status_warns_of_a_fallback_the_configuration_writes_to_no_effect() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("src")).unwrap();
         std::fs::write(
@@ -2715,18 +2715,21 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         let written = text.replacen(
             "\"projectId\"",
-            "\"messageFallback\": {},\n      \"projectId\"",
+            "\"messageFallback\": { \"ja\": [\"en\"] },\n      \"projectId\"",
             1,
         );
         assert_ne!(written, text);
         std::fs::write(&path, written).unwrap();
         let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
         let warning = &listed["warnings"][0];
-        assert_eq!(warning["reason"], "config_unread");
-        assert_eq!(warning["about"], "messageFallback");
+        assert_eq!(warning["reason"], "fallback_unused");
+        assert_eq!(warning["about"], "messageFallback.ja");
         assert_eq!(warning["place"]["path"], DEFAULT_CONFIG);
         let text = run(&args("status"), dir.path()).unwrap().stderr;
-        assert!(text.contains("config_unread (messageFallback): "), "{text}");
+        assert!(
+            text.contains("fallback_unused (messageFallback.ja): "),
+            "{text}"
+        );
     }
 
     /// A project in a new directory whose one message, `'Team inbox'`, has
@@ -2833,21 +2836,26 @@ mod tests {
         assert_eq!(error["warnings"][0]["reason"], "text-unfollowed");
         // Nothing to translate, so no sync to run.
         assert_eq!(error["next"], json!([]));
-        // A member of the configuration a build does not read is a warning
-        // too, but no reason to stop.
+        // A fallback the configuration writes to no effect is a warning too,
+        // but no reason to stop.
         let dir = checked_project("");
         translate_all(dir.path());
         let path = dir.path().join(DEFAULT_CONFIG);
         let config = std::fs::read_to_string(&path).unwrap();
         std::fs::write(
             &path,
-            config.replacen("\"projectId\"", "\"coverage\": {},\n      \"projectId\"", 1),
+            config.replacen(
+                "\"projectId\"",
+                "\"coverage\": { \"defaultMode\": \"fallback-allowed\" },\n      \"projectId\"",
+                1,
+            ),
         )
         .unwrap();
         let text = run(&args("status --check"), dir.path()).unwrap();
         assert_eq!(text.exit_code, 0, "{}", text.stderr);
         assert!(
-            text.stderr.contains("config_unread (coverage)"),
+            text.stderr
+                .contains("fallback_unused (coverage.defaultMode)"),
             "{}",
             text.stderr
         );
@@ -3442,7 +3450,7 @@ mod tests {
         assert_eq!(
             check(
                 &[with(sync::LocaleState::Translated)],
-                &[warning(crate::reason::CONFIG_UNREAD)]
+                &[warning(crate::reason::FALLBACK_UNUSED)]
             ),
             None
         );

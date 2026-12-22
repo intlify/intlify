@@ -106,15 +106,16 @@ describe('a production build', () => {
     expect(message).toContain('    intlify import')
   }, 60_000)
 
-  test('warns of a member of the configuration it does not read', async () => {
+  test('warns of an order for a locale that may not fall back', async () => {
     const warnings = await changing(
       'intlify.config.json',
-      text => text.replace('"projectId"', '"coverage": {},\n      "projectId"'),
+      text =>
+        text.replace('"projectId"', '"messageFallback": { "ja": ["en"] },\n      "projectId"'),
       built
     )
     const warned = warnings.join('\n')
-    expect(warned).toContain('intlify.config.json:5:7  "coverage"')
-    expect(warned).toContain('This version does not read `coverage` yet')
+    expect(warned).toContain('intlify.config.json:5:28  "ja"')
+    expect(warned).toContain('`coverage` requires a translation of each message into `ja`')
   }, 60_000)
 
   test('warns of text in index.html unless it is marked to stay as written', async () => {

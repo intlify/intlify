@@ -422,7 +422,7 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
 /// `intlify status` shows. Nothing is written.
 pub fn listed(config: &ProjectConfig) -> Result<(Vec<SourceMessage>, Vec<Warning>), BuildFailure> {
     let compiled = compile_project(config, &BTreeMap::new())?;
-    let mut found = config.unread_warnings();
+    let mut found = config.warnings.clone();
     found.extend(analysis_warnings(
         &compiled.units,
         &compiled.analysis.diagnostics,
@@ -570,7 +570,7 @@ fn prepare_with(
         scope,
     } = compile_project(config, overrides)?;
     let inventory = analysis.inventory.inventory();
-    let mut warnings = config.unread_warnings();
+    let mut warnings = config.warnings.clone();
     warnings.extend(analysis_warnings(&units, &analysis.diagnostics));
     warnings.extend(crate::html::page_warnings(&config.root));
 
@@ -3224,23 +3224,357 @@ mod tests {
     }
 
     #[test]
-    fn a_build_warns_of_a_member_of_the_configuration_it_does_not_read() {
-        let config = CONFIG.replace(
+    fn a_build_warns_of_a_fallback_the_configuration_writes_to_no_effect() {
+        let config = CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]").replace(
             "\"deploymentGroups\": {}",
-            "\"deploymentGroups\": {},\n      \"coverage\": {}",
+            "\"deploymentGroups\": {},\n      \"messageFallback\": { \"ja\": [\"en\"] }",
         );
-        let (_dir, config) = project_in(&config, APP);
+        let (dir, _config) = project_in(&config, APP);
+        let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+        let messages = source_messages(&config).unwrap();
+        let translated: Vec<(&SourceMessage, &str)> = messages
+            .iter()
+            .map(|message| {
+                let mf2 = if message.parameters.is_empty() {
+                    "訳"
+                } else {
+                    "こんにちは {$name}"
+                };
+                (message, mf2)
+            })
+            .collect();
+        store_in(&dir, "ja", &translated);
         for mode in [Mode::Production, Mode::Development] {
             let build = prepare_for(&config, &BTreeMap::new(), mode).unwrap();
-            let unread: Vec<&Warning> = build
+            let unused: Vec<&Warning> = build
                 .warnings()
                 .iter()
-                .filter(|warning| warning.reason == "config_unread")
+                .filter(|warning| warning.reason == "fallback_unused")
                 .collect();
-            assert_eq!(unread.len(), 1, "{mode:?}");
-            assert_eq!(unread[0].place.path, "intlify.config.json");
-            assert_eq!(unread[0].place.text, "\"coverage\"");
+            assert_eq!(unused.len(), 1, "{mode:?}");
+            assert_eq!(unused[0].place.path, "intlify.config.json");
+            assert_eq!(unused[0].place.text, "\"ja\"");
         }
+    }
+
+    /// A project of [`APP`] with French, which requires each translation,
+    /// and Canadian French, which falls back to French and then to the
+    /// source.
+    fn regional() -> (tempfile::TempDir, ProjectConfig, Vec<SourceMessage>) {
+        let config = CONFIG
+            .replace("[\"en\"]", "[\"en\", \"fr\", \"fr-CA\"]")
+            .replace(
+                "\"deploymentGroups\": {}",
+                concat!(
+                    "\"deploymentGroups\": {},\n",
+                    "      \"messageFallback\": { \"fr-CA\": [\"fr\", { \"kind\": \"intent-source-locale\" }] },\n",
+                    "      \"coverage\": { \"rules\": [{ \"requestedLocales\": [\"fr-CA\"], \"mode\": \"fallback-allowed\" }] }",
+                ),
+            );
+        let (dir, config) = project_in(&config, APP);
+        let messages = source_messages(&config).unwrap();
+        (dir, config, messages)
+    }
+
+    /// The French of each message of [`APP`].
+    const IN_FRENCH: [(&str, &str); 3] = [
+        ("Save", "Enregistrer"),
+        ("Welcome", "Bienvenue"),
+        ("Hello", "Bonjour {$name}"),
+    ];
+
+    fn in_french(messages: &[SourceMessage]) -> Vec<(&SourceMessage, &'static str)> {
+        IN_FRENCH
+            .iter()
+            .map(|(text, mf2)| (of(messages, text), *mf2))
+            .collect()
+    }
+
+    /// The definition locale each message of `messages` is shown for
+    /// `locale` in, by its text, as the Release of `build` records it.
+    fn shown_in(build: &Build, messages: &[SourceMessage], locale: &str) -> Vec<(String, String)> {
+        let mut shown: Vec<(String, String)> = build
+            .release()
+            .unwrap()
+            .selections
+            .iter()
+            .filter(|selection| selection.locale == locale)
+            .map(|selection| {
+                let message = messages
+                    .iter()
+                    .find(|message| message.intent_id == selection.intent_id)
+                    .unwrap();
+                (message.text.clone(), selection.definition_locale.clone())
+            })
+            .collect();
+        shown.sort();
+        shown
+    }
+
+    #[test]
+    fn a_locale_that_may_fall_back_shows_the_first_definition_in_its_order() {
+        let (dir, config, messages) = regional();
+        store_in(&dir, "fr", &in_french(&messages));
+        store_in(&dir, "fr-CA", &[(of(&messages, "Save"), "Sauvegarder")]);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let module = build.locale_module("fr-CA").unwrap();
+        // Its own translation comes first, and French stands in for the rest.
+        assert!(module.contains("return \"Sauvegarder\""), "{module}");
+        assert!(module.contains("return \"Bienvenue\""), "{module}");
+        assert!(!module.contains("Enregistrer"), "{module}");
+        let shown = |definitions: [&str; 3]| -> Vec<(String, String)> {
+            ["'Save'", "'Welcome'", "mf2`Hello {$name}!`"]
+                .into_iter()
+                .zip(definitions)
+                .map(|(text, locale)| (text.to_owned(), locale.to_owned()))
+                .collect()
+        };
+        assert_eq!(
+            shown_in(&build, &messages, "fr-CA"),
+            shown(["fr-CA", "fr", "fr"])
+        );
+        assert_eq!(shown_in(&build, &messages, "fr"), shown(["fr", "fr", "fr"]));
+        // The definition that stands in formats in its own locale: the
+        // greeting may hold a number, which Canadian French shows as French
+        // does.
+        assert!(
+            module.contains("numberFormat(\"fr\", {\"useGrouping\": false})"),
+            "{module}"
+        );
+        assert!(!module.contains("numberFormat(\"fr-CA\""), "{module}");
+    }
+
+    #[test]
+    fn an_earlier_translation_never_stands_in_and_the_source_may() {
+        let (dir, config, messages) = regional();
+        store_in(&dir, "fr", &in_french(&messages));
+        // Canadian French has a translation of an earlier greeting only.
+        let mut earlier = of(&messages, "Hello").clone();
+        earlier.revision = format!("sha256:{}", "0".repeat(64));
+        store_in(&dir, "fr-CA", &[(&earlier, "Allô {$name}")]);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        assert!(!build.locale_module("fr-CA").unwrap().contains("Allô"));
+        assert_eq!(
+            shown_in(&build, &messages, "fr-CA")[2],
+            ("mf2`Hello {$name}!`".to_owned(), "fr".to_owned())
+        );
+        // French requires its own, so an earlier French greeting stops the
+        // build, though Canadian French shows the source.
+        store_in(
+            &dir,
+            "fr",
+            &[
+                (of(&messages, "Save"), "Enregistrer"),
+                (of(&messages, "Welcome"), "Bienvenue"),
+                (&earlier, "Bonjour {$name}"),
+            ],
+        );
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let BuildFailure::Translations(unusable) = &failure else {
+            panic!("the translations are not refused: {failure}");
+        };
+        assert_eq!(unusable.len(), 1, "{failure}");
+        assert_eq!(
+            (unusable[0].locale.as_str(), &unusable[0].problem),
+            ("fr", &TranslationProblem::Stale)
+        );
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        assert!(build
+            .locale_module("fr-CA")
+            .unwrap()
+            .contains("return \"Hello \""));
+    }
+
+    #[test]
+    fn a_message_with_no_definition_in_any_locale_of_the_order_stops_the_build() {
+        let (dir, config, _) = regional();
+        let path = dir.path().join("intlify.config.json");
+        let text = fs::read_to_string(&path).unwrap();
+        let without_source = text.replace(", { \"kind\": \"intent-source-locale\" }", "");
+        assert_ne!(without_source, text);
+        fs::write(&path, without_source).unwrap();
+        let config = read_config(&path, Some(&config.profile)).unwrap();
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            failure.to_string().lines().take(3).collect::<Vec<_>>(),
+            [
+                "6 translations are missing.",
+                "  src/app.ts:3:18  mf2`Hello {$name}!`  in fr: missing",
+                "  src/app.ts:3:18  mf2`Hello {$name}!`  in fr-CA: missing; no fallback can be used (fr: missing)",
+            ]
+        );
+        // One message lacks both: only it is named, once in each.
+        let messages = source_messages(&config).unwrap();
+        store_in(&dir, "fr", &in_french(&messages)[1..]);
+        store_in(&dir, "fr-CA", &[(of(&messages, "Save"), "{$")]);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let lines: Vec<String> = failure.to_string().lines().map(str::to_owned).collect();
+        assert_eq!(lines[0], "1 translation is missing and 1 is not valid.");
+        assert_eq!(lines[1], "  src/app.ts:10:22  'Save'  in fr: missing");
+        assert!(
+            lines[2].starts_with(
+                "  src/app.ts:10:22  'Save'  in fr-CA: not valid, as it is not valid MF2 ("
+            ) && lines[2].ends_with("; no fallback can be used (fr: missing)"),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn a_translation_a_build_refuses_is_passed_over_for_the_next_in_order() {
+        let (dir, config, messages) = regional();
+        store_in(&dir, "fr", &in_french(&messages));
+        // Canadian French names another parameter, which the import refuses.
+        store_in(&dir, "fr-CA", &[(of(&messages, "Hello"), "Allô {$nom}")]);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        assert_eq!(
+            shown_in(&build, &messages, "fr-CA")[2],
+            ("mf2`Hello {$name}!`".to_owned(), "fr".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_locale_intl_refuses_falls_back_only_where_it_would_need_a_service() {
+        let config = CONFIG.replace("[\"en\"]", "[\"en\", \"x-demo\"]").replace(
+            "\"deploymentGroups\": {}",
+            concat!(
+                "\"deploymentGroups\": {},\n",
+                "      \"messageFallback\": { \"x-demo\": [\"en\"] },\n",
+                "      \"coverage\": { \"defaultMode\": \"fallback-allowed\" }",
+            ),
+        );
+        let (dir, config) = project_in(&config, APP);
+        let messages = source_messages(&config).unwrap();
+        store_in(
+            &dir,
+            "x-demo",
+            &[
+                (of(&messages, "Hello"), "Demo {$name}"),
+                (of(&messages, "Save"), "Demo save"),
+                (of(&messages, "Welcome"), "Demo welcome"),
+            ],
+        );
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        assert_eq!(
+            shown_in(&build, &messages, "x-demo"),
+            [
+                ("'Save'".to_owned(), "x-demo".to_owned()),
+                ("'Welcome'".to_owned(), "x-demo".to_owned()),
+                ("mf2`Hello {$name}!`".to_owned(), "en".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_locale_intl_refuses_is_named_with_the_others_when_its_order_leads_to_nothing() {
+        let config = CONFIG
+            .replace("[\"en\"]", "[\"en\", \"ja\", \"x-demo\"]")
+            .replace(
+                "\"deploymentGroups\": {}",
+                concat!(
+                    "\"deploymentGroups\": {},\n",
+                    "      \"messageFallback\": { \"x-demo\": [\"ja\"] },\n",
+                    "      \"coverage\": { \"rules\": [{ \"requestedLocales\": [\"x-demo\"], \"mode\": \"fallback-allowed\" }] }",
+                ),
+            );
+        let (dir, config) = project_in(&config, APP);
+        let messages = source_messages(&config).unwrap();
+        store_in(
+            &dir,
+            "x-demo",
+            &[
+                (of(&messages, "Hello"), "Demo {$name}"),
+                (of(&messages, "Save"), "Demo save"),
+                (of(&messages, "Welcome"), "Demo welcome"),
+            ],
+        );
+        store_in(
+            &dir,
+            "ja",
+            &[
+                (of(&messages, "Save"), "保存"),
+                (of(&messages, "Welcome"), "ようこそ"),
+            ],
+        );
+        // A translation into Japanese mends both, so both are named.
+        assert_eq!(
+            prepare(&config, &BTreeMap::new())
+                .unwrap_err()
+                .to_string()
+                .lines()
+                .take(3)
+                .collect::<Vec<_>>(),
+            [
+                "1 translation is missing and 1 is not valid.",
+                "  src/app.ts:3:18  mf2`Hello {$name}!`  in ja: missing",
+                "  src/app.ts:3:18  mf2`Hello {$name}!`  in x-demo: not valid, as Intl does not accept x-demo as a locale; no fallback can be used (ja: missing)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_translation_that_stands_in_is_warned_of_once() {
+        let (dir, config, messages) = regional();
+        let mut french = in_french(&messages);
+        french[2].1 = "Bonjour {$name :number}";
+        store_in(&dir, "fr", &french);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let warned: Vec<&str> = build
+            .warnings()
+            .iter()
+            .map(|warning| warning.reason.as_str())
+            .collect();
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].starts_with("the fr translation formats $name with a numeric function"));
+    }
+
+    #[test]
+    fn the_basis_and_the_link_follow_what_may_stand_in() {
+        let (dir, config, messages) = regional();
+        store_in(&dir, "fr", &in_french(&messages));
+        let built = |config: &ProjectConfig| {
+            prepare(config, &BTreeMap::new())
+                .unwrap()
+                .release()
+                .unwrap()
+                .clone()
+        };
+        let first = built(&config);
+        assert_eq!(built(&config), first);
+        let path = dir.path().join("intlify.config.json");
+        let text = fs::read_to_string(&path).unwrap();
+        let rewritten = |old: &str, new: &str| {
+            assert!(text.contains(old), "{old}");
+            fs::write(&path, text.replace(old, new)).unwrap();
+            let config = read_config(&path, None).unwrap();
+            fs::write(&path, &text).unwrap();
+            config
+        };
+        // The same policies written in another way are the same basis.
+        let same = rewritten(
+            "{ \"rules\": [{ \"requestedLocales\": [\"fr-CA\"], \"mode\": \"fallback-allowed\" }] }",
+            "{ \"defaultMode\": \"direct-required\", \"rules\": [{ \"mode\": \"fallback-allowed\", \"requestedLocales\": [\"fr-CA\"] }] }",
+        );
+        assert_eq!(built(&same), first);
+        // Another order selects other definitions.
+        let source_first = rewritten(
+            "[\"fr\", { \"kind\": \"intent-source-locale\" }]",
+            "[{ \"kind\": \"intent-source-locale\" }, \"fr\"]",
+        );
+        let other = built(&source_first);
+        assert_ne!(other.basis.configuration, first.basis.configuration);
+        assert_ne!(other.link, first.link);
+        // An order that selects the same ones changes the basis alone.
+        let french_only = built(&rewritten(
+            "[\"fr\", { \"kind\": \"intent-source-locale\" }]",
+            "[\"fr\"]",
+        ));
+        assert_ne!(french_only.basis.configuration, first.basis.configuration);
+        assert_eq!(french_only.link, first.link);
+        // A build that began under other policies stops.
+        assert_eq!(
+            prepare_pinned(&source_first, &first.basis).unwrap_err(),
+            BuildFailure::Changed("configuration")
+        );
     }
 
     #[test]
