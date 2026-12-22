@@ -1163,4 +1163,210 @@ mod tests {
             }
         }
     }
+
+    /// The rows of the table of `packages/intlify/docs/functions.md` that
+    /// starts with `header`, each as its cells.
+    fn documented(header: &str) -> Vec<Vec<String>> {
+        let document = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../packages/intlify/docs/functions.md"
+        ))
+        .expect("the package's document of functions is readable");
+        let start = document.find(header).expect("the document has the table");
+        document[start..]
+            .lines()
+            .take_while(|line| line.starts_with('|'))
+            .skip(2)
+            .map(|line| {
+                line.split('|')
+                    .skip(1)
+                    .map(|cell| cell.trim().to_owned())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// What a cell writes between backticks.
+    fn quoted(cell: &str) -> Vec<&str> {
+        cell.split('`').skip(1).step_by(2).collect()
+    }
+
+    /// Every keyword the option `name` takes, sorted, or `None` for one that
+    /// takes a number, a currency, a time zone, or a calendar.
+    fn keywords(name: &str) -> Option<Vec<&'static str>> {
+        fn all<T: Copy>(values: &[T], spelling: fn(T) -> &'static str) -> Vec<&'static str> {
+            values.iter().map(|value| spelling(*value)).collect()
+        }
+        let mut names = match name {
+            "select" => all(
+                &[Select::Plural, Select::Ordinal, Select::Exact],
+                Select::as_str,
+            ),
+            "useGrouping" => all(
+                &[
+                    Grouping::Auto,
+                    Grouping::Always,
+                    Grouping::Never,
+                    Grouping::Min2,
+                ],
+                Grouping::as_str,
+            ),
+            "signDisplay" => all(
+                &[
+                    SignDisplay::Auto,
+                    SignDisplay::Always,
+                    SignDisplay::ExceptZero,
+                    SignDisplay::Negative,
+                    SignDisplay::Never,
+                ],
+                SignDisplay::as_str,
+            ),
+            "trailingZeroDisplay" => all(&TrailingZeroDisplay::ALL, TrailingZeroDisplay::as_str),
+            "roundingPriority" => all(&RoundingPriority::ALL, RoundingPriority::as_str),
+            "roundingMode" => all(&RoundingMode::ALL, RoundingMode::as_str),
+            "currencyDisplay" => all(&CurrencyDisplay::ALL, CurrencyDisplay::as_str),
+            "currencySign" => all(&CurrencySign::ALL, CurrencySign::as_str),
+            "fields" | "dateFields" => all(&DateFields::ALL, DateFields::as_str),
+            "length" | "dateLength" => all(&DateLength::ALL, DateLength::as_str),
+            "precision" | "timePrecision" => all(&TimePrecision::ALL, TimePrecision::as_str),
+            "timeZoneStyle" => all(&TimeZoneStyle::ALL, TimeZoneStyle::as_str),
+            "hour12" => vec!["false", "true"],
+            _ => return None,
+        };
+        names.sort_unstable();
+        Some(names)
+    }
+
+    #[test]
+    fn the_package_documents_every_option_a_numeric_function_takes() {
+        let rows = documented("| Option | Of | Values |");
+        for function in [
+            Function::Number,
+            Function::Integer,
+            Function::Percent,
+            Function::Offset,
+            Function::Currency,
+        ] {
+            let written = format!(":{}", function.as_str());
+            let mut listed: Vec<&str> = rows
+                .iter()
+                .filter(|row| quoted(&row[1]).contains(&written.as_str()))
+                .flat_map(|row| quoted(&row[0]))
+                .collect();
+            listed.sort_unstable();
+            let mut taken: Vec<&str> = OptionName::ALL
+                .iter()
+                .map(|name| name.as_str())
+                .chain(["select"])
+                .filter(|name| !is_unicode(name) && takes(function, name))
+                .collect();
+            taken.sort_unstable();
+            assert_eq!(listed, taken, "{written}");
+        }
+    }
+
+    #[test]
+    fn the_package_documents_every_value_an_option_of_a_number_takes() {
+        for row in documented("| Option | Of | Values |") {
+            for name in quoted(&row[0]) {
+                let values = quoted(&row[2]);
+                let functions: Vec<Function> = [
+                    Function::Number,
+                    Function::Integer,
+                    Function::Percent,
+                    Function::Offset,
+                    Function::Currency,
+                ]
+                .into_iter()
+                .filter(|function| {
+                    quoted(&row[1]).contains(&format!(":{}", function.as_str()).as_str())
+                })
+                .collect();
+                let taken = |value: &str| {
+                    functions.iter().all(|function| {
+                        set_option(&mut NumberOptions::default(), *function, name, value).is_ok()
+                    })
+                };
+                for value in &values {
+                    assert!(taken(value), "{name}={value}");
+                }
+                if let Some(all) = keywords(name) {
+                    let mut listed = values.clone();
+                    listed.sort_unstable();
+                    assert_eq!(listed, all, "{name}");
+                } else if name == "roundingIncrement" {
+                    let listed: Vec<u16> = row[2]
+                        .split(", ")
+                        .map(|value| value.parse().expect("an increment"))
+                        .collect();
+                    assert_eq!(listed, ROUNDING_INCREMENTS);
+                } else if let Some((least, most)) = row[2]
+                    .rsplit(", ")
+                    .next()
+                    .and_then(|range| range.split_once(" to "))
+                {
+                    let (least, most): (u8, u8) = (least.parse().unwrap(), most.parse().unwrap());
+                    assert!(taken(&least.to_string()), "{name}={least}");
+                    assert!(taken(&most.to_string()), "{name}={most}");
+                    assert!(!taken(&(most + 1).to_string()), "{name} is up to {most}");
+                    if least > 0 {
+                        assert!(!taken(&(least - 1).to_string()), "{name} is from {least}");
+                    }
+                } else {
+                    assert_eq!(name, "currency");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_package_documents_every_option_and_value_of_a_date_or_a_time() {
+        let rows = documented("| Of `:date` | Of `:time` | Of `:datetime` | Values |");
+        let names = [
+            "fields",
+            "length",
+            "precision",
+            "dateFields",
+            "dateLength",
+            "timePrecision",
+            "timeZoneStyle",
+            "timeZone",
+            "hour12",
+            "calendar",
+        ];
+        for (column, date) in [
+            DateFunction::Date,
+            DateFunction::Time,
+            DateFunction::DateTime,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut listed = Vec::new();
+            for row in &rows {
+                for name in quoted(&row[column]) {
+                    listed.push(name);
+                    let mut values = quoted(&row[3]);
+                    for value in &values {
+                        assert_eq!(
+                            set_date_option(&mut DateTimeOptions::default(), date, name, value),
+                            Ok(()),
+                            "{name}={value}"
+                        );
+                    }
+                    values.sort_unstable();
+                    if let Some(all) = keywords(name) {
+                        assert_eq!(values, all, "{name}");
+                    }
+                }
+            }
+            listed.sort_unstable();
+            let mut taken: Vec<&str> = names
+                .into_iter()
+                .filter(|name| date_takes(date, name))
+                .collect();
+            taken.sort_unstable();
+            assert_eq!(listed, taken, "{}", date.as_str());
+        }
+    }
 }
