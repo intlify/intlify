@@ -664,6 +664,16 @@ fn a_url_a_format_and_what_only_a_developer_reads_are_no_text() {
         ("throw new AggregateError([], 'not reached')", &[]),
         ("new Headers({ accept: 'text/html' })", &[]),
         ("new EventSource('/events')", &[]),
+        (
+            "new Worker(new URL('./count.ts', x), { type: 'module' })",
+            &[],
+        ),
+        ("new SharedWorker('/count.js', 'count')", &[]),
+        (
+            "navigator.serviceWorker.register('/sw.js', { type: 'module' })",
+            &[],
+        ),
+        ("x.register('/sw.js')", &["'/sw.js'"]),
         ("x.toLocaleLowerCase('tr')", &[]),
         // A function given to one holds code of its own.
         ("fetch('/api', { body: () => 'Shown' })", &["'Shown'"]),

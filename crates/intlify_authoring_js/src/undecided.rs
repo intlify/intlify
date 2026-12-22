@@ -172,7 +172,7 @@ const QUIET_CALLS: [&str; 11] = [
 const FIRST_QUIET_CALLS: [&str; 2] = ["addEventListener", "removeEventListener"];
 
 /// The constructors each argument of which holds no text.
-const QUIET_CONSTRUCTORS: [&str; 17] = [
+const QUIET_CONSTRUCTORS: [&str; 19] = [
     "AggregateError",
     "DOMException",
     "Date",
@@ -184,12 +184,14 @@ const QUIET_CONSTRUCTORS: [&str; 17] = [
     "ReferenceError",
     "RegExp",
     "Request",
+    "SharedWorker",
     "SyntaxError",
     "TypeError",
     "URIError",
     "URL",
     "URLSearchParams",
     "WebSocket",
+    "Worker",
 ];
 
 /// The constructors of what `append()` puts a name and a value into.
@@ -794,6 +796,7 @@ where
             "append" if self.takes_entries(object) => 1,
             "assign" if owner == Some("location") => ALL,
             "define" | "whenDefined" if owner == Some("customElements") => 1,
+            "register" if is_named(object, &["serviceWorker"]) => ALL,
             "setAttribute" => named(1),
             "setAttributeNS" => named(2),
             name if CLASS_LIST_METHODS.contains(&name) && is_named(object, &["classList"]) => ALL,
