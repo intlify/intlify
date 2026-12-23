@@ -831,7 +831,7 @@ mod tests {
     const HOLDS_ONLY: &str = "a top-level declaration that needs a Localizer may hold only";
     /// The reason it is refused for a call.
     const CALLS: &str =
-        "a top-level declaration that needs a Localizer may not call anything but `intent()`";
+        "a top-level declaration that needs a Localizer may not call anything but `noIntent()`";
     /// The reason a class that needs a Localizer is refused.
     const CLASS: &str = "a top-level class that needs a Localizer";
 
@@ -857,7 +857,7 @@ mod tests {
             (
                 "a call beside the message",
                 "const label = { text: intent('Hi'), at: Date.now() }\n",
-                "a top-level declaration that needs a Localizer may not call anything but `intent()`",
+                "a top-level declaration that needs a Localizer may not call anything but `noIntent()`",
             ),
             (
                 "a destructuring `const`",
@@ -1113,7 +1113,7 @@ mod tests {
             "const table = {\n",
             "  f: function () { return 1 },\n",
             "  a: () => [function () { return arguments }],\n",
-            "  s: 's', n: 1, b: 1n, t: true, z: null, r: /x/, q: `q`,\n",
+            "  s: 's', n: 1, m: -1, b: 1n, c: -1n, t: true, z: null, r: /x/, q: `q`,\n",
             "  i: LIMIT, d: before, x: intent('Hi'),\n",
             "  o: { y: [1, , 2] },\n",
             "  get g() { return 1 },\n",
@@ -1122,6 +1122,66 @@ mod tests {
         );
         let lowered = lower_linked(source, &[]).unwrap_or_else(|failure| panic!("{failure}"));
         assert!(lowered.ends_with("  return { table }\n}\n"), "{lowered}");
+    }
+
+    /// The lowering of `source`, whose `intent('Hi')` and each call of
+    /// `noIntent()` are sites.
+    fn lower_with_kept(source: &str) -> Result<String, LoweringFailure> {
+        let hi = range(source, "intent('Hi')");
+        let mut sites = vec![Site::InlineIntent {
+            call: hi,
+            handle: 0,
+            use_index: 0,
+            assembles: false,
+        }];
+        sites.extend(source.match_indices("noIntent(").map(|(start, _)| {
+            let end = start + source[start..].find("'why')").unwrap() + "'why')".len();
+            Site::Exclusion { call: start..end }
+        }));
+        lower_module(
+            source,
+            SourceType::ts(),
+            &["intlify"],
+            &sites,
+            &Links::default(),
+        )
+    }
+
+    #[test]
+    fn a_top_level_declaration_may_hold_a_value_kept_as_written_beside_a_message() {
+        for source in [
+            "const tab = { id: noIntent('privacy', 'why'), title: intent('Hi') }\nexport { tab }\n",
+            "const tabs = [noIntent(['a', -1], 'why'), intent('Hi')]\nexport { tabs }\n",
+            "export class Panel {\n  static names = [noIntent('open', 'why')]\n  title() { return intent('Hi') }\n}\n",
+        ] {
+            let lowered = lower_with_kept(source).unwrap_or_else(|failure| panic!("{failure}"));
+            assert!(!lowered.contains("why"), "{lowered}");
+        }
+    }
+
+    #[test]
+    fn a_value_kept_as_written_may_be_no_other_than_one_written_alone() {
+        for (kept, reason) in [
+            ("Date.now()", CALLS),
+            ("location", HOLDS_ONLY),
+            ("[later]", HOLDS_ONLY),
+            ("-later", HOLDS_ONLY),
+            ("~1", HOLDS_ONLY),
+        ] {
+            let source =
+                format!("const tab = {{ id: noIntent({kept}, 'why'), title: intent('Hi') }}\n");
+            let failure = lower_with_kept(&source).unwrap_err();
+            assert!(failure.reason.starts_with(reason), "{kept}: {failure}");
+        }
+    }
+
+    #[test]
+    fn a_call_beside_a_value_kept_as_written_is_refused_as_any_other() {
+        let failure = lower_with_kept(
+            "const tab = { id: noIntent('a', 'why'), at: day(1), title: intent('Hi') }\n",
+        )
+        .unwrap_err();
+        assert!(failure.reason.starts_with(CALLS), "{failure}");
     }
 
     #[test]

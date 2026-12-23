@@ -95,7 +95,7 @@ fn an_entry_that_keeps_what_an_imported_function_formats_at_its_top_level_is_sto
         &source,
         "src/main.ts",
         "countLabel(3)",
-        "a top-level declaration that needs a Localizer may not call anything but `intent()` without a parameter object: move the call into a function, and receive the function from `localizer.instantiate(module)`",
+        "a top-level declaration that needs a Localizer may not call anything but `noIntent()` and an `intent()` without a parameter object: move the call into a function, and receive the function from `localizer.instantiate(module)`",
     );
 }
 
