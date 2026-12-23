@@ -1310,7 +1310,7 @@ describe('load', () => {
 })
 
 describe('shouldTransformCachedModule', () => {
-  test.each(['src/app.ts', 'src/app.ts?worker_file&type=module', 'lib/banner.ts', 'about.html'])(
+  test.each(['src/app.ts', 'src/app.ts?worker_file&type=module', 'about.html'])(
     'a build of a watch reads %s again',
     id => {
       const { hook } = plugin()
@@ -1319,6 +1319,7 @@ describe('shouldTransformCachedModule', () => {
   )
 
   test.each([
+    'lib/banner.ts',
     'node_modules/vendor/index.js',
     'src/style.css',
     'src/app.ts?raw',
@@ -1326,6 +1327,42 @@ describe('shouldTransformCachedModule', () => {
   ])('whether a build of a watch reads %s again is left to other plugins', id => {
     const { hook } = plugin()
     expect(hook('shouldTransformCachedModule')({ id: `${root}/${id}` })).toBeUndefined()
+  })
+
+  test('a module no analysis reads is told of though a build of a watch does not read it again', () => {
+    const project = projectWith('export {}\n')
+    mkdirSync(join(project, 'lib'))
+    writeFileSync(join(project, 'lib/banner.ts'), 'export {}\n')
+    symlinkSync(join(project, 'lib'), join(project, 'linked'), 'junction')
+    const { native, hook } = plugin({ stopOnWarnings: false }, 'build', project)
+    const [banner, other] = ['linked/banner.ts', 'lib/other.ts'].map(path => join(project, path))
+    for (const id of [banner, other]) {
+      hook('shouldTransformCachedModule')({ id })
+    }
+    const modules = { [banner]: { renderedLength: 1 } }
+    hook('generateBundle').call(
+      context({ modules: { [other]: 'export {}' } }),
+      {},
+      { 'index.js': { type: 'chunk', modules } }
+    )
+    expect(native.outsideWarnings).toHaveBeenCalledWith(
+      [],
+      [{ path: 'linked/banner.ts', file: 'lib/banner.ts' }]
+    )
+  })
+
+  test('a module not read again is told of in its own environment', () => {
+    const { native, hook } = plugin({ stopOnWarnings: false })
+    const [page, ssr] = [context(), context({ environment: {} })]
+    hook('buildStart').call(page)
+    hook('buildStart').call(ssr)
+    const id = resolve(root, 'lib/banner.ts')
+    hook('shouldTransformCachedModule').call(page, { id })
+    const bundle = { 'index.js': { type: 'chunk', modules: { [id]: { renderedLength: 1 } } } }
+    hook('generateBundle').call(ssr, {}, bundle)
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    hook('generateBundle').call(page, {}, bundle)
+    expect(native.outsideWarnings).toHaveBeenCalledOnce()
   })
 
   test('whether a build of a watch reads a generated module again is left to other plugins', () => {

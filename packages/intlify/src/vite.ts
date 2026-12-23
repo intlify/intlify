@@ -73,7 +73,7 @@ import {
   configPath,
   fallingBack,
   invalidateGenerated,
-  isRead,
+  isRemade,
   isWatchedChange,
   madeFrom,
   ownPath,
@@ -417,10 +417,15 @@ export default function intlify(
       // A build of a watch may take a module as the build before it left it,
       // without the hooks that read it. What is made of a unit numbers the
       // messages of the whole project, which a change to another unit
-      // numbers anew, and what is found of a page, or of a module no
-      // analysis reads, is found by each build for itself. Of any other
-      // module, the next plugin is asked.
-      return isRead(config, id) ? true : undefined
+      // numbers anew, and what is found of a page is found by each build for
+      // itself. A module no analysis reads is told of again by its path
+      // alone: whether it, or any other, is made again is asked of the next
+      // plugin.
+      const path = unreadPath(config, id)
+      if (path !== undefined) {
+        stateOf(this).unread.set(id, { path, file: ownPath(config, path) })
+      }
+      return isRemade(config, id) ? true : undefined
     },
     transform(code, id) {
       const { basis, lowered, unread } = stateOf(this)

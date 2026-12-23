@@ -165,19 +165,16 @@ export function unreadPath(config: string, id: string): string | undefined {
 }
 
 /**
- * Whether the integration makes something of a module, or tells of it: a
- * source unit, another script of the project, or a page.
+ * Whether each build of a watch makes a module anew, whatever became of its
+ * file: a source unit, which the binding lowers, or a page, whose text is
+ * read while Vite makes it.
  *
  * @param config - The configuration file's path; its directory is the project root.
  * @param id - The module's id.
  * @returns Whether it does.
  */
-export function isRead(config: string, id: string): boolean {
-  return (
-    unitPath(config, id) !== undefined ||
-    unreadPath(config, id) !== undefined ||
-    fileOf(id)?.endsWith('.html') === true
-  )
+export function isRemade(config: string, id: string): boolean {
+  return unitPath(config, id) !== undefined || fileOf(id)?.endsWith('.html') === true
 }
 
 /**
