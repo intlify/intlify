@@ -2117,7 +2117,7 @@ mod tests {
                     "sources_not_retained",
                 ),
                 (
-                    IdentityFailure::Capture(crate::sources::CaptureFailure::TooLarge),
+                    IdentityFailure::Capture(crate::sources::CaptureFailure::TooMany(256)),
                     "sources_not_captured",
                 ),
                 (

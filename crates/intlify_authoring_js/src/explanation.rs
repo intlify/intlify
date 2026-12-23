@@ -251,17 +251,17 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "units",
         "The project has more source files than the analysis reads at once.",
-        SPLIT,
+        "Put small modules together in one file, and leave out with `sources.exclude` the files that never reach the page, such as tests.",
     ),
     explained(
         "unit-bytes",
         "A source file is larger than the analysis reads.",
-        SPLIT,
+        "Split the file, or keep the data in it in a JSON file, which the analysis does not read.",
     ),
     explained(
         "total-bytes",
         "The source files together are larger than the analysis reads at once.",
-        SPLIT,
+        "Keep data in JSON files, which the analysis does not read, and leave out with `sources.exclude` the files that never reach the page, such as tests.",
     ),
     explained(
         "ast-nodes",
