@@ -35,8 +35,8 @@ use std::path::{Path, PathBuf};
 use intlify_authoring::explanation::Explanation;
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
-    AdmissionFailure, AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts, Diagnostic,
-    MessageIntentId, Occurrence, SourceSnapshot, Token,
+    AdmissionFailure, AdmittedInventory, AuthoringContext, AuthoringInventory, ByteRange,
+    DeclarationFacts, Diagnostic, MessageIntentId, Occurrence, SourceSnapshot, Token,
 };
 use intlify_authoring_identity::{
     admit_update, detail, AdmittedRegistry, AllocationBasis, BasisGap, Classification,
@@ -58,7 +58,7 @@ use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
 use crate::describe;
 use crate::limits::{host_limits, identity_limits, CONFIRMATIONS, STATE_LIMITS};
-use crate::place::{Lines, Place, Places};
+use crate::place::{on_one_line, Lines, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
     STATE_DIR,
@@ -67,7 +67,7 @@ use crate::replaced::{meets, Replaced};
 use crate::report::slashed;
 use crate::sources::{CaptureFailure, CapturedUnit};
 use crate::sync::STORE_DIR;
-use crate::text::SHOWN;
+use crate::text::{self, SHOWN};
 
 /// The host's identity for the project's registry destination.
 const BINDING: &str = "intlify-local-registry";
@@ -562,15 +562,35 @@ pub enum IdentityFailure {
     Blocked(Vec<Blocking>, Vec<Warning>),
     /// An edit cannot be derived for a unit.
     Derive(String, DeriveFailure),
-    /// The edits since the last update are more than one update may record;
-    /// nothing was written.
-    TooMuchChanged,
+    /// The edits since the last update are more than one update may record,
+    /// the most of them in the unit, when one is known; nothing was written.
+    TooMuchChanged(Option<MostChanged>),
     /// The host refused an operation.
     Host(HostFailure),
     /// A named choice does not fit; nothing was written.
     Choice(ChoiceFailure),
     /// Some identity is not established; nothing was written.
     Unresolved(Vec<Unestablished>),
+}
+
+/// The unit the most of what an update would record is in.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MostChanged {
+    /// The path of the unit.
+    pub unit: String,
+    /// How many places changed in it.
+    pub places: usize,
+}
+
+impl fmt::Display for MostChanged {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the most of it in {}, where {}",
+            on_one_line(&self.unit),
+            text::count(self.places, "place changed", "places changed")
+        )
+    }
 }
 
 /// To which state a file of the registry or the Store is put back that is
@@ -628,11 +648,12 @@ fn registry_missing(dir: &Path, options: &[String]) -> String {
     )
 }
 
-/// That more changed than one update records, and how to go on. The command
-/// is given `options`.
-fn too_much_changed(options: &[String]) -> String {
+/// That more changed than one update records, where the `most` of it is, and
+/// how to go on. The command is given `options`.
+fn too_much_changed(most: Option<&MostChanged>, options: &[String]) -> String {
+    let most = most.map_or_else(String::new, |most| format!(", {most}"));
     format!(
-        "too much changed since the last update for one update to record, so nothing was updated; put part of the change back as it was, run `{}`, and bring that part in again after it",
+        "too much changed since the last update for one update to record{most}, so nothing was updated; put part of the change back as it was, run `{}`, and bring that part in again after it",
         intlify_line("registry update", options)
     )
 }
@@ -673,7 +694,7 @@ impl fmt::Display for IdentityFailure {
                 "no edit can be derived for {unit}: {}",
                 describe::derive(*failure)
             ),
-            Self::TooMuchChanged => f.write_str(&too_much_changed(&[])),
+            Self::TooMuchChanged(most) => f.write_str(&too_much_changed(most.as_ref(), &[])),
             Self::Host(failure) => {
                 write!(f, "the registry host refused: {}", describe::host(failure))
             }
@@ -787,7 +808,7 @@ impl IdentityFailure {
                 intlify_line("registry update", options)
             ),
             Self::Unresolved(items) => unresolved_report(items, options, choices),
-            Self::TooMuchChanged => too_much_changed(options),
+            Self::TooMuchChanged(most) => too_much_changed(most.as_ref(), options),
             Self::State(_)
             | Self::Registry(_)
             | Self::Update(_)
@@ -1361,6 +1382,7 @@ fn update_in(
         .map(|decision| session.confirm(&analysis.inventory, decision))
         .collect::<Result<Vec<_>, _>>()
         .map_err(IdentityFailure::Host)?;
+    let most = || most_changed(&edits, base, analysis.inventory.inventory(), &places);
     let preparation = session
         .prepare(
             &analysis.inventory,
@@ -1372,7 +1394,7 @@ fn update_in(
                 links: &[],
             },
         )
-        .map_err(unplanned)?;
+        .map_err(|failure| unplanned(failure, most))?;
     let prepared = match preparation {
         Preparation::Unchanged => {
             return Ok(UpdateOutcome {
@@ -1396,7 +1418,8 @@ fn update_in(
     let plan = prepared.plan();
     let update = serde_json::to_vec(plan.update().artifact()).expect("an update serializes");
     // What is kept has to be read again, and one file holds only so much.
-    admit_update(&update, &identity_limits()).map_err(|_| IdentityFailure::TooMuchChanged)?;
+    admit_update(&update, &identity_limits())
+        .map_err(|_| IdentityFailure::TooMuchChanged(most()))?;
     session
         .publish(&prepared, &confirmations, mode)
         .map_err(IdentityFailure::Host)?;
@@ -2036,8 +2059,8 @@ fn unquoted(text: &str) -> Cow<'_, str> {
 }
 
 /// Why the host planned no update: more changed than one update may record,
-/// or what else it says.
-fn unplanned(failure: HostFailure) -> IdentityFailure {
+/// `most` of it in one unit, or what else it says.
+fn unplanned(failure: HostFailure, most: impl FnOnce() -> Option<MostChanged>) -> IdentityFailure {
     let too_much = match &failure {
         // What an update records was too large to write.
         HostFailure::Reconcile(ReconcileFailure::Unsealable) => true,
@@ -2048,10 +2071,56 @@ fn unplanned(failure: HostFailure) -> IdentityFailure {
         _ => false,
     };
     if too_much {
-        IdentityFailure::TooMuchChanged
+        IdentityFailure::TooMuchChanged(most())
     } else {
         IdentityFailure::Host(failure)
     }
+}
+
+/// Where the most of what an update of `edits` records is: each message of
+/// `base` that has a declaration of `inventory` where it was records all of
+/// the edit of its unit.
+fn most_changed(
+    edits: &[SourceEdit],
+    base: &AdmittedRegistry,
+    inventory: &AuthoringInventory,
+    places: &Places<'_>,
+) -> Option<MostChanged> {
+    let recorded = |edit: &SourceEdit| {
+        let (before, after) = (edit.before()?, edit.after()?);
+        // In the order they are written, as an inventory has them.
+        let declared: Vec<ByteRange> = inventory
+            .declarations()
+            .iter()
+            .map(DeclarationFacts::occurrence)
+            .filter(|declaration| declaration.source() == after)
+            .map(Occurrence::range)
+            .collect();
+        let replaced = Replaced::by(edit);
+        let carried = base
+            .snapshot()
+            .entries()
+            .iter()
+            .filter(|entry| {
+                entry.state() == EntryState::Active && entry.declaration().source() == before
+            })
+            .filter(|entry| {
+                let now = replaced.reach(entry.declaration().range());
+                let next = declared.partition_point(|range| range.end() <= now.start);
+                declared.get(next).is_some_and(|range| meets(*range, &now))
+            })
+            .count();
+        let size = serde_json::to_vec(edit).map_or(0, |edit| edit.len());
+        let changed = MostChanged {
+            unit: places.path(after.unit().as_str())?.to_owned(),
+            places: edit.replacements().len(),
+        };
+        (carried > 0).then_some((carried * size, changed))
+    };
+    // From the last, so that of two with as much the first is named.
+    let of_each = edits.iter().rev().filter_map(recorded);
+    let (_, changed) = of_each.max_by_key(|(recorded, _)| *recorded)?;
+    Some(changed)
 }
 
 /// Whether what `kind` bounds is as much as changed, so that a smaller change
@@ -2780,13 +2849,193 @@ mod tests {
 
     #[test]
     fn too_much_changed_names_the_update_with_the_options_it_was_given() {
-        let failure = IdentityFailure::TooMuchChanged;
+        let failure = IdentityFailure::TooMuchChanged(None);
         assert!(failure
             .to_string()
             .contains(", run `intlify registry update`, and bring"));
         assert!(failure
             .report(&["--config".to_owned(), "web.json".to_owned()])
             .contains(", run `intlify registry update --config web.json`, and bring"));
+    }
+
+    #[test]
+    fn too_much_changed_names_the_unit_the_most_of_it_is_in() {
+        let said = |unit: &str, places| {
+            let unit = unit.to_owned();
+            IdentityFailure::TooMuchChanged(Some(MostChanged { unit, places })).to_string()
+        };
+        let many = said("src/app.ts", 400);
+        assert!(
+            many.starts_with("too much changed since the last update for one update to record, the most of it in src/app.ts, where 400 places changed, so nothing was updated; "),
+            "{many}"
+        );
+        let one = said("src/a\nb.ts", 1);
+        assert!(
+            one.contains(" in src/a\\nb.ts, where 1 place changed, so "),
+            "{one}"
+        );
+        assert!(IdentityFailure::TooMuchChanged(None)
+            .to_string()
+            .starts_with("too much changed since the last update for one update to record, so nothing was updated; "));
+    }
+
+    /// Where the most of what an update records of the project's sources is.
+    fn most_of(config: &ProjectConfig) -> Option<MostChanged> {
+        let kept = read_kept(&state_dir(&config.root)).unwrap();
+        let context = analysis::context_for(config).unwrap();
+        let (units, analysis) = capture_and_analyze(config, &context, &BTreeMap::new()).unwrap();
+        let (edits, _) = edits_from_kept(&kept, &units).unwrap();
+        let base = restored(&context, &kept).unwrap().registry;
+        let inventory = analysis.inventory.inventory();
+        most_changed(&edits, &base, inventory, &Places::new(&units))
+    }
+
+    /// A project of two units with four messages each, `a.ts` and `b.ts`,
+    /// whose registry is current.
+    fn project_of_two() -> (tempfile::TempDir, ProjectConfig) {
+        let (dir, config) = project_from("");
+        for name in ["a.ts", "b.ts"] {
+            std::fs::write(dir.path().join("src").join(name), lines_of(4)).unwrap();
+        }
+        update(&config).unwrap();
+        (dir, config)
+    }
+
+    /// Put a space more into the declaration of each of `messages`, in the
+    /// unit of [`project_of_two`] called `name`.
+    fn space_out(dir: &Path, name: &str, messages: &[usize]) {
+        let path = dir.join("src").join(name);
+        let source = std::fs::read_to_string(&path).unwrap();
+        let spaced = messages.iter().fold(source, |source, index| {
+            source.replace(&format!("const m{index} "), &format!("const m{index}  "))
+        });
+        std::fs::write(path, spaced).unwrap();
+    }
+
+    /// A module whose one message, `length` characters of text, starts at
+    /// `start`, where other modules say other things.
+    fn message_at(start: usize, length: usize) -> String {
+        let head = "import { intent } from 'intlify'\nexport const all = () => intent(";
+        let above = "-".repeat(start - head.len() - "//\n".len());
+        format!("//{above}\n{head}'{}')\n", "a".repeat(length))
+    }
+
+    fn most_in(unit: &str, places: usize) -> MostChanged {
+        let unit = unit.to_owned();
+        MostChanged { unit, places }
+    }
+
+    #[test]
+    fn the_most_of_a_change_is_in_the_unit_with_most_changed_places() {
+        let (dir, config) = project_of_two();
+        assert_eq!(most_of(&config), None);
+        space_out(dir.path(), "a.ts", &[1, 3]);
+        assert_eq!(most_of(&config), Some(most_in("src/a.ts", 2)));
+        // Of two with as much, the first is named.
+        space_out(dir.path(), "b.ts", &[0, 2]);
+        assert_eq!(most_of(&config), Some(most_in("src/a.ts", 2)));
+        space_out(dir.path(), "b.ts", &[1]);
+        assert_eq!(most_of(&config), Some(most_in("src/b.ts", 3)));
+    }
+
+    #[test]
+    fn the_most_of_a_change_is_not_where_new_messages_are() {
+        let (dir, config) = project_of_two();
+        space_out(dir.path(), "a.ts", &[1, 3]);
+        // Each is given an ID, which records nothing of what changed.
+        std::fs::write(dir.path().join("src/new.ts"), lines_of(40)).unwrap();
+        assert_eq!(most_of(&config), Some(most_in("src/a.ts", 2)));
+    }
+
+    #[test]
+    fn the_most_of_a_change_is_not_where_the_messages_are_gone() {
+        let (dir, config) = project_of_two();
+        space_out(dir.path(), "a.ts", &[1]);
+        std::fs::write(dir.path().join("src/b.ts"), "1\n".repeat(40)).unwrap();
+        assert_eq!(most_of(&config), Some(most_in("src/a.ts", 1)));
+    }
+
+    #[test]
+    fn the_most_of_a_change_is_where_what_was_written_is_long() {
+        let (dir, config) = project_of_two();
+        space_out(dir.path(), "a.ts", &[0, 1, 2, 3]);
+        let data = format!("export const data = [{}]\n", "1, ".repeat(4000));
+        std::fs::write(dir.path().join("src/b.ts"), lines_of(4) + &data).unwrap();
+        assert_eq!(most_of(&config), Some(most_in("src/b.ts", 1)));
+    }
+
+    #[test]
+    fn the_most_of_a_change_is_where_many_messages_record_it() {
+        let (dir, config) = project_of_two();
+        std::fs::write(dir.path().join("src/many.ts"), lines_of(40)).unwrap();
+        update(&config).unwrap();
+        space_out(dir.path(), "a.ts", &[1, 3]);
+        space_out(dir.path(), "many.ts", &[1]);
+        assert_eq!(most_of(&config), Some(most_in("src/many.ts", 1)));
+    }
+
+    #[test]
+    fn the_most_of_a_change_is_where_most_texts_have_other_quotes() {
+        let (dir, config) = project_of_two();
+        let path = dir.path().join("src/a.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(path, source.replace('\'', "\"")).unwrap();
+        space_out(dir.path(), "b.ts", &[0, 1, 2]);
+        // One of the places is the import.
+        assert_eq!(most_of(&config), Some(most_in("src/a.ts", 5)));
+    }
+
+    #[test]
+    fn the_most_of_a_change_is_not_where_texts_are_messages_no_more() {
+        let (dir, config) = project_of_two();
+        let path = dir.path().join("src/a.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        let no_more = |source: &str| source.replace("intent('", "String('");
+        space_out(dir.path(), "b.ts", &[0, 1]);
+        // What is still declared is before those that are not, or after them.
+        let (first, rest) = source.split_once("const m1 ").unwrap();
+        std::fs::write(&path, format!("{first}const m1 {}", no_more(rest))).unwrap();
+        assert_eq!(most_of(&config), Some(most_in("src/b.ts", 2)));
+        let (rest, last) = source.split_once("const m3 ").unwrap();
+        std::fs::write(&path, format!("{}const m3 {last}", no_more(rest))).unwrap();
+        assert_eq!(most_of(&config), Some(most_in("src/b.ts", 2)));
+    }
+
+    #[test]
+    fn the_most_of_a_change_is_told_by_the_messages_of_each_unit_alone() {
+        let (dir, config) = project_of_two();
+        // One message is where all of those of both units are in theirs, and
+        // the messages of the last are past that.
+        let far = format!("//{}\n{}", "-".repeat(1000), lines_of(4));
+        for (name, source) in [("long.ts", message_at(70, 800)), ("far.ts", far)] {
+            std::fs::write(dir.path().join("src").join(name), source).unwrap();
+        }
+        update(&config).unwrap();
+        space_out(dir.path(), "far.ts", &[1]);
+        let path = dir.path().join("src/long.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(path, source + "export const end = 1\n").unwrap();
+        assert_eq!(most_of(&config), Some(most_in("src/far.ts", 1)));
+    }
+
+    #[test]
+    fn a_change_that_no_message_records_is_the_most_of_nothing() {
+        let (dir, config) = project_of_two();
+        std::fs::write(dir.path().join("src/b.ts"), "1\n".repeat(40)).unwrap();
+        assert_eq!(most_of(&config), None);
+    }
+
+    #[test]
+    fn the_most_of_a_change_is_not_where_retired_messages_were() {
+        let (dir, config) = project_of_two();
+        // The unit is as it was, and each of its messages has a new ID.
+        for source in ["1\n".to_owned(), lines_of(4)] {
+            std::fs::write(dir.path().join("src/b.ts"), source).unwrap();
+            update(&config).unwrap();
+        }
+        space_out(dir.path(), "a.ts", &[1, 3]);
+        space_out(dir.path(), "b.ts", &[1]);
+        assert_eq!(most_of(&config), Some(most_in("src/a.ts", 2)));
     }
 
     #[test]
@@ -2965,6 +3214,13 @@ mod tests {
         assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
     }
 
+    /// That more changed than one update records, in the one unit of
+    /// [`project_of`].
+    fn all_in_the_app(places: usize) -> IdentityFailure {
+        let unit = "src/app.ts".to_owned();
+        IdentityFailure::TooMuchChanged(Some(MostChanged { unit, places }))
+    }
+
     #[test]
     fn an_update_that_could_not_be_read_again_is_not_written() {
         // Each of 330 messages records each of 330 changed lines.
@@ -2974,7 +3230,7 @@ mod tests {
         let path = dir.path().join("src/app.ts");
         let source = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, source.replace("intent('", "intent( '")).unwrap();
-        assert_eq!(update(&config), Err(IdentityFailure::TooMuchChanged));
+        assert_eq!(update(&config), Err(all_in_the_app(330)));
         assert_eq!(std::fs::read(&pointer).unwrap(), kept);
         // A part of the edit at a time is taken.
         for lines in [150, 331] {
@@ -3014,8 +3270,8 @@ mod tests {
                 ReconcileFailure::Evidence(ContinuityFailure::Limit(kind)),
             ] {
                 assert_eq!(
-                    unplanned(HostFailure::Reconcile(failure)),
-                    IdentityFailure::TooMuchChanged,
+                    unplanned(HostFailure::Reconcile(failure), || None),
+                    IdentityFailure::TooMuchChanged(None),
                     "{kind:?}"
                 );
             }
@@ -3025,8 +3281,10 @@ mod tests {
     #[test]
     fn an_update_too_large_to_write_says_that_too_much_changed() {
         assert_eq!(
-            unplanned(HostFailure::Reconcile(ReconcileFailure::Unsealable)),
-            IdentityFailure::TooMuchChanged
+            unplanned(HostFailure::Reconcile(ReconcileFailure::Unsealable), || {
+                None
+            }),
+            IdentityFailure::TooMuchChanged(None)
         );
     }
 
@@ -3040,7 +3298,7 @@ mod tests {
             HostFailure::HistoryFull,
         ] {
             assert_eq!(
-                unplanned(failure.clone()),
+                unplanned(failure.clone(), || None),
                 IdentityFailure::Host(failure.clone())
             );
         }
@@ -3177,7 +3435,7 @@ mod tests {
         let path = dir.path().join("src/app.ts");
         let source = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, source.replace("intent('", "intent( '")).unwrap();
-        assert_eq!(update(&config), Err(IdentityFailure::TooMuchChanged));
+        assert_eq!(update(&config), Err(all_in_the_app(400)));
     }
 
     /// More lines than one derived edit may carry.
@@ -4788,7 +5046,7 @@ mod tests {
             IdentityFailure::Inventory(AdmissionFailure::OwnerMismatch),
             IdentityFailure::Inventory(AdmissionFailure::Unsupported),
             IdentityFailure::Restore(RestoreFailure::OtherBinding),
-            IdentityFailure::TooMuchChanged,
+            IdentityFailure::TooMuchChanged(None),
         ] {
             assert!(!other.is_damaged(), "{other}");
             assert!(

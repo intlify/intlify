@@ -868,11 +868,20 @@ pub(crate) fn identity_failure(
             failure.warned.clone_from(warnings);
             failure
         }
-        IdentityFailure::TooMuchChanged => Failure::new(
-            &reason::HOST_REFUSED,
-            "Couldn't update the identity registry. Too much changed since the last update for one update to record: update after each part of the change.",
-        )
-        .then(context.again(context.options, PART_BACK)),
+        IdentityFailure::TooMuchChanged(most) => {
+            let part = most
+                .as_ref()
+                .map_or_else(String::new, |most| format!(", {most}"));
+            let failure = Failure::new(
+                &reason::HOST_REFUSED,
+                &format!("Couldn't update the identity registry. Too much changed since the last update for one update to record{part}: update after each part of the change."),
+            )
+            .then(context.again(context.options, PART_BACK));
+            match most {
+                Some(most) => failure.with("path", most.unit.as_str()),
+                None => failure,
+            }
+        }
         IdentityFailure::Derive(..) | IdentityFailure::Host(_) => Failure::new(
             if matches!(failure, IdentityFailure::Host(_)) {
                 &reason::HOST_REFUSED
@@ -2334,7 +2343,7 @@ mod tests {
     #[test]
     fn an_update_of_too_much_is_run_again_after_a_part_of_it() {
         within("registry update", |context| {
-            let failure = identity_failure(&IdentityFailure::TooMuchChanged, context, &[]);
+            let failure = identity_failure(&IdentityFailure::TooMuchChanged(None), context, &[]);
             assert_eq!(
                 (failure.reason.name, failure.exit_code()),
                 ("host_refused", 1)
@@ -2342,6 +2351,18 @@ mod tests {
             assert!(failure.message.ends_with(
                 "Too much changed since the last update for one update to record: update after each part of the change."
             ));
+            assert!(failure.data.is_empty());
+            let most = crate::identity::MostChanged {
+                unit: "src/app.ts".to_owned(),
+                places: 400,
+            };
+            let named =
+                identity_failure(&IdentityFailure::TooMuchChanged(Some(most)), context, &[]);
+            assert!(named.message.ends_with(
+                "Too much changed since the last update for one update to record, the most of it in src/app.ts, where 400 places changed: update after each part of the change."
+            ));
+            assert_eq!(named.data["path"], "src/app.ts");
+            assert_eq!(commands(&named), commands(&failure));
             assert_eq!(
                 commands(&failure),
                 ["intlify registry update --cwd app --config web.json --profile web"]
