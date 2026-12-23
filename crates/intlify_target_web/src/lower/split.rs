@@ -43,6 +43,11 @@ use super::edit::{Edit, Part};
 use super::map::{Export, ImportBinding, Links, StatementKind, UnitMap, DEFAULT};
 use super::{failure, reads_arguments, unwrapped, Calls, LoweringFailure, Names, Site};
 
+/// Which function has a Localizer when it runs: what a module runs at its top
+/// has none.
+const CALLED_THROUGH_ONE: &str =
+    "that another module calls through a Localizer, such as `localizer.instantiate(page).render()`";
+
 /// The name the lowered module exports its factory by.
 pub(super) const FACTORY: &str = "createApplication";
 
@@ -157,11 +162,11 @@ pub(super) fn split(
                 return Err(match facts.reads.iter().find(|name| needing.contains(*name)) {
                     Some(name) => failure(
                         statement.span().start,
-                        &format!("this statement runs once, when the module is evaluated, and reads `{name}`, which needs a Localizer: move it into a function, and receive what needs a Localizer from `localizer.instantiate(module)`"),
+                        &format!("this statement runs once, when the module is evaluated, and reads `{name}`, which needs a Localizer: move it into a function {CALLED_THROUGH_ONE}"),
                     ),
                     None => failure(
                         statement.span().start,
-                        "this statement runs once, when the module is evaluated, and formats a message: move it into a function, and receive the function from `localizer.instantiate(module)`",
+                        &format!("this statement runs once, when the module is evaluated, and formats a message: move it into a function {CALLED_THROUGH_ONE}"),
                     ),
                 });
             }
@@ -470,7 +475,7 @@ impl Splitter<'_, '_, '_> {
         let refused = || {
             failure(
                 value.span().start,
-                "a top-level declaration that needs a Localizer may hold only functions, arrow functions that do not read `arguments`, `mf2` tags, literals, names imported or declared before it, `intent()` without a parameter object, `noIntent()` of one of these, and objects and arrays of them: move anything else into a function, and receive the function from `localizer.instantiate(module)`",
+                &format!("a top-level declaration that needs a Localizer may hold only functions, arrow functions that do not read `arguments`, `mf2` tags, literals, names imported or declared before it, `intent()` without a parameter object, `noIntent()` of one of these, and objects and arrays of them: move anything else into a function, and call that inside one {CALLED_THROUGH_ONE}"),
             )
         };
         match unwrapped(value) {
@@ -570,11 +575,11 @@ impl Splitter<'_, '_, '_> {
             }) if parameterless && self.names_one_declaration(&range) => Ok(()),
             Some(_) => Err(failure(
                 span.start,
-                "an `intent()` with a parameter object, an `intent()` choosing among declarations, or an `intentNodes()` may not be in a top-level declaration, where it would run for each Localizer: move it into a function, and receive the function from `localizer.instantiate(module)`",
+                &format!("an `intent()` with a parameter object, an `intent()` choosing among declarations, or an `intentNodes()` may not be in a top-level declaration, where it would run for each Localizer: move it into a function, and call that inside one {CALLED_THROUGH_ONE}"),
             )),
             None => Err(failure(
                 value.span().start,
-                "a top-level declaration that needs a Localizer may not call anything but `noIntent()` and an `intent()` without a parameter object: move the call into a function, and receive the function from `localizer.instantiate(module)`",
+                &format!("a top-level declaration that needs a Localizer may not call anything but `noIntent()` and an `intent()` without a parameter object: move the call into a function, and call that inside one {CALLED_THROUGH_ONE}"),
             )),
         }
     }
@@ -957,7 +962,7 @@ fn admit_class(
     let refused = |at: u32| {
         failure(
             at,
-            "a top-level class that needs a Localizer may extend only a name imported or declared before it, and may have no static block, computed key, or decorator, and only such values as static fields as a top-level `const` that needs a Localizer may hold",
+            &format!("a top-level class that needs a Localizer may extend only a name imported or declared before it, and may have no static block, computed key, or decorator, and only such values as static fields as a top-level `const` that needs a Localizer may hold: declare any other class, such as a custom element, in a function {CALLED_THROUGH_ONE}"),
         )
     };
     if !class.decorators.is_empty() {

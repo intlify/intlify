@@ -1309,7 +1309,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_that_asks_for_a_function_says_where_the_function_is_received() {
+    fn a_stop_that_asks_for_a_function_says_who_calls_it() {
         let inline = |source: &str, call: &str| Site::InlineIntent {
             call: range(source, call),
             handle: 0,
@@ -1342,6 +1342,11 @@ mod tests {
                 "const label = intent('Hi {$n}', { n: 1 })\n",
                 "intent('Hi {$n}', { n: 1 })",
             ),
+            (
+                "a custom element",
+                "class Card extends HTMLElement {\n  label = intent('Hi')\n}\n",
+                "intent('Hi')",
+            ),
         ] {
             let failure = lower_module(
                 source,
@@ -1352,9 +1357,9 @@ mod tests {
             )
             .unwrap_err();
             assert!(
-                failure
-                    .reason
-                    .ends_with(" from `localizer.instantiate(module)`"),
+                failure.reason.ends_with(
+                    " that another module calls through a Localizer, such as `localizer.instantiate(page).render()`"
+                ),
                 "{label}: {failure}"
             );
         }
