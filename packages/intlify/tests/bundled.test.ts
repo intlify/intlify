@@ -5,112 +5,196 @@ import { exportedTexts, heldIn } from '../src/bundled.ts'
 
 import type { Chunk, ModuleReader } from '../src/bundled.ts'
 
-const ID = '/project/lib/banner.ts'
+/** A module of a build. */
+type Built = {
+  /** Its code, as every plugin left it. */
+  readonly code?: string | null
+  /** The modules that import it. */
+  readonly importers?: readonly string[]
+  /** Its code in the bundle, where a chunk names the module. */
+  readonly rendered?: string | null
+}
 
 /**
- * A build tool that read one module.
+ * A build, as its tool tells of it.
  *
- * @param code - The module's code, as every plugin left it.
- * @returns The build tool.
+ * @param modules - The modules it read, by their IDs.
+ * @returns The build tool, and the chunks of the bundle.
  */
-function reading(code: string | null | undefined): ModuleReader {
-  return {
-    getModuleInfo: id => (id === ID && code !== undefined ? { code } : null),
+function buildOf(modules: Readonly<Record<string, Built>>): [ModuleReader, Chunk[]] {
+  const rendered = Object.entries(modules)
+    .filter(([, module]) => 'rendered' in module)
+    .map(([id, { rendered: code = null }]) => [id, { renderedLength: code?.length ?? 1, code }])
+  const reader = {
+    getModuleInfo: (id: string) =>
+      id in modules ? { code: modules[id]?.code, importers: modules[id]?.importers ?? [] } : null,
     parse: parseAst
   }
+  return [reader, [{ modules: {} }, { modules: Object.fromEntries(rendered) }]]
 }
 
 /**
- * A chunk of a bundle.
+ * Whether the bundle of a build holds what `label.ts` says.
  *
- * @param code - Its code.
- * @param renderedLength - How much code of the module it holds, when it names the module.
- * @returns The chunk.
+ * @param modules - The modules the build read, by their IDs.
+ * @returns Whether it does.
  */
-function chunkOf(code: string, renderedLength?: number): Chunk {
-  return { code, modules: renderedLength === undefined ? {} : { [ID]: { renderedLength } } }
+function isLabelHeld(modules: Readonly<Record<string, Built>>): boolean {
+  return heldIn(...buildOf(modules))('label.ts')
 }
+
+const LABEL = { code: "export const label = 'OK'", importers: ['main.ts'] }
+const MAIN = "import { label } from './label.ts'\ntitle(label)"
 
 describe('heldIn', () => {
   test('a bundle holds a module a chunk has code of', () => {
-    const reader = reading('export const count = 1')
-    expect(heldIn(reader, [chunkOf(''), chunkOf('const count = 1', 15)])(ID)).toBe(true)
+    const code = 'export const start = () => 1'
+    expect(isLabelHeld({ 'label.ts': { code, rendered: 'const start = () => 1' } })).toBe(true)
   })
 
   test('a bundle holds nothing of a module no chunk has code of', () => {
-    const reader = reading("export function start() { console.log('Dev text') }")
-    expect(heldIn(reader, [chunkOf("log('Dev text')")])(ID)).toBe(false)
-    expect(heldIn(reader, [chunkOf("log('Dev text')", 0)])(ID)).toBe(false)
-    expect(heldIn(reader, [])(ID)).toBe(false)
+    const label = { code: "export const start = () => 'OK'", importers: ['main.ts'] }
+    const main = { code: MAIN, rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': label, 'main.ts': main })).toBe(false)
+    expect(isLabelHeld({ 'label.ts': { ...label, rendered: '' }, 'main.ts': main })).toBe(false)
   })
 
-  test('a bundle holds a constant written where another module uses it', () => {
-    const reader = reading("export const label = 'Save'")
-    const chunks = [chunkOf('start()'), chunkOf('e.title="Save the draft"')]
-    expect(heldIn(reader, chunks)(ID)).toBe(true)
+  test('a module without a constant is left out, whatever is known of what imports it', () => {
+    const label = { code: "export const start = () => 'OK'", importers: ['main.ts'] }
+    const main = { code: null, rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': label, 'main.ts': main })).toBe(false)
   })
 
-  test('a bundle holds a module of several constants when it holds one of them', () => {
-    const reader = reading("export const label = 'Dev panel'\nexport const save = 'Save'")
-    expect(heldIn(reader, [chunkOf('e.title="Save"')])(ID)).toBe(true)
+  test('a bundle holds a constant written into the module that uses it', () => {
+    const main = { code: MAIN, rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': LABEL, 'main.ts': main })).toBe(true)
   })
 
   test('a bundle holds nothing of a constant that only what it leaves out uses', () => {
-    const reader = reading("export const label = 'Dev panel'")
-    expect(heldIn(reader, [chunkOf('start()'), chunkOf('panel("Dev")')])(ID)).toBe(false)
+    const main = { code: `${MAIN}\nstart()`, rendered: 'start()' }
+    expect(isLabelHeld({ 'label.ts': LABEL, 'main.ts': main })).toBe(false)
+  })
+
+  test('the same text in a module that does not import it is not its', () => {
+    const main = { code: `${MAIN}\nstart()`, rendered: 'start()' }
+    const other = { code: 'title(word)', rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': LABEL, 'main.ts': main, 'other.ts': other })).toBe(false)
+  })
+
+  test('another text in the module that imports it is not its', () => {
+    const main = { code: MAIN, rendered: 'title("OK then")' }
+    expect(isLabelHeld({ 'label.ts': LABEL, 'main.ts': main })).toBe(false)
   })
 
   test.each([
-    ['a quotation mark', "It's 1", "'It\\'s 1'"],
-    ['a line break', 'One\ntwo', '"One\\ntwo"'],
-    ['a line break of a template', 'One\ntwo', '`One\ntwo`'],
-    ['a line break of a file that ends its lines with two', 'One\ntwo', '`One\r\ntwo`'],
-    ['a line its code goes on in', 'One two', '"One \\\ntwo"'],
-    ['a tab', 'One\ttwo', '"One\\ttwo"'],
-    ['a carriage return', 'One\rtwo', '"One\\rtwo"'],
-    ['a backslash', 'C:\\One', '"C:\\\\One"'],
-    ['four digits', '保存', '"\\u4fdd\\u5B58"'],
-    ['two digits', '10\u{a0}kg', '"10\\xA0kg"'],
-    ['digits in braces', 'Go 🚀', '"Go \\u{1F680}"'],
-    ['the last character there is', 'a\u{10ffff}', '"a\\u{0010FFFF}"'],
-    ['two halves', 'Go 🚀', '"Go \\ud83d\\ude80"']
-  ])('a string is known however the bundle writes %s', (_kind, text, written) => {
-    const reader = reading(`export const label = ${JSON.stringify(text)}`)
-    expect(heldIn(reader, [chunkOf(`e.title=${written}`)])(ID)).toBe(true)
+    ['a string', "title('OK')"],
+    ['a template', 'title(`OK`)']
+  ])('the same text the module that imports it writes as %s is not its', (_kind, own) => {
+    const main = { code: `import { label } from './label.ts'\n${own}`, rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': LABEL, 'main.ts': main })).toBe(false)
   })
 
-  test('an escape of no character is none', () => {
-    const reader = reading("export const label = 'Save'")
-    const chunks = [chunkOf('css`\\u{110000} \\uSave`')]
-    expect(heldIn(reader, chunks)(ID)).toBe(true)
+  test('a text the module that imports it writes twice is not its', () => {
+    const own = "title('OK')\ntitle('OK')"
+    const main = { code: `import { label } from './label.ts'\n${own}`, rendered: own }
+    expect(isLabelHeld({ 'label.ts': LABEL, 'main.ts': main })).toBe(false)
   })
 
-  test('a string a method makes of another is taken to be held', () => {
-    const reader = reading("export const label = 'save'.toUpperCase()")
-    expect(heldIn(reader, [chunkOf('start()')])(ID)).toBe(true)
+  test('a constant is known beside the same text of the module that imports it', () => {
+    const main = { code: `${MAIN}\ntitle('OK')`, rendered: 'title("OK")\ntitle("OK")' }
+    expect(isLabelHeld({ 'label.ts': LABEL, 'main.ts': main })).toBe(true)
   })
 
-  test('a bundle tells of each module it is asked of', () => {
-    const codes: Record<string, string> = {
-      'a.ts': "export const label = 'Save'",
-      'b.ts': "export const label = 'Undo'",
-      'c.ts': "export const label = 'Close'"
-    }
-    const reader = { getModuleInfo: (id: string) => ({ code: codes[id] }), parse: parseAst }
-    const isHeld = heldIn(reader, [chunkOf('"Close"'), chunkOf('"Save"')])
-    expect(Object.keys(codes).filter(isHeld)).toEqual(['a.ts', 'c.ts'])
+  test('a bundle holds a module of several constants when it holds one of them', () => {
+    const label = { ...LABEL, code: "export const dev = 'Dev'\nexport const label = 'OK'" }
+    const main = { code: MAIN, rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': label, 'main.ts': main })).toBe(true)
   })
 
-  test('a module whose code is not known is taken to be held', () => {
-    expect(heldIn(reading(undefined), [])(ID)).toBe(true)
-    expect(heldIn(reading(null), [])(ID)).toBe(true)
+  test('a bundle holds a constant written into any module that imports it', () => {
+    const label = { ...LABEL, importers: ['main.ts', 'other.ts'] }
+    const main = { code: MAIN, rendered: 'start()' }
+    const other = { code: MAIN, rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': label, 'main.ts': main, 'other.ts': other })).toBe(true)
   })
 
-  test('a module that cannot be parsed is taken to be held', () => {
-    const reader = reading('export const label = <b />')
+  test('a constant is known by way of a module the bundle leaves out', () => {
+    const label = { ...LABEL, importers: ['index.ts'] }
+    const index = { code: "export * from './label.ts'", importers: ['main.ts'] }
+    const main = { code: MAIN, rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': label, 'index.ts': index, 'main.ts': main })).toBe(true)
+  })
+
+  test.each([
+    ['all of its exports', "export * from './label.ts'"],
+    ['the name', "export { label } from './label.ts'"],
+    ['the name it imports', "import { label } from './label.ts'\nexport { label }"],
+    ['the default it imports', "import label from './label.ts'\nexport default label"],
+    ['the namespace', "import * as all from './label.ts'\nexport { all }"]
+  ])('a constant is known by way of a module that exports %s, with code of its own', (_, code) => {
+    const label = { ...LABEL, importers: ['index.ts'] }
+    const index = { code: `${code}\nstart()`, importers: ['main.ts'], rendered: 'start()' }
+    const main = { code: MAIN, rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': label, 'index.ts': index, 'main.ts': main })).toBe(true)
+  })
+
+  test.each([
+    ['nothing', "import { label } from './label.ts'\nstart(label)"],
+    ['a value of its own', "import { label } from './label.ts'\nexport const count = 1"],
+    ['a name of its own', "import { label } from './label.ts'\nconst own = 1\nexport { own }"]
+  ])('no constant comes by way of a module that exports %s', (_kind, code) => {
+    const label = { ...LABEL, importers: ['page.ts'] }
+    const page = { code, importers: ['main.ts'], rendered: 'start()' }
+    const main = { code: "import './page.ts'\ntitle(word)", rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': label, 'page.ts': page, 'main.ts': main })).toBe(false)
+  })
+
+  test('a string that is made of another is any the module that imports it was given', () => {
+    const label = { ...LABEL, code: "export const label = 'ok'.toUpperCase()" }
+    const given = { code: MAIN, rendered: 'title("OK")' }
+    expect(isLabelHeld({ 'label.ts': label, 'main.ts': given })).toBe(true)
+    const none = { code: `${MAIN}\nstart('Go')`, rendered: 'start("Go")' }
+    expect(isLabelHeld({ 'label.ts': label, 'main.ts': none })).toBe(false)
+  })
+
+  test('modules that import each other are each asked of once', () => {
+    const label = { ...LABEL, importers: ['a.ts'] }
+    const a = { code: "export * from './label.ts'\nexport * from './b.ts'", importers: ['b.ts'] }
+    const b = { code: "export * from './a.ts'", importers: ['a.ts'] }
+    expect(isLabelHeld({ 'label.ts': label, 'a.ts': a, 'b.ts': b })).toBe(false)
+  })
+
+  test.each([
+    ['whose code is not known', { code: null }],
+    ['whose code the build tool does not give', {}],
+    ['that cannot be parsed', { code: 'export const label = <b />' }]
+  ])('a module %s is taken to be held', (_kind, label) => {
+    expect(isLabelHeld({ 'label.ts': label })).toBe(true)
+  })
+
+  test.each([
+    ['whose code is not known', { code: null, rendered: 'start()' }],
+    ['whose code in the bundle is not known', { code: MAIN, rendered: null }],
+    ['that cannot be parsed', { code: 'title(<b />)', rendered: 'start()' }]
+  ])('a constant is taken to be held when a module imports it %s', (_kind, main) => {
+    expect(isLabelHeld({ 'label.ts': LABEL, 'main.ts': main })).toBe(true)
+  })
+
+  test('a bundle tells of each module it is asked of, and reads what imports them once', () => {
+    const importers = ['main.ts']
+    const [reader, chunks] = buildOf({
+      'a.ts': { code: "export const a = 'Save'", importers },
+      'b.ts': { code: "export const b = 'Undo'", importers },
+      'c.ts': { code: "export const c = 'Close'", importers },
+      'main.ts': {
+        code: "import { a } from './a.ts'\nimport { b } from './b.ts'\nimport { c } from './c.ts'",
+        rendered: 'title("Close")\ntitle("Save")'
+      }
+    })
     const parse = vi.spyOn(reader, 'parse')
-    expect(heldIn(reader, [])(ID)).toBe(true)
-    expect(parse).toHaveBeenCalledOnce()
+    expect(['a.ts', 'b.ts', 'c.ts'].filter(heldIn(reader, chunks))).toEqual(['a.ts', 'c.ts'])
+    // Each of the three, and the code of the fourth before and in the bundle.
+    expect(parse).toHaveBeenCalledTimes(5)
   })
 })
 
@@ -127,24 +211,34 @@ describe('exportedTexts', () => {
     ['a name of a name', "const label = 'OK'\nconst same = label\nexport { same }", ['OK']],
     ['a template', 'export const label = `OK`', ['OK']],
     ['a template of several lines', 'export const label = `One\\ntwo`', ['One\ntwo']],
-    ['a template that holds a string', "export const label = `To ${'OK'}!`", ['To ', 'OK']],
-    ['a sum', "export const label = 'It is' + 1 + ' OK'", ['It is', ' OK']],
     ['a condition', "export const label = globalThis.short ? '1' : 'OK'", ['OK']],
     ['a default for nothing', "export const label = null ?? 'OK'", ['OK']],
-    ['an argument', "export const label = String('OK')", ['OK']],
     ['text in another script', "export const label = '保存'", ['保存']],
     ['two constants', "export const a = 'A'\nexport const b = 'B'", ['A', 'B']]
   ])('%s with a letter is text', (_kind, code, texts) => {
-    expect(new Set(exportedTexts(parseAst(code)))).toEqual(new Set(texts))
+    expect(exportedTexts(parseAst(code))).toEqual(new Set(texts))
   })
 
   test.each([
     ['a method of a string', "export const label = 'ok'.toUpperCase()"],
     ['a method of a sum', "export const label = ('O' + 'K').trim()"],
     ['a method of a name', "const label = 'ok'\nexport const loud = label.toUpperCase()"],
-    ['a character of a string', "export const label = 'OK'[0]"]
+    ['a method of an exported name', 'export const n = 1\nexport const label = `${n}K`.trim()'],
+    ['a character of a string', "export const label = 'OK'[0]"],
+    ['a template that holds a string', "export const label = `To ${'OK'}!`"],
+    ['a template that holds a number', 'export const label = `${1} OK`'],
+    ['a sum', "export const label = 'It is' + 1 + ' OK'"],
+    ['a sum of names', "const a = 'It is'\nconst b = 1\nexport const label = a + b"],
+    ['an argument', "export const label = String('OK')"],
+    ['a condition on a string', "export const label = globalThis.kind === 'a' ? 1 : 2"],
+    ['what the build gives', 'export const name = import.meta.env.VITE_NAME']
   ])('%s may be any text', (_kind, code) => {
-    expect(exportedTexts(parseAst(code))).toEqual([undefined])
+    expect(exportedTexts(parseAst(code))).toEqual(new Set([undefined]))
+  })
+
+  test('a name that is exported may be used by another that is', () => {
+    const code = "export const label = 'ok'\nexport const loud = label.toUpperCase()"
+    expect(exportedTexts(parseAst(code))).toEqual(new Set(['ok', undefined]))
   })
 
   test.each([
@@ -153,7 +247,6 @@ describe('exportedTexts', () => {
     ['a number', 'export const count = 1'],
     ['a regular expression', 'export const word = /OK/u'],
     ['a method of what is no string', 'export const count = (1).toFixed(2)'],
-    ['a member by its name', "export const base = import.meta.env['BASE']"],
     ['a function', "export function start() { return 'OK' }"],
     ['a function value', "export const start = () => 'OK'"],
     ['a function expression', "export const start = function () { return 'OK' }"],
@@ -169,10 +262,10 @@ describe('exportedTexts', () => {
     ['a name of itself', 'export const label = () => label\nexport { label as same }'],
     ['nothing', '']
   ])('%s is none a bundler moves', (_kind, code) => {
-    expect(exportedTexts(parseAst(code))).toEqual([])
+    expect(exportedTexts(parseAst(code))).toEqual(new Set())
   })
 
   test('names that are each given the other end', () => {
-    expect(exportedTexts(parseAst('var a = b\nvar b = a\nexport { a, b }'))).toEqual([])
+    expect(exportedTexts(parseAst('var a = b\nvar b = a\nexport { a, b }'))).toEqual(new Set())
   })
 })

@@ -139,16 +139,19 @@ const client = {}
  * @param options.environment - The environment the hook is called for.
  * @param options.watching - Whether the build watches.
  * @param options.modules - The code of each module the build read, by its ID.
+ * @param options.importers - The IDs of the modules that import each.
  * @returns The context, with what a hook warned of, and what it asked to watch.
  */
 function context({
   environment = client,
   watching = false,
-  modules = {}
+  modules = {},
+  importers = {}
 }: {
   environment?: object
   watching?: boolean
   modules?: Record<string, string>
+  importers?: Record<string, string[]>
 } = {}) {
   const said: string[] = []
   const watched: string[] = []
@@ -161,7 +164,8 @@ function context({
     info: (message: string) => said.push(`info ${message}`),
     addWatchFile: (path: string) => watched.push(path),
     getModuleIds: () => Object.keys(modules).values(),
-    getModuleInfo: (id: string) => (id in modules ? { code: modules[id] } : null),
+    getModuleInfo: (id: string) =>
+      id in modules ? { code: modules[id], importers: importers[id] ?? [] } : null,
     parse: parseAst
   }
 }
@@ -693,8 +697,9 @@ describe('generateBundle', () => {
     return {
       'index.js': {
         type: 'chunk',
-        code: 'title.textContent = "OK"',
-        modules: Object.fromEntries(ids.map(id => [id, { renderedLength: 9 }]))
+        modules: Object.fromEntries(
+          ids.map(id => [id, { renderedLength: 9, code: 'title.textContent = "OK"' }])
+        )
       },
       'style.css': { type: 'asset' }
     }
@@ -723,7 +728,11 @@ describe('generateBundle', () => {
   test('a build stops at a module whose constant the bundle holds elsewhere', () => {
     const { hook } = plugin()
     hook('transform')('code', label)
-    const build = context({ modules: { [label]: "export const label = 'OK'" } })
+    const code = "import { label } from './label.ts'\ntitle.textContent = label"
+    const build = context({
+      modules: { [label]: "export const label = 'OK'", [banner]: code },
+      importers: { [label]: [banner] }
+    })
     const error = thrown(() => hook('generateBundle').call(build, {}, bundleOf(banner)))
     expect(error.message).toContain('lib/label.ts:1:1')
   })
