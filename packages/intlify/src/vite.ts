@@ -509,7 +509,10 @@ export default function intlify(
       // excludes, one a plugin makes up, or a file's name in other letters'
       // case, which some systems take for it.
       const other = made?.unit === true ? undefined : (path ?? unreadPath(config, id))
-      const isNews = other === undefined ? unread.delete(id) : !unread.has(id)
+      const known = unread.get(id)
+      // The configuration may exclude it by another pattern than before.
+      const isNews =
+        other === undefined ? unread.delete(id) : known === undefined || known.pattern !== pattern
       if (isNews && other !== undefined) {
         unread.set(id, { path: other, file: ownPath(config, other), pattern })
       }

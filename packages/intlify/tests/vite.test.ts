@@ -1183,6 +1183,22 @@ describe('the log of the dev server', () => {
     expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [])
   })
 
+  test('a script that another pattern excludes now is told of with that pattern', () => {
+    const { native, hook, at } = serving()
+    const load = () => {
+      hook('transform')('code', join(at, 'src/app.test.ts'))
+      vi.advanceTimersByTime(100)
+      return native.outsideWarnings.mock.lastCall?.[1]
+    }
+    expect(load()).toEqual([{ path: 'src/app.test.ts', pattern: '**/*.test.*' }])
+    native.excludedBy.mockReturnValue('src/*.test.ts')
+    expect(load()).toEqual([{ path: 'src/app.test.ts', pattern: 'src/*.test.ts' }])
+    expect(native.projectWarnings).toHaveBeenCalledTimes(3)
+    // The same pattern is no reason to look again.
+    load()
+    expect(native.projectWarnings).toHaveBeenCalledTimes(3)
+  })
+
   test('a server that is closed logs nothing more', () => {
     const { hook, update, logged, native, at } = serving()
     native.projectWarnings.mockReturnValue(whole(MARKUP))
