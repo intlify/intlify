@@ -155,8 +155,8 @@ export function unreadPath(config: string, id: string): string | undefined {
   if (
     file === undefined ||
     (ASIDE.test(id) && !WORKER.test(id)) ||
-    !/\.(?:[mc]?[jt]s|[jt]sx)$/.test(file) ||
-    /\.d\.[mc]?ts$/.test(file)
+    !/\.(?:[mc]?[jt]s|[jt]sx)$/i.test(file) ||
+    /\.d\.[mc]?ts$/i.test(file)
   ) {
     return undefined
   }

@@ -1824,6 +1824,13 @@ describe('unreadPath', () => {
     }
   })
 
+  test('a script whose extension is in capitals is bundled and not read', () => {
+    for (const path of ['src/app.TS', 'lib/banner.Js']) {
+      expect(unreadPath(config, resolve(root, path))).toBe(path)
+    }
+    expect(unreadPath(config, resolve(root, 'lib/types.D.TS'))).toBeUndefined()
+  })
+
   test('a script in a hidden directory under src is bundled and not read', () => {
     expect(unreadPath(config, resolve(root, 'src/.generated/app.ts'))).toBe('src/.generated/app.ts')
   })
