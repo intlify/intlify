@@ -572,11 +572,12 @@ function relativeSpecifier(importer: string, target: string): string {
  * binding, which says nothing about the application.
  *
  * @param error - What the binding threw.
- * @returns The same value, an error's stack being its first line alone.
+ * @returns The same value, an error's stack being its message alone.
  */
 function bare<T>(error: T): T {
   if (error instanceof Error) {
-    error.stack = `${error.name}: ${error.message}`
+    // Vite shows what follows the message and its line break in the stack.
+    error.stack = `${error.name}: ${error.message}\n`
   }
   return error
 }

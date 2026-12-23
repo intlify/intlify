@@ -473,7 +473,7 @@ describe('buildStart', () => {
     })
     const error = thrown(() => hook('buildStart')())
     expect(error).toBe(thrownByBinding)
-    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}\n`)
   })
 
   test('a build warns where it begins of what it goes on with', () => {
@@ -502,7 +502,7 @@ describe('buildStart', () => {
     const error = thrown(() => hook('buildEnd').call(build))
     expect(error.message).toBe(stopped([INBOX]))
     // The frames that threw it say nothing about the application.
-    expect(error.stack).toBe(`Error: ${error.message}`)
+    expect(error.stack).toBe(`Error: ${error.message}\n`)
   })
 
   test('a build told not to stop at warnings gives them and goes on', () => {
@@ -1165,7 +1165,7 @@ describe('writeBundle', () => {
     const dir = writtenBundle()
     const error = thrown(() => hook('writeBundle').call({}, { dir }, bundle))
     expect(error).toBe(thrownByBinding)
-    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}\n`)
     expect(readdirSync(dir)).not.toContain('intlify-release.json')
   })
 })
@@ -1563,7 +1563,7 @@ describe('transform', () => {
     })
     const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
     expect(error).toBe(thrownByBinding)
-    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}\n`)
     expect(error.id).toBeUndefined()
     expect(error.loc).toBeUndefined()
   })
