@@ -41,6 +41,7 @@ use crate::project::STATE_DIR;
 use crate::release::{self, Verification, MANIFEST_FILE};
 use crate::report::{self, next_json, Context, Failure, InitAgain, Next};
 use crate::scaffold::{self, Request, SectionChange, AGENTS_FILE, CLAUDE_FILE, CLAUDE_IMPORT};
+use crate::sources::SOURCE_DIR;
 use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
 use crate::table::{self, Command};
 use crate::text;
@@ -640,6 +641,13 @@ fn initialized(
         out.push_str(&text::shown(&given, &intlify_words("status", options)));
     } else {
         let _ = writeln!(out, "Created an empty identity registry in {STATE_DIR}");
+        if !written.config.root.join(SOURCE_DIR).is_dir() {
+            let _ = writeln!(
+                out,
+                "Found no {SOURCE_DIR} directory beside {}, where Intlify reads sources",
+                config.display()
+            );
+        }
     }
     if !warnings.is_empty() {
         out.push('\n');
@@ -979,7 +987,7 @@ fn execute(
             Ok(imported) => receipted(
                 terminal,
                 (imported.count > 0).then_some(STORE_DIR),
-                imported_text(&imported),
+                imported_text(&imported, options),
             ),
             Err(failure) => sync_failed(&failure),
         },
@@ -992,8 +1000,9 @@ fn execute(
 
 /// What an import took into the Store, what it left, and each translation
 /// its author is told something of, those told the same together: all of
-/// them, as the import cannot be run again to show the rest.
-fn imported_text(imported: &sync::Imported) -> String {
+/// them, as the import cannot be run again to show the rest. A command it
+/// names is given `options`.
+fn imported_text(imported: &sync::Imported, options: &[String]) -> String {
     let left = text::count(imported.left, "optional item", "optional items");
     if imported.count == 0 {
         let rest = if imported.left > 0 {
@@ -1036,13 +1045,13 @@ fn imported_text(imported: &sync::Imported) -> String {
         &asking,
         "asks something of a call that its source does not",
         "ask something of a call that their source does not",
-        report::NUMBER_FIX,
+        &report::number_fix(options),
     );
     warn(
         &unchanged,
         "is the same as its source",
         "are the same as their source",
-        report::UNCHANGED_FIX,
+        &report::unchanged_fix(options),
     );
     receipt
 }
@@ -1436,7 +1445,9 @@ fn execute_json(
                 "warnings": imported
                     .warnings
                     .iter()
-                    .map(|(subject, warning)| report::import_warning(subject, warning))
+                    .map(|(subject, warning)| {
+                        report::import_warning(subject, warning, options)
+                    })
                     .collect::<Vec<_>>(),
                 "next": [],
             })),
@@ -2372,6 +2383,7 @@ mod tests {
                 "                          **/__mocks__/**\n",
                 "Created AGENTS.md with the Intlify section for coding agents\n",
                 "Created an empty identity registry in .intlify/registry\n",
+                "Found no src directory beside intlify.config.json, where Intlify reads sources\n",
                 "\n",
                 "Next steps:\n",
                 "  Add the plugin in vite.config.ts (Vite and Vite+ only for now):\n",
@@ -2398,6 +2410,29 @@ mod tests {
         );
         let update = run(&args("registry update"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    }
+
+    #[test]
+    fn init_says_when_no_sources_are_beside_the_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::create_dir(dir.path().join("conf")).unwrap();
+        let said = |options: &str| {
+            let words = args(&format!("init --project mail --no-agents {options}"));
+            let output = run(&words, dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            output.stderr
+        };
+        let beside = said("--config web.json");
+        assert!(!beside.contains("Found no src directory"), "{beside}");
+        // The src of the directory it runs in is not the one it reads.
+        let away = said("--config conf/web.json --no-register");
+        assert!(
+            away.contains(
+                "\nCreated an empty identity registry in .intlify/registry\nFound no src directory beside conf"
+            ),
+            "{away}"
+        );
     }
 
     #[test]
@@ -4828,7 +4863,7 @@ mod tests {
                 .collect(),
         };
         assert_eq!(
-            imported_text(&imported(1, 0)),
+            imported_text(&imported(1, 0), &[]),
             "Imported 1 translation into .intlify/store\n"
         );
         // What it left empty is counted, and an import of nothing says so.
@@ -4837,18 +4872,18 @@ mod tests {
             ..imported(count, 0)
         };
         assert_eq!(
-            imported_text(&left(3, 2)),
+            imported_text(&left(3, 2), &[]),
             "Imported 3 translations into .intlify/store\nLeft 2 optional items empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 1)),
+            imported_text(&left(0, 1), &[]),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported; 1 optional item may stay empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 0)),
+            imported_text(&left(0, 0), &[]),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported\n"
         );
-        let one = imported_text(&imported(2, 1));
+        let one = imported_text(&imported(2, 1), &[]);
         assert!(
             one.starts_with(
                 "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  fix: If the value is always a number, annotate it"
@@ -4856,7 +4891,7 @@ mod tests {
             "{one}"
         );
         // The work set is gone, so no other run could show the sixth.
-        let six = imported_text(&imported(6, 6));
+        let six = imported_text(&imported(6, 6), &[]);
         let (_, warned) = six
             .split_once(
                 "\nWarning: 6 translations ask something of a call that their source does not\n  fix: ",
@@ -4875,7 +4910,7 @@ mod tests {
     #[test]
     fn an_import_lists_what_is_the_same_as_its_source_with_what_to_do() {
         let warned = |warnings: &[(usize, CandidateWarning)]| {
-            imported_text(&sync::Imported {
+            let imported = sync::Imported {
                 count: 4,
                 left: 0,
                 warnings: warnings
@@ -4893,7 +4928,8 @@ mod tests {
                         (subject, warning.clone())
                     })
                     .collect(),
-            })
+            };
+            imported_text(&imported, &args("--profile web"))
         };
         assert_eq!(
             warned(&[(3, CandidateWarning::Unchanged)]),
@@ -4901,7 +4937,7 @@ mod tests {
                 "Imported 4 translations into .intlify/store\n",
                 "\n",
                 "Warning: 1 translation is the same as its source\n",
-                "  fix: If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead.\n",
+                "  fix: If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --profile web --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead.\n",
                 "    src/app.ts:3:9  'Save'  in ja\n",
             )
         );
@@ -4931,7 +4967,8 @@ mod tests {
             ]
         );
         assert!(
-            lines[3].starts_with("  fix: If the value is always a number, annotate it"),
+            lines[3].starts_with("  fix: If the value is always a number, annotate it")
+                && lines[3].contains("; otherwise run `intlify sync --profile web --revise` with"),
             "{both}"
         );
         assert!(lines[7].starts_with("  fix: If the language"), "{both}");

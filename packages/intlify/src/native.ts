@@ -294,6 +294,17 @@ export interface NativeBinding {
    */
   untranslated(config: string, profile: string | null): string[]
   /**
+   * Write a command a reader of the build tool's output may run, with the
+   * options that make it read the same configuration file and profile from
+   * the directory the build tool runs in.
+   *
+   * @param words - The words after `intlify`, such as `registry update`.
+   * @param config - The configuration file's path.
+   * @param profile - The profile to use, or `null` when the file declares one.
+   * @returns The command as one line for a shell.
+   */
+  commandHere(words: string, config: string, profile: string | null): string
+  /**
    * Update the identity registry in a development session.
    *
    * @param config - The configuration file's path.

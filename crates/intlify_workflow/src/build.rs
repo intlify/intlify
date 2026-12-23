@@ -40,7 +40,7 @@ use intlify_target_web::{
 use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::describe;
-use crate::identity::{also_warned, IdentityFailure, Warning};
+use crate::identity::{also_warned, intlify_line, IdentityFailure, Warning};
 use crate::imports::resolve_unit;
 use crate::kept::{self, Kept};
 use crate::limits::identity_limits;
@@ -268,17 +268,7 @@ impl fmt::Display for BuildFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Identity(failure) => write!(f, "{failure}"),
-            Self::Unresolved(items) => {
-                write!(
-                    f,
-                    "the identity registry does not cover {} declaration(s); run `intlify registry update`:",
-                    items.len()
-                )?;
-                for item in items {
-                    write!(f, "\n  {}\n    {}", item.place, item.reason)?;
-                }
-                Ok(())
-            }
+            Self::Unresolved(items) => f.write_str(&uncovered(items, &[])),
             Self::Compilation(failure) => write!(
                 f,
                 "the sources cannot be compiled: {}",
@@ -286,28 +276,7 @@ impl fmt::Display for BuildFailure {
             ),
             Self::Compile(reason) => write!(f, "the sources cannot be compiled: {reason}"),
             Self::Store(failure) => f.write_str(&describe::store(failure)),
-            Self::Translations(unusable) => {
-                f.write_str(&translations_headline(unusable))?;
-                for translation in unusable {
-                    let at = translation.place.as_ref().map_or_else(
-                        || format!("{} ({})", translation.intent_id, translation.revision),
-                        ToString::to_string,
-                    );
-                    write!(
-                        f,
-                        "\n  {at}  in {}: {}{}",
-                        translation.locale,
-                        translation.problem.clause(&translation.locale),
-                        tried_clause(&translation.tried)
-                    )?;
-                }
-                f.write_str(concat!(
-                    "\n\nTo list them in .intlify/work-set.json, each with a candidate to fill in, run:",
-                    "\n    intlify sync",
-                    "\nTo import the work set once each candidate is filled in MF2, run:",
-                    "\n    intlify import"
-                ))
-            }
+            Self::Translations(unusable) => f.write_str(&untranslated(unusable, &[])),
             Self::Locale(message) => {
                 let at = message
                     .place
@@ -352,7 +321,59 @@ impl fmt::Display for BuildFailure {
     }
 }
 
+/// That the registry does not establish `items`, each with its place and
+/// why. The update that settles them is given `options`.
+fn uncovered(items: &[Uncovered], options: &[String]) -> String {
+    let mut out = format!(
+        "the identity registry does not cover {} declaration(s); run `{}`:",
+        items.len(),
+        intlify_line("registry update", options)
+    );
+    for item in items {
+        let _ = write!(out, "\n  {}\n    {}", item.place, item.reason);
+    }
+    out
+}
+
+/// That a production build cannot use the translations `unusable`, each with
+/// its place and why, and the commands to translate with, given `options`.
+fn untranslated(unusable: &[UnusableTranslation], options: &[String]) -> String {
+    let mut out = translations_headline(unusable);
+    for translation in unusable {
+        let at = translation.place.as_ref().map_or_else(
+            || format!("{} ({})", translation.intent_id, translation.revision),
+            ToString::to_string,
+        );
+        let _ = write!(
+            out,
+            "\n  {at}  in {}: {}{}",
+            translation.locale,
+            translation.problem.clause(&translation.locale),
+            tried_clause(&translation.tried)
+        );
+    }
+    let _ = write!(
+        out,
+        "\n\nTo list them in .intlify/work-set.json, each with a candidate to fill in, run:\n    {}\nTo import the work set once each candidate is filled in MF2, run:\n    {}",
+        intlify_line("sync", options),
+        intlify_line("import", options)
+    );
+    out
+}
+
 impl BuildFailure {
+    /// The failure for its reader, with `options` given to each command that
+    /// settles it, so that the command reads the project the build reads.
+    #[must_use]
+    pub fn report(&self, options: &[String]) -> String {
+        match self {
+            Self::Identity(failure) => failure.report(options),
+            Self::Unresolved(items) => uncovered(items, options),
+            Self::Translations(unusable) => untranslated(unusable, options),
+            other => other.to_string(),
+        }
+    }
+
     /// The failure without the warnings it carries besides what stopped the
     /// build, for a reader who is told of them elsewhere.
     #[must_use]
@@ -379,6 +400,17 @@ impl fmt::Display for Unbegun {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.failure)?;
         also_warned(f, &self.warnings)
+    }
+}
+
+impl Unbegun {
+    /// Why it cannot begin, as [`BuildFailure::report`] says it, and the
+    /// warnings.
+    #[must_use]
+    pub fn report(&self, options: &[String]) -> String {
+        let mut out = self.failure.report(options);
+        let _ = also_warned(&mut out, &self.warnings);
+        out
     }
 }
 
@@ -4079,6 +4111,53 @@ mod tests {
         let unbegun = unbegun_of(APP, |_| ());
         assert!(matches!(unbegun.failure, BuildFailure::Translations(_)));
         also_warns_of_both(&unbegun);
+    }
+
+    /// What `unbegun` says of each command it names, with options.
+    fn given_options(unbegun: &Unbegun) -> String {
+        let options = ["--config", "web.json", "--profile", "web"].map(str::to_owned);
+        let said = unbegun.report(&options);
+        // But for the options, it is what a reader is told without them.
+        assert_eq!(
+            said.replace(" --config web.json --profile web", ""),
+            unbegun
+                .to_string()
+                .replace(" for the same configuration and profile", "")
+        );
+        said
+    }
+
+    #[test]
+    fn a_stopped_build_names_the_update_with_the_options_it_was_given() {
+        let more = "  save.textContent = 'Save'\n  save.title = 'Save it'\n";
+        let app = APP.replace("  save.textContent = 'Save'\n", more);
+        let said = given_options(&unbegun_of(&app, |_| ()));
+        assert!(
+            said.starts_with(
+                "the identity registry does not cover 1 declaration(s); run `intlify registry update --config web.json --profile web`:\n"
+            ),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_stopped_build_names_the_translation_with_the_options_it_was_given() {
+        let said = given_options(&unbegun_of(APP, |_| ()));
+        for command in ["sync", "import"] {
+            let line = format!("\n    intlify {command} --config web.json --profile web\n");
+            assert_eq!(said.matches(&line).count(), 1, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_stopped_build_names_a_new_registry_with_the_options_it_was_given() {
+        let said = given_options(&unbegun_of(APP, |root| {
+            fs::write(root.join(".intlify/registry/artifacts/registry.json"), "{}").unwrap();
+        }));
+        for command in ["init", "update"] {
+            let line = format!("`intlify registry {command} --config web.json --profile web`");
+            assert!(said.contains(&line), "{said}");
+        }
     }
 
     #[test]

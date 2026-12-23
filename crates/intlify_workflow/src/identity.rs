@@ -53,6 +53,7 @@ use intlify_local_host::test_authority::TestAuthority;
 use intlify_local_host::{Action, Principal, UpdateMode};
 
 use crate::analysis::{self, AnalysisFailure};
+use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
 use crate::describe;
 use crate::limits::{host_limits, identity_limits, CONFIRMATIONS, STATE_LIMITS};
@@ -61,6 +62,7 @@ use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
     STATE_DIR,
 };
+use crate::report::slashed;
 use crate::sources::{CaptureFailure, CapturedUnit};
 use crate::sync::STORE_DIR;
 use crate::text::SHOWN;
@@ -134,35 +136,39 @@ pub struct Candidate {
     pub removed: Option<String>,
 }
 
-impl fmt::Display for Unestablished {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Unestablished {
+    /// What a report says of it, each line after the first indented; the
+    /// command it names is given `options`.
+    pub(crate) fn told(&self, options: &[String]) -> String {
         match self {
             Self::Declaration(place, reason, candidates) => {
-                write!(f, "{place}\n    {reason}")?;
+                let mut told = format!("{place}\n    {reason}");
                 let shown = candidates.len().min(CANDIDATES_SHOWN);
                 for candidate in &candidates[..shown] {
-                    match &candidate.removed {
+                    let _ = match &candidate.removed {
                         None => write!(
-                            f,
+                            told,
                             "\n    the edit replaced {} here: {}",
                             candidate.id, candidate.text
-                        )?,
+                        ),
                         Some(location) => write!(
-                            f,
+                            told,
                             "\n    the update removed {} from {location}: {}",
                             candidate.id, candidate.text
-                        )?,
-                    }
+                        ),
+                    };
                 }
-                match candidates.len() - shown {
-                    0 => Ok(()),
-                    more => write!(
-                        f,
-                        "\n    and {more} more, which `intlify registry update --json` names"
-                    ),
+                let more = candidates.len() - shown;
+                if more > 0 {
+                    let _ = write!(
+                        told,
+                        "\n    and {more} more, which `{} --json` names",
+                        intlify_line("registry update", options)
+                    );
                 }
+                told
             }
-            Self::Entry(id, reason) => write!(f, "{id}\n    {reason}"),
+            Self::Entry(id, reason) => format!("{id}\n    {reason}"),
         }
     }
 }
@@ -498,7 +504,7 @@ pub(crate) fn grouped<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a 
 
 /// Each line of each of `groups`, indented by two spaces, after a line
 /// break.
-fn listed(f: &mut fmt::Formatter<'_>, groups: &[String]) -> fmt::Result {
+fn listed(f: &mut impl fmt::Write, groups: &[String]) -> fmt::Result {
     for line in groups.iter().flat_map(|group| group.lines()) {
         write!(f, "\n  {line}")?;
     }
@@ -506,7 +512,7 @@ fn listed(f: &mut fmt::Formatter<'_>, groups: &[String]) -> fmt::Result {
 }
 
 /// After why something stopped, the project's `warnings`, when it has any.
-pub(crate) fn also_warned(f: &mut fmt::Formatter<'_>, warnings: &[Warning]) -> fmt::Result {
+pub(crate) fn also_warned(f: &mut impl fmt::Write, warnings: &[Warning]) -> fmt::Result {
     if warnings.is_empty() {
         return Ok(());
     }
@@ -616,6 +622,15 @@ fn registry_missing(dir: &Path, options: &[String]) -> String {
     )
 }
 
+/// That more changed than one update records, and how to go on. The command
+/// is given `options`.
+fn too_much_changed(options: &[String]) -> String {
+    format!(
+        "too much changed since the last update for one update to record, so nothing was updated; put part of the change back as it was, run `{}`, and bring that part in again after it",
+        intlify_line("registry update", options)
+    )
+}
+
 impl fmt::Display for IdentityFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -652,9 +667,7 @@ impl fmt::Display for IdentityFailure {
                 "no edit can be derived for {unit}: {}",
                 describe::derive(*failure)
             ),
-            Self::TooMuchChanged => f.write_str(
-                "too much changed since the last update for one update to record, so nothing was updated; put part of the change back as it was, run `intlify registry update`, and bring that part in again after it",
-            ),
+            Self::TooMuchChanged => f.write_str(&too_much_changed(&[])),
             Self::Host(failure) => {
                 write!(f, "the registry host refused: {}", describe::host(failure))
             }
@@ -768,6 +781,7 @@ impl IdentityFailure {
                 intlify_line("registry update", options)
             ),
             Self::Unresolved(items) => unresolved_report(items, options, choices),
+            Self::TooMuchChanged => too_much_changed(options),
             Self::State(_)
             | Self::Registry(_)
             | Self::Update(_)
@@ -786,10 +800,29 @@ impl IdentityFailure {
 pub fn options_from_anywhere(config: &Path, profile: Option<&str>) -> Vec<String> {
     let config = std::path::absolute(config).unwrap_or_else(|_| config.to_path_buf());
     let mut options = option_words("--config", &config.display().to_string());
-    if let Some(profile) = profile {
-        options.extend(option_words("--profile", profile));
-    }
+    options.extend(profile_words(profile));
     options
+}
+
+/// The options that make a suggested command, run in the directory `from`,
+/// read the configuration file at `config` and the profile. A command reads
+/// [`DEFAULT_CONFIG`] of the directory it runs in, so `--config` names any
+/// other file, by its path from there when it is below it.
+#[must_use]
+pub fn options_from(from: &Path, config: &Path, profile: Option<&str>) -> Vec<String> {
+    let path = config.strip_prefix(from).unwrap_or(config);
+    let mut options = if path == Path::new(DEFAULT_CONFIG) {
+        Vec::new()
+    } else {
+        option_words("--config", &slashed(path))
+    };
+    options.extend(profile_words(profile));
+    options
+}
+
+/// `--profile` with `profile`, when one is named.
+fn profile_words(profile: Option<&str>) -> Vec<String> {
+    profile.map_or_else(Vec::new, |profile| option_words("--profile", profile))
 }
 
 /// The report of an update that stopped: each identity not established,
@@ -811,7 +844,7 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
         )
     };
     for item in items.iter().take(SHOWN) {
-        let _ = writeln!(out, "  {item}");
+        let _ = writeln!(out, "  {}", item.told(options));
     }
     if items.len() > SHOWN {
         let _ = writeln!(
@@ -856,14 +889,14 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
                     "To keep the candidate ID(s){rest}, run:\n  {}",
                     shell_line(command)
                 )
-                .and_then(|()| out.write_str(KEPT_TRANSLATIONS))
+                .and_then(|()| out.write_str(&kept_translations(options)))
             }
             Settle::Choose { command, ids } => writeln!(
                 out,
                 "To keep candidate IDs, write one in place of each <ID>, or --allocate <PLACE> for a declaration that keeps none, and run:\n  {}",
                 shell_line_but(command, ids)
             )
-            .and_then(|()| out.write_str(KEPT_TRANSLATIONS)),
+            .and_then(|()| out.write_str(&kept_translations(options))),
             Settle::Allocate { command, instead } => {
                 let instead = if *instead { " instead" } else { "" };
                 writeln!(
@@ -1084,7 +1117,8 @@ pub(crate) fn shell_line_but(words: &[String], replaced: &[usize]) -> String {
 
 /// `intlify` followed by `words` and then `options`, as one shell command
 /// line: each option is quoted where it needs it.
-pub(crate) fn intlify_line(words: &str, options: &[String]) -> String {
+#[must_use]
+pub fn intlify_line(words: &str, options: &[String]) -> String {
     let mut line = format!("intlify {words}");
     for option in options {
         line.push(' ');
@@ -1104,8 +1138,14 @@ pub(crate) fn option_words(name: &str, value: &str) -> Vec<String> {
     }
 }
 
-/// What keeping an ID does to its translations.
-const KEPT_TRANSLATIONS: &str = "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n";
+/// What keeping an ID does to its translations; the command it names is
+/// given `options`.
+fn kept_translations(options: &[String]) -> String {
+    format!(
+        "Keeping an ID keeps its translations: they still apply where the message did not change, and `{}` asks for the others again.\n",
+        intlify_line("sync", options)
+    )
+}
 
 /// `word` as one shell word: as it is when that is safe, else quoted.
 pub(crate) fn shell_word(word: &str) -> Cow<'_, str> {
@@ -2126,7 +2166,7 @@ mod tests {
             vec![candidate("0a1b", "intent('Hi')")],
         );
         assert_eq!(
-            item.to_string(),
+            item.told(&[]),
             concat!(
                 "src/app.ts:3:7  intent('Hi {$name}', { name })\n",
                 "    the edit meets or crosses an end of the declaration, so whether it is the same one is not shown\n",
@@ -2175,7 +2215,7 @@ mod tests {
             }],
         );
         assert!(item
-            .to_string()
+            .told(&[])
             .ends_with("\n    the update removed 0a1b from src/app.ts:6:22: 'Save'"));
     }
 
@@ -2187,17 +2227,17 @@ mod tests {
                 stopped(place(9, 2, "'b'"), vec![candidate("2c3d", "'b'")]),
                 Unestablished::Entry("0a1b".to_owned(), "why".to_owned()),
             ],
-            &[],
+            &["--profile".to_owned(), "web".to_owned()],
             &[],
         );
         assert!(report.starts_with("2 declaration(s) need an ID chosen, so nothing was updated:\n"));
         assert!(report.contains(concat!(
             "To keep the candidate ID(s), run:\n",
-            "  intlify registry confirm --continue src/app.ts:3:7 --from 0a1b",
+            "  intlify registry confirm --profile web --continue src/app.ts:3:7 --from 0a1b",
             " --continue src/app.ts:9:2 --from 2c3d\n",
-            "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n",
+            "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync --profile web` asks for the others again.\n",
             "To give each declaration a new ID instead, run:\n",
-            "  intlify registry confirm --allocate src/app.ts:3:7 --allocate src/app.ts:9:2\n",
+            "  intlify registry confirm --profile web --allocate src/app.ts:3:7 --allocate src/app.ts:9:2\n",
             "A new ID starts without translations.\n",
             "Otherwise, undo the edit."
         )));
@@ -2219,7 +2259,7 @@ mod tests {
             "To keep candidate IDs, write one in place of each <ID>, or --allocate <PLACE> for a declaration that keeps none, and run:\n",
             "  intlify registry confirm --config 'a b.json' --continue src/app.ts:3:7 --from <ID>",
             " --allocate src/app.ts:5:1 --continue src/app.ts:9:2 --from <ID>\n",
-            "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n",
+            "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync --config 'a b.json'` asks for the others again.\n",
             "To give each declaration a new ID instead, run:\n",
             "  intlify registry confirm --config 'a b.json' --allocate src/app.ts:3:7 --allocate src/app.ts:5:1 --allocate src/app.ts:9:2\n",
             "A new ID starts without translations.\n",
@@ -2404,6 +2444,38 @@ mod tests {
     fn a_named_profile_follows_the_configuration() {
         let options = options_from_anywhere(Path::new("intlify.config.json"), Some("web-app"));
         assert_eq!(options[2..], ["--profile", "web-app"]);
+    }
+
+    #[test]
+    fn a_command_names_the_configuration_only_where_it_would_not_find_it() {
+        let options = |config: &str, profile: Option<&str>| {
+            options_from(Path::new("/work"), Path::new(config), profile)
+        };
+        assert!(options("/work/intlify.config.json", None).is_empty());
+        assert_eq!(options("/work/web.json", None), ["--config", "web.json"]);
+        assert_eq!(
+            options("/work/my app/intlify.config.json", Some("web")),
+            ["--config", "my app/intlify.config.json", "--profile", "web"]
+        );
+        assert_eq!(
+            options("/other/intlify.config.json", None),
+            ["--config", "/other/intlify.config.json"]
+        );
+        assert_eq!(
+            options("/work/intlify.config.json", Some("-web")),
+            ["--profile=-web"]
+        );
+    }
+
+    #[test]
+    fn too_much_changed_names_the_update_with_the_options_it_was_given() {
+        let failure = IdentityFailure::TooMuchChanged;
+        assert!(failure
+            .to_string()
+            .contains(", run `intlify registry update`, and bring"));
+        assert!(failure
+            .report(&["--config".to_owned(), "web.json".to_owned()])
+            .contains(", run `intlify registry update --config web.json`, and bring"));
     }
 
     #[test]
@@ -2815,7 +2887,8 @@ mod tests {
     fn a_text_names_some_of_many_candidates_and_counts_the_rest() {
         let named = |count: usize| {
             let candidates = (0..count).map(|index| candidate(&format!("id{index}"), "'a'"));
-            stopped(place(3, 7, "'a'"), candidates.collect()).to_string()
+            stopped(place(3, 7, "'a'"), candidates.collect())
+                .told(&["--profile".to_owned(), "web".to_owned()])
         };
         let all = named(CANDIDATES_SHOWN);
         assert_eq!(all.matches("the edit replaced").count(), CANDIDATES_SHOWN);
@@ -2823,7 +2896,9 @@ mod tests {
         let some = named(CANDIDATES_SHOWN + 2);
         assert_eq!(some.matches("the edit replaced").count(), CANDIDATES_SHOWN);
         assert!(
-            some.ends_with("\n    and 2 more, which `intlify registry update --json` names"),
+            some.ends_with(
+                "\n    and 2 more, which `intlify registry update --profile web --json` names"
+            ),
             "{some}"
         );
     }

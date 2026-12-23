@@ -130,7 +130,11 @@ describe('a production build', () => {
       (error: unknown) => error
     )
     expect(failure).toBeInstanceOf(Error)
-    expect((failure as Error).message).toContain(
+    const message = (failure as Error).message
+    expect(message).toContain(
+      'create it with `intlify init --config src/intlify.config.json --target-locale <LOCALE>`'
+    )
+    expect(message).toContain(
       "give the plugin its path from the root of Vite, such as `intlify({ config: '../intlify.config.json' })`"
     )
   }, 60_000)
@@ -171,8 +175,8 @@ describe('a production build', () => {
     expect(message).toContain(
       "in ja: not valid, as its parameters ($nom) are not the message's ($name)"
     )
-    expect(message).toContain('    intlify sync\n')
-    expect(message).toContain('    intlify import')
+    expect(message).toContain('    intlify sync --profile web-app\n')
+    expect(message).toContain('    intlify import --profile web-app')
   }, 60_000)
 
   test('warns of an order for a locale that may not fall back', async () => {

@@ -24,9 +24,9 @@ use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
-    grouped, option_words, settlement, shell_line_but, too_many_choices, About, Blocking, Choice,
-    ChoiceFailure, Explained, IdentityFailure, Settle, Unestablished, Warning, BEFORE_IT_BROKE,
-    IMPORTED_SINCE, MADE_SINCE, NO_COPY,
+    grouped, intlify_line, option_words, settlement, shell_line_but, too_many_choices, About,
+    Blocking, Choice, ChoiceFailure, Explained, IdentityFailure, Settle, Unestablished, Warning,
+    BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY,
 };
 use crate::place::Place;
 use crate::project::STATE_DIR;
@@ -985,7 +985,10 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
         }
     }
     let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message);
-    failure.details = items.iter().map(detail).collect();
+    failure.details = items
+        .iter()
+        .map(|item| detail(&item.told(options)))
+        .collect();
     let mut refused = Vec::new();
     let Some(steps) = steps else {
         return failure
@@ -1479,27 +1482,40 @@ fn rejected(rejection: &intlify_sync::Rejection) -> Value {
 }
 
 /// What to do about a translation that formats as a number what its source
-/// leaves as text.
-pub(crate) const NUMBER_FIX: &str = "If the value is always a number, annotate it with `:number` or `:integer` in the source, such as `{$count :number}`; otherwise run `intlify sync --revise` with its place, and write the translation without a numeric function on it.";
+/// leaves as text; the command it names is given `options`.
+pub(crate) fn number_fix(options: &[String]) -> String {
+    format!(
+        "If the value is always a number, annotate it with `:number` or `:integer` in the source, such as `{{$count :number}}`; otherwise run `{} --revise` with its place, and write the translation without a numeric function on it.",
+        intlify_line("sync", options)
+    )
+}
 
-/// What to do about a translation that is the same as its source.
-pub(crate) const UNCHANGED_FIX: &str = "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead.";
+/// What to do about a translation that is the same as its source; the
+/// command it names is given `options`.
+pub(crate) fn unchanged_fix(options: &[String]) -> String {
+    format!(
+        "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `{} --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead.",
+        intlify_line("sync", options)
+    )
+}
 
 /// A warning an import gave about one translation: what it asks of a call
 /// that its source does not, or that it is the same as its source. It has
-/// what a diagnostic has, and names the item as an issue does.
+/// what a diagnostic has, and names the item as an issue does; the command
+/// its fix names is given `options`.
 pub(crate) fn import_warning(
     subject: &intlify_sync::Subject,
     warning: &intlify_store::CandidateWarning,
+    options: &[String],
 ) -> Value {
     let (reason, about, fix) = match warning {
         intlify_store::CandidateWarning::NumberFunction(name) => (
             reason::NUMBER_FUNCTION_ON_TEXT,
             Some(format!("${name}")),
-            NUMBER_FIX,
+            number_fix(options),
         ),
         intlify_store::CandidateWarning::Unchanged => {
-            (reason::CANDIDATE_UNCHANGED, None, UNCHANGED_FIX)
+            (reason::CANDIDATE_UNCHANGED, None, unchanged_fix(options))
         }
     };
     let mut warned = item(subject, reason, &warning.to_string());
@@ -3175,19 +3191,25 @@ mod tests {
         assert!(replaced.details[0]
             .ends_with("in ja: its translation changed since the entry was written"));
         assert!(replaced.details[1].ends_with("in ja: it has a translation already"));
+        let options = ["--profile".to_owned(), "web".to_owned()];
         let warned = import_warning(
             &subject("src/app.ts:2:9"),
             &intlify_store::CandidateWarning::NumberFunction("count".to_owned()),
+            &options,
         );
         assert_eq!(
             (warned["reason"].clone(), warned["field"].clone()),
             (json!("number_function_on_text"), json!("0a1b/ja"))
         );
         assert_eq!(warned["about"], "$count");
-        assert_eq!(warned["fix"], NUMBER_FIX);
+        assert_eq!(
+            warned["fix"],
+            "If the value is always a number, annotate it with `:number` or `:integer` in the source, such as `{$count :number}`; otherwise run `intlify sync --profile web --revise` with its place, and write the translation without a numeric function on it."
+        );
         let unchanged = import_warning(
             &subject("src/app.ts:2:9"),
             &intlify_store::CandidateWarning::Unchanged,
+            &options,
         );
         assert_eq!(unchanged["reason"], "candidate_unchanged");
         assert_eq!(unchanged["about"], Value::Null);
@@ -3195,6 +3217,9 @@ mod tests {
             unchanged["message"],
             "the candidate is the same as its source, so the message shows untranslated in this locale"
         );
-        assert_eq!(unchanged["fix"], UNCHANGED_FIX);
+        assert_eq!(
+            unchanged["fix"],
+            "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --profile web --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead."
+        );
     }
 }

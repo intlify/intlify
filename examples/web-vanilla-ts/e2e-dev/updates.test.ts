@@ -41,7 +41,7 @@ const saved = lineOf(source, "  save.textContent = 'Save'")
 type Registry = { body: { entries: { intentId: { value: string }; state: string }[] } }
 
 /** What a module that failed to build carries for the dev server to show it. */
-type Failure = { id?: string; loc?: unknown; frame?: string }
+type Failure = { message?: string; id?: string; loc?: unknown; frame?: string }
 
 function activeIds(): string[] {
   const registry = JSON.parse(
@@ -235,7 +235,7 @@ describe('after an edit to a source unit', () => {
 
   test('the dev server names the message shown as source by place and text', () => {
     expect(warnings.join('\n')).toContain(
-      `2 message(s) show their source text until translated (run \`intlify sync\`):\n  src/app.ts:${saved}:22  'Save now'  in ja\n  src/app.ts:${saved}:22  'Save now'  in ru`
+      `2 message(s) show their source text until translated (run \`intlify sync --profile web-app\`):\n  src/app.ts:${saved}:22  'Save now'  in ja\n  src/app.ts:${saved}:22  'Save now'  in ru`
     )
   })
 })
@@ -344,6 +344,10 @@ describe('after an edit that needs an explicit decision', () => {
   test('the entry of the page fails to build on the declaration the registry does not cover', () => {
     expect(entry.id).toBe(app)
     expect(entry.loc).toEqual({ file: app, line: saved, column: 28 })
+  })
+
+  test('the failure names the update that reads the profile of the dev server', () => {
+    expect(entry.message).toContain('run `intlify registry update --profile web-app`:')
   })
 
   test('the failure shows the declaration in a code frame', () => {

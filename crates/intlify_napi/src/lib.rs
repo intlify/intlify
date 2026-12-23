@@ -26,7 +26,7 @@
 //! reads, `outsideWarnings` words as the project's own warnings are.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use intlify_workflow::build::{
     self, prepare_for, prepare_pinned, Build, BuildFailure, Mode, Unbegun,
@@ -34,7 +34,8 @@ use intlify_workflow::build::{
 use intlify_workflow::config::{read_config, ProjectConfig};
 use intlify_workflow::html::warnings_in_page;
 use intlify_workflow::identity::{
-    kinds, options_from_anywhere, update_in_development, UpdateReport, Warning,
+    intlify_line, kinds, options_from, options_from_anywhere, update_in_development, UpdateReport,
+    Warning,
 };
 use intlify_workflow::imports::named_files;
 use intlify_workflow::place::Place;
@@ -107,7 +108,19 @@ pub struct ReleaseOutput {
 
 fn config_of(config: &str, profile: Option<&str>) -> Result<ProjectConfig> {
     read_config(Path::new(config), profile)
-        .map_err(|failure| Error::from_reason(failure.in_a_build()))
+        .map_err(|failure| Error::from_reason(failure.in_a_build(&here())))
+}
+
+/// The directory the build tool runs in, where the reader of what it prints
+/// runs a command it names.
+fn here() -> PathBuf {
+    std::env::current_dir().unwrap_or_default()
+}
+
+/// The options that make a command run [`here`] read the configuration file
+/// at `config` and the profile.
+fn options_here(config: &str, profile: Option<&str>) -> Vec<String> {
+    options_from(&here(), Path::new(config), profile)
 }
 
 fn mode_of(development: Option<bool>) -> Mode {
@@ -127,6 +140,7 @@ fn prepared(
     development: Option<bool>,
     basis: Option<BuildBasis>,
 ) -> Result<Build> {
+    let options = options_here(config, profile);
     let config = config_of(config, profile)?;
     match (mode_of(development), basis) {
         (Mode::Production, Some(basis)) => prepare_pinned(&config, &basis.into()),
@@ -136,26 +150,23 @@ fn prepared(
         (Mode::Development, _) => prepare_for(&config, &BTreeMap::new(), Mode::Development)
             .map_err(BuildFailure::without_warnings),
     }
-    .map_err(|failure| failed(env, &failure))
-}
-
-fn reason(failure: &impl ToString) -> Error {
-    Error::from_reason(failure.to_string())
+    .map_err(|failure| failed(env, &failure, &options))
 }
 
 /// The error of a failed build, with the place of the first declaration it
-/// names as `place`, when it names one.
-fn failed(env: &Env, failure: &BuildFailure) -> Error {
-    placed_at(env, failure, failure.place())
+/// names as `place`, when it names one. Each command it names is given
+/// `options`.
+fn failed(env: &Env, failure: &BuildFailure, options: &[String]) -> Error {
+    placed_at(env, &failure.report(options), failure.place())
 }
 
-/// The error that says `failure`, with `place`, when there is one.
-fn placed_at(env: &Env, failure: &impl ToString, place: Option<&Place>) -> Error {
+/// The error that says `said`, with `place`, when there is one.
+fn placed_at(env: &Env, said: &str, place: Option<&Place>) -> Error {
     let Some(place) = place else {
-        return reason(failure);
+        return Error::from_reason(said);
     };
     let placed = || -> Result<Error> {
-        let mut error = env.create_error(reason(failure))?;
+        let mut error = env.create_error(Error::from_reason(said))?;
         error.set(
             "place",
             FailurePlace {
@@ -166,7 +177,7 @@ fn placed_at(env: &Env, failure: &impl ToString, place: Option<&Place>) -> Error
         )?;
         Ok(Error::from(error.to_unknown()))
     };
-    placed().unwrap_or_else(|_| reason(failure))
+    placed().unwrap_or_else(|_| Error::from_reason(said))
 }
 
 /// One kind of warning.
@@ -225,8 +236,10 @@ pub struct BuildStart {
 #[napi]
 pub fn build_start(env: Env, config: String, profile: Option<String>) -> Result<BuildStart> {
     let project = config_of(&config, profile.as_deref())?;
-    let build = build::begin(&project)
-        .map_err(|unbegun: Box<Unbegun>| placed_at(&env, &unbegun, unbegun.failure.place()))?;
+    let build = build::begin(&project).map_err(|unbegun: Box<Unbegun>| {
+        let options = options_here(&config, profile.as_deref());
+        placed_at(&env, &unbegun.report(&options), unbegun.failure.place())
+    })?;
     let release = build
         .release()
         .ok_or_else(|| Error::from_reason("a production build has no Release"))?;
@@ -269,7 +282,7 @@ pub fn project_warnings(
             kinds: warning_kinds(&warnings),
             whole: false,
         })
-        .map_err(|failure| failed(&env, &failure))
+        .map_err(|failure| failed(&env, &failure, &options_here(&config, profile.as_deref())))
 }
 
 /// A page the build tool serves besides the project's `index.html`.
@@ -366,7 +379,8 @@ fn transformed(
 ) -> Result<TransformedUnit> {
     Ok(TransformedUnit {
         unit: build.read(path),
-        code: lowered.map_err(|failure| failed(env, &failure))?,
+        // What stops a lowering is in the module, and no command settles it.
+        code: lowered.map_err(|failure| failed(env, &failure, &[]))?,
     })
 }
 
@@ -439,8 +453,8 @@ pub fn release_manifest(
     outputs: Vec<ReleaseOutput>,
 ) -> Result<String> {
     let project = config_of(&config, profile.as_deref())?;
-    let build =
-        prepare_pinned(&project, &basis.into()).map_err(|failure| failed(&env, &failure))?;
+    let build = prepare_pinned(&project, &basis.into())
+        .map_err(|failure| failed(&env, &failure, &options_here(&config, profile.as_deref())))?;
     let release = build
         .release()
         .ok_or_else(|| Error::from_reason("a production build has no Release"))?;
@@ -453,8 +467,8 @@ pub fn release_manifest(
             locales: output.locales,
         })
         .collect();
-    let manifest =
-        release::manifest(&project, release, outputs).map_err(|failure| reason(&failure))?;
+    let manifest = release::manifest(&project, release, outputs)
+        .map_err(|failure| Error::from_reason(failure.to_string()))?;
     Ok(release::manifest_text(&manifest))
 }
 
@@ -507,6 +521,14 @@ pub fn untranslated(env: Env, config: String, profile: Option<String>) -> Result
             None => format!("{} in {}", requirement.intent_id, requirement.locale),
         })
         .collect())
+}
+
+/// The command `words` of `intlify` as a line for a shell, with the options
+/// that make it read the configuration file at `config` and the profile when
+/// it is run where the build tool runs.
+#[napi]
+pub fn command_here(words: String, config: String, profile: Option<String>) -> String {
+    intlify_line(&words, &options_here(&config, profile.as_deref()))
 }
 
 /// Update the registry in a development session, and describe what changed.

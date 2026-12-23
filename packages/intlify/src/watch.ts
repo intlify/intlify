@@ -305,12 +305,14 @@ export function isWatchedChange(config: string, file: string): boolean {
  * @param server - The dev server, once it is configured.
  * @param lines - The messages, one line each.
  * @param reported - The list last reported, joined as it was warned.
+ * @param sync - The command that lists them for translation.
  * @returns The list reported now, which is `reported` when nothing was.
  */
 export function reportUntranslated(
   server: DevServer | undefined,
   lines: readonly string[],
-  reported: string
+  reported: string,
+  sync: string
 ): string {
   const text = lines.join('\n  ')
   if (server === undefined || text === reported) {
@@ -318,7 +320,7 @@ export function reportUntranslated(
   }
   if (lines.length > 0) {
     server.config.logger.warn(
-      `[intlify] ${lines.length} message(s) show their source text until translated (run \`intlify sync\`):\n  ${text}`
+      `[intlify] ${lines.length} message(s) show their source text until translated (run \`${sync}\`):\n  ${text}`
     )
   }
   return text
@@ -353,19 +355,21 @@ export function reportWarnings(
  * @param server - The dev server, once it is configured.
  * @param lines - What falls back, one line for each requested locale.
  * @param reported - The list last reported, joined as it was logged.
+ * @param status - The command that shows each message that does.
  * @returns The list reported now, which is `reported` when nothing was.
  */
 export function reportFallbacks(
   server: DevServer | undefined,
   lines: readonly string[],
-  reported: string
+  reported: string,
+  status: string
 ): string {
   const text = lines.join('\n  ')
   if (server === undefined || text === reported) {
     return reported
   }
   if (lines.length > 0) {
-    server.config.logger.info(`[intlify] ${fallingBack(lines)}`)
+    server.config.logger.info(`[intlify] ${fallingBack(lines, status)}`)
   }
   return text
 }
@@ -374,10 +378,11 @@ export function reportFallbacks(
  * Say what falls back, for one log entry.
  *
  * @param lines - What falls back, one line for each requested locale.
+ * @param status - The command that shows each message that does.
  * @returns The text, without a prefix.
  */
-export function fallingBack(lines: readonly string[]): string {
-  return `${lines.join('\n  ')}\n  \`intlify status\` shows each`
+export function fallingBack(lines: readonly string[], status: string): string {
+  return `${lines.join('\n  ')}\n  \`${status}\` shows each`
 }
 
 /**
