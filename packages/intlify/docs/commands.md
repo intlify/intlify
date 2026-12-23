@@ -59,7 +59,7 @@ The exit code says the same as `status`, with `--json` and without it: `0` when 
 | `missing_project`, `invalid_project`, `invalid_locale` | 2 | `intlify init` cannot name the project, or a value it was given is not one |
 | `registry_missing` | 2 | No identity registry is kept; put `.intlify/` back if the project had one, since a new registry gives every message a new ID, or else run `intlify registry init` |
 | `identity_update_required` | 2 | A message has no ID yet; run `intlify registry update` |
-| `identity_choice_required` | 2 | An edit may have moved a message; `next` holds each confirmation to choose from |
+| `identity_choice_required` | 2 | An edit does not show whether a message is a new one, as one that moves or splits a text does not; `next` holds each confirmation to choose from |
 | `work_set_missing` | 2 | `intlify import` finds no work set; run `intlify sync` |
 | `unknown_place` | 2 | `intlify sync --revise` names a place where no message is declared; `intlify status` shows the place of each |
 | `release_missing` | 2 | `intlify release verify` finds no Release manifest in the directory; build for production first, or name the build's output directory |

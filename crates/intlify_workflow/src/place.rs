@@ -101,13 +101,17 @@ impl<'a> Places<'a> {
     /// The place [`Self::at`] gives, with all of its text, as the source
     /// holds it.
     pub(crate) fn whole(&self, source: &SourceSnapshot, range: ByteRange) -> Place {
-        let text = self.captured(source).map_or_else(String::new, |captured| {
-            captured.lines().text(range).to_owned()
-        });
         Place {
-            text,
+            text: self.text(source, range).to_owned(),
             ..self.at(source, Some(range))
         }
+    }
+
+    /// All of the text of `range` in the unit `source` names, as the source
+    /// holds it; empty when that unit is not captured as it is.
+    pub(crate) fn text(&self, source: &SourceSnapshot, range: ByteRange) -> &str {
+        self.captured(source)
+            .map_or("", |captured| captured.lines().text(range))
     }
 
     /// The unit `source` names, when it is captured as it is.

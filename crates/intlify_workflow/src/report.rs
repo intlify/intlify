@@ -26,7 +26,7 @@ use crate::describe;
 use crate::identity::{
     grouped, intlify_line, option_words, settlement, shell_line_but, too_many_choices, About,
     Blocking, Choice, ChoiceFailure, Explained, IdentityFailure, Settle, Unestablished, Warning,
-    BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY,
+    BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
 };
 use crate::place::Place;
 use crate::project::STATE_DIR;
@@ -1016,14 +1016,22 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
             Settle::ConfirmOthers(command) => {
                 Next::words(command, "To confirm the choices that were taken")
             }
-            Settle::Keep { command, allocates } => Next::words(
+            Settle::Keep {
                 command,
-                if allocates {
-                    "To keep each candidate ID, which keeps its translations, and give the other declarations new IDs"
+                allocates,
+                of_several,
+            } => {
+                let which = if of_several { OF_SEVERAL } else { "" };
+                let rest = if allocates {
+                    ", and give the other declarations new IDs"
                 } else {
-                    "To keep each candidate ID, which keeps its translations"
-                },
-            ),
+                    ""
+                };
+                Next::words(
+                    command,
+                    &format!("To keep each candidate ID{which}, which keeps its translations{rest}"),
+                )
+            }
             Settle::Choose { command, ids } => Next {
                 placeholders: ids,
                 ..Next::words(
@@ -2484,10 +2492,49 @@ mod tests {
     }
 
     #[test]
+    fn the_command_that_takes_one_of_several_candidates_says_which() {
+        let candidate = |id: &str, text: &str| Candidate {
+            id: id.to_owned(),
+            text: text.to_owned(),
+            same: text == at().text,
+            removed: None,
+        };
+        let several = vec![
+            candidate("0a1b", "'Team inbox'"),
+            candidate("2c3d", "'Archive'"),
+        ];
+        let items = vec![
+            Unestablished::Declaration(at(), "why".to_owned(), several),
+            Unestablished::Declaration(Place { line: 9, ..at() }, "why".to_owned(), vec![]),
+        ];
+        let failure = identity_failure(
+            &IdentityFailure::Unresolved(items),
+            &Context {
+                words: "registry update",
+                root: &root(),
+                config: &root().join("web.json"),
+                options: &[],
+                located: &[],
+                own: &[],
+            },
+            &[],
+        );
+        assert_eq!(
+            commands(&failure)[0],
+            "intlify registry confirm --continue src/app.ts:3:25 --from 0a1b --allocate src/app.ts:9:25"
+        );
+        assert_eq!(
+            failure.next[0].when,
+            "To keep each candidate ID (where there are several, the one with the same text, or else the only one left), which keeps its translations, and give the other declarations new IDs"
+        );
+    }
+
+    #[test]
     fn a_stopped_update_lists_each_command_that_settles_it() {
         let candidate = |id: &str, removed: Option<&str>| Candidate {
             id: id.to_owned(),
             text: "'Team inbox'".to_owned(),
+            same: true,
             removed: removed.map(str::to_owned),
         };
         let items = vec![

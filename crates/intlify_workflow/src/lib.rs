@@ -54,6 +54,7 @@ pub mod place;
 mod project;
 mod reason;
 pub mod release;
+mod replaced;
 mod report;
 pub mod scaffold;
 pub mod sources;

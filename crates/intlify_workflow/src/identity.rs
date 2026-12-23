@@ -36,13 +36,14 @@ use intlify_authoring::explanation::Explanation;
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
     AdmissionFailure, AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts, Diagnostic,
-    MessageIntentId, Occurrence, Token,
+    MessageIntentId, Occurrence, SourceSnapshot, Token,
 };
 use intlify_authoring_identity::{
-    admit_update, detail, AdmittedRegistry, AllocationBasis, BasisGap, ContinuationBasis,
-    ContinuityFailure, DeclarationClass, EntryClass, EntryState, ExplicitBasis, ExplicitDecision,
-    IdentityAdmissionFailure, IdentityDecision, IdentityLimitKind, ReconcileFailure, RegistryEntry,
-    RetainedSourceFailure, RetainedSources, SnapshotFailure, SourceEdit, Unresolved, UpdateFailure,
+    admit_update, detail, AdmittedRegistry, AllocationBasis, BasisGap, Classification,
+    ContinuationBasis, ContinuityFailure, DeclarationClass, EntryClass, EntryState, ExplicitBasis,
+    ExplicitDecision, IdentityAdmissionFailure, IdentityDecision, IdentityLimitKind,
+    ReconcileFailure, RegistryEntry, RetainedSourceFailure, RetainedSources, SnapshotFailure,
+    SourceEdit, Unresolved, UpdateFailure,
 };
 use intlify_local_host::host::{
     create_state, read_state, write_state, Acquisition, DeriveFailure, HostFailure, HostSetup,
@@ -62,6 +63,7 @@ use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
     STATE_DIR,
 };
+use crate::replaced::{meets, Replaced};
 use crate::report::slashed;
 use crate::sources::{CaptureFailure, CapturedUnit};
 use crate::sync::STORE_DIR;
@@ -115,8 +117,9 @@ pub struct Changes {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unestablished {
     /// A current declaration whose identity is not shown, why, and each ID
-    /// that may be its own: replaced at its place by its edit, or removed by
-    /// the same update with the same meaning.
+    /// that may be its own, the likeliest first: replaced at its place by its
+    /// edit, or that of a message the same update removed, with the same
+    /// meaning or text.
     Declaration(Place, String, Vec<Candidate>),
     /// An ID whose declaration's fate is not shown.
     Entry(String, String),
@@ -130,6 +133,9 @@ pub struct Candidate {
     pub id: String,
     /// The source text it was declared by, shortened.
     pub text: String,
+    /// Whether the declaration says all that its message did, in any quotes,
+    /// or means the same.
+    pub same: bool,
     /// Where the update removed its declaration, as `path:line:column`, when
     /// the message may have moved; none when the edit replaced it at the
     /// stopped declaration's place.
@@ -878,7 +884,12 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
                 too_many_choices(*count),
                 shell_line(update)
             ),
-            Settle::Keep { command, allocates } => {
+            Settle::Keep {
+                command,
+                allocates,
+                of_several,
+            } => {
+                let which = if *of_several { OF_SEVERAL } else { "" };
                 let rest = if *allocates {
                     " and give the other declarations new IDs"
                 } else {
@@ -886,7 +897,7 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
                 };
                 writeln!(
                     out,
-                    "To keep the candidate ID(s){rest}, run:\n  {}",
+                    "To keep the candidate ID(s){which}{rest}, run:\n  {}",
                     shell_line(command)
                 )
                 .and_then(|()| out.write_str(&kept_translations(options)))
@@ -920,6 +931,10 @@ pub(crate) fn too_many_choices(count: usize) -> String {
     )
 }
 
+/// Which candidate a command takes where there are several.
+pub(crate) const OF_SEVERAL: &str =
+    " (where there are several, the one with the same text, or else the only one left)";
+
 /// One way a report offers to settle an update that stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settle {
@@ -938,19 +953,23 @@ pub enum Settle {
         /// The command that updates once the rest is as it was.
         update: Vec<String>,
     },
-    /// Keep each declaration's one candidate ID, and give a new ID to each
-    /// declaration without a candidate when `allocates`.
+    /// Keep the candidate ID each declaration likeliest continues, and give a
+    /// new ID to each that is left without one when `allocates`.
     Keep {
         /// The command.
         command: Vec<String>,
         /// Whether it gives some declaration a new ID too.
         allocates: bool,
+        /// Whether it takes one of several candidates for some declaration:
+        /// the one whose text is the same, or else the only one whose text no
+        /// other declaration has.
+        of_several: bool,
     },
-    /// Keep a candidate ID where a declaration has several.
+    /// Keep candidate IDs, some of which are left to choose.
     Choose {
         /// The command, which settles every declaration: `<ID>` where the
-        /// ID to keep is chosen, and a new ID for each declaration without
-        /// a candidate.
+        /// ID to keep is chosen, and a new ID for each declaration that is
+        /// left without one.
         command: Vec<String>,
         /// The index in `command` of each `<ID>`.
         ids: Vec<usize>,
@@ -962,6 +981,50 @@ pub enum Settle {
         /// Whether keeping an ID is offered too.
         instead: bool,
     },
+}
+
+/// What a command gives a declaration an update stopped at.
+enum Given<'a> {
+    /// The ID it likeliest had.
+    Id(&'a str),
+    /// One of its candidates, left to choose.
+    OneOf,
+    /// A new ID.
+    New,
+}
+
+/// What a command gives each declaration, by the candidates of `each`. An ID
+/// goes to the declaration that says what its message did. Another one is
+/// given the only ID those leave it, as where a message was rewritten, or a
+/// new one when they leave it none. What two would be given is left to
+/// choose, as is one of several.
+fn given<'a>(each: &[&'a [Candidate]]) -> Vec<Given<'a>> {
+    let own = |candidates: &'a [Candidate]| -> Vec<&'a str> {
+        let same = candidates.iter().filter(|candidate| candidate.same);
+        same.map(|candidate| candidate.id.as_str()).collect()
+    };
+    let said: BTreeSet<&str> = each.iter().flat_map(|candidates| own(candidates)).collect();
+    let likely: Vec<Vec<&str>> = each
+        .iter()
+        .map(|candidates| {
+            let own = own(candidates);
+            if own.is_empty() {
+                let all = candidates.iter().map(|candidate| candidate.id.as_str());
+                all.filter(|id| !said.contains(id)).collect()
+            } else {
+                own
+            }
+        })
+        .collect();
+    let would_have = |id: &str| likely.iter().filter(|ids| ids[..] == [id]).count();
+    likely
+        .iter()
+        .map(|ids| match ids[..] {
+            [] => Given::New,
+            [id] if would_have(id) == 1 => Given::Id(id),
+            _ => Given::OneOf,
+        })
+        .collect()
 }
 
 /// How to settle an update that stopped at `items`, each command its words
@@ -1031,54 +1094,40 @@ pub fn settlement(
         });
         return Some(steps);
     }
-    let offered = open
+    let each: Vec<&[Candidate]> = open.iter().map(|(_, candidates)| *candidates).collect();
+    let given = given(&each);
+    let new = given
         .iter()
-        .filter(|(_, candidates)| !candidates.is_empty())
+        .filter(|given| matches!(given, Given::New))
         .count();
-    let mut ids = BTreeSet::new();
-    let unique = open.iter().all(|(_, candidates)| {
-        candidates.len() <= 1
-            && candidates
-                .iter()
-                .all(|candidate| ids.insert(candidate.id.as_str()))
-    });
-    if offered > 0 && unique {
-        // Each declaration without a candidate takes a new ID in the same
-        // command, so running it settles every one.
-        let mut keep = command.clone();
-        for (place, candidates) in &open {
-            let place = place.location();
-            match candidates.first() {
-                Some(candidate) => {
-                    keep.extend(option_words("--continue", &place));
-                    keep.extend(option_words("--from", &candidate.id));
-                }
-                None => keep.extend(option_words("--allocate", &place)),
-            }
-        }
-        steps.push(Settle::Keep {
-            command: keep,
-            allocates: offered != open.len(),
-        });
-    } else if offered > 0 {
+    if new < open.len() {
         // One run settles every declaration or none, so each has its choice
-        // in this command, whose IDs are left to choose.
-        let mut choose = command.clone();
+        // in this command, `<ID>` where that is left to the reader.
+        let mut keep = command.clone();
         let mut ids = Vec::new();
-        for (place, candidates) in &open {
+        for ((place, _), given) in open.iter().zip(&given) {
             let place = place.location();
-            if candidates.is_empty() {
-                choose.extend(option_words("--allocate", &place));
+            if let Given::New = given {
+                keep.extend(option_words("--allocate", &place));
+                continue;
+            }
+            keep.extend(option_words("--continue", &place));
+            if let Given::Id(id) = given {
+                keep.extend(option_words("--from", id));
             } else {
-                choose.extend(option_words("--continue", &place));
-                choose.push("--from".to_owned());
-                ids.push(choose.len());
-                choose.push("<ID>".to_owned());
+                keep.push("--from".to_owned());
+                ids.push(keep.len());
+                keep.push("<ID>".to_owned());
             }
         }
-        steps.push(Settle::Choose {
-            command: choose,
-            ids,
+        steps.push(if ids.is_empty() {
+            Settle::Keep {
+                command: keep,
+                allocates: new > 0,
+                of_several: each.iter().any(|candidates| candidates.len() > 1),
+            }
+        } else {
+            Settle::Choose { command: keep, ids }
         });
     }
     let mut allocate = command;
@@ -1087,7 +1136,7 @@ pub fn settlement(
     }
     steps.push(Settle::Allocate {
         command: allocate,
-        instead: offered != 0,
+        instead: new < open.len(),
     });
     Some(steps)
 }
@@ -1598,92 +1647,61 @@ struct Stopped<'a> {
     places: &'a Places<'a>,
 }
 
-/// Each identity `report` does not establish: a stopped declaration, with
-/// each unresolved ID whose kept declaration its edit replaced at its place
-/// or the update removed with the same meaning, and a stopped ID. The IDs are
-/// left out where more declarations stopped than one confirmation settles,
+/// Each identity `report` does not establish: a declaration that stopped, with
+/// the IDs it may have had, and an ID left open. A new declaration that says
+/// what the message of such an ID did is one of the first, since that message
+/// may have moved there, and what stopped have taken its place. The IDs are
+/// left out where there are more declarations than one confirmation settles,
 /// since no command could name them.
 fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablished> {
     let classification = report.classification();
+    let says = |declaration: &Occurrence| {
+        let (source, range) = (declaration.source(), declaration.range());
+        Said::by(stopped.places.text(source, range))
+    };
+    let left = stopped.left_open(classification);
+    // What the messages did that are at none of the declarations it stopped at.
+    let mut moved: BTreeSet<&str> = left
+        .iter()
+        .filter_map(|left| Some(&*left.said.as_ref()?.words))
+        .collect();
+    for (declaration, class) in classification.declarations() {
+        if is_stopped(class) {
+            moved.remove(&*says(declaration).words);
+        }
+    }
     let declarations: Vec<(&Occurrence, String)> = classification
         .declarations()
         .iter()
-        .filter_map(|(occurrence, class)| {
+        .filter_map(|(declaration, class)| {
             let reason = match class {
                 DeclarationClass::Unresolved(gap) => gap_reason(*gap).to_owned(),
                 DeclarationClass::Conflict(conflict) => {
                     format!("inputs conflict: {}", describe::conflict(*conflict))
                 }
+                DeclarationClass::New if moved.contains(&*says(declaration).words) => {
+                    gap_reason(BasisGap::Moved).to_owned()
+                }
                 _ => return None,
             };
-            Some((occurrence, reason))
+            Some((declaration, reason))
         })
         .collect();
-    let few = declarations.len() <= CONFIRMATIONS;
-    // The report classifies active entries only.
-    let open: BTreeSet<&str> = classification
-        .entries()
-        .iter()
-        .filter(|(_, class)| few && matches!(class, EntryClass::Unresolved(_)))
-        .map(|(id, _)| id.value().as_str())
-        .collect();
-    let replaced: Vec<Replaced<'_>> = stopped.edits.iter().map(Replaced::by).collect();
-    let kept = KeptPlaces::new(stopped.kept);
-    let mut entries: Vec<(&RegistryEntry, Vec<Falling>)> = stopped
-        .base
-        .snapshot()
-        .entries()
-        .iter()
-        .filter(|entry| open.contains(entry.intent_id().value().as_str()))
-        .map(|entry| (entry, falling_on_old(&replaced, entry.declaration())))
-        .collect();
-    // In the order they were written, not in that of their IDs.
-    entries.sort_by_key(|(entry, _)| written_at(entry.declaration()));
+    let offers = if declarations.len() <= CONFIRMATIONS {
+        let each: Vec<(&Occurrence, Said<'_>)> = declarations
+            .iter()
+            .map(|(declaration, _)| (*declaration, says(declaration)))
+            .collect();
+        Offers::of(&each, left, report.diagnostics())
+    } else {
+        Offers::default()
+    };
     let mut items: Vec<Unestablished> = declarations
         .into_iter()
-        .map(|(occurrence, reason)| {
-            let place = stopped.places.of(occurrence);
-            let new = falling_on_new(&replaced, occurrence);
-            let mut candidates: Vec<Candidate> = entries
-                .iter()
-                .filter(|(_, old)| fall_on_both(old, &new))
-                .map(|(entry, _)| Candidate {
-                    id: entry.intent_id().value().as_str().to_owned(),
-                    text: kept.text(entry.declaration()),
-                    removed: None,
-                })
-                .collect();
-            // The likeliest first, since a text names only some of many.
-            candidates.sort_by_key(|candidate| unquoted(&candidate.text) != unquoted(&place.text));
-            // A declaration that may be a moved message names what was
-            // removed with its meaning, besides what was replaced here.
-            let mut removed: Vec<&Occurrence> = report
-                .diagnostics()
-                .iter()
-                .filter(|diagnostic| {
-                    diagnostic.occurrence() == Some(occurrence)
-                        && diagnostic.detail() == Some(detail::message_moved())
-                })
-                .flat_map(Diagnostic::related)
-                .collect();
-            removed.sort_by_key(|declaration| written_at(declaration));
-            for declaration in removed {
-                let Some((entry, _)) = entries
-                    .iter()
-                    .find(|(entry, _)| entry.declaration() == declaration)
-                else {
-                    continue;
-                };
-                // A removed entry is gone, not one a replacement held here,
-                // so no ID is named twice.
-                let was = kept.place(stopped.places, declaration);
-                candidates.push(Candidate {
-                    id: entry.intent_id().value().as_str().to_owned(),
-                    removed: Some(was.location()),
-                    text: was.text,
-                });
-            }
-            Unestablished::Declaration(place, reason, candidates)
+        .enumerate()
+        .map(|(index, (declaration, reason))| {
+            let place = stopped.places.of(declaration);
+            Unestablished::Declaration(place, reason, offers.candidates(index))
         })
         .collect();
     items.extend(
@@ -1705,6 +1723,236 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
     items
 }
 
+/// Whether an update stopped at a declaration of this class.
+const fn is_stopped(class: &DeclarationClass) -> bool {
+    matches!(
+        class,
+        DeclarationClass::Unresolved(_) | DeclarationClass::Conflict(_)
+    )
+}
+
+impl<'a> Stopped<'a> {
+    /// The entries `classification` leaves open, in the order they were
+    /// written, not in that of their IDs. It classifies active entries only.
+    fn left_open(&self, classification: &Classification) -> Vec<Left<'a>> {
+        let open: BTreeSet<&str> = classification
+            .entries()
+            .iter()
+            .filter(|(_, class)| matches!(class, EntryClass::Unresolved(_)))
+            .map(|(id, _)| id.value().as_str())
+            .collect();
+        let replaced: Vec<Replaced<'a>> = self.edits.iter().map(Replaced::by).collect();
+        let kept = KeptPlaces::new(self.kept);
+        let mut left: Vec<Left<'a>> = self
+            .base
+            .snapshot()
+            .entries()
+            .iter()
+            .filter(|entry| open.contains(entry.intent_id().value().as_str()))
+            .map(|entry| {
+                let old = entry.declaration();
+                let now = replaced
+                    .iter()
+                    .find(|replaced| replaced.edit.before() == Some(old.source()))
+                    .and_then(|replaced| {
+                        Some((replaced.edit.after()?, replaced.reach(old.range())))
+                    });
+                Left {
+                    entry,
+                    was: kept.place(self.places, old),
+                    said: kept_bytes(self.kept, old)
+                        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                        .map(Said::by),
+                    now,
+                }
+            })
+            .collect();
+        left.sort_by_key(|left| written_at(left.entry.declaration()));
+        left
+    }
+}
+
+/// An entry a stopped update left open.
+struct Left<'a> {
+    entry: &'a RegistryEntry,
+    /// Where it was declared.
+    was: Place,
+    /// What its text said, when that is kept.
+    said: Option<Said<'a>>,
+    /// What is there now, unless its unit is gone.
+    now: Option<(&'a SourceSnapshot, Range<u64>)>,
+}
+
+impl Left<'_> {
+    /// Whether `new` is declared where it was: in what the edit wrote there,
+    /// at an end of it too, or in its own text, as where a literal was
+    /// wrapped in `intent()`.
+    fn is_under(&self, new: &Occurrence) -> bool {
+        self.now
+            .as_ref()
+            .is_some_and(|(source, bytes)| *source == new.source() && meets(new.range(), bytes))
+    }
+}
+
+/// The entries a stopped update left open, and for each declaration it leaves
+/// without an ID, which of them it may have had, by their indexes.
+#[derive(Default)]
+struct Offers<'a> {
+    left: Vec<Left<'a>>,
+    /// Those declared where the declaration is now.
+    here: Vec<BTreeSet<usize>>,
+    /// Those that said what it does, where it is or where the update removed
+    /// its meaning. Where there is none, or each is another's too, those that
+    /// did and are so near to none; and where there is none of these, those
+    /// that meant what it does.
+    own: Vec<BTreeSet<usize>>,
+    /// Those that are the own of any declaration.
+    owned: BTreeSet<usize>,
+}
+
+impl<'a> Offers<'a> {
+    /// What each of `declarations`, with what it says, may have had of `left`.
+    /// The update's `diagnostics` tell which one was removed with a meaning.
+    fn of(
+        declarations: &[(&Occurrence, Said<'_>)],
+        left: Vec<Left<'a>>,
+        diagnostics: &[Diagnostic],
+    ) -> Self {
+        let indexes = |is: &dyn Fn(&Left<'_>) -> bool| -> BTreeSet<usize> {
+            let found = left.iter().enumerate().filter(|(_, left)| is(left));
+            found.map(|(index, _)| index).collect()
+        };
+        let here: Vec<BTreeSet<usize>> = declarations
+            .iter()
+            .map(|(declaration, _)| indexes(&|left| left.is_under(declaration)))
+            .collect();
+        let removed: Vec<BTreeSet<usize>> = declarations
+            .iter()
+            .map(|(declaration, _)| {
+                let removed: Vec<&Occurrence> = diagnostics
+                    .iter()
+                    .filter(|diagnostic| {
+                        diagnostic.occurrence() == Some(*declaration)
+                            && diagnostic.detail() == Some(detail::message_moved())
+                    })
+                    .flat_map(Diagnostic::related)
+                    .collect();
+                indexes(&|left| removed.contains(&left.entry.declaration()))
+            })
+            .collect();
+        let mut same: Vec<BTreeSet<usize>> = declarations
+            .iter()
+            .map(|(_, says)| indexes(&|left| left.said.as_ref() == Some(says)))
+            .collect();
+        // Where none did as it is written, with the tag or without, those that
+        // did in the other way, but for those that did as another is written.
+        let as_written: BTreeSet<usize> = same.iter().flatten().copied().collect();
+        for ((_, says), same) in declarations.iter().zip(&mut same) {
+            if same.is_empty() {
+                let said = |left: &Left<'_>| {
+                    let said = left.said.as_ref();
+                    said.is_some_and(|said| said.words == says.words)
+                };
+                *same = &indexes(&said) - &as_written;
+            }
+        }
+        // Those that said what each does, where it is or where the update
+        // removed its meaning, and to how many each of them is so near.
+        let near: Vec<BTreeSet<usize>> = same
+            .iter()
+            .zip(here.iter().zip(&removed))
+            .map(|(same, (here, removed))| {
+                let near = same
+                    .iter()
+                    .filter(|index| here.contains(index) || removed.contains(index));
+                near.copied().collect()
+            })
+            .collect();
+        let mut times: BTreeMap<usize, usize> = BTreeMap::new();
+        for index in near.iter().flatten() {
+            *times.entry(*index).or_default() += 1;
+        }
+        let own: Vec<BTreeSet<usize>> = near
+            .into_iter()
+            .zip(same.into_iter().zip(removed))
+            .map(|(mut own, (same, removed))| {
+                // One that is near to none may be its own too, as where two
+                // messages changed places.
+                if own.iter().all(|index| times[index] > 1) {
+                    own.extend(same.into_iter().filter(|index| !times.contains_key(index)));
+                }
+                // One that meant the same may have been written in another way.
+                if own.is_empty() {
+                    removed
+                } else {
+                    own
+                }
+            })
+            .collect();
+        let owned = own.iter().flatten().copied().collect();
+        Self {
+            left,
+            here,
+            own,
+            owned,
+        }
+    }
+
+    /// The IDs the declaration at `index` may have had, the likeliest first,
+    /// since a text names only some of many: its own, and then those that are
+    /// no other declaration's own.
+    fn candidates(&self, index: usize) -> Vec<Candidate> {
+        let (Some(here), Some(own)) = (self.here.get(index), self.own.get(index)) else {
+            return Vec::new();
+        };
+        let mut offered: Vec<usize> = here.iter().chain(own.difference(here)).copied().collect();
+        if own.is_empty() && here.is_subset(&self.owned) {
+            offered.extend(self.left_by_others(here));
+        }
+        offered.sort_by_cached_key(|left| (!own.contains(left), self.owned.contains(left)));
+        offered
+            .into_iter()
+            .map(|index| {
+                let left = &self.left[index];
+                Candidate {
+                    id: left.entry.intent_id().value().as_str().to_owned(),
+                    text: left.was.text.clone(),
+                    same: own.contains(&index),
+                    removed: (!here.contains(&index)).then(|| left.was.location()),
+                }
+            })
+            .collect()
+    }
+
+    /// The entries that are left where each one `here` is another
+    /// declaration's own: those that were where that declaration is, or, where
+    /// they are another's too, those that were where that one is, and so on.
+    /// So are they found where messages changed places and one was rewritten.
+    fn left_by_others(&self, here: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let mut open: Vec<usize> = here.iter().copied().collect();
+        let (mut followed, mut left) = (BTreeSet::new(), BTreeSet::new());
+        while let Some(entry) = open.pop() {
+            if !self.owned.contains(&entry) {
+                left.insert(entry);
+            }
+            for (index, (own, here)) in self.own.iter().zip(&self.here).enumerate() {
+                if own.contains(&entry) && followed.insert(index) {
+                    open.extend(here);
+                }
+            }
+        }
+        left
+    }
+}
+
+/// The bytes of the kept declaration `old`, when its source is kept.
+fn kept_bytes<'k>(kept: &'k StoredState, old: &Occurrence) -> Option<&'k [u8]> {
+    kept.sources
+        .iter()
+        .find(|source| &source.snapshot == old.source())
+        .and_then(|source| bytes_at(&source.bytes, old.range()))
+}
+
 /// Whether the declaration `new` that carries `id` reads otherwise than the
 /// ID's kept declaration: an edit changed its bytes, rather than only moving
 /// it or writing around it. Bytes that are not kept count as changed.
@@ -1724,11 +1972,7 @@ fn edited(
     else {
         return true;
     };
-    let before = kept
-        .sources
-        .iter()
-        .find(|source| &source.snapshot == old.source())
-        .and_then(|source| bytes_at(&source.bytes, old.range()));
+    let before = kept_bytes(kept, old);
     let after = units
         .iter()
         .find(|unit| &unit.snapshot == new.source())
@@ -1754,81 +1998,41 @@ fn written_at(declaration: &Occurrence) -> (&str, u64, u64) {
     )
 }
 
-/// What a declaration's source text says, whichever quotes it is written in.
-fn unquoted(text: &str) -> &str {
-    text.trim_matches(['\'', '"', '`'])
+/// What a declaration's source text says.
+#[derive(Debug, PartialEq, Eq)]
+struct Said<'a> {
+    /// Its words, whichever quotes it is written in.
+    words: Cow<'a, str>,
+    /// Whether it has the `mf2` tag.
+    is_tagged: bool,
 }
 
-/// What an edit replaced: the bytes each of its replacements took from the
-/// source before the edit, and those it wrote in the source after it, in
-/// order.
-struct Replaced<'a> {
-    edit: &'a SourceEdit,
-    took: Vec<Range<u64>>,
-    wrote: Vec<Range<u64>>,
-}
-
-impl<'a> Replaced<'a> {
-    fn by(edit: &'a SourceEdit) -> Self {
-        // Replacements are in `before` order, so each one's text starts after
-        // every earlier one's, shifted by what they removed and inserted.
-        let (mut removed, mut inserted) = (0, 0);
-        let (took, wrote) = edit
-            .replacements()
-            .iter()
-            .map(|replacement| {
-                let range = replacement.range();
-                let length = replacement.text().len() as u64;
-                let start = range.start() - removed + inserted;
-                removed += range.end() - range.start();
-                inserted += length;
-                (range.start()..range.end(), start..start + length)
-            })
-            .unzip();
-        Self { edit, took, wrote }
+impl<'a> Said<'a> {
+    fn by(text: &'a str) -> Self {
+        let quoted = text.find(QUOTES).map_or(text, |at| &text[at..]);
+        Self {
+            words: unquoted(quoted),
+            is_tagged: quoted.len() < text.len(),
+        }
     }
 }
 
-/// The replacements of one edit that fall on a declaration: which edit, and
-/// which of its replacements.
-type Falling = (usize, Range<usize>);
+/// The marks a declaration's source text is in.
+const QUOTES: [char; 3] = ['\'', '"', '`'];
 
-/// The replacements that took bytes of the kept declaration `old`.
-fn falling_on_old(replaced: &[Replaced<'_>], old: &Occurrence) -> Vec<Falling> {
-    replaced
-        .iter()
-        .enumerate()
-        .filter(|(_, replaced)| replaced.edit.before() == Some(old.source()))
-        .map(|(edit, replaced)| (edit, falling_on(&replaced.took, old.range())))
-        .collect()
-}
-
-/// The replacements that wrote bytes of the current declaration `new`.
-fn falling_on_new(replaced: &[Replaced<'_>], new: &Occurrence) -> Vec<Falling> {
-    replaced
-        .iter()
-        .enumerate()
-        .filter(|(_, replaced)| replaced.edit.after() == Some(new.source()))
-        .map(|(edit, replaced)| (edit, falling_on(&replaced.wrote, new.range())))
-        .collect()
-}
-
-/// Which of `replaced`, bytes in order that share none, fall on
-/// `declaration`: they share a byte with it or touch one of its ends, as an
-/// edit at its boundary does.
-fn falling_on(replaced: &[Range<u64>], declaration: ByteRange) -> Range<usize> {
-    let before = replaced.partition_point(|bytes| bytes.end < declaration.start());
-    let through = replaced.partition_point(|bytes| bytes.start <= declaration.end());
-    before..through
-}
-
-/// Whether one replacement is among both `old` and `new`.
-fn fall_on_both(old: &[Falling], new: &[Falling]) -> bool {
-    old.iter().any(|(edit, took)| {
-        new.iter().any(|(other, wrote)| {
-            edit == other && took.start.max(wrote.start) < took.end.min(wrote.end)
-        })
-    })
+/// `text` without the quotes it is in: a formatter that changes them leaves
+/// out the backslash before a quote.
+fn unquoted(text: &str) -> Cow<'_, str> {
+    let inner = text.strip_prefix(QUOTES).unwrap_or(text);
+    let inner = inner.strip_suffix(QUOTES).unwrap_or(inner);
+    if inner.contains('\\') {
+        let unescaped = QUOTES.iter().fold(inner.to_owned(), |inner, quote| {
+            inner.replace(&format!("\\{quote}"), &quote.to_string())
+        });
+        Cow::Owned(unescaped)
+    } else {
+        Cow::Borrowed(inner)
+    }
 }
 
 /// Why the host planned no update: more changed than one update may record,
@@ -1923,9 +2127,10 @@ fn gap_reason(gap: BasisGap) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use intlify_authoring_identity::Conflict;
+
     use crate::project::STATE_DIR;
     use crate::test_support::CONFIG;
-    use intlify_authoring_identity::Replacement;
 
     use super::*;
 
@@ -1942,10 +2147,6 @@ mod tests {
         super::confirm(config, choices).map(|outcome| outcome.report)
     }
 
-    fn range(start: u64, end: u64) -> ByteRange {
-        ByteRange::new(start, end).unwrap()
-    }
-
     fn place(line: usize, column: usize, text: &str) -> Place {
         Place {
             path: "src/app.ts".to_owned(),
@@ -1959,11 +2160,25 @@ mod tests {
         Candidate {
             id: id.to_owned(),
             text: text.to_owned(),
+            same: false,
             removed: None,
         }
     }
 
-    fn stopped(place: Place, candidates: Vec<Candidate>) -> Unestablished {
+    /// The candidate a declaration with the same `text` has.
+    fn own(id: &str, text: &str) -> Candidate {
+        Candidate {
+            same: true,
+            ..candidate(id, text)
+        }
+    }
+
+    /// A declaration that stopped, whose `candidates` have its text where they
+    /// are written with it.
+    fn stopped(place: Place, mut candidates: Vec<Candidate>) -> Unestablished {
+        for candidate in &mut candidates {
+            candidate.same = unquoted(&candidate.text) == unquoted(&place.text);
+        }
         Unestablished::Declaration(
             place,
             gap_reason(BasisGap::EditAtBoundary).to_owned(),
@@ -2211,6 +2426,7 @@ mod tests {
             vec![Candidate {
                 id: "0a1b".to_owned(),
                 text: "'Save'".to_owned(),
+                same: true,
                 removed: Some("src/app.ts:6:22".to_owned()),
             }],
         );
@@ -2245,12 +2461,13 @@ mod tests {
 
     #[test]
     fn several_candidates_for_a_declaration_ask_for_a_choice_of_each_in_one_command() {
+        // No candidate has the text of its declaration.
         let several = || vec![candidate("0a1b", "'a'"), candidate("2c3d", "'b'")];
         let report = unresolved_report(
             &[
-                stopped(place(3, 7, "'a'"), several()),
+                stopped(place(3, 7, "'d'"), several()),
                 stopped(place(5, 1, "'c'"), vec![]),
-                stopped(place(9, 2, "'b'"), several()),
+                stopped(place(9, 2, "'e'"), several()),
             ],
             &["--config".to_owned(), "a b.json".to_owned()],
             &[],
@@ -2264,6 +2481,100 @@ mod tests {
             "  intlify registry confirm --config 'a b.json' --allocate src/app.ts:3:7 --allocate src/app.ts:5:1 --allocate src/app.ts:9:2\n",
             "A new ID starts without translations.\n",
         )), "{report}");
+    }
+
+    /// The commands of a report of an update that stopped at `items`.
+    fn commands_for(items: &[Unestablished]) -> Vec<String> {
+        settlement(items, &[], &[])
+            .unwrap()
+            .into_iter()
+            .filter_map(|step| match step {
+                Settle::Keep { command, .. }
+                | Settle::Choose { command, .. }
+                | Settle::Allocate { command, .. } => Some(command[3..].join(" ")),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn of_several_candidates_the_command_takes_the_one_with_the_same_text() {
+        let several = || vec![candidate("0a1b", "'a'"), candidate("2c3d", "\"b\"")];
+        let items = [
+            stopped(place(3, 7, "'b'"), several()),
+            stopped(place(9, 2, "'a'"), several()),
+        ];
+        assert_eq!(
+            commands_for(&items)[0],
+            "--continue src/app.ts:3:7 --from 2c3d --continue src/app.ts:9:2 --from 0a1b"
+        );
+        let report = unresolved_report(&items, &[], &[]);
+        assert!(
+            report.contains(
+                "\nTo keep the candidate ID(s) (where there are several, the one with the same text, or else the only one left), run:\n"
+            ),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn only_the_candidates_as_likely_as_another_are_left_to_choose() {
+        let same = || vec![candidate("0a1b", "'a'"), candidate("2c3d", "'a'")];
+        assert_eq!(
+            commands_for(&[
+                stopped(place(3, 7, "'a'"), same()),
+                stopped(
+                    place(5, 1, "'b'"),
+                    vec![candidate("4e5f", "'b'"), candidate("0a1b", "'a'")]
+                ),
+                stopped(place(9, 2, "'a'"), same()),
+            ])[0],
+            "--continue src/app.ts:3:7 --from <ID> --continue src/app.ts:5:1 --from 4e5f --continue src/app.ts:9:2 --from <ID>"
+        );
+    }
+
+    #[test]
+    fn an_id_goes_to_the_declaration_that_has_its_text() {
+        // The first has it alone, but its text is the second's.
+        assert_eq!(
+            commands_for(&[
+                stopped(place(3, 7, "'c'"), vec![candidate("0a1b", "'a'")]),
+                stopped(
+                    place(9, 2, "'a'"),
+                    vec![candidate("0a1b", "'a'"), candidate("2c3d", "'b'")]
+                ),
+            ])[0],
+            "--allocate src/app.ts:3:7 --continue src/app.ts:9:2 --from 0a1b"
+        );
+    }
+
+    #[test]
+    fn a_declaration_whose_text_no_candidate_has_takes_the_only_one_left() {
+        let both = || vec![candidate("0a1b", "'a'"), candidate("2c3d", "'b'")];
+        let items = [
+            stopped(place(3, 7, "'c'"), both()),
+            stopped(place(9, 2, "'a'"), both()),
+        ];
+        assert_eq!(
+            commands_for(&items)[0],
+            "--continue src/app.ts:3:7 --from 2c3d --continue src/app.ts:9:2 --from 0a1b"
+        );
+    }
+
+    #[test]
+    fn an_id_two_declarations_would_keep_is_left_to_choose() {
+        // Neither has its text, and the third takes the other from one of them.
+        assert_eq!(
+            commands_for(&[
+                stopped(place(3, 7, "'c'"), vec![candidate("0a1b", "'a'")]),
+                stopped(
+                    place(5, 1, "'d'"),
+                    vec![candidate("0a1b", "'a'"), candidate("2c3d", "'b'")]
+                ),
+                stopped(place(9, 2, "'b'"), vec![candidate("2c3d", "'b'")]),
+            ])[0],
+            "--continue src/app.ts:3:7 --from <ID> --continue src/app.ts:5:1 --from <ID> --continue src/app.ts:9:2 --from 2c3d"
+        );
     }
 
     #[test]
@@ -2490,82 +2801,6 @@ mod tests {
         assert_eq!(shell_word("src/app-1.ts:3:7"), "src/app-1.ts:3:7");
     }
 
-    /// Whether the bytes `start..end` fall on `declaration`.
-    fn falls_on(start: u64, end: u64, declaration: ByteRange) -> bool {
-        let replaced = start..end;
-        !falling_on(std::slice::from_ref(&replaced), declaration).is_empty()
-    }
-
-    #[test]
-    fn bytes_sharing_one_with_a_declaration_fall_on_it() {
-        assert!(falls_on(2, 5, range(4, 9)));
-        assert!(falls_on(5, 6, range(4, 9)));
-    }
-
-    #[test]
-    fn bytes_touching_an_end_of_a_declaration_fall_on_it() {
-        assert!(falls_on(9, 10, range(4, 9)));
-        assert!(falls_on(2, 4, range(4, 9)));
-        assert!(falls_on(9, 9, range(4, 9)));
-    }
-
-    #[test]
-    fn bytes_apart_from_a_declaration_do_not_fall_on_it() {
-        assert!(!falls_on(10, 12, range(4, 9)));
-        assert!(!falls_on(0, 3, range(4, 9)));
-    }
-
-    #[test]
-    fn each_replacement_that_falls_on_a_declaration_is_named() {
-        let replaced = [0..3, 4..5, 6..6, 9..12, 14..15];
-        assert_eq!(falling_on(&replaced, range(5, 9)), 1..4);
-        assert_eq!(falling_on(&replaced, range(12, 13)), 3..4);
-        assert_eq!(falling_on(&replaced, range(20, 21)), 5..5);
-    }
-
-    /// Whether one replacement of `edit` falls on `old` before it and on
-    /// `new` after it.
-    fn replaced_at(edit: &SourceEdit, old: ByteRange, new: ByteRange) -> bool {
-        let replaced = Replaced::by(edit);
-        let fall = |bytes: &[Range<u64>], declaration| vec![(0, falling_on(bytes, declaration))];
-        fall_on_both(&fall(&replaced.took, old), &fall(&replaced.wrote, new))
-    }
-
-    #[test]
-    fn a_replacement_is_found_where_earlier_ones_shifted_it() {
-        // The first replacement grows the text by 18 bytes, so the insertion
-        // at the kept declaration's end lands at the current one's end.
-        let edit = SourceEdit::new(
-            None,
-            None,
-            vec![
-                Replacement::new(range(0, 2), &"x".repeat(20)),
-                Replacement::new(range(10, 10), ";"),
-            ],
-        );
-        assert!(replaced_at(&edit, range(4, 10), range(22, 28)));
-    }
-
-    #[test]
-    fn a_replacement_away_from_both_declarations_is_not_theirs() {
-        let edit = SourceEdit::new(None, None, vec![Replacement::new(range(0, 2), "xy")]);
-        assert!(!replaced_at(&edit, range(4, 10), range(4, 10)));
-    }
-
-    #[test]
-    fn a_replacement_on_only_the_kept_declaration_is_not_the_current_ones() {
-        let edit = SourceEdit::new(None, None, vec![Replacement::new(range(4, 10), "")]);
-        assert!(!replaced_at(&edit, range(4, 10), range(20, 26)));
-    }
-
-    #[test]
-    fn a_replacement_of_another_edit_is_not_the_same_one() {
-        assert!(fall_on_both(&[(0, 0..2), (1, 3..5)], &[(1, 4..9)]));
-        assert!(!fall_on_both(&[(0, 4..5)], &[(1, 4..5)]));
-        assert!(!fall_on_both(&[(1, 0..4)], &[(1, 4..5)]));
-        assert!(!fall_on_both(&[(1, 5..6)], &[(1, 4..5)]));
-    }
-
     #[test]
     fn a_choice_that_does_not_fit_says_which_part() {
         for (failure, text) in [
@@ -2688,14 +2923,19 @@ mod tests {
         assert!(dir.path().join(".intlify").is_file());
     }
 
-    /// A project of one unit that holds `count` messages, one on a line,
-    /// whose registry is current.
-    fn project_of(count: usize) -> (tempfile::TempDir, ProjectConfig) {
+    /// A unit that holds `count` messages, one on a line.
+    fn lines_of(count: usize) -> String {
         let mut source = "import { intent } from 'intlify'\n".to_owned();
         for index in 0..count {
             let _ = writeln!(source, "export const m{index} = () => intent('M{index}')");
         }
-        project_from(&source)
+        source
+    }
+
+    /// A project of one unit that holds `count` messages, one on a line,
+    /// whose registry is current.
+    fn project_of(count: usize) -> (tempfile::TempDir, ProjectConfig) {
+        project_from(&lines_of(count))
     }
 
     /// A project of one unit, `source`, whose registry is current.
@@ -3209,7 +3449,7 @@ mod tests {
         };
         assert_eq!(
             candidates_at(&items, 6, 29),
-            [candidate(&ids["'Save'"], "'Save'")]
+            [own(&ids["'Save'"], "'Save'")]
         );
     }
 
@@ -3438,7 +3678,7 @@ mod tests {
         };
         assert_eq!(
             candidates_at(&items, 9, 30),
-            [candidate(&ids["'Draft'"], "'Draft'")]
+            [own(&ids["'Draft'"], "'Draft'")]
         );
         assert_eq!(kept_files(dir.path()), before);
     }
@@ -3528,6 +3768,7 @@ mod tests {
             vec![Candidate {
                 id: ids["'Save'"].clone(),
                 text: "'Save'".to_owned(),
+                same: true,
                 removed: Some("src/app.ts:6:22".to_owned()),
             }],
         )));
@@ -3556,10 +3797,594 @@ mod tests {
             vec![Candidate {
                 id: ids["'Save'"].clone(),
                 text: "'Save'".to_owned(),
+                same: true,
                 removed: Some("src/app.ts:6:22".to_owned()),
             }],
         )));
         assert!(items.contains(&Unestablished::Entry(ids["'Save'"].clone(), moved)));
+    }
+
+    #[test]
+    fn a_message_whose_line_is_commented_out_is_retired() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "  save.textContent", "  // save.textContent");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires it");
+        };
+        assert_eq!(changes.retired, [ids["'Save'"].clone()]);
+        assert_eq!(changes.kept, 2);
+    }
+
+    #[test]
+    fn two_messages_that_changed_places_are_each_offered_their_own_id() {
+        // The last has no comma after it, so both lines changed.
+        let table = |first: &str, last: &str| {
+            format!("import {{ intent }} from 'intlify'\nexport const labels = {{\n  {first},\n  {last}\n}}\n")
+        };
+        let [mute, print] = ["mute: intent('Mute')", "print: intent('Print')"];
+        let (dir, config) = project_from(&table(mute, print));
+        std::fs::write(dir.path().join("src/app.ts"), table(print, mute)).unwrap();
+        let items = stopped_at(&config);
+        assert_eq!(
+            offered_to_each(&items),
+            [
+                ("'Print'", vec!["'Print'", "'Mute'"]),
+                ("'Mute'", vec!["'Mute'", "'Print'"]),
+            ]
+        );
+        assert_eq!(
+            candidates_at(&items, 3, 17)[0].removed.as_deref(),
+            Some("src/app.ts:4:17")
+        );
+        // The command gives each its own back.
+        let own: Vec<Choice> = [(3, 17), (4, 16)]
+            .iter()
+            .map(|(line, column)| {
+                let id = &candidates_at(&items, *line, *column)[0].id;
+                keep(&format!("src/app.ts:{line}:{column}"), id)
+            })
+            .collect();
+        let options: Vec<String> = own.iter().flat_map(Choice::options).collect();
+        assert_eq!(commands_for(&items)[0], options.join(" "));
+        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &own) else {
+            panic!("the update continues both");
+        };
+        assert_eq!(changes.continued.len(), 2);
+    }
+
+    /// A module with a function for each of `texts`, and lines between them
+    /// that are the same whatever the texts are.
+    fn functions(texts: &[(&str, &str)]) -> String {
+        let mut module = "import { intent } from 'intlify'\n".to_owned();
+        for (index, (name, text)) in texts.iter().enumerate() {
+            let _ = writeln!(
+                module,
+                "export const {name} = () => intent('{text}')\nexport const a{index} = {index}\nexport const b{index} = {index}"
+            );
+        }
+        module
+    }
+
+    /// What the update of a module that says `before` stops at once it says
+    /// `after`.
+    fn stopped_between(before: &str, after: &str) -> Vec<Unestablished> {
+        let (dir, config) = project_from(before);
+        std::fs::write(dir.path().join("src/app.ts"), after).unwrap();
+        stopped_at(&config)
+    }
+
+    #[test]
+    fn a_message_whose_place_another_took_is_offered_its_own_id() {
+        // The edit shows that 'Save' is new where it is, as 'Print' is.
+        let items = stopped_between(
+            &functions(&[("save", "Save")]),
+            &functions(&[
+                ("later", "Try again later"),
+                ("print", "Print"),
+                ("save", "Save"),
+            ]),
+        );
+        assert_eq!(
+            offered_to_each(&items),
+            [
+                ("'Try again later'", vec!["'Save'"]),
+                ("'Save'", vec!["'Save'"]),
+            ]
+        );
+        let [offered] = candidates_at(&items, 8, 34) else {
+            panic!("one candidate: {items:?}");
+        };
+        assert!(offered.same);
+        assert_eq!(offered.removed.as_deref(), Some("src/app.ts:2:34"));
+        assert_eq!(
+            commands_for(&items)[0],
+            format!(
+                "--allocate src/app.ts:2:35 --continue src/app.ts:8:34 --from {}",
+                offered.id
+            )
+        );
+    }
+
+    #[test]
+    fn a_message_rewritten_where_another_was_is_offered_the_id_left_by_that() {
+        let items = stopped_between(
+            &functions(&[("save", "Save"), ("close", "Close the window")]),
+            &functions(&[("close", "Close this window"), ("save", "Save")]),
+        );
+        assert_eq!(
+            offered_to_each(&items),
+            [
+                ("'Close this window'", vec!["'Close the window'", "'Save'"]),
+                ("'Save'", vec!["'Save'", "'Close the window'"]),
+            ]
+        );
+        let ids = [(2, 35), (5, 34)].map(|(line, at)| &candidates_at(&items, line, at)[0].id);
+        assert_eq!(
+            commands_for(&items)[0],
+            format!(
+                "--continue src/app.ts:2:35 --from {} --continue src/app.ts:5:34 --from {}",
+                ids[0], ids[1]
+            )
+        );
+    }
+
+    #[test]
+    fn a_message_rewritten_in_a_ring_of_moves_is_offered_the_id_left_by_all() {
+        let items = stopped_between(
+            &functions(&[
+                ("save", "Save"),
+                ("close", "Close"),
+                ("open", "Open a file"),
+            ]),
+            &functions(&[
+                ("close", "Close"),
+                ("open", "Open the file"),
+                ("save", "Save"),
+            ]),
+        );
+        // Those that have their own are offered no more than where they are.
+        assert_eq!(
+            offered_to_each(&items),
+            [
+                ("'Close'", vec!["'Close'", "'Save'"]),
+                ("'Open the file'", vec!["'Open a file'", "'Close'"]),
+                ("'Save'", vec!["'Save'", "'Open a file'"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_update_stops_at_a_declaration_it_does_not_settle() {
+        assert!(is_stopped(&DeclarationClass::Unresolved(BasisGap::Moved)));
+        assert!(is_stopped(&DeclarationClass::Conflict(
+            Conflict::CompetingClaim
+        )));
+        assert!(!is_stopped(&DeclarationClass::New));
+    }
+
+    #[test]
+    fn a_message_that_moved_and_is_written_in_another_way_is_offered_its_own_id() {
+        // Nothing is where it was, so the update knows it by its meaning.
+        let close = "export const one = 1\nexport const close = () => intent('Close')\n";
+        let saved = |text: &str| format!("export const saved = () => intent('{text}')\n");
+        let items = stopped_between(
+            &format!(
+                "import {{ intent }} from 'intlify'\n{}{close}",
+                saved("It\\'s saved")
+            ),
+            &format!(
+                "import {{ intent }} from 'intlify'\n{close}export const two = 2\n{}",
+                saved("It\\u0027s saved")
+            ),
+        );
+        let [offered] = candidates_at(&items, 5, 35) else {
+            panic!("one candidate: {items:?}");
+        };
+        assert_eq!(offered.text, "'It\\'s saved'");
+        assert!(offered.same);
+        assert_eq!(offered.removed.as_deref(), Some("src/app.ts:2:35"));
+    }
+
+    #[test]
+    fn a_message_in_other_quotes_beside_a_new_one_is_offered_its_own_id() {
+        // A formatter has the quotes of a text with one in it so.
+        let items = stopped_between(
+            "import { intent } from 'intlify'\nadd(intent('Don\\'t save'))\n",
+            "import { intent } from 'intlify'\nadd(intent(\"Don't save\"))\nadd(intent('Close'))\n",
+        );
+        let [offered] = candidates_at(&items, 2, 12) else {
+            panic!("one candidate: {items:?}");
+        };
+        assert!(offered.same);
+        assert_eq!(
+            commands_for(&items)[0],
+            format!(
+                "--continue src/app.ts:2:12 --from {} --allocate src/app.ts:3:12",
+                offered.id
+            )
+        );
+    }
+
+    #[test]
+    fn of_messages_that_mean_the_same_each_is_offered_the_one_with_its_text() {
+        let (dir, config) = project_from(
+            "import { intent, mf2 } from 'intlify'\nadd(intent('Save'))\nadd(intent(mf2`Save`))\n",
+        );
+        let path = dir.path().join("src/app.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(dir.path().join("src/other.ts"), source).unwrap();
+        std::fs::write(path, "add()\n").unwrap();
+        let items = stopped_at(&config);
+        assert_eq!(
+            offered_to_each(&items),
+            [("'Save'", vec!["'Save'"]), ("mf2`Save`", vec!["mf2`Save`"]),]
+        );
+        assert!(!commands_for(&items)[0].contains("<ID>"));
+    }
+
+    #[test]
+    fn a_message_given_the_tag_beside_a_new_one_is_offered_its_own_id() {
+        let items = stopped_between(
+            "import { intent, mf2 } from 'intlify'\nadd(intent('Save'))\n",
+            "import { intent, mf2 } from 'intlify'\nadd(intent(mf2`Save`))\nadd(intent('Close'))\n",
+        );
+        assert_eq!(
+            offered_to_each(&items),
+            [("mf2`Save`", vec!["'Save'"]), ("'Close'", vec!["'Save'"]),]
+        );
+        let [offered] = candidates_at(&items, 2, 12) else {
+            panic!("one candidate: {items:?}");
+        };
+        assert!(offered.same);
+        assert_eq!(
+            commands_for(&items)[0],
+            format!(
+                "--continue src/app.ts:2:12 --from {} --allocate src/app.ts:3:12",
+                offered.id
+            )
+        );
+    }
+
+    #[test]
+    fn a_message_declared_with_the_tag_somewhere_else_is_asked_about_at_once() {
+        // As `message-repeated` says to, with the call written over lines.
+        let items = stopped_between(
+            "import { intent, mf2 } from 'intlify'\nadd([intent('Save'), intent('Close')])\n",
+            "import { intent, mf2 } from 'intlify'\nconst save = mf2`Save`\nadd([\n  intent(save),\n  intent('Close'),\n])\n",
+        );
+        let own = |line, column| match candidates_at(&items, line, column) {
+            [first, ..] if first.same => first.id.clone(),
+            offered => panic!("its own first: {offered:?}"),
+        };
+        assert_eq!(
+            commands_for(&items)[0],
+            format!(
+                "--continue src/app.ts:2:14 --from {} --continue src/app.ts:5:10 --from {}",
+                own(2, 14),
+                own(5, 10)
+            )
+        );
+    }
+
+    #[test]
+    fn a_message_with_the_tag_is_not_offered_the_id_of_one_written_as_before() {
+        let items = stopped_between(
+            "import { intent, mf2 } from 'intlify'\nadd(intent('Save'))\n",
+            "import { intent, mf2 } from 'intlify'\nadd(intent(\"Save\"))\nadd(intent(mf2`Save`))\n",
+        );
+        let [offered] = candidates_at(&items, 2, 12) else {
+            panic!("one candidate: {items:?}");
+        };
+        assert!(offered.same);
+        assert_eq!(
+            commands_for(&items)[0],
+            format!(
+                "--continue src/app.ts:2:12 --from {} --allocate src/app.ts:3:12",
+                offered.id
+            )
+        );
+    }
+
+    /// The source of a function that has `lines`.
+    fn function_of(lines: &[&str]) -> String {
+        let head = "import { intent } from 'intlify'\nexport function show() {";
+        let found = "const a = document.querySelector('#a')!";
+        format!("{head}\n  {found}\n  {}\n}}\n", lines.join("\n  "))
+    }
+
+    /// What an update stops at once `src/app.ts` and `src/other.ts`, of these
+    /// lines, have the ones after them.
+    fn stopped_between_two(before: [&[&str]; 2], after: [&[&str]; 2]) -> Vec<Unestablished> {
+        let (dir, config) = project_from(&function_of(before[0]));
+        let other = dir.path().join("src/other.ts");
+        std::fs::write(&other, function_of(before[1])).unwrap();
+        update(&config).unwrap();
+        std::fs::write(dir.path().join("src/app.ts"), function_of(after[0])).unwrap();
+        std::fs::write(other, function_of(after[1])).unwrap();
+        stopped_at(&config)
+    }
+
+    #[test]
+    fn a_message_is_offered_the_id_whose_meaning_the_update_removed() {
+        // Of the two that said 'Save', the update removed one, and the edit
+        // replaced the other by two messages.
+        let items = stopped_between_two(
+            [&["a(intent('Save'))", "b()"], &["d(intent('Save'))"]],
+            [
+                &["b()", "c(intent('Save'))"],
+                &["d(intent('Close'), intent('Open'))"],
+            ],
+        );
+        assert_eq!(
+            offered_to_each(&items),
+            [
+                ("'Save'", vec!["'Save'"]),
+                ("'Close'", vec!["'Save'"]),
+                ("'Open'", vec!["'Save'"])
+            ]
+        );
+        let Unestablished::Declaration(_, _, candidates) = &items[0] else {
+            panic!("the first is a declaration");
+        };
+        let removed = candidates
+            .iter()
+            .map(|candidate| candidate.removed.as_deref());
+        assert_eq!(removed.collect::<Vec<_>>(), [Some("src/app.ts:4:12")]);
+        let command = &commands_for(&items)[0];
+        assert!(
+            !command.starts_with("--continue src/app.ts:5:12 --from <ID>"),
+            "{command}"
+        );
+    }
+
+    #[test]
+    fn two_messages_that_say_the_same_are_offered_the_ids_of_both() {
+        // The edit shows that one of them went, and that the other was where
+        // 'Open' is now.
+        let both = ["a(intent('Save'))", "b(intent(\"Save\"))"];
+        let items = stopped_between_two(
+            [&both, &["c(intent('Open'))"]],
+            [
+                &["d()", "c(intent('Open'))"],
+                &[both[0], both[1], "e(intent('Restore'))"],
+            ],
+        );
+        assert_eq!(
+            offered_to_each(&items),
+            [
+                ("'Open'", vec!["'Open'", "\"Save\""]),
+                ("'Save'", vec!["'Save'", "\"Save\"", "'Open'"]),
+                ("\"Save\"", vec!["'Save'", "\"Save\"", "'Open'"]),
+                ("'Restore'", vec!["'Open'"]),
+            ]
+        );
+        let command = &commands_for(&items)[0];
+        assert_eq!(command.matches("--from <ID>").count(), 2, "{command}");
+        assert!(
+            command.ends_with("--allocate src/other.ts:6:12"),
+            "{command}"
+        );
+    }
+
+    #[test]
+    fn what_a_text_says_is_told_in_any_quotes() {
+        for (text, says) in [
+            ("'Save'", "Save"),
+            ("`Save`", "Save"),
+            ("'Don\\'t save'", "Don't save"),
+            ("\"Don't save\"", "Don't save"),
+            ("'\"Save\" it'", "\"Save\" it"),
+            ("\"\\\"Save\\\" it\"", "\"Save\" it"),
+            ("'a\\nb'", "a\\nb"),
+            ("mf2`Save`", "Save"),
+        ] {
+            assert_eq!(Said::by(text).words, says, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_text_is_told_to_have_the_tag() {
+        assert!(Said::by("mf2`Save`").is_tagged);
+        for text in ["'Save'", "`Save`", "'mf2`Save`'"] {
+            assert!(!Said::by(text).is_tagged, "{text}");
+        }
+    }
+
+    #[test]
+    fn messages_that_start_the_same_are_told_apart_by_all_they_say() {
+        // They differ past what a report shows of them.
+        let row = |name: &str| {
+            format!("  {name}: intent(mf2`.input {{$count :number}}\\n.match $count\\none {{{{one {name}}}}}\\n* {{{{many {name}}}}}`, {{ count }})")
+        };
+        let table = |rows: [&str; 2]| {
+            format!(
+                "import {{ intent, mf2 }} from 'intlify'\nexport const texts = (count: number) => ({{\n{},\n{}\n}})\n",
+                row(rows[0]),
+                row(rows[1])
+            )
+        };
+        let items = stopped_between(&table(["files", "items"]), &table(["items", "files"]));
+        let places = [(3, 17), (4, 17)];
+        for (line, column) in places {
+            let offered = candidates_at(&items, line, column);
+            assert_eq!(offered.len(), 2);
+            assert_eq!(offered[0].text, offered[1].text);
+            assert_eq!([offered[0].same, offered[1].same], [true, false]);
+            assert!(offered[0].removed.is_some() && offered[1].removed.is_none());
+        }
+    }
+
+    #[test]
+    fn a_new_message_that_says_what_a_stopped_one_does_is_not_asked_about() {
+        let lines = |save: &str, more: &str| {
+            format!(
+                "import {{ intent }} from 'intlify'\nexport function render(): void {{\n  const one = document.querySelector('#one')!\n  one.textContent = {save}\n}}\n{more}export const other = () => intent('Other')\n"
+            )
+        };
+        let items = stopped_between(
+            &lines("'Save'", ""),
+            &lines(
+                "intent('Save')",
+                "export const more = () => intent('Save')\n",
+            ),
+        );
+        assert_eq!(offered_to_each(&items), [("'Save'", vec!["'Save'"])]);
+        assert_eq!(candidates_at(&items, 4, 28).len(), 1);
+    }
+
+    /// What stops once each of `count` messages moved to another unit and a
+    /// new one took the place of them all.
+    fn moved_out(count: usize) -> Vec<Unestablished> {
+        let (dir, config) = project_of(count);
+        let write = |unit: &str, text: &str| {
+            std::fs::write(dir.path().join("src").join(unit), text).unwrap();
+        };
+        write("other.ts", &lines_of(count));
+        write(
+            "app.ts",
+            "import { intent } from 'intlify'\nexport const all = () => intent('All')\n",
+        );
+        stopped_at(&config)
+    }
+
+    #[test]
+    fn messages_that_moved_as_many_as_one_confirmation_settles_are_offered_their_ids() {
+        let count = CONFIRMATIONS - 1;
+        let items = moved_out(count);
+        assert_eq!(
+            named_by_each(&items),
+            [&[count][..], &vec![1; count]].concat()
+        );
+    }
+
+    #[test]
+    fn messages_that_moved_more_than_one_confirmation_settles_ask_for_a_part_of_the_change() {
+        let items = moved_out(CONFIRMATIONS);
+        assert_eq!(named_by_each(&items), [0; CONFIRMATIONS + 1]);
+        assert!(matches!(
+            settlement(&items, &[], &[]).unwrap()[..],
+            [Settle::TooMany { count, .. }] if count == CONFIRMATIONS + 1
+        ));
+    }
+
+    #[test]
+    fn a_message_offered_the_id_of_its_own_text_is_offered_no_other_of_that_text() {
+        let lines = |save: &str| {
+            format!(
+                "import {{ intent }} from 'intlify'\nexport function render(): void {{\n  const one = document.querySelector('#one')!\n  const two = document.querySelector('#two')!\n  one.textContent = {save}\n  two.textContent = {save}\n}}\nexport const other = () => intent('Other')\n"
+            )
+        };
+        let (dir, config) = project_from(&lines("'Save'"));
+        std::fs::write(dir.path().join("src/app.ts"), lines("intent('Save')")).unwrap();
+        assert_eq!(named_by_each(&stopped_at(&config)), [1, 1]);
+    }
+
+    #[test]
+    fn a_text_declared_in_another_way_where_it_was_offers_its_id() {
+        // Nothing the edit writes touches the text, whose declaration was a
+        // literal at a sink and is an `intent()` message now.
+        let lines = |before: &str, after: &str| {
+            format!(
+                "import {{ intent }} from 'intlify'\nexport function render(): void {{\n  const app = document.querySelector('#app')!\n  {before}\n'Saved'\n  {after}\n}}\nexport const other = () => intent('Other')\n"
+            )
+        };
+        let (dir, config) = project_from(&lines("app.textContent =", ""));
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            lines("app.append(intent(", "))"),
+        )
+        .unwrap();
+        let items = stopped_at(&config);
+        let [offered] = candidates_at(&items, 5, 1) else {
+            panic!("one candidate: {items:?}");
+        };
+        assert_eq!(offered, &own(&offered.id, "'Saved'"));
+        let Ok(UpdateReport::Updated(changes)) =
+            confirm(&config, &[keep("src/app.ts:5:1", &offered.id)])
+        else {
+            panic!("the update continues it");
+        };
+        assert_eq!(
+            changes.continued,
+            [(offered.id.clone(), place(5, 1, "'Saved'"))]
+        );
+    }
+
+    /// The text of each stopped declaration, with those of the IDs offered to
+    /// it.
+    fn offered_to_each(items: &[Unestablished]) -> Vec<(&str, Vec<&str>)> {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                Unestablished::Declaration(place, _, candidates) => Some((
+                    place.text.as_str(),
+                    candidates.iter().map(|one| one.text.as_str()).collect(),
+                )),
+                Unestablished::Entry(..) => None,
+            })
+            .collect()
+    }
+
+    /// A module that shows `texts`, each on a line of its own between `before`
+    /// and `after`.
+    fn on_lines(texts: &[&str], before: &str, after: &str) -> String {
+        let mut shown = String::new();
+        for text in texts {
+            let _ = write!(shown, "  {before}\n'{text}'\n  {after}\n");
+        }
+        format!(
+            "import {{ intent, noIntent }} from 'intlify'\nexport function render(): void {{\n  const app = document.querySelector('#app')!\n{shown}}}\nexport const other = () => intent('Other')\n"
+        )
+    }
+
+    #[test]
+    fn texts_declared_in_another_way_are_each_offered_their_own_id() {
+        let texts = ["Saved", "Closed"];
+        let (dir, config) = project_from(&on_lines(&texts, "app.textContent =", ""));
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            on_lines(&texts, "app.append(intent(", "))"),
+        )
+        .unwrap();
+        assert_eq!(
+            offered_to_each(&stopped_at(&config)),
+            [("'Saved'", vec!["'Saved'"]), ("'Closed'", vec!["'Closed'"])]
+        );
+    }
+
+    #[test]
+    fn a_text_at_the_same_place_in_another_file_is_not_offered() {
+        let (dir, config) = project_from(&on_lines(&["Saved"], "app.textContent =", ""));
+        let write = |unit: &str, text: &str, before: &str, after: &str| {
+            std::fs::write(dir.path().join(unit), on_lines(&[text], before, after)).unwrap();
+        };
+        write("src/other.ts", "Moved", "app.textContent =", "");
+        update(&config).unwrap();
+        write("src/app.ts", "Saved", "app.append(intent(", "))");
+        write("src/other.ts", "Moved", "app.append(intent(", "))");
+        assert_eq!(
+            offered_to_each(&stopped_at(&config)),
+            [("'Saved'", vec!["'Saved'"]), ("'Moved'", vec!["'Moved'"])]
+        );
+    }
+
+    #[test]
+    fn a_message_split_into_two_new_ones_is_retired() {
+        let (dir, config, ids) = project();
+        edit(
+            dir.path(),
+            "  heading.textContent = intent('Welcome')\n",
+            "  heading.append(intent('Well'), intent('come'))\n",
+        );
+        assert_eq!(named_by_each(&stopped_at(&config)), [1, 1]);
+        let Ok(UpdateReport::Updated(changes)) = confirm(
+            &config,
+            &[allocate("src/app.ts:7:25"), allocate("src/app.ts:7:41")],
+        ) else {
+            panic!("the update retires it");
+        };
+        assert_eq!(changes.allocated.len(), 2);
+        assert_eq!(changes.retired, [ids["'Welcome'"].clone()]);
     }
 
     #[test]
@@ -3612,7 +4437,8 @@ mod tests {
     fn a_rewritten_message_names_both_the_replaced_id_and_the_one_removed_with_its_meaning() {
         let (dir, config, ids) = project();
         // Save's line goes, and Draft's literal becomes "Save" at its place:
-        // the new "Save" may be Draft rewritten or Save moved.
+        // the new "Save" may be Save moved, whose text it has, or Draft
+        // rewritten.
         edit(dir.path(), "  save.textContent = 'Save'\n", "");
         edit(dir.path(), "'Draft'", "\"Save\"");
         let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
@@ -3621,12 +4447,13 @@ mod tests {
         assert_eq!(
             candidates_at(&items, 8, 23),
             [
-                candidate(&ids["'Draft'"], "'Draft'"),
                 Candidate {
                     id: ids["'Save'"].clone(),
                     text: "'Save'".to_owned(),
+                    same: true,
                     removed: Some("src/app.ts:6:22".to_owned()),
                 },
+                candidate(&ids["'Draft'"], "'Draft'"),
             ]
         );
     }
