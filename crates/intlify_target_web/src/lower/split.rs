@@ -24,18 +24,19 @@
 //! Localizer; those it passes on from another unit are getters that read
 //! that unit's instance in the same way.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::ops::Range;
 
 use oxc_ast::ast::{
-    ArrayExpressionElement, BindingPattern, CallExpression, Class, ClassElement, Declaration,
-    ExportDefaultDeclarationKind, Expression, ImportDeclaration, ImportDeclarationSpecifier,
-    ObjectPropertyKind, Program, PropertyKind, Statement, UnaryOperator, VariableDeclaration,
-    VariableDeclarationKind,
+    ArrayExpressionElement, AssignmentTarget, AssignmentTargetProperty, BindingPattern,
+    CallExpression, Class, ClassElement, Declaration, ExportDefaultDeclarationKind, Expression,
+    ImportDeclaration, ImportDeclarationSpecifier, ObjectPropertyKind, Program, PropertyKind,
+    Statement, UnaryOperator, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_ast::AstKind;
-use oxc_semantic::Semantic;
+use oxc_semantic::{AstNodes, NodeId, Semantic};
 use oxc_span::{GetSpan, Span};
 
 use super::edit::{Edit, Part};
@@ -773,9 +774,9 @@ impl Splitter<'_, '_, '_> {
         });
     }
 
-    /// Refuse a read of a name that needs a Localizer as a member of a
-    /// namespace import, which the lowered module no longer exports, and a
-    /// member read whose name is computed.
+    /// Refuse what takes a name that needs a Localizer out of a namespace
+    /// import, which the lowered module no longer exports, and what may take
+    /// one: a computed name, and the rest of the names.
     fn check_namespace_reads(&self) -> Result<(), LoweringFailure> {
         let scoping = self.unit.semantic.scoping();
         let nodes = self.unit.semantic.nodes();
@@ -783,6 +784,7 @@ impl Splitter<'_, '_, '_> {
             let Some(needing) = self.needing_of(&import.specifier) else {
                 continue;
             };
+            let unit = &import.specifier;
             for binding in &import.bindings {
                 let ImportBinding::Namespace { local } = binding else {
                     continue;
@@ -796,24 +798,17 @@ impl Splitter<'_, '_, '_> {
                     if !reference.is_value() {
                         continue;
                     }
-                    let at = nodes.kind(reference.node_id()).span();
-                    match nodes.parent_kind(reference.node_id()) {
-                        AstKind::StaticMemberExpression(member)
-                            if member.object.span() == at
-                                && needing.contains(member.property.name.as_str()) =>
-                        {
-                            return Err(failure(
-                                at.start,
-                                &format!("`{}` needs a Localizer: import it by name, `import {{ {} }} from '{}'`, rather than read it from a namespace", member.property.name, member.property.name, import.specifier),
-                            ));
-                        }
-                        AstKind::ComputedMemberExpression(member) if member.object.span() == at => {
-                            return Err(failure(
-                                at.start,
-                                &format!("`{local}` names a unit with names that need a Localizer, so its members may not be read by a computed name"),
-                            ));
-                        }
-                        _ => {}
+                    for (taken, at) in taken_from(nodes, reference.node_id()) {
+                        let reason = match taken {
+                            Taken::Name(name) if !needing.contains(&*name) => continue,
+                            Taken::Name(name) => {
+                                let import = import_of_name(&name, unit);
+                                format!("`{name}` needs a Localizer: import it by name, `{import}`, rather than read it from a namespace")
+                            }
+                            Taken::Computed => format!("`{local}` names a unit with names that need a Localizer, so its members may not be read by a computed name"),
+                            Taken::Others => format!("`{local}` names a unit with names that need a Localizer, so its members may not be taken together: take each by its name"),
+                        };
+                        return Err(failure(at, &reason));
                     }
                 }
             }
@@ -1013,6 +1008,161 @@ fn unsupported_declaration(at: u32) -> LoweringFailure {
         at,
         "only a function, a class, or a `const` may need a Localizer at the top level",
     )
+}
+
+/// What code takes out of a namespace.
+enum Taken<'a> {
+    /// The export of this name.
+    Name(Cow<'a, str>),
+    /// The export of a name made when the code runs.
+    Computed,
+    /// Every export but those taken by their names.
+    Others,
+}
+
+impl<'a> Taken<'a> {
+    /// The export of `name`, which is none where the code makes it.
+    fn by(name: Option<Cow<'a, str>>) -> Self {
+        name.map_or(Self::Computed, Self::Name)
+    }
+}
+
+/// What the code around `given`, a read of a namespace, takes out of it, and
+/// where: by reading a member, by taking it apart, by spreading it, or by
+/// asking for its names. What [`gives_on`] the same namespace is seen
+/// through.
+///
+/// What is taken once the namespace is in a variable, an object, or an array,
+/// or once a function has it, is not here.
+fn taken_from<'a>(nodes: &AstNodes<'a>, given: NodeId) -> Vec<(Taken<'a>, u32)> {
+    let start = nodes.kind(given).span().start;
+    let mut taken = Vec::new();
+    let mut value = given;
+    loop {
+        let span = nodes.kind(value).span();
+        let user = nodes.parent_id(value);
+        match nodes.kind(user) {
+            user if gives_on(user, span) => {}
+            AstKind::AssignmentExpression(assigned) => {
+                taken_by_target(&assigned.left, &mut taken);
+            }
+            user => {
+                match user {
+                    AstKind::StaticMemberExpression(member) => {
+                        taken.push((Taken::Name(member.property.name.as_str().into()), start));
+                    }
+                    AstKind::ComputedMemberExpression(member) if member.object.span() == span => {
+                        let name = member.static_property_name();
+                        taken.push((Taken::by(name.map(|name| name.as_str().into())), start));
+                    }
+                    AstKind::VariableDeclarator(declared) => {
+                        taken_by_pattern(&declared.id, &mut taken);
+                    }
+                    AstKind::FormalParameter(parameter) => {
+                        taken_by_pattern(&parameter.pattern, &mut taken);
+                    }
+                    AstKind::AssignmentPattern(default) => {
+                        taken_by_pattern(&default.left, &mut taken);
+                    }
+                    AstKind::AssignmentTargetWithDefault(default) => {
+                        taken_by_target(&default.binding, &mut taken);
+                    }
+                    // `{ ...namespace }`, and `for (const name in namespace)`.
+                    AstKind::SpreadElement(_) | AstKind::ForInStatement(_) => {
+                        taken.push((Taken::Others, start));
+                    }
+                    AstKind::BinaryExpression(asked)
+                        if asked.operator.is_in() && asked.right.span() == span =>
+                    {
+                        taken.push((Taken::by(written_name(&asked.left)), start));
+                    }
+                    // `import show = namespace.show`.
+                    AstKind::TSQualifiedName(member) => {
+                        taken.push((Taken::Name(member.right.name.as_str().into()), start));
+                    }
+                    _ => {}
+                }
+                return taken;
+            }
+        }
+        value = user;
+    }
+}
+
+/// Whether the value of `user` may be the namespace that its part at `given`
+/// is. A namespace is an object, and no promise, so `await` gives it as it
+/// is, what follows it is the value of an `&&`, and a condition only asks
+/// whether it is there.
+fn gives_on(user: AstKind<'_>, given: Span) -> bool {
+    match user {
+        AstKind::ParenthesizedExpression(_)
+        | AstKind::TSAsExpression(_)
+        | AstKind::TSSatisfiesExpression(_)
+        | AstKind::TSNonNullExpression(_)
+        | AstKind::TSTypeAssertion(_)
+        | AstKind::AwaitExpression(_) => true,
+        AstKind::LogicalExpression(chosen) => {
+            !(chosen.operator.is_and() && chosen.left.span() == given)
+        }
+        AstKind::ConditionalExpression(chosen) => chosen.test.span() != given,
+        AstKind::SequenceExpression(sequence) => sequence
+            .expressions
+            .last()
+            .is_some_and(|last| last.span() == given),
+        _ => false,
+    }
+}
+
+/// The name `expression` writes, or none where the code makes it.
+fn written_name<'a>(expression: &Expression<'a>) -> Option<Cow<'a, str>> {
+    match expression.get_inner_expression() {
+        Expression::StringLiteral(name) => Some(name.value.as_str().into()),
+        Expression::TemplateLiteral(name) => name.single_quasi().map(|name| name.as_str().into()),
+        _ => None,
+    }
+}
+
+/// Add what `pattern` takes out of the namespace it is given.
+fn taken_by_pattern<'a>(pattern: &BindingPattern<'a>, taken: &mut Vec<(Taken<'a>, u32)>) {
+    let BindingPattern::ObjectPattern(pattern) = pattern else {
+        return;
+    };
+    for property in &pattern.properties {
+        taken.push((Taken::by(property.key.static_name()), property.span.start));
+    }
+    if let Some(rest) = &pattern.rest {
+        taken.push((Taken::Others, rest.span.start));
+    }
+}
+
+/// Add what an assignment to `target` takes out of the namespace it is given.
+fn taken_by_target<'a>(target: &AssignmentTarget<'a>, taken: &mut Vec<(Taken<'a>, u32)>) {
+    let AssignmentTarget::ObjectAssignmentTarget(pattern) = target else {
+        return;
+    };
+    for property in &pattern.properties {
+        let name = match property {
+            AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(property) => {
+                Some(property.binding.name.as_str().into())
+            }
+            AssignmentTargetProperty::AssignmentTargetPropertyProperty(property) => {
+                property.name.static_name()
+            }
+        };
+        taken.push((Taken::by(name), property.span().start));
+    }
+    if let Some(rest) = &pattern.rest {
+        taken.push((Taken::Others, rest.span.start));
+    }
+}
+
+/// The import of `name`, an export of `unit`, by its name.
+fn import_of_name(name: &str, unit: &str) -> String {
+    match name {
+        "default" => format!("import name from '{unit}'"),
+        name if is_identifier(name) => format!("import {{ {name} }} from '{unit}'"),
+        name => format!("import {{ {} as name }} from '{unit}'", key(name)),
+    }
 }
 
 /// A property of the returned object holding `local` as `exported`.
