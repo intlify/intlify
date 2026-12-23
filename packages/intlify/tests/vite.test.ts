@@ -547,13 +547,21 @@ describe('buildStart', () => {
       hook('buildEnd').call(context({ watching: true, ...read }))
     ) as { watchFiles?: string[] }
     expect(watchFiles).toEqual([
-      ...['intlify.config.json', 'index.html', 'src', 'src/app.ts'].map(path =>
+      ...['intlify.config.json', 'index.html', 'src', 'src/app.ts', '.intlify'].map(path =>
         join(written[0], path)
       ),
       '/project/about.html',
       '/project/lib/banner.ts'
     ])
     expect(thrown(() => hook('buildEnd').call(context(read)))).not.toHaveProperty('watchFiles')
+  })
+
+  test("a worker's build asks to be made again, as it is not told whether a build watches", () => {
+    const project = projectWith('export {}\n')
+    const { hook } = plugin({}, 'build', project, { isWorker: true })
+    const build = context()
+    hook('buildStart').call(build)
+    expect(build.watched).toEqual(madeFrom(join(project, 'intlify.config.json')))
   })
 
   test('a build that does not watch asks to watch nothing', () => {
@@ -1916,6 +1924,16 @@ describe('madeFrom', () => {
       ]
         .map(path => join(project, path))
         .sort()
+    )
+  })
+
+  test('what is not there yet is waited for', () => {
+    const project = projectWith('export {}\n')
+    const config = join(project, 'empty/intlify.config.json')
+    expect(madeFrom(config)).toEqual(
+      ['intlify.config.json', 'index.html', 'src', '.intlify'].map(path =>
+        join(project, 'empty', path)
+      )
     )
   })
 })

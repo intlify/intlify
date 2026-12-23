@@ -279,8 +279,10 @@ export default function intlify(
       latest = state
       state.pages.clear()
       state.unread.clear()
-      if (this.meta.watchMode) {
+      if (this.meta.watchMode || inWorker) {
         // Before anything stops the build, or nothing would start it again.
+        // The bundle of a worker is not told that a build watches, and is
+        // used again until a file it asked to watch changes.
         for (const path of madeFrom(config)) {
           this.addWatchFile(path)
         }

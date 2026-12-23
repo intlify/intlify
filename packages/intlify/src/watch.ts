@@ -254,14 +254,14 @@ export function madeFrom(config: string): string[] {
  * A directory and all it holds, but hidden names and `node_modules`.
  *
  * @param directory - The directory.
- * @returns The paths; none when there is no such directory.
+ * @returns The paths; the directory's alone when there is none yet.
  */
 function below(directory: string): string[] {
   let entries
   try {
     entries = readdirSync(directory, { withFileTypes: true })
   } catch {
-    return []
+    return [directory]
   }
   const paths = entries
     .filter(({ name }) => !name.startsWith('.') && name !== 'node_modules')
