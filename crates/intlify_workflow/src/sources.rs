@@ -159,6 +159,10 @@ pub fn capture_sources(
     limits: &CaptureLimits,
     exclude: &Exclude,
 ) -> Result<Vec<CapturedUnit>, CaptureFailure> {
+    // What is excluded is not looked at, the source directory included.
+    if exclude.excluded_by(SOURCE_DIR).is_some() {
+        return Ok(Vec::new());
+    }
     let mut files = Vec::new();
     let base = root.join(SOURCE_DIR);
     match fs::symlink_metadata(&base) {
@@ -495,6 +499,21 @@ mod tests {
                 .len(),
             5
         );
+    }
+
+    #[test]
+    fn a_source_directory_excluded_whole_is_not_looked_at() {
+        let dir = tempfile::tempdir().unwrap();
+        // No directory, so reading it fails.
+        fs::write(dir.path().join(SOURCE_DIR), "").unwrap();
+        let read = |written: &str| {
+            let exclude = Exclude::new(vec![crate::exclude::Pattern::parse(written).unwrap()]);
+            capture_sources(dir.path(), &owner(), &LIMITS, &exclude)
+        };
+        for written in ["src", "src/**", "**", "s*"] {
+            assert_eq!(read(written), Ok(Vec::new()), "{written}");
+        }
+        assert!(matches!(read("src/*"), Err(CaptureFailure::Io(..))));
     }
 
     #[test]
