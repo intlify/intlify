@@ -311,7 +311,7 @@ git restore --source=HEAD --staged --worktree .intlify
 intlify registry update
 ```
 
-`HEAD` is the side the merge started from, and `MERGE_HEAD` the other. A message only the side left out had gets a new ID, so `intlify sync` asks for its translation again.
+`HEAD` is the side the merge started from, and `MERGE_HEAD` the other; once the merge is committed, they are `HEAD^1` and `HEAD^2`. A message only the side left out had gets a new ID, so `intlify sync` asks for its translation again, which that side still has: `git show MERGE_HEAD:./.intlify/store/ja.json` shows its translations into Japanese.
 
 ## A small application
 

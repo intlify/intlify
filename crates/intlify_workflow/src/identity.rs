@@ -561,11 +561,37 @@ pub enum IdentityFailure {
     Unresolved(Vec<Unestablished>),
 }
 
-/// How to recover when the configuration's `members` changed after the
-/// registry was made from it. The commands are given `options`, those of
-/// the command that failed; when they are not known, the commands are
-/// said to name the same configuration and profile.
+/// To which state a file of the registry or the Store is put back that is
+/// not as Intlify wrote it. The copy committed last may be broken already.
+pub(crate) const BEFORE_IT_BROKE: &str =
+    "back as it was before a merge, an editor, or a formatter broke it, such as from version control";
+
+/// When nothing can be put back in place of such a file, and it is made anew.
+pub(crate) const NO_COPY: &str = "no copy from before is left";
+
+/// What putting the registry and the Store back loses.
+pub(crate) const MADE_SINCE: &str =
+    "the IDs and translations made since, and those of the other side of a merge";
+
+/// What putting one file of the Store back loses.
+pub(crate) const IMPORTED_SINCE: &str =
+    "the translations imported since, and those of the other side of a merge";
+
+/// How to recover when the configuration's `members` are not those the
+/// registry was made with: they changed since, or another profile has others.
+/// The commands are given `options`, as [`made_anew`] gives them.
 fn changed_since_init(members: &str, options: Option<&[String]>) -> String {
+    format!(
+        "give each profile the {members} the registry was made with; only when they did not change, {}",
+        made_anew(options)
+    )
+}
+
+/// How to make the registry anew, which is what is left when the kept one
+/// cannot be taken. The commands are given `options`, those of the command
+/// that failed; when they are not known, the commands are said to name the
+/// same configuration and profile.
+fn made_anew(options: Option<&[String]>) -> String {
     let same = if options.is_some() {
         ""
     } else {
@@ -573,54 +599,27 @@ fn changed_since_init(members: &str, options: Option<&[String]>) -> String {
     };
     let options = options.unwrap_or_default();
     format!(
-        "if {members} changed since the registry was made, put the old value back; otherwise remove the {STATE_DIR} directory beside the configuration file, then run `{}` and `{}`{same}, which give every message a new ID, so no translation in {STORE_DIR} applies any more",
+        "remove the {STATE_DIR} directory beside the configuration file, then run `{}` and `{}`{same}, which give every message a new ID, so no translation in {STORE_DIR} applies any more",
         intlify_line("registry init", options),
         intlify_line("registry update", options),
     )
 }
 
-/// Why the kept inventory is not admitted, and how to recover when the
-/// configuration changed since the registry was made.
-fn inventory_refused(failure: &AdmissionFailure, options: Option<&[String]>) -> String {
-    let mut out = format!(
-        "the kept inventory is not admitted: {}",
-        describe::admission(failure)
-    );
-    if matches!(failure, AdmissionFailure::BasisMismatch) {
-        let _ = write!(
-            out,
-            "; {}",
-            changed_since_init("`projectId` or `defaultSourceLocale`", options)
-        );
-    }
-    out
-}
-
-/// Why the kept registry does not fit the project, and how to recover when
-/// the configuration changed since the registry was made.
-fn registry_refused(failure: &RestoreFailure, options: Option<&[String]>) -> String {
-    let mut out = format!(
-        "the kept registry does not fit this project: {}",
-        describe::restore(failure)
-    );
-    if matches!(failure, RestoreFailure::OtherBinding) {
-        let _ = write!(
-            out,
-            "; {}",
-            changed_since_init("`projectId` or `selectionScope`", options)
-        );
-    }
-    out
+/// That no registry is kept in `dir`, and how to recover: a new registry is
+/// only for a project that never had one, as it gives every message a new ID.
+/// The commands are given `options`.
+fn registry_missing(dir: &Path, options: &[String]) -> String {
+    format!(
+        "no identity registry is kept in {}; if the project had one, put .intlify back, such as from version control, so that each message keeps its ID and its translations; if it never had one, run `{}` first",
+        dir.display(),
+        intlify_line("registry init", options)
+    )
 }
 
 impl fmt::Display for IdentityFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Uninitialized(dir) => write!(
-                f,
-                "no identity registry is kept in {}; run `intlify registry init` first",
-                dir.display()
-            ),
+            Self::Uninitialized(dir) => f.write_str(&registry_missing(dir, &[])),
             Self::AlreadyInitialized(dir) => write!(
                 f,
                 "an identity registry is already kept in {}; use `intlify registry update`",
@@ -631,28 +630,12 @@ impl fmt::Display for IdentityFailure {
                 "{} is there but holds no registry, so nothing was written: another `intlify init` or `intlify registry init` may be making one in it; otherwise remove it and run the command again",
                 dir.display()
             ),
-            Self::State(failure) => write!(
-                f,
-                "the kept registry cannot be read: {}",
-                describe::state(failure)
-            ),
-            Self::Registry(failure) => write!(
-                f,
-                "the kept registry is not admitted: {}",
-                describe::identity_admission(failure)
-            ),
-            Self::Update(failure) => write!(
-                f,
-                "the kept update is not admitted: {}",
-                describe::identity_admission(failure)
-            ),
-            Self::Inventory(failure) => f.write_str(&inventory_refused(failure, None)),
-            Self::RetainedSources(failure) => write!(
-                f,
-                "the kept sources are not the ones the registry was updated from: {}",
-                describe::retained(*failure)
-            ),
-            Self::Restore(failure) => f.write_str(&registry_refused(failure, None)),
+            Self::State(_)
+            | Self::Registry(_)
+            | Self::Update(_)
+            | Self::Inventory(_)
+            | Self::RetainedSources(_)
+            | Self::Restore(_) => f.write_str(&self.kept_refused(None)),
             Self::Capture(failure) => write!(f, "{failure}"),
             Self::Analysis(failure) => write!(f, "{failure}"),
             Self::Blocked(items, warnings) => {
@@ -682,6 +665,77 @@ impl fmt::Display for IdentityFailure {
 }
 
 impl IdentityFailure {
+    /// Whether the files of the kept registry are not as Intlify wrote them,
+    /// such as after a merge, so that the ones kept before have to take their
+    /// place.
+    pub(crate) const fn is_damaged(&self) -> bool {
+        match self {
+            Self::State(failure) => matches!(
+                failure,
+                StateFailure::Unreadable(..) | StateFailure::TooLarge(_)
+            ),
+            Self::Registry(_) | Self::Update(_) | Self::RetainedSources(_) => true,
+            // The configuration changed, or another version made it.
+            Self::Inventory(failure) => !matches!(
+                failure,
+                AdmissionFailure::BasisMismatch
+                    | AdmissionFailure::OwnerMismatch
+                    | AdmissionFailure::Unsupported
+            ),
+            Self::Restore(failure) => matches!(failure, RestoreFailure::Step),
+            _ => false,
+        }
+    }
+
+    /// Why the kept registry is not taken, and how to recover: from a
+    /// configuration that changed since the registry was made, or from files
+    /// that are not as Intlify wrote them. The commands are given `options`,
+    /// when they are known. Empty for a failure that is not about it.
+    fn kept_refused(&self, options: Option<&[String]>) -> String {
+        let why = match self {
+            Self::State(failure) => format!(
+                "the kept registry cannot be read: {}",
+                describe::state(failure)
+            ),
+            Self::Registry(failure) => format!(
+                "the kept registry is not admitted: {}",
+                describe::identity_admission(failure)
+            ),
+            Self::Update(failure) => format!(
+                "the kept update is not admitted: {}",
+                describe::identity_admission(failure)
+            ),
+            Self::Inventory(failure) => format!(
+                "the kept inventory is not admitted: {}",
+                describe::admission(failure)
+            ),
+            Self::RetainedSources(failure) => format!(
+                "the kept sources are not the ones the registry was updated from: {}",
+                describe::retained(*failure)
+            ),
+            Self::Restore(failure) => format!(
+                "the kept registry does not fit this project: {}",
+                describe::restore(failure)
+            ),
+            _ => return String::new(),
+        };
+        let recover = match self {
+            Self::Inventory(AdmissionFailure::BasisMismatch) => {
+                changed_since_init("`projectId` and `defaultSourceLocale`", options)
+            }
+            Self::Restore(RestoreFailure::OtherBinding) => {
+                changed_since_init("`projectId` and `selectionScope`", options)
+            }
+            damaged if damaged.is_damaged() => format!(
+                "put .intlify {BEFORE_IT_BROKE}, which loses {MADE_SINCE}, then run `{}`; only when {NO_COPY}, {}",
+                intlify_line("registry update", options.unwrap_or_default()),
+                made_anew(options)
+            ),
+            _ => return why,
+        };
+        format!("{why}; {recover}")
+    }
+
     /// The failure without the warnings it carries besides what stopped the
     /// operation, for a reader who is told of them elsewhere.
     #[must_use]
@@ -707,19 +761,19 @@ impl IdentityFailure {
     #[must_use]
     pub fn report_with(&self, options: &[String], choices: &[Choice]) -> String {
         match self {
-            Self::Uninitialized(dir) => format!(
-                "no identity registry is kept in {}; run `{}` first",
-                dir.display(),
-                intlify_line("registry init", options)
-            ),
+            Self::Uninitialized(dir) => registry_missing(dir, options),
             Self::AlreadyInitialized(dir) => format!(
                 "an identity registry is already kept in {}; use `{}`",
                 dir.display(),
                 intlify_line("registry update", options)
             ),
             Self::Unresolved(items) => unresolved_report(items, options, choices),
-            Self::Inventory(failure) => inventory_refused(failure, Some(options)),
-            Self::Restore(failure) => registry_refused(failure, Some(options)),
+            Self::State(_)
+            | Self::Registry(_)
+            | Self::Update(_)
+            | Self::Inventory(_)
+            | Self::RetainedSources(_)
+            | Self::Restore(_) => self.kept_refused(Some(options)),
             other => other.to_string(),
         }
     }
@@ -1544,15 +1598,7 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
         .map(|entry| (entry, falling_on_old(&replaced, entry.declaration())))
         .collect();
     // In the order they were written, not in that of their IDs.
-    entries.sort_by_key(|(entry, _)| {
-        let declaration = entry.declaration();
-        let range = declaration.range();
-        (
-            declaration.source().unit().as_str(),
-            range.start(),
-            range.end(),
-        )
-    });
+    entries.sort_by_key(|(entry, _)| written_at(entry.declaration()));
     let mut items: Vec<Unestablished> = declarations
         .into_iter()
         .map(|(occurrence, reason)| {
@@ -1571,14 +1617,16 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
             candidates.sort_by_key(|candidate| unquoted(&candidate.text) != unquoted(&place.text));
             // A declaration that may be a moved message names what was
             // removed with its meaning, besides what was replaced here.
-            let removed = report
+            let mut removed: Vec<&Occurrence> = report
                 .diagnostics()
                 .iter()
                 .filter(|diagnostic| {
                     diagnostic.occurrence() == Some(occurrence)
                         && diagnostic.detail() == Some(detail::message_moved())
                 })
-                .flat_map(Diagnostic::related);
+                .flat_map(Diagnostic::related)
+                .collect();
+            removed.sort_by_key(|declaration| written_at(declaration));
             for declaration in removed {
                 let Some((entry, _)) = entries
                     .iter()
@@ -1654,6 +1702,16 @@ fn edited(
 /// The bytes `range` names, when `bytes` has them.
 fn bytes_at(bytes: &[u8], range: ByteRange) -> Option<&[u8]> {
     bytes.get(usize::try_from(range.start()).ok()?..usize::try_from(range.end()).ok()?)
+}
+
+/// Where a declaration was written, to put several in that order.
+fn written_at(declaration: &Occurrence) -> (&str, u64, u64) {
+    let range = declaration.range();
+    (
+        declaration.source().unit().as_str(),
+        range.start(),
+        range.end(),
+    )
 }
 
 /// What a declaration's source text says, whichever quotes it is written in.
@@ -2561,13 +2619,18 @@ mod tests {
     /// A project of one unit that holds `count` messages, one on a line,
     /// whose registry is current.
     fn project_of(count: usize) -> (tempfile::TempDir, ProjectConfig) {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
-        std::fs::create_dir_all(dir.path().join("src")).unwrap();
         let mut source = "import { intent } from 'intlify'\n".to_owned();
         for index in 0..count {
             let _ = writeln!(source, "export const m{index} = () => intent('M{index}')");
         }
+        project_from(&source)
+    }
+
+    /// A project of one unit, `source`, whose registry is current.
+    fn project_from(source: &str) -> (tempfile::TempDir, ProjectConfig) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("src/app.ts"), source).unwrap();
         let config =
             crate::config::read_config(&dir.path().join("intlify.config.json"), None).unwrap();
@@ -2717,6 +2780,35 @@ mod tests {
                 "line {line}"
             );
         }
+    }
+
+    #[test]
+    fn the_ids_of_a_message_that_was_repeated_are_named_as_it_was_written() {
+        // One declaration takes the place of nine, in a line of its own.
+        let source = |declared: &str, text: &str| {
+            let mut source = format!("import {{ intent, mf2 }} from 'intlify'\n{declared}\n");
+            for index in 0..9 {
+                let _ = writeln!(source, "export const open{index} = () => intent({text})");
+            }
+            source
+        };
+        let (dir, config) = project_from(&source("// Shared.", "'Open'"));
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            source("const open = mf2`Open`", "open"),
+        )
+        .unwrap();
+        let items = stopped_at(&config);
+        let removed: Vec<&str> = candidates_at(&items, 2, 14)
+            .iter()
+            .filter_map(|candidate| candidate.removed.as_deref())
+            .collect();
+        assert_eq!(
+            removed,
+            (3..12)
+                .map(|line| format!("src/app.ts:{line}:35"))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -3692,14 +3784,14 @@ mod tests {
     fn a_registry_made_under_other_members_says_how_to_recover() {
         let hint = |members: &str, commands: &str| {
             format!(
-                "; if {members} changed since the registry was made, put the old value back; otherwise remove the .intlify/registry directory beside the configuration file, then run {commands}, which give every message a new ID, so no translation in .intlify/store applies any more"
+                "; give each profile the {members} the registry was made with; only when they did not change, remove the .intlify/registry directory beside the configuration file, then run {commands}, which give every message a new ID, so no translation in .intlify/store applies any more"
             )
         };
         let context = IdentityFailure::Inventory(AdmissionFailure::BasisMismatch);
         let owner = IdentityFailure::Restore(RestoreFailure::OtherBinding);
         let (context_members, owner_members) = (
-            "`projectId` or `defaultSourceLocale`",
-            "`projectId` or `selectionScope`",
+            "`projectId` and `defaultSourceLocale`",
+            "`projectId` and `selectionScope`",
         );
         let shown = context.to_string();
         assert!(
@@ -3739,14 +3831,81 @@ mod tests {
             IdentityFailure::Restore(RestoreFailure::Step),
         ] {
             assert!(
-                !other.to_string().contains("put the old value back"),
+                !other.to_string().contains("the registry was made with"),
                 "{other}"
             );
             assert!(
-                !other.report(&options).contains("put the old value back"),
+                !other
+                    .report(&options)
+                    .contains("the registry was made with"),
                 "{other}"
             );
         }
+    }
+
+    #[test]
+    fn a_registry_that_is_not_as_intlify_wrote_it_is_put_back() {
+        let options = ["--config".to_owned(), "my app.json".to_owned()];
+        let recover = |given: &str, same: &str| {
+            format!(
+                "; put .intlify back as it was before a merge, an editor, or a formatter broke it, such as from version control, which loses the IDs and translations made since, and those of the other side of a merge, then run `intlify registry update{given}`; only when no copy from before is left, remove the .intlify/registry directory beside the configuration file, then run `intlify registry init{given}` and `intlify registry update{given}`{same}, which give every message a new ID, so no translation in .intlify/store applies any more"
+            )
+        };
+        for damaged in [
+            IdentityFailure::State(StateFailure::Unreadable(
+                PathBuf::from("inventory.json"),
+                "an artifact that is not JSON",
+            )),
+            IdentityFailure::State(StateFailure::TooLarge(PathBuf::from("update.json"))),
+            IdentityFailure::Registry(IdentityAdmissionFailure::Limit(IdentityLimitKind::Entries)),
+            IdentityFailure::Update(IdentityAdmissionFailure::Limit(
+                IdentityLimitKind::Decisions,
+            )),
+            IdentityFailure::Inventory(AdmissionFailure::Shape),
+            IdentityFailure::RetainedSources(RetainedSourceFailure::Duplicate),
+            IdentityFailure::Restore(RestoreFailure::Step),
+        ] {
+            let shown = damaged.to_string();
+            assert!(
+                shown.ends_with(&recover("", " for the same configuration and profile")),
+                "{shown}"
+            );
+            let report = damaged.report(&options);
+            assert!(
+                report.ends_with(&recover(" --config 'my app.json'", "")),
+                "{report}"
+            );
+        }
+        for other in [
+            IdentityFailure::State(StateFailure::Io(
+                PathBuf::from(STATE_DIR),
+                io::ErrorKind::PermissionDenied,
+            )),
+            IdentityFailure::State(StateFailure::Exists),
+            IdentityFailure::Inventory(AdmissionFailure::BasisMismatch),
+            IdentityFailure::Inventory(AdmissionFailure::OwnerMismatch),
+            IdentityFailure::Inventory(AdmissionFailure::Unsupported),
+            IdentityFailure::Restore(RestoreFailure::OtherBinding),
+            IdentityFailure::TooMuchChanged,
+        ] {
+            assert!(!other.is_damaged(), "{other}");
+            assert!(
+                !other.report(&options).contains("no copy from before"),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_project_without_its_registry_is_told_to_put_it_back() {
+        let missing = IdentityFailure::Uninitialized(PathBuf::from("web/.intlify/registry"));
+        assert_eq!(
+            missing.to_string(),
+            "no identity registry is kept in web/.intlify/registry; if the project had one, put .intlify back, such as from version control, so that each message keeps its ID and its translations; if it never had one, run `intlify registry init` first"
+        );
+        assert!(missing
+            .report(&["--cwd".to_owned(), "web".to_owned()])
+            .ends_with("; if it never had one, run `intlify registry init --cwd web` first"));
     }
 
     #[test]

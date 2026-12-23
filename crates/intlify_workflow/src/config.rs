@@ -143,6 +143,26 @@ impl fmt::Display for ConfigFailure {
     }
 }
 
+impl ConfigFailure {
+    /// The failure for the reader of a build, where the options of the plugin
+    /// name the file and the profile, not those of a command.
+    #[must_use]
+    pub fn in_a_build(&self) -> String {
+        match self {
+            Self::Read(path, io::ErrorKind::NotFound) => format!(
+                "cannot find the configuration file {}; create it with `intlify init --target-locale <LOCALE>`, or, when it is elsewhere, give the plugin its path from the root of Vite, such as `intlify({{ config: '../intlify.config.json' }})`",
+                path.display()
+            ),
+            Self::ProfileRequired(ids) => format!(
+                "the configuration declares several profiles ({}); give the plugin one, such as `intlify({{ profile: '{}' }})`",
+                ids.join(", "),
+                ids.first().map_or("app", String::as_str)
+            ),
+            other => other.to_string(),
+        }
+    }
+}
+
 /// Read the configuration file at `path` and select a profile from it.
 ///
 /// Without `profile`, the file has to declare exactly one.
@@ -1426,6 +1446,31 @@ mod tests {
             fields(&config(&json!({ "app": missing }))),
             ["profiles.app.requestedLocales"]
         );
+    }
+
+    #[test]
+    fn a_build_says_what_to_give_its_plugin() {
+        let path = PathBuf::from("web/intlify.config.json");
+        let missing = ConfigFailure::Read(path.clone(), io::ErrorKind::NotFound).in_a_build();
+        assert!(
+            missing.starts_with("cannot find the configuration file ")
+                && missing
+                    .contains("; create it with `intlify init --target-locale <LOCALE>`, or,")
+                && missing.ends_with("such as `intlify({ config: '../intlify.config.json' })`"),
+            "{missing}"
+        );
+        assert_eq!(
+            ConfigFailure::ProfileRequired(vec!["app".to_owned(), "admin".to_owned()])
+                .in_a_build(),
+            "the configuration declares several profiles (app, admin); give the plugin one, such as `intlify({ profile: 'app' })`"
+        );
+        // Any other failure is said as a command says it.
+        for other in [
+            ConfigFailure::Read(path.clone(), io::ErrorKind::PermissionDenied),
+            ConfigFailure::NotJson(path),
+        ] {
+            assert_eq!(other.in_a_build(), other.to_string());
+        }
     }
 
     #[test]

@@ -27,9 +27,10 @@ use std::path::{Path, PathBuf};
 
 use intlify_authoring::explanation::Explanation;
 use intlify_authoring::{IntegrityDigest, OwnerIdentity, SourceSnapshot, Token};
-use intlify_authoring_js::Grammar;
+use intlify_authoring_js::{Grammar, JsLimitKind};
 use intlify_shared_json::encoding::digest_bytes;
 
+use crate::describe;
 use crate::exclude::Exclude;
 use crate::identity::{About, Warning};
 use crate::place::Place;
@@ -145,17 +146,20 @@ impl fmt::Display for CaptureFailure {
             }
             Self::TooMany(units) => write!(
                 f,
-                "there are more than {units} source files, the most a project may have"
+                "there are more than {units} source files, the most a project may have; {}",
+                describe::way_past(JsLimitKind::Units)
             ),
             Self::UnitTooLarge(path, bytes) => write!(
                 f,
-                "{path} is larger than {}, the most a source file may be",
-                Bytes(*bytes)
+                "{path} is larger than {}, the most a source file may be; {}",
+                Bytes(*bytes),
+                describe::way_past(JsLimitKind::UnitBytes)
             ),
             Self::AllTooLarge(bytes) => write!(
                 f,
-                "the source files are together larger than {}, the most they may be",
-                Bytes(*bytes)
+                "the source files are together larger than {}, the most they may be; {}",
+                Bytes(*bytes),
+                describe::way_past(JsLimitKind::TotalBytes)
             ),
         }
     }
@@ -666,15 +670,15 @@ mod tests {
     fn a_bound_that_is_reached_is_said_in_full() {
         assert_eq!(
             CaptureFailure::TooMany(256).to_string(),
-            "there are more than 256 source files, the most a project may have"
+            "there are more than 256 source files, the most a project may have; put small modules together in one file, and leave out with `sources.exclude` the files that never reach the page, such as tests"
         );
         assert_eq!(
             CaptureFailure::UnitTooLarge("src/data.ts".to_owned(), 1024 * 1024).to_string(),
-            "src/data.ts is larger than 1 MiB, the most a source file may be"
+            "src/data.ts is larger than 1 MiB, the most a source file may be; split the file, or keep the data in it in a JSON file, which the analysis does not read"
         );
         assert_eq!(
             CaptureFailure::AllTooLarge(16 * 1024 * 1024).to_string(),
-            "the source files are together larger than 16 MiB, the most they may be"
+            "the source files are together larger than 16 MiB, the most they may be; keep data in JSON files, which the analysis does not read, and leave out with `sources.exclude` the files that never reach the page, such as tests"
         );
     }
 

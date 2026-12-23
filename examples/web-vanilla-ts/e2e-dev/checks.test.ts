@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import intlify from 'intlify/vite'
 import { build, createLogger } from 'vite-plus'
 import { afterAll, describe, expect, test } from 'vite-plus/test'
 
@@ -117,6 +118,23 @@ afterAll(() => {
 })
 
 describe('a production build', () => {
+  test('says how to name the configuration when Vite has another root', async () => {
+    const failure = await build({
+      root: join(root, 'src'),
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [intlify()],
+      build: { write: false, rollupOptions: { input: join(root, 'src/main.ts') } }
+    }).then(
+      () => undefined,
+      (error: unknown) => error
+    )
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).message).toContain(
+      "give the plugin its path from the root of Vite, such as `intlify({ config: '../intlify.config.json' })`"
+    )
+  }, 60_000)
+
   test('names each translation it cannot use, by what is wrong', async () => {
     // In Japanese, the welcome is missing, the save button is translated
     // only in an earlier revision, and the greeting names another parameter.

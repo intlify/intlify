@@ -54,10 +54,10 @@ The exit code says the same as `status`, with `--json` and without it: `0` when 
 | `reason` | Exit code | When |
 | --- | --- | --- |
 | `unknown_option`, `unknown_command`, `invalid_arguments` | 2 | The command line names an option or command the command does not take, or holds what it cannot read |
-| `config_missing` | 2 | No configuration file is there; run `intlify init` |
+| `config_missing` | 2 | No configuration file is there; run the command in the directory that holds it, or `intlify init` in a project without one |
 | `profile_required`, `unknown_profile` | 2 | The file declares several profiles, or not the one named; `next` reads each |
 | `missing_project`, `invalid_project`, `invalid_locale` | 2 | `intlify init` cannot name the project, or a value it was given is not one |
-| `registry_missing` | 2 | No identity registry is kept; run `intlify registry init` |
+| `registry_missing` | 2 | No identity registry is kept; put `.intlify/` back if the project had one, since a new registry gives every message a new ID, or else run `intlify registry init` |
 | `identity_update_required` | 2 | A message has no ID yet; run `intlify registry update` |
 | `identity_choice_required` | 2 | An edit may have moved a message; `next` holds each confirmation to choose from |
 | `work_set_missing` | 2 | `intlify import` finds no work set; run `intlify sync` |
@@ -70,6 +70,6 @@ The exit code says the same as `status`, with `--json` and without it: `0` when 
 | `release_mismatch` | 1 | A file the Release manifest names is missing or differs, or the manifest's identity is not the digest of its content; `issues` names each |
 | `release_invalid` | 1 | The Release manifest is not JSON, is too large, is not a regular file inside the directory, or is not one this version reads |
 | `check_failed` | 1 | `intlify status --check` finds a translation that is missing, stale, or invalid, or a warning that [stops a build](./diagnostics.md#warnings) too, which every one does but `fallback_unused`, `text-kept-elsewhere`, and `message-repeated`; `issues` names each translation, and `warnings` each warning |
-| Any other | 1 | The registry, the Store, the work set, or the file system refused the command |
+| Any other | 1 | The registry, the Store, the work set, or the file system refused the command; a file of `.intlify/` that a merge, an editor, or a formatter broke has to be put back as it was before, as `next` says |
 
 An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, `entry_translated`, `translation_changed`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), `candidate_unchanged` (a translation is the same as its source, in another language), `build_warning` or `build_error` (what the build says in a sentence), `fallback_unused` (what the configuration says of a fallback to no effect), `translation_missing`, `translation_stale`, or `translation_invalid` (a translation `intlify status --check` finds), or `identity_changed`, `file_outside`, `file_missing`, `file_unreadable`, or `file_changed` (what `intlify release verify` finds).

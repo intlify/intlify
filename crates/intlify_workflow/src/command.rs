@@ -1018,32 +1018,32 @@ fn imported_text(imported: &sync::Imported) -> String {
             CandidateWarning::Unchanged => unchanged.push(subject.to_string()),
         }
     }
-    let translations = |items: &[String]| text::count(items.len(), "translation", "translations");
-    if !asking.is_empty() {
+    let mut warn = |items: &[String], one: &str, many: &str, fix: &str| {
+        if items.is_empty() {
+            return;
+        }
         let _ = writeln!(
             receipt,
-            "\nWarning: {} {} something of a call that its source does not",
-            text::sentence(&translations(&asking)),
-            if asking.len() == 1 { "asks" } else { "ask" }
+            "\nWarning: {} {}\n  fix: {fix}",
+            text::count(items.len(), "translation", "translations"),
+            if items.len() == 1 { one } else { many },
         );
-        receipt.push_str(&text::indented(&asking));
-    }
-    if !unchanged.is_empty() {
-        let _ = writeln!(
-            receipt,
-            "\nWarning: {} {} source\n  fix: {}",
-            text::sentence(&translations(&unchanged)),
-            if unchanged.len() == 1 {
-                "is the same as its"
-            } else {
-                "are the same as their"
-            },
-            report::UNCHANGED_FIX,
-        );
-        for item in &unchanged {
+        for item in items {
             let _ = writeln!(receipt, "    {item}");
         }
-    }
+    };
+    warn(
+        &asking,
+        "asks something of a call that its source does not",
+        "ask something of a call that their source does not",
+        report::NUMBER_FIX,
+    );
+    warn(
+        &unchanged,
+        "is the same as its source",
+        "are the same as their source",
+        report::UNCHANGED_FIX,
+    );
     receipt
 }
 
@@ -2143,7 +2143,15 @@ mod tests {
             (json!("action_required"), json!("config_missing"))
         );
         assert_eq!(error["data"]["path"], "intlify.config.json");
-        assert_eq!(error["next"][0]["argv"], json!(["intlify", "init"]));
+        // The command may have been run beside a project that has one.
+        assert_eq!(
+            error["message"],
+            "Couldn't find the configuration file intlify.config.json. Run the command in the directory that holds it, or name it with --cwd or --config."
+        );
+        assert_eq!(
+            error["next"][0]["argv"],
+            json!(["intlify", "init", "--target-locale", "<LOCALE>"])
+        );
         // The file `init` writes has one profile, which it does not name;
         // a path is relative to the configuration file's directory.
         let error = error_of(
@@ -2156,7 +2164,14 @@ mod tests {
         assert_eq!(error["data"]["path"], "intlify.json");
         assert_eq!(
             error["next"][0]["argv"],
-            json!(["intlify", "init", "--config", "conf/intlify.json"])
+            json!([
+                "intlify",
+                "init",
+                "--config",
+                "conf/intlify.json",
+                "--target-locale",
+                "<LOCALE>"
+            ])
         );
         assert!(!dir.path().join(".intlify").exists());
     }
@@ -3082,7 +3097,7 @@ mod tests {
         assert_eq!(error["reason"], "registry_missing");
         assert_eq!(error["data"]["path"], ".intlify/registry");
         assert_eq!(
-            error["next"][0]["argv"],
+            error["next"][1]["argv"],
             json!(["intlify", "registry", "init"])
         );
         let made = run(&args("registry init --json"), dir.path()).unwrap();
@@ -4144,8 +4159,8 @@ mod tests {
         assert_eq!(output("registry update --config web.json").exit_code, 0);
         assert_eq!(output("sync --config web.json").exit_code, 0);
 
-        // Without a registry, each names the command that makes one for
-        // the configuration it read.
+        // Without a registry, each says to put back the one there was, and
+        // names the command that makes one for the configuration it read.
         std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
         for line in [
             "registry update --config web.json",
@@ -4157,7 +4172,14 @@ mod tests {
             assert_eq!(stopped.exit_code, 2, "{line}");
             assert!(
                 stopped.stderr.starts_with(
-                    "Error: Couldn't find the identity registry in .intlify/registry.\n\nTo create an empty identity registry, run:\n    intlify registry init --config web.json\n"
+                    concat!(
+                        "Error: Couldn't find the identity registry in .intlify/registry.\n",
+                        "\n",
+                        "If the project had one, after putting .intlify back, such as from version control, so that each message keeps its ID and its translations, run:\n",
+                        "    intlify registry update --config web.json\n",
+                        "Only if it never had one, as every message then gets a new ID, run:\n",
+                        "    intlify registry init --config web.json\n",
+                    )
                 ),
                 "{line}: {}",
                 stopped.stderr
@@ -4206,13 +4228,10 @@ mod tests {
                     .stderr
                     .starts_with("Error: Can't use the identity registry for this project: ")
                     && stopped.stderr.contains(
-                        "    intlify registry init --config web.json\n"
-                    )
-                    && stopped.stderr.contains(
-                        "    intlify registry update --config web.json\n"
+                        "\nAfter giving each profile the `projectId` and `selectionScope` the registry was made with, run:\n    intlify registry update --config web.json\nOnly when "
                     )
                     && stopped.stderr.ends_with(
-                        "If `projectId` and `selectionScope` changed since the registry was made, put the old value back.\n"
+                        ", run:\n    intlify registry init --config web.json\n    intlify registry update --config web.json\n"
                     ),
                 "{line}: {}",
                 stopped.stderr
@@ -4233,6 +4252,7 @@ mod tests {
             assert_eq!(
                 commands,
                 [
+                    "intlify registry update --config web.json",
                     "intlify registry init --config web.json",
                     "intlify registry update --config web.json"
                 ],
@@ -4256,12 +4276,11 @@ mod tests {
             let stopped = output(line);
             assert_eq!(stopped.exit_code, 1, "{line}");
             assert!(
-                stopped
+                stopped.stderr.starts_with(
+                    "Error: Failed to admit what the identity registry keeps of the sources: "
+                ) && stopped
                     .stderr
-                    .starts_with("Error: Failed to admit what the sources declare: ")
-                    && stopped
-                        .stderr
-                        .contains("    intlify registry init --config web.json\n")
+                    .contains("    intlify registry init --config web.json\n")
                     && stopped
                         .stderr
                         .contains("    intlify registry update --config web.json\n"),
@@ -4832,7 +4851,7 @@ mod tests {
         let one = imported_text(&imported(2, 1));
         assert!(
             one.starts_with(
-                "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  src/app.ts:1:9"
+                "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  fix: If the value is always a number, annotate it"
             ),
             "{one}"
         );
@@ -4840,12 +4859,15 @@ mod tests {
         let six = imported_text(&imported(6, 6));
         let (_, warned) = six
             .split_once(
-                "\nWarning: 6 translations ask something of a call that its source does not\n",
+                "\nWarning: 6 translations ask something of a call that their source does not\n  fix: ",
             )
             .unwrap();
-        assert_eq!(warned.lines().count(), 6, "{six}");
+        let listed: Vec<&str> = warned.lines().skip(1).collect();
+        assert_eq!(listed.len(), 6, "{six}");
         assert!(
-            warned.lines().all(|line| line.starts_with("  src/app.ts:")),
+            listed
+                .iter()
+                .all(|line| line.starts_with("    src/app.ts:")),
             "{six}"
         );
     }
@@ -4879,7 +4901,7 @@ mod tests {
                 "Imported 4 translations into .intlify/store\n",
                 "\n",
                 "Warning: 1 translation is the same as its source\n",
-                "  fix: If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.\n",
+                "  fix: If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead.\n",
                 "    src/app.ts:3:9  'Save'  in ja\n",
             )
         );
@@ -4899,15 +4921,20 @@ mod tests {
                 "Imported 4 translations into .intlify/store",
                 "",
                 "Warning: 1 translation asks something of a call that its source does not",
-                "  src/app.ts:2:9  'Save'  in ja",
+                lines[3],
+                "    src/app.ts:2:9  'Save'  in ja",
                 "",
                 "Warning: 2 translations are the same as their source",
-                lines[6],
+                lines[7],
                 "    src/app.ts:1:9  'Save'  in ja",
                 "    src/app.ts:3:9  'Save'  in ja",
             ]
         );
-        assert!(lines[6].starts_with("  fix: If the language"), "{both}");
+        assert!(
+            lines[3].starts_with("  fix: If the value is always a number, annotate it"),
+            "{both}"
+        );
+        assert!(lines[7].starts_with("  fix: If the language"), "{both}");
     }
 
     #[test]

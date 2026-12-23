@@ -408,7 +408,7 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
     );
     assert!(
         import.stderr.contains(
-            "\nWarning: 1 translation asks something of a call that its source does not\n  "
+            "\nWarning: 1 translation asks something of a call that its source does not\n  fix: If the value is always a number, "
         ),
         "{}",
         import.stderr

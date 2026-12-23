@@ -21,12 +21,13 @@ use intlify_authoring::{
     Diagnostic, Occurrence, OccurrenceRole, ReferenceOutput,
 };
 use intlify_authoring_identity::{
-    compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
-    MessageIntentBody, PreviousUpdate, RetainedSources,
+    compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, ContinuityFailure,
+    IdentityWorkspace, MessageIntentBody, PreviousUpdate, RetainedSources,
 };
 use intlify_execution::{
     compare_translation, prepare as prepare_message, source_kinds, Kind, Unsupported,
 };
+use intlify_local_host::host::RestoreFailure;
 use intlify_planning::{link, Linked, Message, Outputs, Requirement, StandIn, Unmet};
 use intlify_store::{Store, StoreFailure, StoreFile};
 use intlify_sync::SourceMessage;
@@ -284,7 +285,7 @@ impl fmt::Display for BuildFailure {
                 describe::compile(failure)
             ),
             Self::Compile(reason) => write!(f, "the sources cannot be compiled: {reason}"),
-            Self::Store(failure) => write!(f, "{failure}"),
+            Self::Store(failure) => f.write_str(&describe::store(failure)),
             Self::Translations(unusable) => {
                 f.write_str(&translations_headline(unusable))?;
                 for translation in unusable {
@@ -434,7 +435,7 @@ pub(crate) fn compile_project(
         &identity_limits(),
         &mut IdentityWorkspace::new(),
     )
-    .map_err(BuildFailure::Compilation)?;
+    .map_err(uncompiled)?;
     let scope = match compilation {
         Compilation::Compiled(scope) => scope,
         Compilation::Unresolved(diagnostics) => {
@@ -452,6 +453,20 @@ pub(crate) fn compile_project(
         analysis,
         scope,
     })
+}
+
+/// Why the sources do not compile against the kept registry: some files of it
+/// are not of the update the others are of, as after a merge, which an update
+/// says in the same words, or what else the compilation says.
+fn uncompiled(failure: CompileFailure) -> BuildFailure {
+    match failure {
+        CompileFailure::Evidence(
+            ContinuityFailure::Transition(_)
+            | ContinuityFailure::PreviousMismatch
+            | ContinuityFailure::EditSet(_),
+        ) => BuildFailure::Identity(IdentityFailure::Restore(RestoreFailure::Step)),
+        other => BuildFailure::Compilation(other),
+    }
 }
 
 /// What synchronization needs of each compiled message, in Intent ID order.
@@ -2310,6 +2325,56 @@ mod tests {
         .unwrap();
         let build = prepare_for(&config, &BTreeMap::new(), Mode::Production).unwrap();
         assert!(build.locale_module("en").is_some());
+    }
+
+    #[test]
+    fn a_registry_merged_file_by_file_stops_a_build_as_it_stops_an_update() {
+        let (dir, config) = project(APP);
+        let artifacts = dir.path().join(".intlify/registry/artifacts");
+        for file in ["registry.json", "update.json"] {
+            // One file as another branch has it, the others as this one does.
+            let before = fs::read(artifacts.join(file)).unwrap();
+            let app = fs::read_to_string(dir.path().join("src/app.ts")).unwrap();
+            fs::write(
+                dir.path().join("src/app.ts"),
+                app.replace("'Save'", "'Save it'"),
+            )
+            .unwrap();
+            update(&config).unwrap();
+            let after = fs::read(artifacts.join(file)).unwrap();
+            fs::write(artifacts.join(file), &before).unwrap();
+            assert_eq!(
+                prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap_err(),
+                BuildFailure::Identity(IdentityFailure::Restore(RestoreFailure::Step)),
+                "{file}"
+            );
+            assert_eq!(
+                update(&config).unwrap_err(),
+                IdentityFailure::Restore(RestoreFailure::Step),
+                "{file}"
+            );
+            fs::write(artifacts.join(file), &after).unwrap();
+            fs::write(dir.path().join("src/app.ts"), app).unwrap();
+            update(&config).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_a_registry_of_several_updates_is_told_as_a_merged_one() {
+        use intlify_authoring_identity::{EditSetFailure, IdentityLimitKind, TransitionFailure};
+        for evidence in [
+            ContinuityFailure::Transition(TransitionFailure::BaseMismatch),
+            ContinuityFailure::PreviousMismatch,
+            ContinuityFailure::EditSet(EditSetFailure::UnitNotNew),
+        ] {
+            assert_eq!(
+                uncompiled(CompileFailure::Evidence(evidence)),
+                BuildFailure::Identity(IdentityFailure::Restore(RestoreFailure::Step))
+            );
+        }
+        let bound =
+            CompileFailure::Evidence(ContinuityFailure::Limit(IdentityLimitKind::Replacements));
+        assert_eq!(uncompiled(bound.clone()), BuildFailure::Compilation(bound));
     }
 
     #[test]
@@ -4391,6 +4456,18 @@ mod tests {
         assert!(
             matches!(&failure, BuildFailure::Store(StoreFailure::Unreadable(path, _)) if path.ends_with(".intlify/store/en.json")),
             "{failure}"
+        );
+    }
+
+    #[test]
+    fn a_build_that_cannot_read_a_file_of_the_store_says_to_put_it_back() {
+        let failure = BuildFailure::Store(StoreFailure::Unreadable(
+            std::path::PathBuf::from("ja.json"),
+            "not JSON".to_owned(),
+        ));
+        assert_eq!(
+            failure.to_string(),
+            "ja.json: not JSON; put that file back as it was before a merge, an editor, or a formatter broke it, such as from version control, which loses the translations imported since, and those of the other side of a merge, or, only when no copy from before is left, remove it and translate into its locale anew"
         );
     }
 

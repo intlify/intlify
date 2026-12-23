@@ -8,16 +8,20 @@
 //! a value's debug form. A failure nested deep inside another is named by
 //! what kind of failure it is, which is what the reader can act on.
 
+use intlify_authoring::explanation::Explanation;
 use intlify_authoring::{
     AdmissionFailure, AuthoringFailure, AuthoringLimitKind, ContextKind, SnapshotMismatch,
 };
 use intlify_authoring_identity::{
-    CompileFailure, Conflict, IdentityAdmissionFailure, IdentityLimitKind, ReconcileFailure,
-    RetainedSourceFailure,
+    CompileFailure, Conflict, ContinuityFailure, IdentityAdmissionFailure, IdentityLimitKind,
+    ReconcileFailure, RetainedSourceFailure,
 };
-use intlify_authoring_js::{JsLimitKind, ProducerFailure};
+use intlify_authoring_js::{detail, explanation, JsLimitKind, ProducerFailure};
 use intlify_local_host::host::{Blocked, DeriveFailure, HostFailure, RestoreFailure, StateFailure};
 use intlify_local_host::{AuthorityLimitKind, AuthorizationFailure, EstablishmentFailure};
+use intlify_store::StoreFailure;
+
+use crate::identity::{BEFORE_IT_BROKE, IMPORTED_SINCE, NO_COPY};
 
 /// Why a kept state cannot be read or written.
 pub(crate) fn state(failure: &StateFailure) -> String {
@@ -179,8 +183,10 @@ pub(crate) fn compile(failure: &CompileFailure) -> String {
         CompileFailure::Pairing(_) => {
             "the inventory does not pair with the registry: another owner, scope or unit".to_owned()
         }
+        CompileFailure::Limit(kind) | CompileFailure::Evidence(ContinuityFailure::Limit(kind)) => {
+            identity_limit(*kind)
+        }
         CompileFailure::Evidence(_) => "the edits since the kept sources do not fit".to_owned(),
-        CompileFailure::Limit(kind) => identity_limit(*kind),
         CompileFailure::Unsealable => "an artifact could not be sealed".to_owned(),
         CompileFailure::Cancelled => "compilation was asked to stop".to_owned(),
     }
@@ -239,6 +245,17 @@ pub(crate) fn identity_admission<F>(failure: &IdentityAdmissionFailure<F>) -> St
         }
         IdentityAdmissionFailure::Limit(kind) => identity_limit(*kind),
         IdentityAdmissionFailure::Structure(_) => "it breaks a structural rule".to_owned(),
+    }
+}
+
+/// Why the Store is not taken, and what to do about a file of it that is not
+/// as Intlify wrote it.
+pub(crate) fn store(failure: &StoreFailure) -> String {
+    match failure {
+        StoreFailure::Unreadable(..) => format!(
+            "{failure}; put that file {BEFORE_IT_BROKE}, which loses {IMPORTED_SINCE}, or, only when {NO_COPY}, remove it and translate into its locale anew"
+        ),
+        StoreFailure::Io(..) | StoreFailure::TooLarge(_) => failure.to_string(),
     }
 }
 
@@ -339,8 +356,28 @@ pub(crate) fn producer(failure: &ProducerFailure) -> String {
     }
 }
 
+/// What the bound `kind` of the analysis is on, and what to do at it.
 fn js_limit(kind: JsLimitKind) -> String {
-    format!("the bound on {} was reached", kind.as_str())
+    format!("{}; {}", inner(at_bound(kind).meaning), way_past(kind))
+}
+
+/// What to do at the bound `kind` of the analysis, to go inside a sentence.
+pub(crate) fn way_past(kind: JsLimitKind) -> String {
+    inner(at_bound(kind).fix)
+}
+
+fn at_bound(kind: JsLimitKind) -> Explanation {
+    explanation::of_detail(detail::limit(kind)).expect("each bound is explained")
+}
+
+/// The sentence `text` as it goes inside another: without the capital it
+/// starts with and the period it ends with.
+fn inner(text: &str) -> String {
+    let text = text.strip_suffix('.').unwrap_or(text);
+    let mut rest = text.chars();
+    rest.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(rest).collect()
+    })
 }
 
 fn authoring_limit(kind: AuthoringLimitKind) -> String {
@@ -479,13 +516,30 @@ mod tests {
             "more targets of one reference than the bound allows"
         );
         assert_eq!(
-            producer(&ProducerFailure::Limit(JsLimitKind::Units)),
-            format!("the bound on {} was reached", JsLimitKind::Units.as_str())
+            producer(&ProducerFailure::Limit(JsLimitKind::References)),
+            "a source file uses more messages than the analysis reads; split the code into smaller functions or files"
+        );
+        assert_eq!(
+            compile(&CompileFailure::Evidence(ContinuityFailure::Limit(
+                IdentityLimitKind::Replacements
+            ))),
+            "more replacements in one update than the bound allows"
         );
         assert_eq!(
             identity_admission::<()>(&IdentityAdmissionFailure::Limit(IdentityLimitKind::Entries)),
             "more registry entries than the bound allows"
         );
+    }
+
+    #[test]
+    fn a_file_of_the_store_that_is_not_as_intlify_wrote_it_is_put_back() {
+        let path = std::path::PathBuf::from("ja.json");
+        assert_eq!(
+            store(&StoreFailure::Unreadable(path.clone(), "not JSON".to_owned())),
+            "ja.json: not JSON; put that file back as it was before a merge, an editor, or a formatter broke it, such as from version control, which loses the translations imported since, and those of the other side of a merge, or, only when no copy from before is left, remove it and translate into its locale anew"
+        );
+        let refused = StoreFailure::Io(path, std::io::ErrorKind::PermissionDenied);
+        assert_eq!(store(&refused), refused.to_string());
     }
 
     #[test]

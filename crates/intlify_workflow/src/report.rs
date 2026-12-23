@@ -16,6 +16,7 @@
 use std::io;
 use std::path::Path;
 
+use intlify_store::StoreFailure;
 use serde_json::{json, Map, Value};
 
 use crate::args::Misuse;
@@ -24,7 +25,8 @@ use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
     grouped, option_words, settlement, shell_line_but, too_many_choices, About, Blocking, Choice,
-    ChoiceFailure, Explained, IdentityFailure, Settle, Unestablished, Warning,
+    ChoiceFailure, Explained, IdentityFailure, Settle, Unestablished, Warning, BEFORE_IT_BROKE,
+    IMPORTED_SINCE, MADE_SINCE, NO_COPY,
 };
 use crate::place::Place;
 use crate::project::STATE_DIR;
@@ -646,16 +648,20 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
         ConfigFailure::Read(path, io::ErrorKind::NotFound) => Failure::new(
             &reason::CONFIG_MISSING,
             &format!(
-                "Couldn't find the configuration file {}.",
+                "Couldn't find the configuration file {}. Run the command in the directory that holds it, or name it with --cwd or --config.",
                 context.path(path)
             ),
         )
         .with("path", context.path(path))
-        .then(Next::of(
-            "init",
-            context.located,
-            "To create the configuration file and the identity registry",
-        )),
+        .then(
+            Next::of(
+                "init",
+                context.located,
+                "For a project without one, to create it and the identity registry",
+            )
+            .word("--target-locale")
+            .placeholder("<LOCALE>"),
+        ),
         ConfigFailure::Read(path, kind) => Failure::new(
             &reason::IO_FAILED,
             &format!(
@@ -727,26 +733,28 @@ pub(crate) fn identity_failure(
     choices: &[Choice],
 ) -> Failure {
     let remade = |failure: Failure, members: &str| {
-        let when = format!(
-            "Only when {members} did not change, after removing the registry: every message gets a new ID, which no translation applies to"
-        );
-        failure
-            .then(Next::of("registry init", context.options, &when))
-            .then(Next::of("registry update", context.options, &when))
-            .noting(&format!(
-                "If {members} changed since the registry was made, put the old value back."
-            ))
+        let back = format!("After giving each profile the {members} the registry was made with");
+        made_anew(
+            failure.then(Next::of("registry update", context.options, &back)),
+            &format!("{members} did not change"),
+            context,
+        )
     };
-    match failure {
+    let said = match failure {
         IdentityFailure::Uninitialized(dir) => Failure::new(
             &reason::REGISTRY_MISSING,
             &format!("Couldn't find the identity registry in {}.", context.path(dir)),
         )
         .with("path", context.path(dir))
         .then(Next::of(
+            "registry update",
+            context.options,
+            "If the project had one, after putting .intlify back, such as from version control, so that each message keeps its ID and its translations",
+        ))
+        .then(Next::of(
             "registry init",
             context.options,
-            "To create an empty identity registry",
+            "Only if it never had one, as every message then gets a new ID",
         )),
         IdentityFailure::AlreadyInitialized(dir) => Failure::new(
             &reason::REGISTRY_EXISTS,
@@ -795,7 +803,7 @@ pub(crate) fn identity_failure(
             let failure = Failure::new(
                 &reason::INVENTORY_NOT_ADMITTED,
                 &format!(
-                    "Failed to admit what the sources declare: {}.",
+                    "Failed to admit what the identity registry keeps of the sources: {}.",
                     clause(&describe::admission(admission))
                 ),
             );
@@ -886,7 +894,28 @@ pub(crate) fn identity_failure(
             &format!("Can't take the choice: {}.", clause(&failure.to_string())),
         ),
         IdentityFailure::Unresolved(items) => unresolved(items, context.options, choices),
+    };
+    if failure.is_damaged() {
+        let when = format!("After putting .intlify {BEFORE_IT_BROKE}, which loses {MADE_SINCE}");
+        made_anew(
+            said.then(Next::of("registry update", context.options, &when)),
+            NO_COPY,
+            context,
+        )
+    } else {
+        said
     }
+}
+
+/// `failure`, with the commands that make the registry anew, for `only`
+/// when that is so.
+fn made_anew(failure: Failure, only: &str, context: &Context<'_>) -> Failure {
+    let when = format!(
+        "Only when {only}, after removing {STATE_DIR}: every message gets a new ID, which no translation applies to"
+    );
+    failure
+        .then(Next::of("registry init", context.options, &when))
+        .then(Next::of("registry update", context.options, &when))
 }
 
 /// Why the update that `intlify init` runs last stopped, in the context of
@@ -1228,13 +1257,32 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
             &reason::BUILD_FAILED,
             &format!("Failed to build the project: {}.", clause(&build.to_string())),
         ),
-        SyncError::Store(store) => Failure::new(
-            &reason::STORE_UNUSABLE,
-            &format!(
-                "Couldn't use the Store in {STORE_DIR}: {}.",
-                clause(&store.to_string())
-            ),
-        ),
+        SyncError::Store(store) => {
+            let failure = Failure::new(
+                &reason::STORE_UNUSABLE,
+                &format!(
+                    "Couldn't use the Store in {STORE_DIR}: {}.",
+                    clause(&store.to_string())
+                ),
+            );
+            if let StoreFailure::Unreadable(path, _) = store {
+                failure
+                    .then(context.again(
+                        context.options,
+                        &format!(
+                            "After putting {} {BEFORE_IT_BROKE}, which loses {IMPORTED_SINCE}",
+                            context.path(path)
+                        ),
+                    ))
+                    .then(Next::of(
+                        "sync",
+                        context.options,
+                        &format!("Only when {NO_COPY}, after removing it, to translate into its locale anew"),
+                    ))
+            } else {
+                failure
+            }
+        }
         SyncError::NoMessage(place) => Failure::new(
             &reason::UNKNOWN_PLACE,
             &format!(
@@ -1277,7 +1325,15 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
             ),
         )
         .with("path", context.path(path))
-        .noting("Fix it to read as the work set the sync wrote; nothing in it is replaced while it cannot be read."),
+        .then(context.again(
+            context.options,
+            "After fixing it to read as the work set the sync wrote",
+        ))
+        .then(Next::of(
+            "sync",
+            context.options,
+            "After removing it, to write it anew without what was filled in",
+        )),
         SyncError::Sync(intlify_sync::SyncFailure::TooLarge(path)) => Failure::new(
             &reason::WORK_SET_TOO_LARGE,
             &format!(
@@ -1285,7 +1341,12 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
                 context.path(path)
             ),
         )
-        .with("path", context.path(path)),
+        .with("path", context.path(path))
+        .then(Next::of(
+            "sync",
+            context.options,
+            "After leaving some locales out of `requestedLocales`, to put back once the others are imported",
+        )),
         SyncError::Sync(intlify_sync::SyncFailure::Rejected(rejections)) => {
             let mut failure = Failure::new(
                 &reason::CANDIDATES_REJECTED,
@@ -1417,8 +1478,12 @@ fn rejected(rejection: &intlify_sync::Rejection) -> Value {
     }
 }
 
+/// What to do about a translation that formats as a number what its source
+/// leaves as text.
+pub(crate) const NUMBER_FIX: &str = "If the value is always a number, annotate it with `:number` or `:integer` in the source, such as `{$count :number}`; otherwise run `intlify sync --revise` with its place, and write the translation without a numeric function on it.";
+
 /// What to do about a translation that is the same as its source.
-pub(crate) const UNCHANGED_FIX: &str = "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.";
+pub(crate) const UNCHANGED_FIX: &str = "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead.";
 
 /// A warning an import gave about one translation: what it asks of a call
 /// that its source does not, or that it is the same as its source. It has
@@ -1431,12 +1496,10 @@ pub(crate) fn import_warning(
         intlify_store::CandidateWarning::NumberFunction(name) => (
             reason::NUMBER_FUNCTION_ON_TEXT,
             Some(format!("${name}")),
-            format!(
-                "If ${name} is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
-            ),
+            NUMBER_FIX,
         ),
         intlify_store::CandidateWarning::Unchanged => {
-            (reason::CANDIDATE_UNCHANGED, None, UNCHANGED_FIX.to_owned())
+            (reason::CANDIDATE_UNCHANGED, None, UNCHANGED_FIX)
         }
     };
     let mut warned = item(subject, reason, &warning.to_string());
@@ -1963,7 +2026,7 @@ mod tests {
             // The file `init` writes has one profile, so it is not named.
             assert_eq!(
                 commands(&missing),
-                ["intlify init --cwd app --config web.json"]
+                ["intlify init --cwd app --config web.json --target-locale <LOCALE>"]
             );
             for (failure, name) in [
                 (
@@ -2056,10 +2119,19 @@ mod tests {
                 (missing.reason.name, missing.data["path"].clone()),
                 ("registry_missing", json!(".intlify/registry"))
             );
+            // The one there was comes first: a new one gives every message a
+            // new ID, which no translation applies to.
             assert_eq!(
                 commands(&missing),
-                ["intlify registry init --cwd app --config web.json --profile web"]
+                [
+                    "intlify registry update --cwd app --config web.json --profile web",
+                    "intlify registry init --cwd app --config web.json --profile web",
+                ]
             );
+            assert!(missing.next[0].when.starts_with(
+                "If the project had one, after putting .intlify back, such as from version control"
+            ));
+            assert!(missing.next[1].when.starts_with("Only if it never had one"));
             let exists = identity_failure(
                 &IdentityFailure::AlreadyInitialized(dir.clone()),
                 context,
@@ -2095,22 +2167,34 @@ mod tests {
                 context,
                 &[],
             );
+            // The one that loses nothing comes first.
             assert_eq!(
                 commands(&mismatch),
                 [
+                    "intlify registry update --cwd app --config web.json --profile web",
                     "intlify registry init --cwd app --config web.json --profile web",
                     "intlify registry update --cwd app --config web.json --profile web",
                 ]
             );
-            assert!(mismatch.next[0]
+            assert_eq!(
+                mismatch.next[0].when,
+                "After giving each profile the `projectId` and `defaultSourceLocale` the registry was made with"
+            );
+            assert!(mismatch.next[1]
                 .when
                 .starts_with("Only when `projectId` and `defaultSourceLocale` did not change"));
+            assert_eq!(mismatch.next[2].when, mismatch.next[1].when);
+            assert_eq!(mismatch.note, None);
             let other = identity_failure(
                 &IdentityFailure::Restore(intlify_local_host::host::RestoreFailure::OtherBinding),
                 context,
                 &[],
             );
             assert_eq!(other.reason.name, "registry_does_not_fit");
+            assert_eq!(
+                other.next[0].when,
+                "After giving each profile the `projectId` and `selectionScope` the registry was made with"
+            );
             assert!(other.next[1]
                 .when
                 .starts_with("Only when `projectId` and `selectionScope` did not change"));
@@ -2124,12 +2208,6 @@ mod tests {
                 (
                     IdentityFailure::State(intlify_local_host::host::StateFailure::Exists),
                     "registry_unreadable",
-                ),
-                (
-                    IdentityFailure::RetainedSources(
-                        intlify_authoring_identity::RetainedSourceFailure::Duplicate,
-                    ),
-                    "sources_not_retained",
                 ),
                 (
                     IdentityFailure::Capture(crate::sources::CaptureFailure::TooMany(256)),
@@ -2151,6 +2229,56 @@ mod tests {
                 assert_eq!(
                     (failure.reason.name, failure.exit_code(), failure.next.len()),
                     (name, 1, 0)
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn a_registry_that_is_not_as_intlify_wrote_it_is_put_back() {
+        use intlify_authoring::AdmissionFailure;
+        use intlify_authoring_identity::RetainedSourceFailure;
+        use intlify_local_host::host::{RestoreFailure, StateFailure};
+
+        let at = root().join(STATE_DIR);
+        within("status", |context| {
+            for (failure, name) in [
+                (
+                    IdentityFailure::State(StateFailure::Unreadable(at.clone(), "a merge")),
+                    "registry_unreadable",
+                ),
+                (
+                    IdentityFailure::Inventory(AdmissionFailure::Integrity),
+                    "inventory_not_admitted",
+                ),
+                (
+                    IdentityFailure::RetainedSources(RetainedSourceFailure::Duplicate),
+                    "sources_not_retained",
+                ),
+                (
+                    IdentityFailure::Restore(RestoreFailure::Step),
+                    "registry_does_not_fit",
+                ),
+            ] {
+                let failure = identity_failure(&failure, context, &[]);
+                assert_eq!((failure.reason.name, failure.exit_code()), (name, 1));
+                assert_eq!(
+                    commands(&failure),
+                    [
+                        "intlify registry update --cwd app --config web.json --profile web",
+                        "intlify registry init --cwd app --config web.json --profile web",
+                        "intlify registry update --cwd app --config web.json --profile web"
+                    ],
+                    "{name}"
+                );
+                assert_eq!(
+                    failure.next[0].when,
+                    "After putting .intlify back as it was before a merge, an editor, or a formatter broke it, such as from version control, which loses the IDs and translations made since, and those of the other side of a merge"
+                );
+                let anew = "Only when no copy from before is left, after removing .intlify/registry: every message gets a new ID, which no translation applies to";
+                assert_eq!(
+                    (&*failure.next[1].when, &*failure.next[2].when),
+                    (anew, anew)
                 );
             }
         });
@@ -2801,12 +2929,8 @@ mod tests {
             ] {
                 let failure = sync_failure(&SyncError::Sync(failure), context);
                 assert_eq!(
-                    (
-                        failure.reason.name,
-                        failure.data["path"].clone(),
-                        failure.next.len()
-                    ),
-                    (name, json!(".intlify/work-set.json"), 0)
+                    (failure.reason.name, failure.data["path"].clone()),
+                    (name, json!(".intlify/work-set.json"))
                 );
             }
             let update = sync_failure(
@@ -2839,7 +2963,7 @@ mod tests {
                 )),
                 context,
             );
-            assert_eq!(store.reason.name, "store_unusable");
+            assert_eq!((store.reason.name, store.next.len()), ("store_unusable", 0));
             let build = sync_failure(
                 &SyncError::Build(BuildFailure::Stale("src/app.ts".to_owned())),
                 context,
@@ -2852,6 +2976,77 @@ mod tests {
                 context,
             );
             assert_eq!(registry.reason.name, "registry_missing");
+        });
+    }
+
+    #[test]
+    fn a_work_set_that_cannot_be_read_is_mended_or_written_anew() {
+        let path = root().join(".intlify").join("work-set.json");
+        within("import", |context| {
+            let failure = sync_failure(
+                &SyncError::Sync(intlify_sync::SyncFailure::Unreadable(
+                    path.clone(),
+                    "not JSON".to_owned(),
+                )),
+                context,
+            );
+            assert_eq!(
+                commands(&failure),
+                [
+                    "intlify import --cwd app --config web.json --profile web",
+                    "intlify sync --cwd app --config web.json --profile web",
+                ]
+            );
+            assert_eq!(
+                failure.next[1].when,
+                "After removing it, to write it anew without what was filled in"
+            );
+        });
+    }
+
+    #[test]
+    fn a_work_set_that_is_too_large_is_written_for_fewer_locales() {
+        let path = root().join(".intlify").join("work-set.json");
+        within("sync", |context| {
+            let failure = sync_failure(
+                &SyncError::Sync(intlify_sync::SyncFailure::TooLarge(path.clone())),
+                context,
+            );
+            assert_eq!(
+                commands(&failure),
+                ["intlify sync --cwd app --config web.json --profile web"]
+            );
+            assert!(failure.next[0]
+                .when
+                .starts_with("After leaving some locales out of `requestedLocales`"));
+        });
+    }
+
+    #[test]
+    fn a_store_that_is_not_as_intlify_wrote_it_is_put_back() {
+        within("status", |context| {
+            let failure = sync_failure(
+                &SyncError::Store(StoreFailure::Unreadable(
+                    root().join(STORE_DIR).join("ja.json"),
+                    "expected value at line 1 column 1".to_owned(),
+                )),
+                context,
+            );
+            assert_eq!(failure.reason.name, "store_unusable");
+            assert_eq!(
+                commands(&failure),
+                [
+                    "intlify status --cwd app --config web.json --profile web",
+                    "intlify sync --cwd app --config web.json --profile web"
+                ]
+            );
+            assert_eq!(
+                failure.next.iter().map(|next| &*next.when).collect::<Vec<_>>(),
+                [
+                    "After putting .intlify/store/ja.json back as it was before a merge, an editor, or a formatter broke it, such as from version control, which loses the translations imported since, and those of the other side of a merge",
+                    "Only when no copy from before is left, after removing it, to translate into its locale anew"
+                ]
+            );
         });
     }
 
@@ -2989,10 +3184,7 @@ mod tests {
             (json!("number_function_on_text"), json!("0a1b/ja"))
         );
         assert_eq!(warned["about"], "$count");
-        assert_eq!(
-            warned["fix"],
-            "If $count is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
-        );
+        assert_eq!(warned["fix"], NUMBER_FIX);
         let unchanged = import_warning(
             &subject("src/app.ts:2:9"),
             &intlify_store::CandidateWarning::Unchanged,

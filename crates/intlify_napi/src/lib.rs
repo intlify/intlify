@@ -106,7 +106,8 @@ pub struct ReleaseOutput {
 }
 
 fn config_of(config: &str, profile: Option<&str>) -> Result<ProjectConfig> {
-    read_config(Path::new(config), profile).map_err(|failure| reason(&failure))
+    read_config(Path::new(config), profile)
+        .map_err(|failure| Error::from_reason(failure.in_a_build()))
 }
 
 fn mode_of(development: Option<bool>) -> Mode {
