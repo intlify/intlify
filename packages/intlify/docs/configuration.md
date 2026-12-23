@@ -31,7 +31,7 @@
 | `defaultSourceLocale` | The locale UI text is written in. |
 | `messageFallback` | The locales to try, in order, in the place of a requested locale. Left out, there are none. |
 | `coverage` | Which requested locales may fall back to those. Left out, none may. |
-| `sources` | `exclude`: the files under `src` that are no source files, such as tests. Left out, every `.ts`, `.mts`, `.js`, and `.mjs` file under `src` is one. |
+| `sources` | `exclude`: the files under `src` that are no source files, such as tests. Left out, every `.ts`, `.mts`, `.js`, and `.mjs` file under `src` is one, but for declaration files, such as `types.d.ts`, and what is in a hidden directory or in `node_modules`. |
 
 A profile needs the five from `projectId` to `defaultSourceLocale`; `messageFallback` and `coverage` are about [falling back to another locale](#falling-back-to-another-locale), and `sources` about [the files that are no source files](#files-that-are-no-source-files). It may also declare `policies`, `targetProfiles`, `deploymentGroups`, `delivery`, and `localeNegotiation`, which nothing reads yet; any other member is refused. Every problem of the file is reported at once. A locale is checked for its form only, so `jp` is taken as written.
 
@@ -43,7 +43,7 @@ The registry keeps `projectId` and `selectionScope` from when it is made, and `d
 
 - A pattern is matched against the path of a file from the project root, such as `src/app.test.ts`. `*` matches any characters but `/`, and `**`, written between slashes or at an end, matches any number of directories, none included: `**/*.test.*` matches `src/app.test.ts` and `src/lib/date.test.mjs`, but `*.test.*` nothing under `src`. A pattern that matches a directory leaves out everything in it, so `src/fixtures` does what `src/fixtures/**` does. Every other character matches itself, in its case.
 - What other tools read as a pattern of another kind, `?`, `[`, `]`, `{`, `}`, `\`, and a leading `!`, is refused, as is a pattern that starts with `/`, has a `.` or `..` directory or an empty one, holds `**` within a name, is empty, or is written twice. Each is named, with the other problems of the file.
-- Exclude only what never reaches the page. A production build stops at an excluded module it bundles, as at any other that Intlify does not read (`module-unread`), and names the pattern, so that excluding a file cannot leave its text untranslated. The one exception is a link under `src` that leads out of the project: Intlify stops at the link, and once a pattern excludes it, nothing tells of the text behind it, as a module outside the project is not the project's.
+- Exclude only what never reaches the page. A production build stops at an excluded module it bundles, as at any other that Intlify does not read (`module-unread`), and names the pattern, so that excluding a file does not hide that its text is not translated. With `stopOnWarnings: false` among the options of the plugin it goes on, and only warns. The one exception is a link under `src` that leads out of the project: Intlify stops at the link, and once a pattern excludes it, nothing tells of the text behind it, as a module outside the project is not the project's.
 
 ## Falling back to another locale
 
