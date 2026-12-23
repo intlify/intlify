@@ -246,6 +246,47 @@ fn a_floating_value_shown_with_a_time_zone_is_placed_at_its_wall_clock() {
 }
 
 #[test]
+fn a_floating_value_is_placed_in_a_time_zone_a_call_gives() {
+    // Slots: `$at`, `$zone`.
+    let printed = checked(
+        "{$at :time timeZone=$zone timeZoneStyle=short}",
+        "const options = { hour: 'numeric', minute: 'numeric', timeZoneName: 'short', timeZone: 'America/New_York' }\n\
+         console.log(JSON.stringify([\n\
+           call([floating(1, Date.UTC(2026, 11, 24, 9, 30)), 'America/New_York'], 'UTC'),\n\
+           en(options, Date.UTC(2026, 11, 24, 14, 30)),\n\
+         ]))",
+    );
+    assert_eq!(
+        printed[0],
+        json!([isolated(printed[1].as_str().unwrap()), []])
+    );
+    assert!(printed[1].as_str().unwrap().starts_with("9:30"));
+}
+
+#[test]
+fn a_time_zone_a_call_gives_is_known_once_a_floating_value_was_placed_in_it() {
+    // Slots: `$at`, `$sent`, `$zone`.
+    let printed = checked(
+        "{$at :time timeZone=|America/New_York| timeZoneStyle=short} {$sent :time timeZone=$zone}",
+        "const at = floating(1, Date.UTC(2026, 11, 24, 9, 30))\n\
+         const sent = instant(Date.UTC(2026, 11, 24, 14, 30))\n\
+         const options = zone => ({ hour: 'numeric', minute: 'numeric', timeZone: zone })\n\
+         const placed = en({ ...options('America/New_York'), timeZoneName: 'short' }, sent.ms)\n\
+         console.log(JSON.stringify([\n\
+           call([at, sent, 'UTC'], 'UTC'),\n\
+           [placed, en(options('UTC'), sent.ms)],\n\
+           call([at, sent, 'America/New_York'], 'UTC'),\n\
+           [placed, en(options('America/New_York'), sent.ms)],\n\
+         ]))",
+    );
+    for pair in printed.as_array().unwrap().chunks(2) {
+        let text = |index: usize| isolated(pair[1][index].as_str().unwrap());
+        assert_eq!(pair[0], json!([format!("{} {}", text(0), text(1)), []]));
+    }
+    assert_ne!(printed[1], printed[3]);
+}
+
+#[test]
 fn override_options_a_call_gives_are_checked() {
     // Slots: `$at`, `$h`, `$zone`.
     let printed = checked(

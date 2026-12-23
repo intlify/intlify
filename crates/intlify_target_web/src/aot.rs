@@ -1762,7 +1762,7 @@ export const placedIn = /* @__PURE__ */ (() => {
   // The offset from UTC of the zone at an instant, in milliseconds, read
   // from its name as GMT and a sign, hours, minutes, and any seconds.
   const offsetAt = (zone, ms) => {
-    const service = remembered(\"z,\" + zone, () => new DateTimeFormat(\"en-US\", {
+    const service = remembered(\"o,\" + zone, () => new DateTimeFormat(\"en-US\", {
       __proto__: null,
       timeZone: zone,
       timeZoneName: \"longOffset\",
