@@ -4603,7 +4603,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             crate::identity::update_in_development(&config),
-            Err(IdentityFailure::Unresolved(items)) if !items.is_empty()
+            Err(IdentityFailure::Unresolved(items, _)) if !items.is_empty()
         ));
     }
 

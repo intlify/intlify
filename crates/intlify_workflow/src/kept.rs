@@ -90,15 +90,15 @@ pub(crate) fn of_units(
         others: Vec::new(),
         reason: Some(exclusion.reason().to_owned()),
     });
-    let statements = kept.iter().map(|kept| Kept {
-        by: KeptBy::Annotation,
-        place: places.whole(kept.source(), kept.first()),
-        others: kept
-            .others()
-            .iter()
-            .map(|range| places.whole(kept.source(), *range))
-            .collect(),
-        reason: Some(kept.reason().to_owned()),
+    let statements = kept.iter().filter_map(|kept| {
+        let strings = kept.strings().iter();
+        let mut strings = strings.map(|range| places.whole(kept.source(), *range));
+        Some(Kept {
+            by: KeptBy::Annotation,
+            place: strings.next()?,
+            others: strings.collect(),
+            reason: Some(kept.reason().to_owned()),
+        })
     });
     calls.chain(statements).collect()
 }

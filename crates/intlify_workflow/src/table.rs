@@ -444,10 +444,11 @@ pub(crate) const COMMANDS: [Command; 10] = [
         without: &[],
         examples: &["intlify registry update", "intlify registry update --json"],
         notes: &[
-            "Reads the sources under src and gives each new message an ID. It stops on \
-             blocking diagnostics, writing nothing, and where an edit may have moved a \
-             message, it prints the intlify registry confirm commands to choose with. \
-             Warnings go to standard error.",
+            "Reads the sources under src, gives each new message an ID, and retires the ID \
+             of each that is gone. It stops, writing nothing, on blocking diagnostics, on a \
+             message that is declared no more while its text is still there, and where an \
+             edit may have moved a message, for which it prints the intlify registry confirm \
+             commands to choose with. Warnings go to standard error.",
         ],
     },
     Command {

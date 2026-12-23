@@ -10,10 +10,8 @@
 
 mod support;
 
-use intlify_authoring::{Location, OccurrenceRole, Severity, UnitOutcome};
-use intlify_authoring_js::{
-    Grammar, JsAuthoringLimits, JsAuthoringProfile, KeptStrings, UnitAnalysis,
-};
+use intlify_authoring::{ByteRange, Location, OccurrenceRole, Severity, UnitOutcome};
+use intlify_authoring_js::{Grammar, JsAuthoringLimits, JsAuthoringProfile, UnitAnalysis};
 use support::{declared, dom_profile, limits, source, try_analyze};
 
 /// Analyze `text` with each string asked about.
@@ -882,13 +880,15 @@ fn an_annotation_keeps_the_strings_of_its_statement_alone() {
     );
 }
 
-/// Each string of `text` that `kept` holds, in source order.
-fn strings_of<'t>(kept: &KeptStrings, text: &'t str) -> Vec<&'t str> {
+/// The part of `text` at `range`.
+fn part_of(text: &str, range: ByteRange) -> &str {
     let at = |offset| usize::try_from(offset).expect("a small unit");
-    std::iter::once(kept.first())
-        .chain(kept.others().iter().copied())
-        .map(|range| &text[at(range.start())..at(range.end())])
-        .collect()
+    &text[at(range.start())..at(range.end())]
+}
+
+/// The parts of `text` at `ranges`.
+fn parts_of<'t>(text: &'t str, ranges: &[ByteRange]) -> Vec<&'t str> {
+    ranges.iter().map(|range| part_of(text, *range)).collect()
 }
 
 #[test]
@@ -897,7 +897,9 @@ fn what_each_annotation_keeps_is_said_with_its_reason() {
         "/* @intlify { \"noIntent\": \"Names of modes\" } */\n\
          const MODES = { a: 'dark', b: '#', c: 'light', d: () => 'In a function' }\n\
          /* @intlify { \"noIntent\": \"An icon\" } */\n\
-         const save = { icon: 'disk', label: intent('Save') }\n\
+         const save = { icon: 'disk', label: intent('Save'), hint: mf2`Save it` }\n\
+         /* @intlify { \"noIntent\": \"The size\" } */\n\
+         const size = { ['size']: intent('Small'), more: () => intent('In a function') }\n\
          /* @intlify { \"noIntent\": \"Nothing here\" } */\n\
          const none = document.querySelector('main')\n",
     );
@@ -908,13 +910,16 @@ fn what_each_annotation_keeps_is_said_with_its_reason() {
         let kept: Vec<(Vec<&str>, &str)> = analysis
             .kept()
             .iter()
-            .map(|kept| (strings_of(kept, &text), kept.reason()))
+            .map(|kept| (parts_of(&text, kept.strings()), kept.reason()))
             .collect();
         assert_eq!(
             kept,
             [
                 (vec!["'dark'", "'light'"], "Names of modes"),
                 (vec!["'disk'"], "An icon"),
+                // They keep no string that is asked about, and are there.
+                (vec![], "The size"),
+                (vec![], "Nothing here"),
             ]
         );
         assert_eq!(analysis.diagnostics().len(), usize::from(asks));
@@ -1102,7 +1107,7 @@ fn a_string_that_stops_the_analysis_is_not_kept_with_the_others() {
     let [kept] = analysis.kept() else {
         panic!("one annotation keeps strings: {:?}", analysis.kept());
     };
-    assert_eq!(strings_of(kept, &text), ["'dark'", "'light'"]);
+    assert_eq!(parts_of(&text, kept.strings()), ["'dark'", "'light'"]);
     let texts: Vec<String> = kept_texts(&text, true)
         .into_iter()
         .map(|(kept, _)| kept)

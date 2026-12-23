@@ -345,21 +345,18 @@ where
         return Err(failure);
     }
     let decided = Ranges::new(known.decided);
-    let mut strings = Vec::with_capacity(asker.strings.len());
-    for (statement, spans) in &asker.strings {
-        let mut ranges = spans
-            .iter()
+    let strings = known.kept.iter().map(|(statement, reason)| {
+        let spans = asker.strings.get(statement).into_iter().flatten();
+        let ranges = spans
             .filter(|span| !decided.hold(**span))
             .map(|span| reporter.range(*span));
-        if let Some(first) = ranges.next() {
-            strings.push(KeptStrings {
-                source: reporter.source().clone(),
-                first: first?,
-                others: ranges.collect::<Result<_, _>>()?,
-                reason: known.kept[statement].as_str().into(),
-            });
-        }
-    }
+        Ok(KeptStrings {
+            source: reporter.source().clone(),
+            strings: ranges.collect::<Result<_, _>>()?,
+            reason: reason.as_str().into(),
+        })
+    });
+    let strings = strings.collect::<Result<_, ProducerFailure>>()?;
     let texts = asker
         .texts
         .into_iter()
@@ -372,10 +369,7 @@ where
             })
         })
         .collect::<Result<_, ProducerFailure>>()?;
-    let keeps = Keeps {
-        strings: strings.into_boxed_slice(),
-        texts,
-    };
+    let keeps = Keeps { strings, texts };
     if !known.profile.asks() {
         return Ok((Undecided::default(), keeps));
     }

@@ -53,7 +53,7 @@ use intlify_local_host::host::{
 use intlify_local_host::test_authority::TestAuthority;
 use intlify_local_host::{Action, Principal, UpdateMode};
 
-use crate::analysis::{self, AnalysisFailure};
+use crate::analysis::{self, AnalysisFailure, Strings};
 use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
 use crate::describe;
@@ -63,6 +63,7 @@ use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
     STATE_DIR,
 };
+use crate::remains::Sources;
 use crate::replaced::{meets, Replaced};
 use crate::report::slashed;
 use crate::sources::{CaptureFailure, CapturedUnit};
@@ -565,12 +566,40 @@ pub enum IdentityFailure {
     /// The edits since the last update are more than one update may record,
     /// the most of them in the unit, when one is known; nothing was written.
     TooMuchChanged(Option<MostChanged>),
+    /// These messages are declared no more, but the text of each is still a
+    /// string there, which was not decided about; nothing was written.
+    Undeclared(Vec<Undeclared>),
+    /// A development session would retire the IDs of these messages, each
+    /// with where its text is commented out; nothing was written.
+    CommentedOut(Vec<(Place, String)>),
     /// The host refused an operation.
     Host(HostFailure),
     /// A named choice does not fit; nothing was written.
     Choice(ChoiceFailure),
-    /// Some identity is not established; nothing was written.
-    Unresolved(Vec<Unestablished>),
+    /// Some identity is not established; nothing was written. The messages
+    /// whose IDs an update would retire though their text is commented out
+    /// come with them, as [`Self::CommentedOut`] holds them.
+    Unresolved(Vec<Unestablished>, Vec<(Place, String)>),
+}
+
+/// A message that is declared no more, while its text is still in its file, in a
+/// string that was not decided about.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Undeclared {
+    /// Its ID.
+    pub id: String,
+    /// Where its text is.
+    pub place: Place,
+    /// Where else it may be, when that is not known to be what is left of it.
+    pub others: Vec<Place>,
+}
+
+impl Undeclared {
+    /// Where else its text may be, for a reader, when it may be.
+    pub(crate) fn about_others(&self) -> Option<About> {
+        let others: Vec<String> = self.others.iter().map(Place::location).collect();
+        (!others.is_empty()).then_some(About::Places("or at", others))
+    }
 }
 
 /// The unit the most of what an update would record is in.
@@ -658,6 +687,73 @@ fn too_much_changed(most: Option<&MostChanged>, options: &[String]) -> String {
     )
 }
 
+/// The first of `messages`, each with its ID, for a reader.
+fn first_of(messages: &[(Place, String)]) -> String {
+    let mut out = String::new();
+    for (place, id) in messages.iter().take(SHOWN) {
+        let _ = writeln!(out, "  {place}\n    {id}");
+    }
+    if messages.len() > SHOWN {
+        let _ = writeln!(out, "  and {} more", messages.len() - SHOWN);
+    }
+    out
+}
+
+/// That messages are declared no more while their text is still there, and
+/// how to go on with their IDs or without them.
+fn said_of_undeclared(messages: &[Undeclared]) -> String {
+    let mut out = format!(
+        "{} message(s) are declared no more, but their text is still there, so nothing was updated:\n",
+        messages.len()
+    );
+    for message in messages.iter().take(SHOWN) {
+        let _ = writeln!(out, "  {}\n    {}", message.place, message.id);
+        if let Some(others) = message.about_others() {
+            let _ = writeln!(out, "    {others}");
+        }
+    }
+    if messages.len() > SHOWN {
+        let _ = writeln!(out, "  and {} more", messages.len() - SHOWN);
+    }
+    out + "Mend what broke each, such as a misspelt import or property, so that it is declared as it was, and it keeps its ID and translations. To go on without it, keep its text as written wherever it is named here, with `noIntent()` or an annotation whose reason is new to the file, or remove it."
+}
+
+/// That messages are commented out, so that a development session updates
+/// nothing, and how to go on. The command is given `options`.
+fn said_of_comments(messages: &[(Place, String)], options: &[String]) -> String {
+    format!(
+        "{} message(s) are commented out, so nothing was updated:\n{}Uncommented, they keep their IDs and translations. To retire the IDs and go on, run:\n  {}",
+        messages.len(),
+        first_of(messages),
+        intlify_line("registry update", options)
+    )
+}
+
+/// What to do first about the messages that are commented out, which a command
+/// that settles an update retires or continues with another text; nothing
+/// when there is none.
+pub(crate) fn uncomment_first(commented: &[(Place, String)]) -> Option<String> {
+    let (are, they, them, theirs) = match commented.len() {
+        0 => return None,
+        1 => ("is", "it is", "it", "its ID and its translations"),
+        _ => (
+            "are",
+            "they are",
+            "them",
+            "their IDs and their translations",
+        ),
+    };
+    let places: Vec<String> = commented
+        .iter()
+        .map(|(place, _)| place.location())
+        .collect();
+    Some(format!(
+        "{} {are} commented out, {}: if {they} to come back, uncomment {them} first, which keeps {theirs}.",
+        text::count(commented.len(), "message", "messages"),
+        About::Places("at", places)
+    ))
+}
+
 impl fmt::Display for IdentityFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -695,11 +791,15 @@ impl fmt::Display for IdentityFailure {
                 describe::derive(*failure)
             ),
             Self::TooMuchChanged(most) => f.write_str(&too_much_changed(most.as_ref(), &[])),
+            Self::Undeclared(messages) => f.write_str(&said_of_undeclared(messages)),
+            Self::CommentedOut(messages) => f.write_str(&said_of_comments(messages, &[])),
             Self::Host(failure) => {
                 write!(f, "the registry host refused: {}", describe::host(failure))
             }
             Self::Choice(failure) => write!(f, "{failure}, so nothing was updated"),
-            Self::Unresolved(items) => f.write_str(&unresolved_report(items, &[], &[])),
+            Self::Unresolved(items, commented) => {
+                f.write_str(&unresolved_report(items, commented, &[], &[]))
+            }
         }
     }
 }
@@ -807,8 +907,11 @@ impl IdentityFailure {
                 dir.display(),
                 intlify_line("registry update", options)
             ),
-            Self::Unresolved(items) => unresolved_report(items, options, choices),
+            Self::Unresolved(items, commented) => {
+                unresolved_report(items, commented, options, choices)
+            }
             Self::TooMuchChanged(most) => too_much_changed(most.as_ref(), options),
+            Self::CommentedOut(messages) => said_of_comments(messages, options),
             Self::State(_)
             | Self::Registry(_)
             | Self::Update(_)
@@ -852,10 +955,16 @@ fn profile_words(profile: Option<&str>) -> Vec<String> {
     profile.map_or_else(Vec::new, |profile| option_words("--profile", profile))
 }
 
-/// The report of an update that stopped: each identity not established,
-/// and how to settle them. A suggested command is given `options` first,
-/// then each of `choices` the update did not refuse.
-fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Choice]) -> String {
+/// The report of an update that stopped: each identity not established, the
+/// messages that are `commented` out, and how to settle them. A suggested
+/// command is given `options` first, then each of `choices` the update did
+/// not refuse.
+fn unresolved_report(
+    items: &[Unestablished],
+    commented: &[(Place, String)],
+    options: &[String],
+    choices: &[Choice],
+) -> String {
     // A moved message is reported twice, by its declaration and by the ID it
     // left, so the count is of what needs a choice.
     let declarations = items
@@ -880,6 +989,9 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
             items.len() - SHOWN,
             intlify_line("registry update", options)
         );
+    }
+    if let Some(first) = uncomment_first(commented) {
+        let _ = writeln!(out, "{first}");
     }
     let Some(steps) = settlement(items, options, choices) else {
         out.push_str("Undo the edit, or remove the declaration and update.");
@@ -1294,6 +1406,30 @@ fn fill(config: &ProjectConfig, dir: &Path) -> Result<(), IdentityFailure> {
     })
 }
 
+/// The strings there were in each of `units`, as it was `kept`. What cannot be
+/// read now has none that are known.
+fn strings_kept(
+    config: &ProjectConfig,
+    context: &TestContext,
+    kept: &StoredState,
+    units: &[CapturedUnit],
+) -> Strings {
+    let kept: Vec<CapturedUnit> = units
+        .iter()
+        .filter_map(|unit| {
+            let is_unit = |source: &&StoredSource| source.snapshot.unit() == unit.snapshot.unit();
+            let source = kept.sources.iter().find(is_unit)?;
+            Some(CapturedUnit {
+                path: unit.path.clone(),
+                kind: unit.kind,
+                bytes: source.bytes.clone(),
+                snapshot: source.snapshot.clone(),
+            })
+        })
+        .collect();
+    Strings::of(config, context, &kept).unwrap_or_default()
+}
+
 /// Update the registry from the project's current sources, as an explicit
 /// manual update.
 pub fn update(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> {
@@ -1302,8 +1438,10 @@ pub fn update(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> 
 
 /// Update the registry in an explicitly enabled development session: only
 /// proven continuations, new declarations and retirements are published,
-/// and a plan that needs an explicit decision is refused as manual work. A
-/// refusal carries no warnings: the session tells of those by itself.
+/// and a plan that needs an explicit decision is refused as manual work. So
+/// is one that retires the ID of a message that is commented out, since it
+/// may be back at the next save. A refusal carries no warnings: the session
+/// tells of those by itself.
 pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> {
     update_in(config, UpdateMode::Development, &[]).map_err(IdentityFailure::without_warnings)
 }
@@ -1383,6 +1521,34 @@ fn update_in(
         .collect::<Result<Vec<_>, _>>()
         .map_err(IdentityFailure::Host)?;
     let most = || most_changed(&edits, base, analysis.inventory.inventory(), &places);
+    // Of messages that are declared no more, those that are commented out;
+    // the update stops at one whose text nothing decides about.
+    let commented = |classification: &Classification, gone: &[&RegistryEntry]| {
+        if gone.is_empty() {
+            return Ok(Vec::new());
+        }
+        let are = Strings::of_analyzed(config, &context, &units, &analysis)
+            .map_err(IdentityFailure::Analysis)?;
+        // Nothing is left where there are none, whatever there was.
+        let were = if are.is_empty() {
+            Strings::default()
+        } else {
+            strings_kept(config, &context, &kept, &units)
+        };
+        let remains = Sources {
+            base,
+            kept: &kept,
+            edits: &edits,
+            units: &units,
+            places: &places,
+        }
+        .remains_of(classification, gone, (&were, &are));
+        if remains.undecided.is_empty() {
+            Ok(remains.commented)
+        } else {
+            Err(IdentityFailure::Undeclared(remains.undecided))
+        }
+    };
     let preparation = session
         .prepare(
             &analysis.inventory,
@@ -1403,19 +1569,25 @@ fn update_in(
             })
         }
         Preparation::Unresolved(report) => {
-            return Err(IdentityFailure::Unresolved(unestablished(
-                &report,
-                &Stopped {
-                    base,
-                    edits: &edits,
-                    kept: &kept,
-                    places: &places,
-                },
-            )));
+            let stopped = Stopped {
+                base,
+                edits: &edits,
+                kept: &kept,
+                places: &places,
+            };
+            let classification = report.classification();
+            let commented = commented(classification, &stopped.gone(classification))?;
+            let items = unestablished(&report, &stopped);
+            return Err(IdentityFailure::Unresolved(items, commented));
         }
         Preparation::Prepared(prepared) => prepared,
     };
     let plan = prepared.plan();
+    let classification = plan.classification();
+    let commented = commented(classification, &retired_by(classification, base))?;
+    if mode == UpdateMode::Development && !commented.is_empty() {
+        return Err(IdentityFailure::CommentedOut(commented));
+    }
     let update = serde_json::to_vec(plan.update().artifact()).expect("an update serializes");
     // What is kept has to be read again, and one file holds only so much.
     admit_update(&update, &identity_limits())
@@ -1678,21 +1850,9 @@ struct Stopped<'a> {
 /// since no command could name them.
 fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablished> {
     let classification = report.classification();
-    let says = |declaration: &Occurrence| {
-        let (source, range) = (declaration.source(), declaration.range());
-        Said::by(stopped.places.text(source, range))
-    };
     let left = stopped.left_open(classification);
     // What the messages did that are at none of the declarations it stopped at.
-    let mut moved: BTreeSet<&str> = left
-        .iter()
-        .filter_map(|left| Some(&*left.said.as_ref()?.words))
-        .collect();
-    for (declaration, class) in classification.declarations() {
-        if is_stopped(class) {
-            moved.remove(&*says(declaration).words);
-        }
-    }
+    let moved = stopped.said_by_fewer(classification, is_stopped);
     let declarations: Vec<(&Occurrence, String)> = classification
         .declarations()
         .iter()
@@ -1702,7 +1862,7 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
                 DeclarationClass::Conflict(conflict) => {
                     format!("inputs conflict: {}", describe::conflict(*conflict))
                 }
-                DeclarationClass::New if moved.contains(&*says(declaration).words) => {
+                DeclarationClass::New if moved.contains(&stopped.said_by(declaration).words) => {
                     gap_reason(BasisGap::Moved).to_owned()
                 }
                 _ => return None,
@@ -1713,7 +1873,7 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
     let offers = if declarations.len() <= CONFIRMATIONS {
         let each: Vec<(&Occurrence, Said<'_>)> = declarations
             .iter()
-            .map(|(declaration, _)| (*declaration, says(declaration)))
+            .map(|(declaration, _)| (*declaration, stopped.said_by(declaration)))
             .collect();
         Offers::of(&each, left, report.diagnostics())
     } else {
@@ -1754,24 +1914,65 @@ const fn is_stopped(class: &DeclarationClass) -> bool {
     )
 }
 
+/// Whether a declaration of this class goes on with the ID of none before it.
+const fn is_without_id(class: &DeclarationClass) -> bool {
+    is_stopped(class) || matches!(class, DeclarationClass::New)
+}
+
 impl<'a> Stopped<'a> {
-    /// The entries `classification` leaves open, in the order they were
-    /// written, not in that of their IDs. It classifies active entries only.
+    /// What the text of a current declaration says.
+    fn said_by(&self, declaration: &Occurrence) -> Said<'a> {
+        Said::by(self.places.text(declaration.source(), declaration.range()))
+    }
+
+    /// What the text of a declaration of the registry said, when it is kept.
+    fn said_before(&self, declaration: &Occurrence) -> Option<Said<'a>> {
+        let bytes = kept_bytes(self.kept, declaration)?;
+        std::str::from_utf8(bytes).ok().map(Said::by)
+    }
+
+    /// What more messages said whose entries `classification` leaves open than
+    /// declarations say now that are of a class `is` holds for.
+    fn said_by_fewer(
+        &self,
+        classification: &Classification,
+        is: impl Fn(&DeclarationClass) -> bool,
+    ) -> BTreeSet<Cow<'a, str>> {
+        let mut fewer: BTreeMap<Cow<'a, str>, i64> = BTreeMap::new();
+        for entry in open_in(classification, self.base) {
+            if let Some(said) = self.said_before(entry.declaration()) {
+                *fewer.entry(said.words).or_default() += 1;
+            }
+        }
+        for (declaration, class) in classification.declarations() {
+            if is(class) {
+                *fewer.entry(self.said_by(declaration).words).or_default() -= 1;
+            }
+        }
+        fewer.retain(|_, fewer| *fewer > 0);
+        fewer.into_keys().collect()
+    }
+
+    /// The entries whose messages are declared no more: those the update
+    /// `classification` is of would retire, and those it leaves open while
+    /// fewer declarations without an ID say what their messages did.
+    fn gone(&self, classification: &Classification) -> Vec<&'a RegistryEntry> {
+        let gone = self.said_by_fewer(classification, is_without_id);
+        entries_of(classification, self.base, |class, entry| match class {
+            EntryClass::Absent => true,
+            EntryClass::Unresolved(_) => self
+                .said_before(entry.declaration())
+                .is_some_and(|said| gone.contains(&said.words)),
+            _ => false,
+        })
+    }
+
+    /// The entries `classification` leaves open.
     fn left_open(&self, classification: &Classification) -> Vec<Left<'a>> {
-        let open: BTreeSet<&str> = classification
-            .entries()
-            .iter()
-            .filter(|(_, class)| matches!(class, EntryClass::Unresolved(_)))
-            .map(|(id, _)| id.value().as_str())
-            .collect();
         let replaced: Vec<Replaced<'a>> = self.edits.iter().map(Replaced::by).collect();
         let kept = KeptPlaces::new(self.kept);
-        let mut left: Vec<Left<'a>> = self
-            .base
-            .snapshot()
-            .entries()
-            .iter()
-            .filter(|entry| open.contains(entry.intent_id().value().as_str()))
+        open_in(classification, self.base)
+            .into_iter()
             .map(|entry| {
                 let old = entry.declaration();
                 let now = replaced
@@ -1783,15 +1984,11 @@ impl<'a> Stopped<'a> {
                 Left {
                     entry,
                     was: kept.place(self.places, old),
-                    said: kept_bytes(self.kept, old)
-                        .and_then(|bytes| std::str::from_utf8(bytes).ok())
-                        .map(Said::by),
+                    said: self.said_before(old),
                     now,
                 }
             })
-            .collect();
-        left.sort_by_key(|left| written_at(left.entry.declaration()));
-        left
+            .collect()
     }
 }
 
@@ -1968,8 +2165,55 @@ impl<'a> Offers<'a> {
     }
 }
 
+/// The entries of `base` that the plan `classification` is of retires.
+fn retired_by<'a>(
+    classification: &Classification,
+    base: &'a AdmittedRegistry,
+) -> Vec<&'a RegistryEntry> {
+    entries_of(classification, base, |class, _| {
+        matches!(class, EntryClass::Absent)
+    })
+}
+
+/// The entries of `base` that the plan `classification` is of leaves open.
+fn open_in<'a>(
+    classification: &Classification,
+    base: &'a AdmittedRegistry,
+) -> Vec<&'a RegistryEntry> {
+    entries_of(classification, base, |class, _| {
+        matches!(class, EntryClass::Unresolved(_))
+    })
+}
+
+/// The entries of `base` that `are` holds for, with their classes in
+/// `classification`, which has one for each active entry: in the order their
+/// declarations were written, not in that of their IDs.
+fn entries_of<'a>(
+    classification: &Classification,
+    base: &'a AdmittedRegistry,
+    are: impl Fn(&EntryClass, &RegistryEntry) -> bool,
+) -> Vec<&'a RegistryEntry> {
+    let classes: BTreeMap<&str, &EntryClass> = classification
+        .entries()
+        .iter()
+        .map(|(id, class)| (id.value().as_str(), class))
+        .collect();
+    let mut entries: Vec<&RegistryEntry> = base
+        .snapshot()
+        .entries()
+        .iter()
+        .filter(|entry| {
+            classes
+                .get(entry.intent_id().value().as_str())
+                .is_some_and(|class| are(class, entry))
+        })
+        .collect();
+    entries.sort_by_key(|entry| written_at(entry.declaration()));
+    entries
+}
+
 /// The bytes of the kept declaration `old`, when its source is kept.
-fn kept_bytes<'k>(kept: &'k StoredState, old: &Occurrence) -> Option<&'k [u8]> {
+pub(crate) fn kept_bytes<'k>(kept: &'k StoredState, old: &Occurrence) -> Option<&'k [u8]> {
     kept.sources
         .iter()
         .find(|source| &source.snapshot == old.source())
@@ -2196,8 +2440,10 @@ fn gap_reason(gap: BasisGap) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use intlify_authoring::{OwnerIdentity, OwnerKind};
     use intlify_authoring_identity::Conflict;
 
+    use crate::place::excerpt;
     use crate::project::STATE_DIR;
     use crate::test_support::CONFIG;
 
@@ -2223,6 +2469,11 @@ mod tests {
             column,
             text: text.to_owned(),
         }
+    }
+
+    /// The report of an update that stopped where no message is commented out.
+    fn reported(items: &[Unestablished], options: &[String], choices: &[Choice]) -> String {
+        unresolved_report(items, &[], options, choices)
     }
 
     fn candidate(id: &str, text: &str) -> Candidate {
@@ -2424,17 +2675,20 @@ mod tests {
 
     #[test]
     fn every_unestablished_identity_names_its_place_and_reason() {
-        let failure = IdentityFailure::Unresolved(vec![
-            Unestablished::Declaration(
-                place(3, 7, "'Hi'"),
-                gap_reason(BasisGap::NewUnproven).to_owned(),
-                vec![],
-            ),
-            Unestablished::Entry(
-                "0123".to_owned(),
-                gap_reason(BasisGap::EditAtBoundary).to_owned(),
-            ),
-        ]);
+        let failure = IdentityFailure::Unresolved(
+            vec![
+                Unestablished::Declaration(
+                    place(3, 7, "'Hi'"),
+                    gap_reason(BasisGap::NewUnproven).to_owned(),
+                    vec![],
+                ),
+                Unestablished::Entry(
+                    "0123".to_owned(),
+                    gap_reason(BasisGap::EditAtBoundary).to_owned(),
+                ),
+            ],
+            Vec::new(),
+        );
         let text = failure.to_string();
         assert!(text.starts_with("1 declaration(s) need an ID chosen, so nothing was updated:"));
         assert!(text.contains(
@@ -2461,7 +2715,7 @@ mod tests {
 
     #[test]
     fn without_a_candidate_the_report_offers_a_new_id() {
-        let report = unresolved_report(&[stopped(place(3, 7, "'Hi'"), vec![])], &[], &[]);
+        let report = reported(&[stopped(place(3, 7, "'Hi'"), vec![])], &[], &[]);
         assert!(!report.contains("To keep"));
         assert!(!report.contains("--continue"));
         assert!(report.starts_with("1 declaration(s) need an ID chosen, so nothing was updated:\n"));
@@ -2475,7 +2729,7 @@ mod tests {
 
     #[test]
     fn without_a_stopped_declaration_the_report_says_how_to_settle_the_ids() {
-        let report = unresolved_report(
+        let report = reported(
             &[Unestablished::Entry("0a1b".to_owned(), "why".to_owned())],
             &[],
             &[],
@@ -2506,7 +2760,7 @@ mod tests {
 
     #[test]
     fn one_candidate_for_each_declaration_gives_the_command_to_run() {
-        let report = unresolved_report(
+        let report = reported(
             &[
                 stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")]),
                 stopped(place(9, 2, "'b'"), vec![candidate("2c3d", "'b'")]),
@@ -2532,7 +2786,7 @@ mod tests {
     fn several_candidates_for_a_declaration_ask_for_a_choice_of_each_in_one_command() {
         // No candidate has the text of its declaration.
         let several = || vec![candidate("0a1b", "'a'"), candidate("2c3d", "'b'")];
-        let report = unresolved_report(
+        let report = reported(
             &[
                 stopped(place(3, 7, "'d'"), several()),
                 stopped(place(5, 1, "'c'"), vec![]),
@@ -2577,7 +2831,7 @@ mod tests {
             commands_for(&items)[0],
             "--continue src/app.ts:3:7 --from 2c3d --continue src/app.ts:9:2 --from 0a1b"
         );
-        let report = unresolved_report(&items, &[], &[]);
+        let report = reported(&items, &[], &[]);
         assert!(
             report.contains(
                 "\nTo keep the candidate ID(s) (where there are several, the one with the same text, or else the only one left), run:\n"
@@ -2648,7 +2902,7 @@ mod tests {
 
     #[test]
     fn a_declaration_without_a_candidate_takes_a_new_id_in_the_command_that_keeps_the_others() {
-        let report = unresolved_report(
+        let report = reported(
             &[
                 stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")]),
                 stopped(place(9, 2, "'b'"), vec![]),
@@ -2670,7 +2924,7 @@ mod tests {
             kind,
             reason: None,
         };
-        let report = unresolved_report(
+        let report = reported(
             &[
                 stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")]),
                 stopped(place(9, 2, "'b'"), vec![candidate("2c3d", "'b'")]),
@@ -2699,7 +2953,7 @@ mod tests {
         );
         // With every stopped declaration refused, the rest is confirmed or
         // the update runs without them.
-        let alone = unresolved_report(
+        let alone = reported(
             &[stopped(place(3, 7, "'a'"), vec![])],
             &["--profile".to_owned(), "web".to_owned()],
             &[choice("src/app.ts:3:7", ChoiceKind::Allocate)],
@@ -2707,7 +2961,7 @@ mod tests {
         assert!(
             alone.contains("To update without it, run:\n  intlify registry update --profile web\n")
         );
-        let others = unresolved_report(
+        let others = reported(
             &[stopped(place(3, 7, "'a'"), vec![])],
             &[],
             &[
@@ -2725,7 +2979,7 @@ mod tests {
         let items: Vec<Unestablished> = (1..=CONFIRMATIONS + 1)
             .map(|line| stopped(place(line, 1, "'a'"), vec![]))
             .collect();
-        let report = unresolved_report(&items, &["--profile".to_owned(), "app".to_owned()], &[]);
+        let report = reported(&items, &["--profile".to_owned(), "app".to_owned()], &[]);
         assert!(
             report.ends_with(concat!(
                 "Choosing for each takes 257 choices, more than the 256 one update confirms. ",
@@ -2736,7 +2990,7 @@ mod tests {
             "{report}"
         );
         // As many as it confirms still give the command.
-        let fits = unresolved_report(&items[1..], &[], &[]);
+        let fits = reported(&items[1..], &[], &[]);
         assert!(fits.contains("To give each declaration a new ID, run:"));
     }
 
@@ -2746,7 +3000,7 @@ mod tests {
             .map(|line| stopped(place(line, 1, "'a'"), vec![]))
             .collect();
         let options = ["--profile".to_owned(), "app".to_owned()];
-        let report = unresolved_report(&items, &options, &[]);
+        let report = reported(&items, &options, &[]);
         assert!(report.contains("\n  src/app.ts:5:1  'a'\n"), "{report}");
         assert!(!report.contains("\n  src/app.ts:6:1  'a'\n"), "{report}");
         assert!(
@@ -2757,13 +3011,13 @@ mod tests {
         );
         // The command that settles them names each all the same.
         assert!(report.contains(" --allocate src/app.ts:7:1\n"), "{report}");
-        let few = unresolved_report(&items[2..], &options, &[]);
+        let few = reported(&items[2..], &options, &[]);
         assert!(!few.contains(" more, which"), "{few}");
     }
 
     #[test]
     fn a_candidate_two_declarations_share_asks_for_a_choice() {
-        let report = unresolved_report(
+        let report = reported(
             &[
                 stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")]),
                 stopped(place(4, 7, "'a'"), vec![candidate("0a1b", "'a'")]),
@@ -2781,7 +3035,7 @@ mod tests {
     #[test]
     fn the_suggested_command_is_given_the_options_first() {
         let options = ["--config".to_owned(), "conf/intlify.config.json".to_owned()];
-        let report = unresolved_report(
+        let report = reported(
             &[stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")])],
             &options,
             &[],
@@ -2793,10 +3047,10 @@ mod tests {
 
     #[test]
     fn a_stopped_update_reports_the_command_with_the_options() {
-        let failure = IdentityFailure::Unresolved(vec![stopped(
-            place(3, 7, "'a'"),
-            vec![candidate("0a1b", "'a'")],
-        )]);
+        let failure = IdentityFailure::Unresolved(
+            vec![stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")])],
+            Vec::new(),
+        );
         let options = ["--profile".to_owned(), "web".to_owned()];
         assert!(failure.report(&options).contains(
             "  intlify registry confirm --profile web --continue src/app.ts:3:7 --from 0a1b\n"
@@ -3307,7 +3561,7 @@ mod tests {
     /// The items an update of `config` stops at.
     fn stopped_at(config: &ProjectConfig) -> Vec<Unestablished> {
         match update(config) {
-            Err(IdentityFailure::Unresolved(items)) => items,
+            Err(IdentityFailure::Unresolved(items, _)) => items,
             other => panic!("the update stops: {other:?}"),
         }
     }
@@ -3468,7 +3722,7 @@ mod tests {
         let (dir, config, ids) = project();
         let path = dir.path().join("src/app.ts");
         std::fs::write(&path, format!("{}{APP}", filler())).unwrap();
-        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+        let Err(IdentityFailure::Unresolved(items, _)) = update(&config) else {
             panic!("without an edit, nothing establishes the IDs");
         };
         assert!(!items.is_empty());
@@ -3614,7 +3868,7 @@ mod tests {
             path: "-app.ts".to_owned(),
             ..place(line, column, "'a'")
         };
-        let report = unresolved_report(
+        let report = reported(
             &[
                 stopped(at(3, 7), vec![candidate("0a1b", "'a'")]),
                 stopped(at(9, 2), vec![]),
@@ -3640,7 +3894,7 @@ mod tests {
             path: path.to_owned(),
             ..place(line, column, "'a'")
         };
-        let report = unresolved_report(
+        let report = reported(
             &[
                 stopped(at("src/my app.ts", 3, 7), vec![candidate("0a1b", "'a'")]),
                 stopped(at("-my app.ts", 9, 2), vec![]),
@@ -3687,7 +3941,7 @@ mod tests {
         // A parameter goes in after the wording: the edit rewrites the
         // closing quote, so it crosses the literal's end.
         edit(dir.path(), "'Welcome'", "'Welcome {$name}', { name }");
-        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+        let Err(IdentityFailure::Unresolved(items, _)) = update(&config) else {
             panic!("the update stops");
         };
         assert_eq!(
@@ -3702,7 +3956,7 @@ mod tests {
         // Inside `intent()` the literal is no longer the element's text by
         // itself, so at the same place it means something else.
         edit(dir.path(), "'Save'\n", "intent('Save')\n");
-        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+        let Err(IdentityFailure::Unresolved(items, _)) = update(&config) else {
             panic!("the update stops");
         };
         assert_eq!(
@@ -3929,7 +4183,7 @@ mod tests {
         edit(dir.path(), "'Save'\n", "intent('Save')\n");
         edit(dir.path(), "'Draft'\n", "intent('Draft')\n");
         let before = kept_files(dir.path());
-        let Err(IdentityFailure::Unresolved(items)) =
+        let Err(IdentityFailure::Unresolved(items, _)) =
             confirm(&config, &[keep("src/app.ts:6:29", &ids["'Save'"])])
         else {
             panic!("the confirmation stops");
@@ -3964,7 +4218,7 @@ mod tests {
             let text = std::fs::read_to_string(&path).unwrap();
             std::fs::write(path, text.replacen("'Save'\n", "intent('Save')\n", 1)).unwrap();
         }
-        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+        let Err(IdentityFailure::Unresolved(items, _)) = update(&config) else {
             panic!("the update stops");
         };
         let named: Vec<(&str, Vec<&str>)> = items
@@ -3998,7 +4252,7 @@ mod tests {
         // greeting, though the replacement falls on both.
         edit(dir.path(), "'Save'\n", "'Save';\n  // The greeting.\n");
         edit(dir.path(), "intent('Welcome')", "intent(\"Hello\")");
-        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+        let Err(IdentityFailure::Unresolved(items, _)) = update(&config) else {
             panic!("the update stops");
         };
         assert_eq!(
@@ -4016,7 +4270,7 @@ mod tests {
             "  draft.textContent = 'Draft'\n",
             "  draft.textContent = 'Draft'\n  save.textContent = 'Save'\n",
         );
-        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+        let Err(IdentityFailure::Unresolved(items, _)) = update(&config) else {
             panic!("the update stops");
         };
         let moved = gap_reason(BasisGap::Moved).to_owned();
@@ -4042,7 +4296,7 @@ mod tests {
             "export function more(): void {\n  const save = document.querySelector('#save')!\n  save.textContent = 'Save'\n}\n",
         )
         .unwrap();
-        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+        let Err(IdentityFailure::Unresolved(items, _)) = update(&config) else {
             panic!("the update stops");
         };
         let moved = gap_reason(BasisGap::Moved).to_owned();
@@ -4071,6 +4325,1218 @@ mod tests {
         };
         assert_eq!(changes.retired, [ids["'Save'"].clone()]);
         assert_eq!(changes.kept, 2);
+    }
+
+    /// What an update in a development session did.
+    fn develop(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
+        update_in_development(config).map(|outcome| outcome.report)
+    }
+
+    #[test]
+    fn a_development_session_keeps_the_ids_of_messages_commented_out() {
+        let (dir, config, ids) = project();
+        // Another unit, before theirs, changes at the same save.
+        std::fs::write(dir.path().join("src/a.ts"), "export const a = 1\n").unwrap();
+        edit(dir.path(), "  draft.textContent", "  // draft.textContent");
+        edit(dir.path(), "  save.textContent", "  // save.textContent");
+        // In the order they are written, each where its text is now.
+        assert_eq!(
+            develop(&config),
+            Err(IdentityFailure::CommentedOut(vec![
+                (place(6, 25, "'Save'"), ids["'Save'"].clone()),
+                (place(9, 26, "'Draft'"), ids["'Draft'"].clone()),
+            ]))
+        );
+        edit(dir.path(), "  // draft.textContent", "  draft.textContent");
+        edit(dir.path(), "  // save.textContent", "  save.textContent");
+        assert_eq!(develop(&config), Ok(UpdateReport::Unchanged));
+    }
+
+    #[test]
+    fn a_message_commented_out_keeps_its_id_though_a_class_takes_its_text() {
+        let (dir, config, ids) = project();
+        // The edit reads as one that carried the text to the class.
+        edit(
+            dir.path(),
+            "  save.textContent = 'Save'\n",
+            "  // save.textContent = 'Save'\n  save.className = 'Save'\n",
+        );
+        assert_eq!(
+            develop(&config),
+            Err(IdentityFailure::CommentedOut(vec![(
+                place(6, 25, "'Save'"),
+                ids["'Save'"].clone()
+            )]))
+        );
+    }
+
+    #[test]
+    fn a_message_between_the_marks_of_a_comment_on_its_line_keeps_its_id() {
+        let (dir, config, ids) = project();
+        let line = "save.textContent = 'Save'";
+        edit(dir.path(), line, &format!("/* {line} */"));
+        assert_eq!(
+            develop(&config),
+            Err(IdentityFailure::CommentedOut(vec![(
+                place(6, 25, "'Save'"),
+                ids["'Save'"].clone()
+            )]))
+        );
+        edit(dir.path(), &format!("/* {line} */"), line);
+        assert_eq!(develop(&config), Ok(UpdateReport::Unchanged));
+    }
+
+    #[test]
+    fn a_message_of_several_lines_commented_out_line_by_line_keeps_its_id() {
+        let line = |mark: &str| {
+            format!(
+                "import {{ intent, mf2 }} from 'intlify'\nexport function render(app: HTMLElement, name: string): void {{\n  {mark}app.append(\n  {mark}  intent(\n  {mark}    mf2`Hello,\n  {mark}    {{$name}}`,\n  {mark}    {{ name }}\n  {mark}  )\n  {mark})\n}}\n"
+            )
+        };
+        let (dir, config) = project_from(&line(""));
+        std::fs::write(dir.path().join("src/app.ts"), line("// ")).unwrap();
+        let Err(IdentityFailure::CommentedOut(messages)) = develop(&config) else {
+            panic!("the session updates nothing");
+        };
+        let places: Vec<(usize, usize)> = messages
+            .iter()
+            .map(|(place, _)| (place.line, place.column))
+            .collect();
+        assert_eq!(places, [(5, 10)]);
+        std::fs::write(dir.path().join("src/app.ts"), line("")).unwrap();
+        assert_eq!(develop(&config), Ok(UpdateReport::Unchanged));
+    }
+
+    #[test]
+    fn messages_commented_out_are_named_in_the_order_they_are_written() {
+        let (dir, config) = project_of(9);
+        let path = dir.path().join("src/app.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, source.replace("export const", "// export const")).unwrap();
+        let Err(IdentityFailure::CommentedOut(messages)) = develop(&config) else {
+            panic!("the session updates nothing");
+        };
+        let lines: Vec<usize> = messages.iter().map(|(place, _)| place.line).collect();
+        assert_eq!(lines, (2..=10).collect::<Vec<usize>>());
+    }
+
+    #[test]
+    fn a_comment_that_was_there_with_the_same_text_keeps_no_id() {
+        let (dir, config, ids) = project();
+        edit(
+            dir.path(),
+            "export function render",
+            "// It shows 'Save'.\nexport function render",
+        );
+        update(&config).unwrap();
+        edit(
+            dir.path(),
+            "  save.textContent = 'Save'\n",
+            "  console.log(save)\n",
+        );
+        let Ok(UpdateReport::Updated(changes)) = develop(&config) else {
+            panic!("the session retires it");
+        };
+        assert_eq!(changes.retired, [ids["'Save'"].clone()]);
+    }
+
+    #[test]
+    fn a_development_session_retires_a_message_whose_text_is_gone_or_kept() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "  save.textContent = 'Save'\n", "");
+        // The other two are there still, but `noIntent()` and an annotation
+        // keep them.
+        edit(
+            dir.path(),
+            "  draft.textContent = 'Draft'\n",
+            "  draft.textContent = noIntent(\n 'Draft', 'A mark')\n",
+        );
+        edit(
+            dir.path(),
+            "  heading.textContent = intent('Welcome')\n",
+            "  /* @intlify { \"noIntent\": \"A name\" } */\n  const name = [ 'Welcome' ]\n  console.log(name)\n",
+        );
+        edit(dir.path(), "{ intent }", "{ noIntent }");
+        let Ok(UpdateReport::Updated(changes)) = develop(&config) else {
+            panic!("the session retires each");
+        };
+        let retired: BTreeSet<&String> = changes.retired.iter().collect();
+        assert_eq!(retired, ids.values().collect());
+        assert_eq!(changes.kept, 0);
+    }
+
+    #[test]
+    fn a_development_session_retires_a_message_whose_text_was_carried_out_of_it() {
+        let shown = |before, after| on_lines(&["Saved"], before, after);
+        let (dir, config) = project_from(&shown("app.textContent =", ""));
+        // Nothing the edit writes touches the text.
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            shown("app.append(noIntent(", ", 'A mark'))"),
+        )
+        .unwrap();
+        let Ok(UpdateReport::Updated(changes)) = develop(&config) else {
+            panic!("the session retires it");
+        };
+        assert_eq!((changes.kept, changes.retired.len()), (1, 1));
+    }
+
+    /// The bytes that name the kept state, which each published update
+    /// replaces.
+    fn kept_pointer(dir: &Path) -> Vec<u8> {
+        std::fs::read(dir.join(STATE_DIR).join("current.json")).unwrap()
+    }
+
+    /// The message with `id`, whose text is left at `place` alone.
+    fn undeclared(place: Place, id: &str) -> Undeclared {
+        Undeclared {
+            id: id.to_owned(),
+            place,
+            others: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_message_whose_import_is_misspelt_keeps_its_id() {
+        let (dir, config) = project_of(2);
+        let kept = kept_pointer(dir.path());
+        edit(dir.path(), "from 'intlify'", "from 'intlif'");
+        let Err(IdentityFailure::Undeclared(messages)) = update(&config) else {
+            panic!("the update stops");
+        };
+        let places: Vec<&Place> = messages.iter().map(|message| &message.place).collect();
+        assert_eq!(places, [&place(2, 32, "'M0'"), &place(3, 32, "'M1'")]);
+        assert_eq!(kept_pointer(dir.path()), kept);
+        edit(dir.path(), "from 'intlif'", "from 'intlify'");
+        assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
+    }
+
+    #[test]
+    fn a_message_whose_property_is_misspelt_keeps_its_id() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "  save.textContent", "  save.textContents");
+        assert_eq!(
+            update(&config),
+            Err(IdentityFailure::Undeclared(vec![undeclared(
+                place(6, 23, "'Save'"),
+                &ids["'Save'"]
+            )]))
+        );
+    }
+
+    #[test]
+    fn a_message_whose_property_is_misspelt_keeps_its_id_though_a_class_takes_its_text() {
+        let (dir, config, ids) = project();
+        edit(
+            dir.path(),
+            "  save.textContent = 'Save'\n",
+            "  save.textContents = 'Save'\n  save.className = 'Save'\n",
+        );
+        assert_eq!(
+            update(&config),
+            Err(IdentityFailure::Undeclared(vec![undeclared(
+                place(6, 23, "'Save'"),
+                &ids["'Save'"]
+            )]))
+        );
+    }
+
+    #[test]
+    fn a_development_session_keeps_the_id_of_a_message_that_is_misspelt() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "  save.textContent", "  save.textContents");
+        // A message that is commented out waits until this is mended.
+        edit(dir.path(), "  draft.textContent", "  // draft.textContent");
+        assert_eq!(
+            develop(&config),
+            Err(IdentityFailure::Undeclared(vec![undeclared(
+                place(6, 23, "'Save'"),
+                &ids["'Save'"]
+            )]))
+        );
+    }
+
+    #[test]
+    fn a_message_in_lines_written_anew_keeps_its_id_while_nothing_decides_about_it() {
+        let (dir, config, ids) = project();
+        // One line became three, so none of it is where it was.
+        edit(
+            dir.path(),
+            "  save.textContent = 'Save'\n",
+            "  if (heading) {\n    toast(\"Save\")\n  }\n",
+        );
+        assert_eq!(
+            update(&config),
+            Err(IdentityFailure::Undeclared(vec![undeclared(
+                place(7, 11, "'Save'"),
+                &ids["'Save'"]
+            )]))
+        );
+    }
+
+    #[test]
+    fn what_is_left_of_a_message_is_looked_for_beside_the_messages_of_its_file_alone() {
+        let (dir, config, ids) = project();
+        std::fs::write(dir.path().join("src/long.ts"), message_at(70, 800)).unwrap();
+        update(&config).unwrap();
+        edit(
+            dir.path(),
+            "  save.textContent = 'Save'\n",
+            "  if (heading) {\n    toast(\"Save\")\n  }\n",
+        );
+        assert_eq!(
+            update(&config),
+            Err(IdentityFailure::Undeclared(vec![undeclared(
+                place(7, 11, "'Save'"),
+                &ids["'Save'"]
+            )]))
+        );
+    }
+
+    /// The place and the text of each message `update` says is declared no
+    /// more.
+    fn undeclared_in(config: &ProjectConfig) -> Vec<(String, String)> {
+        match update(config) {
+            Err(IdentityFailure::Undeclared(messages)) => messages
+                .into_iter()
+                .map(|message| {
+                    assert_eq!(message.others, []);
+                    (message.place.location(), message.place.text)
+                })
+                .collect(),
+            other => panic!("the update stops: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn what_is_left_of_a_message_is_told_in_its_own_file() {
+        let source = "import { intent } from 'intlify'\nadd(intent('Save'))\n";
+        let (dir, config) = project_from(source);
+        let other = dir.path().join("src/other.ts");
+        std::fs::write(&other, format!("// The other\n{source}")).unwrap();
+        update(&config).unwrap();
+        for path in [dir.path().join("src/app.ts"), other] {
+            let source = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(path, source.replace("'intlify'", "'intlif'")).unwrap();
+        }
+        let save = "'Save'".to_owned();
+        assert_eq!(
+            undeclared_in(&config),
+            [
+                ("src/app.ts:2:12".to_owned(), save.clone()),
+                ("src/other.ts:3:12".to_owned(), save),
+            ]
+        );
+    }
+
+    #[test]
+    fn messages_that_are_broken_are_named_though_another_file_says_the_same() {
+        let source = "import { intent } from 'intlify'\nadd(intent('Save'))\nadd(intent('Save'))\n";
+        let (dir, config) = project_from(source);
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            source.replace("(intent", "(intnt"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("src/other.ts"),
+            "import { intent } from 'intlify'\nadd(intent('Save'))\n",
+        )
+        .unwrap();
+        let save = "'Save'".to_owned();
+        assert_eq!(
+            undeclared_in(&config),
+            [
+                ("src/app.ts:2:11".to_owned(), save.clone()),
+                ("src/app.ts:3:11".to_owned(), save),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_was_there_is_what_its_own_file_said() {
+        let source = "import { intent } from 'intlify'\nadd(intent('Close'))\n";
+        let (dir, config) = project_from(source);
+        let other = dir.path().join("src/other.ts");
+        std::fs::write(
+            &other,
+            "import { intent } from 'intlify'\ntoast('Save')\nadd(intent('Save'))\n",
+        )
+        .unwrap();
+        update(&config).unwrap();
+        std::fs::write(
+            &other,
+            "import { intent } from 'intlify'\nif (ready) {\n  toast('Save')\n}\n",
+        )
+        .unwrap();
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires it");
+        };
+        assert_eq!(changes.retired.len(), 1);
+    }
+
+    #[test]
+    fn what_decided_about_a_string_is_told_in_its_own_file() {
+        // An annotation kept a string of the other file where this one has a
+        // string that nothing decides about.
+        let kept = format!("{ANNOTATION}const saved = 'Save'\n");
+        let toast = "toast('Save')\n";
+        let blank = "\n".repeat(kept.find("'Save'").unwrap() - toast.find('\'').unwrap());
+        let source = |message: &str| format!("{IMPORTS}{blank}{toast}{message}");
+        let other = |kept: &str| format!("{IMPORTS}{kept}add(intent('Open'))\n");
+        let (dir, config) = project_from(&source("add(intent('Save'))\n"));
+        let path = dir.path().join("src/other.ts");
+        std::fs::write(&path, other(&kept)).unwrap();
+        update(&config).unwrap();
+        std::fs::write(path, other("")).unwrap();
+        std::fs::write(dir.path().join("src/app.ts"), source("")).unwrap();
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires it");
+        };
+        assert_eq!(changes.retired.len(), 1);
+    }
+
+    #[test]
+    fn an_annotation_is_one_of_its_own_file() {
+        // The other file gets one more that gives the same reason, while the
+        // text of the message comes under the one there was in this file.
+        let sizes = |sizes: &str| format!("{IMPORTS}{ANNOTATION}const sizes = [{sizes}]\n");
+        let (dir, config) = project_from(&format!("{}add(intent('Small'))\n", sizes("'Large'")));
+        let write = |name: &str, source: String| {
+            std::fs::write(dir.path().join("src").join(name), source).unwrap();
+        };
+        write("app.ts", sizes("'Large', 'Small'"));
+        write("other.ts", sizes("'Medium'"));
+        assert_eq!(
+            undeclared_in(&config),
+            [("src/app.ts:3:25".to_owned(), "'Small'".to_owned())]
+        );
+    }
+
+    #[test]
+    fn what_was_there_is_looked_for_beside_the_messages_of_its_file_alone() {
+        let (dir, config, ids) = project();
+        edit(
+            dir.path(),
+            "  draft.textContent = 'Draft'\n",
+            "  draft.textContent = 'Draft'\n  toast('Save')\n",
+        );
+        let source = std::fs::read_to_string(dir.path().join("src/app.ts")).unwrap();
+        let start = source.find("  toast('Save')").unwrap();
+        std::fs::write(dir.path().join("src/long.ts"), message_at(start, 800)).unwrap();
+        update(&config).unwrap();
+        // The edit writes both lines again, and the text once.
+        edit(dir.path(), "  save.textContent = 'Save'\n", "");
+        edit(
+            dir.path(),
+            "  toast('Save')\n",
+            "  if (draft) {\n    toast('Save')\n  }\n",
+        );
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires it");
+        };
+        assert_eq!(changes.retired, [ids["'Save'"].clone()]);
+    }
+
+    #[test]
+    fn a_message_is_told_from_one_that_goes_on_with_its_text() {
+        // The text is written in the message above it too, and its own
+        // `intent` is misspelt.
+        let head = "import { intent } from 'intlify'\n";
+        let (dir, config) = project_from(&format!(
+            "{head}a.add(intent('Open'))\nb.add(intent('Save'))\n"
+        ));
+        let path = dir.path().join("src/app.ts");
+        let after = format!("{head}a.add(intent('Save'))\nb.add(intnt('Save'))\n");
+        std::fs::write(path, after).unwrap();
+        assert_eq!(
+            undeclared_in(&config),
+            [("src/app.ts:3:13".to_owned(), "'Save'".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_message_is_told_from_one_with_the_same_text_that_moved() {
+        // The first is moved below the second, whose `intent` is misspelt.
+        let head = "import { intent } from 'intlify'\n";
+        let moved = "add({ event: 'Save', label: intent('Save') })\n";
+        let (dir, config) = project_from(&format!(
+            "{head}{moved}row(name + intent('Save'))\ndone()\n"
+        ));
+        let path = dir.path().join("src/app.ts");
+        let after = format!("{head}row(name + intnt('Save'))\ndone()\n{moved}");
+        std::fs::write(path, after).unwrap();
+        assert_eq!(
+            undeclared_in(&config),
+            [("src/app.ts:2:18".to_owned(), "'Save'".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_string_that_says_the_same_beside_a_message_does_not_keep_its_id() {
+        let (dir, config, ids) = project();
+        edit(
+            dir.path(),
+            "  draft.textContent = 'Draft'\n",
+            "  draft.textContent = 'Draft'\n  toast('Save')\n",
+        );
+        update(&config).unwrap();
+        edit(dir.path(), "  save.textContent = 'Save'\n", "");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires it");
+        };
+        assert_eq!(changes.retired, [ids["'Save'"].clone()]);
+    }
+
+    #[test]
+    fn a_project_asked_about_no_string_keeps_the_id_of_a_message_that_is_misspelt() {
+        let (dir, config, ids) = project();
+        let config = ProjectConfig {
+            text_check: false,
+            ..config
+        };
+        edit(dir.path(), "  save.textContent", "  save.textContents");
+        assert_eq!(
+            update(&config),
+            Err(IdentityFailure::Undeclared(vec![undeclared(
+                place(6, 23, "'Save'"),
+                &ids["'Save'"]
+            )]))
+        );
+    }
+
+    const IMPORTS: &str = "import { intent, noIntent } from 'intlify'\n";
+    const ANNOTATION: &str = "/* @intlify { \"noIntent\": \"Values for the server\" } */\n";
+
+    /// What an update does once `after` is written for the code `before`, both
+    /// below the imports.
+    fn update_after(before: &str, after: &str) -> Result<UpdateReport, IdentityFailure> {
+        let (dir, config) = project_from(&format!("{IMPORTS}{before}"));
+        let path = dir.path().join("src/app.ts");
+        std::fs::write(path, format!("{IMPORTS}{after}")).unwrap();
+        update(&config)
+    }
+
+    /// The places of the text of the one message that is declared no more once
+    /// `after` is written for the code `before`.
+    fn left_after(before: &str, after: &str) -> Vec<String> {
+        let result = update_after(before, after);
+        let Err(IdentityFailure::Undeclared(messages)) = result else {
+            panic!("the update stops: {after} {result:?}");
+        };
+        let [message] = &messages[..] else {
+            panic!("one message is named: {after} {messages:?}");
+        };
+        let places = std::iter::once(&message.place).chain(&message.others);
+        places.map(Place::location).collect()
+    }
+
+    /// Whether the ID of the one message that is declared no more is retired
+    /// once `after` is written for the code `before`.
+    fn is_retired_after(before: &str, after: &str) -> bool {
+        matches!(update_after(before, after), Ok(UpdateReport::Updated(changes)) if changes.retired.len() == 1)
+    }
+
+    #[test]
+    fn an_annotation_that_was_there_decides_about_no_message_that_was_under_it() {
+        let option = |label: &str| format!("list.append(new Option({label}, 'small'))\n");
+        let message = option("intent('Small')");
+        let is_there = format!("{ANNOTATION}{message}");
+        for (before, after, left) in [
+            (
+                is_there.clone(),
+                format!("{ANNOTATION}{}", option("'Small'")),
+                "src/app.ts:3:24",
+            ),
+            (
+                is_there.clone(),
+                format!("{ANNOTATION}{}", option("intnt('Small')")),
+                "src/app.ts:3:30",
+            ),
+            // It moved with what is under it.
+            (
+                is_there,
+                format!("if (list) {{\n  {ANNOTATION}  {}}}\n", option("'Small'")),
+                "src/app.ts:4:26",
+            ),
+            // Another string under it says the same.
+            (
+                format!("{ANNOTATION}list.append(new Option(intent('Small'), 'Small'))\n"),
+                format!("{ANNOTATION}list.append(new Option('Small', 'Small'))\n"),
+                "src/app.ts:3:24",
+            ),
+            // It kept no other string that is asked about.
+            (
+                format!("{ANNOTATION}list.append(new Option(intent('Small'), '#'))\n"),
+                format!("{ANNOTATION}list.append(new Option('Small', '#'))\n"),
+                "src/app.ts:3:24",
+            ),
+            (
+                format!("{ANNOTATION}add({{ ['size']: intent('Small') }})\n"),
+                format!("{ANNOTATION}add({{ ['size']: 'Small' }})\n"),
+                "src/app.ts:3:17",
+            ),
+            // The text is under one that has nothing to do with the message.
+            (
+                format!("{message}{ANNOTATION}const sizes = ['Large']\n"),
+                format!("{ANNOTATION}const sizes = ['Large', 'Small']\n"),
+                "src/app.ts:3:25",
+            ),
+        ] {
+            assert_eq!(left_after(&before, &after), [left], "{after}");
+        }
+    }
+
+    #[test]
+    fn an_annotation_that_was_there_is_told_from_one_more_that_says_the_same() {
+        let option =
+            |label: &str| format!("{ANNOTATION}list.append(new Option({label}, 'small'))\n");
+        let before = option("intent('Small')");
+        let is_gone = option("'Small'");
+        let sizes = format!("{ANNOTATION}sizes.push('large')\n");
+        for (after, left) in [
+            (format!("{sizes}{is_gone}"), "src/app.ts:5:24"),
+            (format!("{is_gone}{sizes}"), "src/app.ts:3:24"),
+            (format!("{sizes}{is_gone}{sizes}"), "src/app.ts:5:24"),
+            (
+                format!("if (list) {{\n{sizes}{is_gone}}}\n"),
+                "src/app.ts:6:24",
+            ),
+        ] {
+            assert_eq!(left_after(&before, &after), [left], "{after}");
+        }
+    }
+
+    #[test]
+    fn an_annotation_that_was_there_is_the_same_whatever_is_written_above_it() {
+        // One that says the same comes above it, before code that starts as
+        // the code below the one there is.
+        let command = |id: &str, label: &str| {
+            format!("{ANNOTATION}add({{\n  id: '{id}',\n  label: {label}\n}})\n")
+        };
+        let before = format!("{}add({{}})\n", command("copy", "intent('Copy')"));
+        let cut = command("cut", "intent('Cut')");
+        for (label, column) in [("'Copy'", 10), ("intnt('Copy')", 16)] {
+            let copy = command("copy", label);
+            for (after, line) in [
+                (format!("{cut}{copy}add({{}})\n"), 10),
+                (format!("{copy}{cut}add({{}})\n"), 5),
+                (format!("{cut}{copy}add({{ more: true }})\n"), 10),
+            ] {
+                assert_eq!(
+                    left_after(&before, &after),
+                    [format!("src/app.ts:{line}:{column}")],
+                    "{after}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_annotation_that_falls_on_a_message_decides_about_none() {
+        // What it was above is gone, and it is above what is left of a message
+        // that was below that.
+        let sizes = format!("{ANNOTATION}const sizes = ['Small']\n");
+        for label in ["'Small'", "intnt('Small')"] {
+            let option = |label: &str| format!("list.append(new Option({label}))\n");
+            let before = format!("{sizes}{}", option("intent('Small')"));
+            let after = format!("{ANNOTATION}{}", option(label));
+            let column = option(label).find('\'').unwrap() + 1;
+            assert_eq!(
+                left_after(&before, &after),
+                [format!("src/app.ts:3:{column}")],
+                "{after}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_message_under_an_annotation_is_told_from_a_string_that_looks_the_same() {
+        // `noIntent()` keeps the string now, and what is left of the message
+        // looks as the string did.
+        let rows = |one: &str, other: &str| {
+            format!("{ANNOTATION}const rows = [\n  row({one}),\n  row({other}),\n]\n")
+        };
+        assert_eq!(
+            left_after(
+                &rows("'Small'", "intent('Small')"),
+                &rows("noIntent('Small', 'A name')", "'Small'")
+            ),
+            ["src/app.ts:5:7"]
+        );
+    }
+
+    #[test]
+    fn a_message_whose_import_is_misspelt_keeps_its_id_under_an_annotation() {
+        let source =
+            format!("{IMPORTS}{ANNOTATION}list.append(new Option(intent('Small'), 'small'))\n");
+        let (dir, mut config) = project_from(&source);
+        edit(dir.path(), "{ intent,", "{ intnt,");
+        // It is so whether or not the strings are asked about.
+        for text_check in [true, false] {
+            config.text_check = text_check;
+            assert_eq!(
+                undeclared_in(&config),
+                [("src/app.ts:3:31".to_owned(), "'Small'".to_owned())]
+            );
+        }
+    }
+
+    #[test]
+    fn an_annotation_whose_reason_is_new_decides_about_a_message_that_is_none_now() {
+        let is_there = "list.append(new Option(intent('Small'), noIntent('small', 'A value')))\n";
+        let kept = format!("{ANNOTATION}list.append(new Option('Small', 'small'))\n");
+        let of_its_own = kept.replace("Values", "Names and values");
+        let sizes = format!("{ANNOTATION}const sizes = ['large']\n");
+        for (before, after) in [
+            (is_there.to_owned(), kept.clone()),
+            (format!("{sizes}{is_there}"), format!("{sizes}{of_its_own}")),
+            // It is another reason of the one that was above the message.
+            (kept.replace("'Small'", "intent('Small')"), of_its_own),
+        ] {
+            assert!(is_retired_after(&before, &after), "{after}");
+        }
+        // One gave the reason before, there or elsewhere.
+        for (before, after, left) in [
+            (
+                format!("{is_there}{sizes}"),
+                format!("{kept}{sizes}"),
+                "src/app.ts:3:24",
+            ),
+            (
+                format!("{sizes}{is_there}"),
+                format!("{sizes}{kept}"),
+                "src/app.ts:5:24",
+            ),
+            (format!("{sizes}{is_there}"), kept, "src/app.ts:3:24"),
+        ] {
+            assert_eq!(left_after(&before, &after), [left], "{after}");
+        }
+    }
+
+    #[test]
+    fn a_reason_that_an_annotation_of_another_file_gave_is_new_to_the_file() {
+        // An update keeps the source of a file that holds a message.
+        let sizes = format!("{IMPORTS}{ANNOTATION}toast(intent('Large'), ['large'])\n");
+        let (dir, config) = project_from(&format!("{IMPORTS}toast(intent('Small'))\n"));
+        let write = |file: &str, code: &str| {
+            std::fs::write(dir.path().join(file), code).unwrap();
+            update(&config)
+        };
+        write("src/sizes.ts", &sizes).unwrap();
+        let kept = format!("{IMPORTS}{ANNOTATION}toast('Small')\n");
+        let Ok(UpdateReport::Updated(changes)) = write("src/app.ts", &kept) else {
+            panic!("the annotation decides");
+        };
+        assert_eq!(changes.retired.len(), 1);
+    }
+
+    #[test]
+    fn an_annotation_that_comes_beside_one_with_its_reason_makes_none_of_them_new() {
+        // The message was in a function of its own, so under none.
+        let save = |given: &str| format!("{ANNOTATION}on('save', {given})\n");
+        let before = save("() => toast(intent('Saved'))");
+        let open = format!("{ANNOTATION}on('open', open)\n");
+        for (after, left) in [
+            (save("toaster('Saved')"), "src/app.ts:3:20"),
+            (
+                format!("{}{open}", save("toaster('Saved')")),
+                "src/app.ts:3:20",
+            ),
+            (
+                format!("{open}{}", save("toaster('Saved')")),
+                "src/app.ts:5:20",
+            ),
+        ] {
+            assert_eq!(left_after(&before, &after), [left], "{after}");
+        }
+    }
+
+    #[test]
+    fn an_annotation_keeps_what_the_edit_left_under_it_and_nothing_it_wrote_there() {
+        let far = "add(0)\nadd(1)\nadd(2)\n";
+        let message = "list.append(new Option(intent('Small')))\n";
+        let of = |sizes: &str| format!("{ANNOTATION}{sizes}\n{far}");
+        let before = format!("{}{message}", of("const SIZES = ['Small', 'Large']"));
+        for sizes in [
+            "const SIZES = ['Small', 'Large']",
+            "export const SIZES = ['Small', 'Large']",
+            "const SIZES = ['Small', 'Medium', 'Large'] as const",
+            "const SIZES = ['Tiny', 'Small', 'Large']",
+            "const SIZES = ['Small']",
+            "const SIZES = ['Small'].map(sized)",
+        ] {
+            assert!(is_retired_after(&before, &of(sizes)), "{sizes}");
+        }
+        // It was the last one, and another comes right after it.
+        assert!(is_retired_after(
+            &format!("{}{message}", of("const SIZES = ['Small']")),
+            &of("const SIZES = ['Small', 'Large']")
+        ));
+        // The text of the message may have come there in place of the string.
+        for (sizes, column) in [
+            ("const SIZES = [{ value: 1, label: 'Small' }, 'Large']", 35),
+            ("const SIZES = [['s', 'Small'], ['l', 'Large']]", 22),
+            ("const SIZES = ['Small', 'Large', 'Small']", 34),
+            ("const SIZES = ['Large', { size: 'Small' }]", 33),
+            ("const NAMES = ['Small', 'Large']", 16),
+        ] {
+            assert_eq!(
+                left_after(&before, &of(sizes)),
+                [format!("src/app.ts:3:{column}")],
+                "{sizes}"
+            );
+        }
+        // It is not kept now.
+        assert_eq!(
+            left_after(&before, &format!("const NAMES = ['Small', 'Large']\n{far}")),
+            ["src/app.ts:2:16"]
+        );
+    }
+
+    #[test]
+    fn a_string_that_is_kept_anew_leaves_the_others_as_they_were() {
+        // One is given to what the message was, and was there before.
+        let shown = format!("{ANNOTATION}show('Small')\n");
+        let before = format!("{ANNOTATION}track('Small')\nshow(intent('Small'))\n{shown}");
+        let track = ANNOTATION.replace("Values", "Names of sizes") + "track('Small', 1)\n";
+        assert!(is_retired_after(&before, &format!("{track}{shown}")));
+    }
+
+    #[test]
+    fn a_string_that_another_call_is_around_now_is_the_one_that_was_there() {
+        // The message beside it is gone, and it is on a line the edit wrote.
+        let rows = |given: &str| format!("const rows = {given}\n");
+        let was = rows("[{ id: 'Small', label: intent('Small') }]");
+        for given in ["new Set([{ id: 'Small' }])", "sorted([{ id: 'Small' }])"] {
+            assert!(is_retired_after(&was, &rows(given)), "{given}");
+        }
+        // An annotation that was there does not tell which of the two it is.
+        assert_eq!(
+            left_after(
+                &format!("{ANNOTATION}{was}"),
+                &format!("{ANNOTATION}{}", rows("new Set([{ id: 'Small' }])"))
+            ),
+            ["src/app.ts:3:29"]
+        );
+        // It is given to what the message was.
+        for (given, column) in [
+            ("new Set([{ label: 'Small' }])", 32),
+            ("sorted([{ label: 'Small' }])", 31),
+        ] {
+            assert_eq!(
+                left_after(&was, &rows(given)),
+                [format!("src/app.ts:2:{column}")],
+                "{given}"
+            );
+        }
+        // So was the string that was there, in another call.
+        let was = rows("[add({ label: 'Small' }), track({ label: intent('Small') })]");
+        assert_eq!(
+            left_after(&was, &rows("[send({ label: 'Small' })]")),
+            ["src/app.ts:2:29"]
+        );
+    }
+
+    #[test]
+    fn a_string_that_was_decided_about_is_none_that_is_not_now() {
+        let option = |given: &str| format!("add(new Option({given}))\n");
+        let before = option("intent('Small'), noIntent('Small', 'The value')");
+        for (after, left) in [
+            (option("'Small'"), "src/app.ts:2:16"),
+            (option("'', 'Small'"), "src/app.ts:2:20"),
+            (
+                option("'Small', noIntent('Small', 'The value')"),
+                "src/app.ts:2:16",
+            ),
+        ] {
+            assert_eq!(left_after(&before, &after), [left], "{after}");
+        }
+        for after in [
+            "'', noIntent('Small', 'The value')",
+            "noIntent('Small', 'Its name')",
+        ] {
+            assert!(is_retired_after(&before, &option(after)), "{after}");
+        }
+        // An annotation decided about it, and is there or is gone.
+        let sizes = "const sizes = ['Small']\n";
+        let is_there = format!("{ANNOTATION}{sizes}");
+        let before = format!("{is_there}{}", option("intent('Small')"));
+        assert!(is_retired_after(&before, &is_there));
+        assert_eq!(left_after(&before, sizes), ["src/app.ts:2:16"]);
+        // It did not have to while `noIntent()` did.
+        let add = |given: &str| format!("{ANNOTATION}add({{ {given} }})\n");
+        assert_eq!(
+            left_after(
+                &add("label: intent('Small'), event: noIntent('Small', 'Its name')"),
+                &add("label: '', event: 'Small'")
+            ),
+            ["src/app.ts:3:25"]
+        );
+    }
+
+    #[test]
+    fn a_string_that_no_edit_touched_is_what_it_was_whatever_function_it_is_in() {
+        for code in [
+            "done.then(() => {\nLINE  state.value = 'Saved'\n})\n",
+            "[1].forEach(function () {\nLINE  state.value = 'Saved'\n})\n",
+            "done.then(() => {\nLINE  return 'Saved'\n})\n",
+            "setTimeout(() => {\nLINE  track('Saved')\n}, 10)\n",
+        ] {
+            let [before, after] =
+                ["  toast(intent('Saved'))\n", ""].map(|line| code.replace("LINE", line));
+            assert!(is_retired_after(&before, &after), "{after}");
+        }
+    }
+
+    #[test]
+    fn a_text_given_to_what_shows_none_is_decided_about_by_its_place() {
+        for (before, after) in [
+            (
+                "throw new Error(intent('Not saved'))\n",
+                "throw new Error('Not saved')\n",
+            ),
+            (
+                "alert(intent('Not saved'))\n",
+                "console.warn('Not saved')\n",
+            ),
+            ("el.title = intent('small')\n", "el.className = 'small'\n"),
+        ] {
+            assert!(is_retired_after(before, after), "{after}");
+        }
+    }
+
+    #[test]
+    fn each_string_that_may_be_left_of_a_message_is_named() {
+        let title = "el.title = intent('Active')\n";
+        let calls = |name: &str| -> String {
+            let calls = (1..=3).map(|n| format!("{name}('Active', {n})\nadd({n})\n"));
+            calls.collect()
+        };
+        // Each is given to something else than before.
+        let before = format!("add(0)\n{title}add(0)\n{}", calls("track"));
+        let after = format!("add(0)\nadd(0)\n{}", calls("log"));
+        assert_eq!(
+            left_after(&before, &after),
+            ["src/app.ts:4:5", "src/app.ts:6:5", "src/app.ts:8:5"]
+        );
+        // One that is where the message was is what is left of it.
+        let there = after.replacen("add(0)\n", "add(0)\nel.titl = 'Active'\n", 1);
+        assert_eq!(left_after(&before, &there), ["src/app.ts:3:11"]);
+        // Of several there, each may be.
+        let block = "if (el) {\n  track('Active')\n  log('Active')\n}\n";
+        assert_eq!(
+            left_after(title, block),
+            ["src/app.ts:3:9", "src/app.ts:4:7"]
+        );
+    }
+
+    #[test]
+    fn a_long_message_that_is_misspelt_is_named_by_its_start() {
+        let long = format!("'{}'", "Save the page you are on. ".repeat(3));
+        let source = |import: &str| {
+            format!(
+                "import {{ intent }} from '{import}'\nexport const save = () => intent({long})\n"
+            )
+        };
+        let (dir, config) = project_from(&source("intlify"));
+        std::fs::write(dir.path().join("src/app.ts"), source("intlif")).unwrap();
+        let Err(IdentityFailure::Undeclared(messages)) = update(&config) else {
+            panic!("the update stops");
+        };
+        let named = &messages[0].place;
+        assert_eq!(*named, place(2, 34, &excerpt(&long)));
+        assert!(named.text.len() < long.len());
+    }
+
+    #[test]
+    fn a_string_of_another_unit_does_not_keep_the_id_of_a_message() {
+        // It is where the text is that `noIntent()` keeps in this unit.
+        let unit = |saved: &str| {
+            format!(
+                "import {{ intent, noIntent }} from 'intlify'\nexport const save = () => {saved}\n"
+            )
+        };
+        let (dir, config) = project_from(&unit("intent('Save')"));
+        let write = |name: &str, saved: &str| {
+            std::fs::write(dir.path().join("src").join(name), unit(saved)).unwrap();
+        };
+        write("b.ts", "anything('Save')");
+        write("app.ts", "noIntent('Save', 'A name')");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires it");
+        };
+        assert_eq!(changes.retired.len(), 1);
+    }
+
+    #[test]
+    fn a_message_another_warning_names_does_not_keep_the_id_of_one_that_is_gone() {
+        // Its markup is only formatted to text, which is warned of.
+        let bold = |element: &str, quote: char| {
+            format!("  document.querySelector('{element}')!.textContent = intent({quote}{{#b}}Save{{/b}}{quote})\n")
+        };
+        let source = |lines: &str| {
+            format!("import {{ intent }} from 'intlify'\nexport function render(): void {{\n{lines}}}\n")
+        };
+        let two = bold("#one", '\'') + &bold("#two", '\'');
+        let (dir, config) = project_from(&source(&two));
+        std::fs::write(dir.path().join("src/app.ts"), source(&bold("#both", '"'))).unwrap();
+        let items = stopped_at(&config);
+        assert_eq!(named_by_each(&items), [2]);
+        // The ID of one is kept, and that of the other goes.
+        let Unestablished::Declaration(at, _, candidates) = &items[0] else {
+            panic!("the declaration stops");
+        };
+        let choice = keep(&at.location(), &candidates[0].id);
+        let outcome = super::confirm(&config, &[choice]).unwrap();
+        assert_eq!(outcome.warnings[0].reason, "markup-not-assembled");
+        let UpdateReport::Updated(changes) = outcome.report else {
+            panic!("the update retires one");
+        };
+        assert_eq!((changes.continued.len(), changes.retired.len()), (1, 1));
+    }
+
+    #[test]
+    fn an_update_that_left_messages_undeclared_says_where_they_are_and_what_to_do() {
+        let mut messages: Vec<Undeclared> = (1..=SHOWN + 1)
+            .map(|line| undeclared(place(line, 5, "'Save'"), &format!("id-{line}")))
+            .collect();
+        let one = IdentityFailure::Undeclared(messages[..1].to_vec()).to_string();
+        assert_eq!(
+            one,
+            "1 message(s) are declared no more, but their text is still there, so nothing was updated:\n  src/app.ts:1:5  'Save'\n    id-1\nMend what broke each, such as a misspelt import or property, so that it is declared as it was, and it keeps its ID and translations. To go on without it, keep its text as written wherever it is named here, with `noIntent()` or an annotation whose reason is new to the file, or remove it."
+        );
+        // The others that may be it come with the first.
+        messages[0].others = vec![place(8, 5, "'Save'"), place(9, 7, "'Save'")];
+        let several = IdentityFailure::Undeclared(messages[..1].to_vec()).to_string();
+        assert!(
+            several.contains("    id-1\n    or at src/app.ts:8:5 and src/app.ts:9:7\nMend "),
+            "{several}"
+        );
+        let many = IdentityFailure::Undeclared(messages.clone());
+        assert!(
+            many.report(&[])
+                .contains(&format!("    id-{SHOWN}\n  and 1 more\nMend ")),
+            "{many}"
+        );
+        messages.truncate(SHOWN);
+        let all = IdentityFailure::Undeclared(messages).to_string();
+        assert!(all.contains(&format!("    id-{SHOWN}\nMend ")), "{all}");
+    }
+
+    #[test]
+    fn an_update_stopped_at_a_choice_names_the_messages_commented_out() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "  save.textContent", "  // save.textContent");
+        edit(dir.path(), "'Draft'", "\"The draft\"");
+        for result in [update(&config), develop(&config)] {
+            let Err(IdentityFailure::Unresolved(items, commented)) = result else {
+                panic!("the update stops at the draft");
+            };
+            assert_eq!(named_by_each(&items), [1]);
+            assert_eq!(commented, [(place(6, 25, "'Save'"), ids["'Save'"].clone())]);
+        }
+    }
+
+    #[test]
+    fn a_message_that_is_misspelt_is_named_before_any_choice() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "  save.textContent", "  save.textContents");
+        edit(dir.path(), "'Draft'", "\"The draft\"");
+        assert_eq!(
+            update(&config),
+            Err(IdentityFailure::Undeclared(vec![undeclared(
+                place(6, 23, "'Save'"),
+                &ids["'Save'"]
+            )]))
+        );
+    }
+
+    #[test]
+    fn a_message_that_is_misspelt_beside_a_new_one_is_named_before_any_choice() {
+        let (dir, config, ids) = project();
+        // The new one is where the message was, and could take its ID.
+        edit(
+            dir.path(),
+            "  save.textContent = 'Save'\n",
+            "  save.textContents = 'Save'\n  save.append(intent('Keep a copy'))\n",
+        );
+        for result in [update(&config), develop(&config)] {
+            assert_eq!(
+                result,
+                Err(IdentityFailure::Undeclared(vec![undeclared(
+                    place(6, 23, "'Save'"),
+                    &ids["'Save'"]
+                )]))
+            );
+        }
+        edit(dir.path(), "save.textContents", "save.textContent");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the new one alone has a new ID");
+        };
+        assert_eq!((changes.kept, changes.allocated.len()), (3, 1));
+    }
+
+    #[test]
+    fn a_message_commented_out_above_a_new_one_is_named_with_the_choice() {
+        let (dir, config, ids) = project();
+        edit(
+            dir.path(),
+            "  save.textContent = 'Save'\n",
+            "  // save.textContent = 'Save'\n  save.append(intent('Keep a copy'))\n",
+        );
+        for result in [update(&config), develop(&config)] {
+            let Err(IdentityFailure::Unresolved(items, commented)) = result else {
+                panic!("the update stops at the new one");
+            };
+            assert_eq!(offered_to_each(&items), [("'Keep a copy'", vec!["'Save'"])]);
+            assert_eq!(commented, [(place(6, 25, "'Save'"), ids["'Save'"].clone())]);
+        }
+    }
+
+    #[test]
+    fn a_message_commented_out_above_its_text_written_anew_is_not_named() {
+        let (dir, config, ids) = project();
+        edit(
+            dir.path(),
+            "  save.textContent = 'Save'\n",
+            "  // save.textContent = 'Save'\n  save.append(intent('Save'))\n",
+        );
+        let Err(IdentityFailure::Unresolved(items, commented)) = update(&config) else {
+            panic!("the update stops at the new one");
+        };
+        let [offered] = candidates_at(&items, 7, 22) else {
+            panic!("one candidate: {items:?}");
+        };
+        assert_eq!(offered, &own(&ids["'Save'"], "'Save'"));
+        assert_eq!(commented, []);
+    }
+
+    #[test]
+    fn of_two_messages_with_one_text_the_one_commented_out_is_named() {
+        let lines = [
+            "import { intent } from 'intlify'",
+            "add(intent('Cancel'), intent('Open'))",
+            "const more = () => {",
+            "  add(intent('Cancel'))",
+            "}",
+        ];
+        let (dir, config) = project_from(&lines.join("\n"));
+        let kept = read_kept(&state_dir(&config.root)).unwrap();
+        let context = analysis::context_for(&config).unwrap();
+        let registry = restored(&context, &kept).unwrap().registry;
+        let last = registry
+            .snapshot()
+            .entries()
+            .iter()
+            .max_by_key(|entry| entry.declaration().range().start())
+            .unwrap();
+        let after = [
+            lines[0],
+            "add(intent('Open'))",
+            lines[2],
+            "  // add(intent('Cancel'))",
+            lines[4],
+        ];
+        std::fs::write(dir.path().join("src/app.ts"), after.join("\n")).unwrap();
+        let Err(IdentityFailure::Unresolved(_, commented)) = update(&config) else {
+            panic!("the update stops at the other");
+        };
+        let id = last.intent_id().value().as_str().to_owned();
+        assert_eq!(commented, [(place(4, 17, "'Cancel'"), id)]);
+    }
+
+    #[test]
+    fn a_message_that_moved_is_not_named_for_a_comment_that_says_the_same() {
+        // The edit shows that 'Save' is new where it is, so it may have moved.
+        let (dir, config) = project_from(&functions(&[("save", "Save")]));
+        let after = functions(&[
+            ("later", "Try again later"),
+            ("print", "Print"),
+            ("save", "Save"),
+        ]);
+        let path = dir.path().join("src/app.ts");
+        std::fs::write(path, after + "// It says 'Save'.\n").unwrap();
+        let Err(IdentityFailure::Unresolved(items, commented)) = update(&config) else {
+            panic!("the update stops at it");
+        };
+        assert_eq!(candidates_at(&items, 8, 34).len(), 1);
+        assert_eq!(commented, []);
+    }
+
+    #[test]
+    fn a_message_that_may_have_moved_is_asked_about_though_its_text_is_where_it_was() {
+        let (dir, config, ids) = project();
+        edit(
+            dir.path(),
+            "heading.textContent = intent('Welcome')",
+            "heading.textContents = 'Welcome'",
+        );
+        edit(
+            dir.path(),
+            "  draft.textContent = 'Draft'\n",
+            "  draft.textContent = 'Draft'\n  draft.append(intent('Welcome'))\n",
+        );
+        let Err(IdentityFailure::Unresolved(items, commented)) = update(&config) else {
+            panic!("the update stops at the new one");
+        };
+        let Unestablished::Declaration(new, _, candidates) = &items[0] else {
+            panic!("the new one stops: {items:?}");
+        };
+        assert_eq!(new.text, "'Welcome'");
+        let offered: Vec<&str> = candidates.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(offered, [ids["'Welcome'"].as_str()]);
+        assert_eq!(commented, []);
+    }
+
+    #[test]
+    fn messages_commented_out_are_said_with_the_places() {
+        let commented = |count: usize| -> Vec<(Place, String)> {
+            (1..=count)
+                .map(|line| (place(line, 5, "'Save'"), format!("id-{line}")))
+                .collect()
+        };
+        assert_eq!(uncomment_first(&commented(0)), None);
+        assert_eq!(
+            uncomment_first(&commented(1)).unwrap(),
+            "1 message is commented out, at src/app.ts:1:5: if it is to come back, uncomment it first, which keeps its ID and its translations."
+        );
+        assert_eq!(
+            uncomment_first(&commented(5)).unwrap(),
+            "5 messages are commented out, at src/app.ts:1:5, src/app.ts:2:5, src/app.ts:3:5, and 2 more places: if they are to come back, uncomment them first, which keeps their IDs and their translations."
+        );
+        let report = unresolved_report(
+            &[stopped(place(3, 7, "'a'"), vec![])],
+            &commented(1),
+            &[],
+            &[],
+        );
+        assert!(
+            report.contains("\n1 message is commented out, at src/app.ts:1:5: if it is to come back, uncomment it first, which keeps its ID and its translations.\nTo give each declaration a new ID, run:\n"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn a_session_that_left_messages_says_where_they_are_and_how_to_go_on() {
+        let messages: Vec<(Place, String)> = (1..=SHOWN + 2)
+            .map(|line| (place(line, 5, "'Save'"), format!("id-{line}")))
+            .collect();
+        let options = ["--config".to_owned(), "web.json".to_owned()];
+        let one = IdentityFailure::CommentedOut(messages[..1].to_vec());
+        assert_eq!(
+            one.report(&options),
+            "1 message(s) are commented out, so nothing was updated:\n  src/app.ts:1:5  'Save'\n    id-1\nUncommented, they keep their IDs and translations. To retire the IDs and go on, run:\n  intlify registry update --config web.json"
+        );
+        assert!(one.to_string().ends_with("\n  intlify registry update"));
+        // As many as are shown, and one that says how many are not.
+        let shown = IdentityFailure::CommentedOut(messages[..SHOWN].to_vec()).to_string();
+        assert!(!shown.contains(" more\n"), "{shown}");
+        let many = IdentityFailure::CommentedOut(messages).to_string();
+        assert!(
+            many.contains(&format!("    id-{SHOWN}\n  and 2 more\nUncommented, ")),
+            "{many}"
+        );
     }
 
     #[test]
@@ -4221,6 +5687,26 @@ mod tests {
     }
 
     #[test]
+    fn a_declaration_is_without_an_id_until_an_update_settles_it() {
+        let owner = OwnerIdentity::new(OwnerKind::Application, "storefront").unwrap();
+        let id = MessageIntentId::retained(owner, &"a".repeat(32)).unwrap();
+        for class in [
+            DeclarationClass::New,
+            DeclarationClass::Unresolved(BasisGap::Moved),
+            DeclarationClass::Conflict(Conflict::CompetingClaim),
+        ] {
+            assert!(is_without_id(&class), "{class:?}");
+        }
+        for class in [
+            DeclarationClass::Retained(id.clone()),
+            DeclarationClass::Continued(id.clone()),
+            DeclarationClass::Explicit(id),
+        ] {
+            assert!(!is_without_id(&class), "{class:?}");
+        }
+    }
+
+    #[test]
     fn a_message_that_moved_and_is_written_in_another_way_is_offered_its_own_id() {
         // Nothing is where it was, so the update knows it by its meaning.
         let close = "export const one = 1\nexport const close = () => intent('Close')\n";
@@ -4360,6 +5846,27 @@ mod tests {
         std::fs::write(dir.path().join("src/app.ts"), function_of(after[0])).unwrap();
         std::fs::write(other, function_of(after[1])).unwrap();
         stopped_at(&config)
+    }
+
+    #[test]
+    fn a_new_message_is_asked_about_though_one_that_stopped_says_the_same() {
+        // Both 'Save' changed files, one of them to where the other was.
+        let element = ["a.textContent = 'Save'", "b()"];
+        let items = stopped_between_two(
+            [&element, &["c(intent('Save'))", "d(intent('Open'))"]],
+            [&["c(intent('Open'))", "d(intent('Save'))"], &element],
+        );
+        assert_eq!(
+            offered_to_each(&items),
+            [
+                ("'Open'", vec!["'Open'", "'Save'"]),
+                ("'Save'", vec!["'Save'"]),
+                ("'Save'", vec!["'Save'"]),
+            ]
+        );
+        let command = &commands_for(&items)[0];
+        assert_eq!(command.matches("--continue").count(), 3, "{command}");
+        assert!(!command.contains("<ID>"), "{command}");
     }
 
     #[test]
@@ -4699,7 +6206,7 @@ mod tests {
         // rewritten.
         edit(dir.path(), "  save.textContent = 'Save'\n", "");
         edit(dir.path(), "'Draft'", "\"Save\"");
-        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+        let Err(IdentityFailure::Unresolved(items, _)) = update(&config) else {
             panic!("the update stops");
         };
         assert_eq!(
@@ -5070,7 +6577,7 @@ mod tests {
 
     #[test]
     fn a_suggested_command_quotes_each_word_that_needs_it() {
-        let report = unresolved_report(
+        let report = reported(
             &[stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")])],
             &[
                 "--config".to_owned(),

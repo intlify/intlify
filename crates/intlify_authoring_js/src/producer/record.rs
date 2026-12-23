@@ -108,12 +108,12 @@ impl KeptText {
 ///
 /// They are no part of an inventory, which holds what is localized and what
 /// `noIntent()` keeps where it is shown. They are for a reader who checks
-/// what is kept.
+/// what is kept. There is none of them where the statement has no string that
+/// is asked about, such as one without a letter alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptStrings {
     pub(crate) source: SourceSnapshot,
-    pub(crate) first: ByteRange,
-    pub(crate) others: Box<[ByteRange]>,
+    pub(crate) strings: Box<[ByteRange]>,
     pub(crate) reason: Box<str>,
 }
 
@@ -124,16 +124,10 @@ impl KeptStrings {
         &self.source
     }
 
-    /// Return where the first of them is.
+    /// Borrow where each of them is, in source order.
     #[must_use]
-    pub const fn first(&self) -> ByteRange {
-        self.first
-    }
-
-    /// Borrow where each of the others is, in source order.
-    #[must_use]
-    pub const fn others(&self) -> &[ByteRange] {
-        &self.others
+    pub const fn strings(&self) -> &[ByteRange] {
+        &self.strings
     }
 
     /// Borrow the author's reason.

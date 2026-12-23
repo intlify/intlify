@@ -15,11 +15,13 @@ use std::fmt;
 use intlify_authoring::test_context::{admit_inventory, TestContext};
 use intlify_authoring::{
     AdmissionFailure, AdmittedInventory, AnalysisWorkspace, AuthoringInventory, ByteRange,
-    Completeness, Detail, Diagnostic, Location, Occurrence, SourceBytes, SurfaceVocabulary,
+    Completeness, Detail, Diagnostic, Location, Occurrence, SourceBytes, SourceSnapshot,
+    SurfaceVocabulary,
 };
 use intlify_authoring_js::{
-    analyze_linked_scope, DomGlobal, Intrinsic, IntrinsicBinding, JsAuthoringProfile, KeptStrings,
-    KeptText, ProducerFailure, ScopeUnits, SourceUnit, UnitMember,
+    analyze_linked_scope, detail, AssembledInventory, DomGlobal, Intrinsic, IntrinsicBinding,
+    JsAuthoringLimits, JsAuthoringProfile, KeptStrings, KeptText, ProducerFailure, ScopeUnits,
+    SourceUnit, UnitMember,
 };
 use intlify_execution::{source_kinds, Kind};
 
@@ -127,14 +129,14 @@ pub fn profile() -> JsAuthoringProfile {
         .with_silent_modules([RUNTIME_MODULE])
 }
 
-/// Analyze every unit of the complete scope into one admitted inventory.
-pub fn analyze(
+/// Read every unit of the complete scope within `limits`.
+fn assemble(
     config: &ProjectConfig,
     context: &TestContext,
     units: &[CapturedUnit],
-) -> Result<Analysis, AnalysisFailure> {
+    limits: &JsAuthoringLimits,
+) -> Result<AssembledInventory, AnalysisFailure> {
     let profile = profile().with_text_check(config.text_check);
-    let limits = analysis_limits();
     let membership: Vec<UnitMember> = units
         .iter()
         .map(|unit| {
@@ -166,7 +168,7 @@ pub fn analyze(
             .get(target.as_str())
             .map(|identity| (*identity).to_owned())
     };
-    let assembled = analyze_linked_scope(
+    analyze_linked_scope(
         context,
         &profile,
         &ScopeUnits {
@@ -175,10 +177,19 @@ pub fn analyze(
             membership: &membership,
             units: &supplied,
         },
-        &limits,
+        limits,
         &resolve,
     )
-    .map_err(AnalysisFailure::Producer)?;
+    .map_err(AnalysisFailure::Producer)
+}
+
+/// Analyze every unit of the complete scope into one admitted inventory.
+pub fn analyze(
+    config: &ProjectConfig,
+    context: &TestContext,
+    units: &[CapturedUnit],
+) -> Result<Analysis, AnalysisFailure> {
+    let assembled = assemble(config, context, units, &analysis_limits())?;
     let diagnostics = without_dates(
         assembled.diagnostics(),
         assembled.inspection_inventory().body(),
@@ -276,6 +287,76 @@ fn dates_given(inventory: &AuthoringInventory) -> BTreeSet<(&str, ByteRange)> {
         }
     }
     given
+}
+
+/// The strings of some units that are no messages, and that neither
+/// `noIntent()` nor the place they are written in decides about.
+#[derive(Debug, Default)]
+pub(crate) struct Strings {
+    /// Where each is that nothing decides about.
+    pub(crate) undecided: Vec<(SourceSnapshot, ByteRange)>,
+    /// Those that each annotation keeps as written.
+    pub(crate) kept: Vec<KeptStrings>,
+}
+
+impl Strings {
+    /// Those of `units`.
+    pub(crate) fn of(
+        config: &ProjectConfig,
+        context: &TestContext,
+        units: &[CapturedUnit],
+    ) -> Result<Self, AnalysisFailure> {
+        let asking = ProjectConfig {
+            text_check: true,
+            ..config.clone()
+        };
+        // Each takes a byte at least.
+        let mut limits = analysis_limits();
+        limits.undecided_strings = limits.total_bytes;
+        limits.authoring.diagnostics = limits.total_bytes;
+        let assembled = assemble(&asking, context, units, &limits)?;
+        Ok(Self {
+            undecided: undecided_of(assembled.diagnostics()),
+            kept: assembled.kept().to_vec(),
+        })
+    }
+
+    /// Those of `units`, which `analysis` is of. Where that did not ask about
+    /// them, as `config` says, or named only the first of many, the units are
+    /// read again to name every one.
+    pub(crate) fn of_analyzed(
+        config: &ProjectConfig,
+        context: &TestContext,
+        units: &[CapturedUnit],
+        analysis: &Analysis,
+    ) -> Result<Self, AnalysisFailure> {
+        let has_more =
+            |diagnostic: &Diagnostic| diagnostic.detail() == Some(detail::text_undecided_rest());
+        if !config.text_check || analysis.diagnostics.iter().any(has_more) {
+            return Self::of(config, context, units);
+        }
+        Ok(Self {
+            undecided: undecided_of(&analysis.diagnostics),
+            kept: analysis.kept.clone(),
+        })
+    }
+
+    /// Whether there are none.
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.undecided.is_empty() && self.kept.is_empty()
+    }
+}
+
+/// Where each string is that `diagnostics` say nothing decides about.
+fn undecided_of(diagnostics: &[Diagnostic]) -> Vec<(SourceSnapshot, ByteRange)> {
+    diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.detail() == Some(detail::text_undecided()))
+        .filter_map(|diagnostic| {
+            let at = diagnostic.location();
+            Some((at.source().clone(), at.range()?))
+        })
+        .collect()
 }
 
 /// Admit an inventory kept earlier, against the bytes of its units.
@@ -474,6 +555,54 @@ mod tests {
             "document.title = 'Due ' + day\nconst texts = [\n  intent('Due {$due :date}', { due: day.toLocaleDateString('sv-SE') }),\n  intent('Total {$total}', { total: sum.toFixed(2) }),\n]",
         )];
         assert_eq!(preformatted(&units), ["sum.toFixed(2)"]);
+    }
+
+    #[test]
+    fn what_another_warning_names_is_no_string_nothing_decides_about() {
+        // A value the code formats, and markup that is never shown.
+        let source = "import { intent } from 'intlify'\n\
+            const kind = pick('Draft')\n\
+            document.title = intent('Total {$total}', { total: sum.toFixed(2) })\n\
+            document.body.textContent = intent('{#b}Save{/b}')\n";
+        let units = [unit("src/app.ts", source)];
+        for (text_check, warnings) in [(true, 3), (false, 2)] {
+            let config = ProjectConfig {
+                text_check,
+                ..config()
+            };
+            let context = context_for(&config).unwrap();
+            let analysis = analyze(&config, &context, &units).unwrap();
+            assert_eq!(analysis.diagnostics.len(), warnings);
+            let found = Strings::of_analyzed(&config, &context, &units, &analysis).unwrap();
+            let [(_, range)] = &found.undecided[..] else {
+                panic!("one string is found: {found:?}");
+            };
+            let start = source.find("'Draft'").unwrap() as u64;
+            assert_eq!((range.start(), range.end()), (start, start + 7));
+        }
+    }
+
+    #[test]
+    fn every_string_nothing_decides_about_is_found_however_many_there_are() {
+        // More than any analysis reports, and more than it does of one unit.
+        let (many, more) = (1 << 16, 1001);
+        let list = |count: usize| format!("const all = [{}]\n", "'Item', ".repeat(count));
+        let units = [unit("src/a.ts", &list(many)), unit("src/b.ts", &list(more))];
+        for text_check in [true, false] {
+            let config = ProjectConfig {
+                text_check,
+                ..config()
+            };
+            let context = context_for(&config).unwrap();
+            let analysis = analyze(&config, &context, &units).unwrap();
+            let found = Strings::of_analyzed(&config, &context, &units, &analysis).unwrap();
+            let found = found.undecided;
+            let starts: BTreeSet<_> = found
+                .iter()
+                .map(|(source, range)| (source.unit().as_str().to_owned(), range.start()))
+                .collect();
+            assert_eq!((found.len(), starts.len()), (many + more, many + more));
+        }
     }
 
     #[test]

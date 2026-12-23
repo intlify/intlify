@@ -24,9 +24,10 @@ use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
-    grouped, intlify_line, option_words, settlement, shell_line_but, too_many_choices, About,
-    Blocking, Choice, ChoiceFailure, Explained, IdentityFailure, Settle, Unestablished, Warning,
-    BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
+    grouped, intlify_line, option_words, settlement, shell_line_but, too_many_choices,
+    uncomment_first, About, Blocking, Choice, ChoiceFailure, Explained, IdentityFailure, Settle,
+    Undeclared, Unestablished, Warning, BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY,
+    OF_SEVERAL,
 };
 use crate::place::Place;
 use crate::project::STATE_DIR;
@@ -882,11 +883,41 @@ pub(crate) fn identity_failure(
                 None => failure,
             }
         }
-        IdentityFailure::Derive(..) | IdentityFailure::Host(_) => Failure::new(
-            if matches!(failure, IdentityFailure::Host(_)) {
-                &reason::HOST_REFUSED
-            } else {
+        IdentityFailure::Undeclared(messages) => {
+            let one = messages.len() == 1;
+            let mut failure = Failure::new(
+                &reason::DECLARATION_MISSING,
+                &format!(
+                    "Couldn't update the identity registry. {} declared no more, but {} text is still there.",
+                    if one {
+                        "1 message is".to_owned()
+                    } else {
+                        format!("{} messages are", messages.len())
+                    },
+                    if one { "its" } else { "their" }
+                ),
+            )
+            .with("messages", undeclared(messages))
+            // Mending it may move the places a choice named.
+            .then(Next::of("registry update", context.options, "After mending what broke each, such as a misspelt import or property, so that it is declared as it was and keeps its ID and translations, or after keeping its text as written wherever it is named here, with noIntent() or an annotation whose reason is new to the file, or removing it"));
+            failure.details = messages
+                .iter()
+                .map(|message| {
+                    let others = message.about_others();
+                    let others = others.map_or_else(String::new, |others| format!("\n  {others}"));
+                    format!("{}\n  {}{others}", message.place, message.id)
+                })
+                .collect();
+            failure
+        }
+        // Only a session of a dev server leaves messages to a command.
+        IdentityFailure::Derive(..)
+        | IdentityFailure::CommentedOut(_)
+        | IdentityFailure::Host(_) => Failure::new(
+            if matches!(failure, IdentityFailure::Derive(..)) {
                 &reason::EDIT_NOT_DERIVED
+            } else {
+                &reason::HOST_REFUSED
             },
             &format!(
                 "Failed to update the identity registry: {}.",
@@ -902,7 +933,9 @@ pub(crate) fn identity_failure(
             &reason::CHOICE_NOT_TAKEN,
             &format!("Can't take the choice: {}.", clause(&failure.to_string())),
         ),
-        IdentityFailure::Unresolved(items) => unresolved(items, context.options, choices),
+        IdentityFailure::Unresolved(items, commented) => {
+            unresolved(items, commented, context.options, choices)
+        }
     };
     if failure.is_damaged() {
         let when = format!("After putting .intlify {BEFORE_IT_BROKE}, which loses {MADE_SINCE}");
@@ -943,9 +976,35 @@ pub(crate) fn unregistered(failure: &IdentityFailure, update: &Context<'_>) -> F
 const PART_BACK: &str =
     "After putting part of the change back as it was, to bring in again after the update";
 
-/// What a stopped update did not establish, and the commands that settle
-/// it, each run when what it says applies.
-fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -> Failure {
+/// Each of `messages`, an ID with the place of its text, and with the others
+/// that may be that instead.
+fn undeclared(messages: &[Undeclared]) -> Vec<Value> {
+    let others = |message: &Undeclared| message.others.iter().map(place).collect::<Vec<_>>();
+    messages
+        .iter()
+        .map(|message| {
+            json!({ "id": message.id, "place": place(&message.place), "others": others(message) })
+        })
+        .collect()
+}
+
+/// Each of `messages`, an ID with the place of its text.
+fn placed(messages: &[(Place, String)]) -> Vec<Value> {
+    messages
+        .iter()
+        .map(|(at, id)| json!({ "id": id, "place": place(at) }))
+        .collect()
+}
+
+/// What a stopped update did not establish, the messages that are
+/// `commented` out, and the commands that settle it, each run when what it
+/// says applies.
+fn unresolved(
+    items: &[Unestablished],
+    commented: &[(Place, String)],
+    options: &[String],
+    choices: &[Choice],
+) -> Failure {
     let declarations: Vec<Value> = items
         .iter()
         .filter_map(|item| match item {
@@ -993,7 +1052,12 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
             message.push_str(&too_many_choices(*count));
         }
     }
-    let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message);
+    if let Some(first) = uncomment_first(commented) {
+        message.push(' ');
+        message.push_str(&first);
+    }
+    let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message)
+        .with("commentedOut", placed(commented));
     failure.details = items
         .iter()
         .map(|item| detail(&item.told(options)))
@@ -1548,6 +1612,7 @@ mod tests {
     use super::*;
     use crate::config::Problem;
     use crate::identity::{Candidate, ChoiceKind};
+    use crate::text::SHOWN;
 
     fn at() -> Place {
         Place {
@@ -2513,6 +2578,115 @@ mod tests {
     }
 
     #[test]
+    fn messages_declared_no_more_are_named_with_what_to_mend() {
+        let context = Context {
+            words: "registry update",
+            root: &root(),
+            config: &root().join("web.json"),
+            options: &["--profile".to_owned(), "web".to_owned()],
+            located: &[],
+            own: &[],
+        };
+        let message = |id: &str| Undeclared {
+            id: id.to_owned(),
+            place: at(),
+            others: Vec::new(),
+        };
+        let failed = |messages: Vec<Undeclared>| {
+            identity_failure(&IdentityFailure::Undeclared(messages), &context, &[])
+        };
+        let undeclared = |ids: &[&str]| failed(ids.iter().map(|id| message(id)).collect());
+        let one = undeclared(&["0a1b"]);
+        assert_eq!(one.reason.name, "declaration_missing");
+        assert_eq!(one.exit_code(), 2);
+        assert_eq!(
+            one.message,
+            "Couldn't update the identity registry. 1 message is declared no more, but its text is still there."
+        );
+        assert_eq!(one.details, ["src/app.ts:3:25  'Team inbox'\n  0a1b"]);
+        assert_eq!(
+            one.data["messages"],
+            json!([{ "id": "0a1b", "place": place(&at()), "others": [] }])
+        );
+        // Its text may be what another string holds.
+        let several = failed(vec![Undeclared {
+            others: vec![at(), at()],
+            ..message("0a1b")
+        }]);
+        assert_eq!(several.message, one.message);
+        assert_eq!(
+            several.details,
+            ["src/app.ts:3:25  'Team inbox'\n  0a1b\n  or at src/app.ts:3:25 and src/app.ts:3:25"]
+        );
+        assert_eq!(
+            several.data["messages"][0]["others"],
+            json!([place(&at()), place(&at())])
+        );
+        assert_eq!(commands(&one), ["intlify registry update --profile web"]);
+        assert!(one.next[0]
+            .when
+            .starts_with("After mending what broke each, "));
+        // No choice is named again, whose place mending may move.
+        let choices = ["--allocate".to_owned(), "src/app.ts:9:3".to_owned()];
+        let confirmed = identity_failure(
+            &IdentityFailure::Undeclared(vec![message("0a1b")]),
+            &Context {
+                words: "registry confirm",
+                own: &choices,
+                ..context
+            },
+            &[],
+        );
+        assert_eq!(commands(&confirmed), commands(&one));
+        assert_eq!(
+            undeclared(&["0a1b", "2c3d"]).message,
+            "Couldn't update the identity registry. 2 messages are declared no more, but their text is still there."
+        );
+        // A reader is shown the first of many, and a script all of them.
+        let many = undeclared(&["a", "b", "c", "d", "e", "f", "g"]);
+        let shown = crate::text::error(&many, &["intlify".to_owned(), "--json".to_owned()]);
+        assert_eq!(
+            shown.matches("  src/app.ts:3:25  'Team inbox'\n").count(),
+            SHOWN
+        );
+        assert!(
+            shown.contains("\n    e\n  and 2 more; to see them all, run:\n    intlify --json\n"),
+            "{shown}"
+        );
+        assert_eq!(many.data["messages"].as_array().map(Vec::len), Some(7));
+    }
+
+    #[test]
+    fn an_update_stopped_at_a_choice_says_what_is_commented_out() {
+        let context = Context {
+            words: "registry update",
+            root: &root(),
+            config: &root().join("web.json"),
+            options: &[],
+            located: &[],
+            own: &[],
+        };
+        let stopped = |commented: Vec<(Place, String)>| {
+            let item = Unestablished::Declaration(at(), "why".to_owned(), vec![]);
+            identity_failure(
+                &IdentityFailure::Unresolved(vec![item], commented),
+                &context,
+                &[],
+            )
+        };
+        let failure = stopped(vec![(at(), "0a1b".to_owned())]);
+        assert_eq!(
+            failure.message,
+            "Couldn't update the identity registry. 1 declaration needs an ID chosen. 1 message is commented out, at src/app.ts:3:25: if it is to come back, uncomment it first, which keeps its ID and its translations."
+        );
+        assert_eq!(
+            failure.data["commentedOut"],
+            json!([{ "id": "0a1b", "place": place(&at()) }])
+        );
+        assert_eq!(stopped(Vec::new()).data["commentedOut"], json!([]));
+    }
+
+    #[test]
     fn the_command_that_takes_one_of_several_candidates_says_which() {
         let candidate = |id: &str, text: &str| Candidate {
             id: id.to_owned(),
@@ -2529,7 +2703,7 @@ mod tests {
             Unestablished::Declaration(Place { line: 9, ..at() }, "why".to_owned(), vec![]),
         ];
         let failure = identity_failure(
-            &IdentityFailure::Unresolved(items),
+            &IdentityFailure::Unresolved(items, Vec::new()),
             &Context {
                 words: "registry update",
                 root: &root(),
@@ -2567,7 +2741,7 @@ mod tests {
             Unestablished::Entry("0a1b".to_owned(), "moved".to_owned()),
         ];
         let failure = identity_failure(
-            &IdentityFailure::Unresolved(items),
+            &IdentityFailure::Unresolved(items, Vec::new()),
             &Context {
                 words: "registry update",
                 root: &root(),
@@ -2626,7 +2800,7 @@ mod tests {
         let options = ["--profile".to_owned(), "web".to_owned()];
         let choose = |choices: &[Choice]| {
             identity_failure(
-                &IdentityFailure::Unresolved(several.clone()),
+                &IdentityFailure::Unresolved(several.clone(), Vec::new()),
                 &Context {
                     words: "registry update",
                     root: &root(),
@@ -2688,7 +2862,7 @@ mod tests {
             })
             .collect();
         let crowded = identity_failure(
-            &IdentityFailure::Unresolved(many),
+            &IdentityFailure::Unresolved(many, Vec::new()),
             &Context {
                 words: "registry update",
                 root: &root(),
@@ -2722,6 +2896,7 @@ mod tests {
                     ids.iter()
                         .map(|id| Unestablished::Entry((*id).to_owned(), "why".to_owned()))
                         .collect(),
+                    Vec::new(),
                 ),
                 &Context {
                     words: "registry update",
