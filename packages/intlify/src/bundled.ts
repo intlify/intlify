@@ -68,8 +68,14 @@ const NO_TEXT = Symbol('no text')
 /** What stands for `import.meta` among names. */
 const META = 'import.meta'
 
+/** What stands for the namespace of a module itself among names. */
+const OWN = 'export'
+
 /** What follows a name that is used in a way that may read any member of it. */
 const WHOLE = '.*'
+
+/** How many namespaces are told apart where each is in another. One may be in itself. */
+const NESTED = 4
 
 /**
  * What a bundler writes where a constant is used, as far as code tells it.
@@ -87,7 +93,10 @@ interface Constants extends ReadonlyMap<string, Value> {}
 type Importer = {
   /** The module's syntax tree, as every plugin left its code. */
   readonly program: Program
-  /** What it uses, as {@link usedBy} gives it; nothing when the bundle holds no code of it. */
+  /**
+   * What it uses, as {@link usedBy} gives it, and the members of {@link OWN}
+   * that the bundle has; nothing when the bundle holds no code of it.
+   */
   readonly uses: ReadonlySet<string>
   /** The strings its code in the bundle holds, and {@link UNKNOWN}, which any code may hold. */
   readonly strings: ReadonlySet<Value>
@@ -95,7 +104,9 @@ type Importer = {
 
 /**
  * Tell whether a bundle holds what a module says: a chunk holds code of it,
- * or code of a module that uses a constant of it, with the constant's text.
+ * or code of a module that uses a constant of it, with the constant's text. A
+ * module that only passes a constant on has such code too, where the bundle
+ * has a namespace of that module.
  *
  * What is not known here is taken to be so. A constant that is made of others
  * may hold any text, and code may stay in the bundle whatever condition it is
@@ -127,14 +138,12 @@ export function heldIn(
     }
     const program = programOf(id)
     const rendered = renderedOf(id)
-    const importer =
-      rendered === undefined
-        ? { program, uses: new Set<string>(), strings: new Set<Value>() }
-        : {
-            program,
-            uses: usedBy(program, meta),
-            strings: new Set([UNKNOWN, ...stringsIn(parsed(reader, rendered.code))])
-          }
+    const nodes = rendered === undefined ? [] : nodesOf(parsed(reader, rendered.code))
+    const importer = {
+      program,
+      uses: new Set(rendered === undefined ? [] : [...usedBy(program, meta), ...ownNamesIn(nodes)]),
+      strings: new Set<Value>([UNKNOWN, ...stringsIn(nodes)])
+    }
     importers.set(id, importer)
     return importer
   }
@@ -142,15 +151,17 @@ export function heldIn(
     (reader.getModuleInfo(id)?.importers ?? []).some(user => {
       const { program, uses, strings } = importerOf(user)
       const given = givenTo(program, constants)
-      if (usesOf(given).some(([use, value]) => uses.has(use) && strings.has(value))) {
+      const passed = passedOnBy(program, constants, given, meta)
+      const known = usesOf(new Map([...given, [OWN, passed]]))
+      if (known.some(([use, value]) => uses.has(use) && strings.has(value))) {
         return true
       }
       // Modules may import each other, and pass on what they are given.
-      const passed = [...passedOnBy(program, constants, given, meta)].filter(([name, value]) => {
-        const key = JSON.stringify([user, name, value])
+      const others = [...passed].filter(constant => {
+        const key = JSON.stringify([user, usesOf(new Map([constant]))])
         return !asked.has(key) && asked.add(key)
       })
-      return passed.length > 0 && isShown(user, new Map(passed), asked)
+      return others.length > 0 && isShown(user, new Map(others), asked)
     })
   return id => {
     if (renderedOf(id) !== undefined) {
@@ -240,20 +251,26 @@ function passedOnBy(
 }
 
 /**
- * Each constant, with those of namespaces, by what uses it.
+ * Each constant, with those of namespaces, by what uses it. What is in more
+ * than {@link NESTED} namespaces, each in another, is one that is not known.
  *
  * @param constants - The constants.
+ * @param nested - How many namespaces they are in.
  * @returns What {@link usesIn} says when code uses it, and its value.
  */
-function usesOf(constants: Constants): (readonly [use: string, value: Value])[] {
-  return [...constants].flatMap(([name, value]) =>
-    value instanceof Map
-      ? usesOf(value).flatMap(([use, member]) => [
-          [`${name}.${use}`, member] as const,
-          [`${name}${WHOLE}`, member] as const
-        ])
-      : [[name, value] as const]
-  )
+function usesOf(constants: Constants, nested = 0): (readonly [use: string, value: Value])[] {
+  return [...constants].flatMap(([name, value]) => {
+    if (!(value instanceof Map)) {
+      return [[name, value] as const]
+    }
+    if (nested === NESTED) {
+      return [[name, UNKNOWN] as const]
+    }
+    return usesOf(value, nested + 1).flatMap(([use, member]) => [
+      [`${name}.${use}`, member] as const,
+      [`${name}${WHOLE}`, member] as const
+    ])
+  })
 }
 
 /**
@@ -551,24 +568,48 @@ function pathOf(value: unknown): readonly string[] {
 }
 
 /**
- * The strings that code holds.
+ * Every node of code, and each list and each other object that is in one.
  *
  * @param program - The code's syntax tree.
- * @returns The strings.
+ * @returns The nodes.
  */
-function stringsIn(program: Program): Set<string> {
-  const strings = new Set<string>()
-  const nodes: unknown[] = [program]
+function nodesOf(program: Program): readonly Code[] {
+  const nodes: Code[] = [program as Code]
   for (const node of nodes) {
-    if (typeof node === 'object' && node !== null) {
-      const { value } = node as Code
-      if (typeof value === 'string') {
-        strings.add(value)
+    for (const part of Object.values(node)) {
+      if (typeof part === 'object' && part !== null) {
+        nodes.push(part as Code)
       }
-      nodes.push(...Object.values(node))
     }
   }
-  return strings
+  return nodes
+}
+
+/**
+ * The strings that code holds.
+ *
+ * @param nodes - The nodes of the code.
+ * @returns The strings.
+ */
+function stringsIn(nodes: readonly Code[]): string[] {
+  return nodes.map(({ value }) => value).filter(value => typeof value === 'string')
+}
+
+/**
+ * The names that a module's code in a bundle gives through a namespace of the
+ * module. A bundler writes one as an object with a function for each name,
+ * such as `{ save: () => 'Save' }`, once something uses all of it.
+ *
+ * @param nodes - The nodes of the code.
+ * @returns The names, as members of {@link OWN}.
+ */
+function ownNamesIn(nodes: readonly Code[]): string[] {
+  return nodes
+    .filter(
+      ({ type, value }) =>
+        type === 'Property' && (value as SyntaxNode).type === 'ArrowFunctionExpression'
+    )
+    .map(({ key }) => `${OWN}.${nameOf(key as SyntaxNode)}`)
 }
 
 /**

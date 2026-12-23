@@ -315,6 +315,117 @@ describe('heldIn', () => {
     expect(isLabelHeld({ 'label.ts': label, 'index.ts': index, 'main.ts': main })).toBe(true)
   })
 
+  test('each constant of a namespace is known, whichever way it comes', () => {
+    const label = {
+      code: "export const a = 'A'\nexport const b = 'OK'",
+      importers: ['a.ts', 'b.ts']
+    }
+    const main = "import { all } from './page.ts'\ntitle(all.b)"
+    expect(
+      isLabelHeld({
+        'label.ts': label,
+        'a.ts': { code: "export { a } from './label.ts'", importers: ['index.ts'] },
+        'b.ts': { code: "export { b } from './label.ts'", importers: ['index.ts'] },
+        'index.ts': {
+          code: "export * from './a.ts'\nexport * from './b.ts'",
+          importers: ['page.ts']
+        },
+        'page.ts': { code: "export * as all from './index.ts'", importers: ['main.ts'] },
+        'main.ts': { code: main, rendered: 'title("OK")' }
+      })
+    ).toBe(true)
+  })
+
+  test.each([
+    ['its name', "export { label } from './label.ts'", '{ label: () => "OK" }'],
+    ['another name', "export { label as word } from './label.ts'", '{ word: () => "OK" }'],
+    ['a name in quotes', "export { label as 'a b' } from './label.ts'", '{ "a b": () => "OK" }'],
+    ['all of its names', "export * from './label.ts'", '{ start: () => start, label: () => "OK" }']
+  ])(
+    'a constant is held by a namespace of a module that passes it on by %s',
+    (_kind, code, all) => {
+      const label = { ...LABEL, importers: ['index.ts'] }
+      const index = { code, importers: ['main.ts'], rendered: `const index = give(${all})` }
+      const own = "import * as index from './index.ts'\nexport const words = index"
+      const main = { code: own, rendered: 'const words = index' }
+      expect(isLabelHeld({ 'label.ts': label, 'index.ts': index, 'main.ts': main })).toBe(true)
+    }
+  )
+
+  test('a constant whose text is not known is held by a namespace of a module that passes it on', () => {
+    const label = { code: "export const label = 'ok'.toUpperCase()", importers: ['index.ts'] }
+    const index = { code: "export * from './label.ts'", rendered: 'give({ label: () => "OK" })' }
+    expect(isLabelHeld({ 'label.ts': label, 'index.ts': index })).toBe(true)
+  })
+
+  test.each([
+    ['a namespace that gives another text by its name', 'give({ label: () => "No" })'],
+    ['a namespace that gives its text by another name', 'give({ word: () => "OK" })'],
+    ['an object with its name', 'give({ label: "OK" })'],
+    ['a class with its name', 'give(class { label = () => "OK" })']
+  ])('a constant is not held by %s, in a module that passes it on', (_kind, rendered) => {
+    const label = { ...LABEL, importers: ['index.ts'] }
+    const index = { code: "export * from './label.ts'", rendered }
+    expect(isLabelHeld({ 'label.ts': label, 'index.ts': index })).toBe(false)
+  })
+
+  /**
+   * Modules that each export the namespace of the one before, from that of
+   * `label.ts` on, and one that uses the last.
+   *
+   * @param count - How many namespaces, each in another, there are.
+   * @param member - The member of the innermost that is used.
+   * @returns The modules, by their IDs.
+   */
+  function nested(count: number, member: string): Record<string, Built> {
+    const names = Array.from({ length: count }, (_, index) => `n${index}`)
+    const modules = names.map((name, index) => [
+      `${name}.ts`,
+      {
+        code: `export * as ${name} from './${names[index - 1] ?? 'label'}.ts'`,
+        importers: [`${names[index + 1] ?? 'main'}.ts`]
+      }
+    ])
+    const [last] = names.toReversed()
+    const use = [...names.toReversed(), member].join('.')
+    return {
+      'label.ts': { ...LABEL, importers: ['n0.ts'] },
+      ...(Object.fromEntries(modules) as Record<string, Built>),
+      'main.ts': {
+        code: `import { ${last} } from './${last}.ts'\ntitle(${use})\nstart('OK')`,
+        rendered: `title(${use})\nstart("OK")`
+      }
+    }
+  }
+
+  test.each([1, 2, 3, 4, 5, 60])('a constant is known in %i namespaces, each in another', count => {
+    expect(isLabelHeld(nested(count, 'label'))).toBe(true)
+  })
+
+  test('another member of the innermost of some namespaces is no constant', () => {
+    expect(isLabelHeld(nested(4, 'word'))).toBe(false)
+  })
+
+  test('a member of the innermost of too many namespaces is taken to be the constant', () => {
+    expect(isLabelHeld(nested(5, 'word'))).toBe(true)
+  })
+
+  test.each([
+    ['uses', 'title(all.label)', true],
+    ['uses, by way of itself', 'title(all.all.label)', true],
+    ['leaves out', "if (import.meta.env.DEV) log(all.label)\nstart('OK')", false]
+  ])(
+    'a constant is known in a namespace of its own module that the bundle %s',
+    (_kind, use, held) => {
+      const label = {
+        code: `${LABEL.code}\nexport * as all from './label.ts'`,
+        importers: ['label.ts', 'main.ts']
+      }
+      const main = { code: `import { all } from './label.ts'\n${use}`, rendered: 'title("OK")' }
+      expect(isLabelHeld({ 'label.ts': label, 'main.ts': main })).toBe(held)
+    }
+  )
+
   test.each([
     ['nothing', `${IMPORT}\nstart(label)`],
     ['a value of its own', `${IMPORT}\nexport const word = 'OK'`],
@@ -410,6 +521,11 @@ describe('heldIn', () => {
     const label = { ...LABEL, code: "export const label = 'ok'.toUpperCase()" }
     const main = { code: `${IMPORT}\n${UNUSED}\nstart('OK')`, rendered: 'start("OK")' }
     expect(isLabelHeld({ 'label.ts': label, 'main.ts': main })).toBe(false)
+  })
+
+  test('a constant whose text is not known is not held by a module the bundle leaves out', () => {
+    const label = { ...LABEL, code: "export const label = 'ok'.toUpperCase()" }
+    expect(isLabelHeld({ 'label.ts': label, 'main.ts': { code: MAIN } })).toBe(false)
   })
 
   test('modules that import each other are each asked of once', () => {
