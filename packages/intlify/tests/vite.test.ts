@@ -35,6 +35,7 @@ import {
 import type {
   BuildBasis,
   FailurePlace,
+  FilesNamed,
   NativeBinding,
   ProjectWarnings,
   WarningKind
@@ -87,6 +88,7 @@ function plugin(
     excludedBy: vi.fn<NativeBinding['excludedBy']>((_config, _profile, path) =>
       path.includes('.test.') ? '**/*.test.*' : null
     ),
+    filesNamed: vi.fn<NativeBinding['filesNamed']>(() => ({ imports: [], urls: [] })),
     untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
@@ -494,38 +496,111 @@ describe('resolveId', () => {
   })
 
   /**
-   * What the plugin does where the dev server, or a build, asks for the
-   * unit `src/worker.ts` for the unit `src/app.ts`.
+   * Ask for the unit `src/worker.ts` for the unit `src/app.ts`, as the dev
+   * server does for an import that an alias has led there, and for a file the
+   * unit names by its URL.
    *
-   * @param text - What `src/app.ts` holds.
-   * @param command - Whether a build or the dev server asks.
-   * @returns What the hook returned.
+   * @param named - What the binding says `src/app.ts` names.
+   * @param how - How it is asked.
+   * @param how.command - Whether a build or the dev server asks.
+   * @param how.importer - The importing unit, when it is another.
+   * @returns What the hook returned, what it asked in turn, and the binding.
    */
-  function asking(text: string, command: 'build' | 'serve') {
-    const at = projectWith(text)
+  function asking(
+    { imports = [], urls = [] }: Partial<FilesNamed>,
+    {
+      command = 'serve',
+      importer = 'src/app.ts'
+    }: { command?: 'build' | 'serve'; importer?: string } = {}
+  ) {
+    const at = projectWith('export {}\n')
     const worker = join(at, 'src/worker.ts')
-    return resolving(worker, join(at, 'src/app.ts'), worker, { command, at }).result
+    const { hook, native } = plugin({}, command, at)
+    native.filesNamed.mockReturnValue({ imports, urls })
+    const led: Record<string, string> = {
+      [worker]: worker,
+      './worker': worker,
+      '/src/worker.ts': worker,
+      '@/worker': worker,
+      '@/worker.ts?worker': `${worker}?worker`,
+      '@/other': join(at, 'src/other.ts')
+    }
+    const context = {
+      resolve: vi.fn<
+        (id: string, importer: string, options: object) => Promise<{ id: string } | null>
+      >(async id => (id in led ? { id: led[id] } : null)),
+      error: (message: string) => {
+        throw new Error(message)
+      }
+    }
+    const result = hook('resolveId').call(context, worker, join(at, importer), {})
+    return { result, context, native, worker, app: join(at, 'src/app.ts') }
   }
 
   test.each([
-    "new URL('./worker.ts', import.meta.url)",
-    'new URL("./worker.ts", import.meta.url).href',
-    'new  URL(\n  `./worker.ts?v=1#top`,\n  import.meta.url\n)'
-  ])('the dev server asks for a file named by its URL, which is no import: %s', async named => {
-    await expect(asking(`export const worker = ${named}\n`, 'serve')).resolves.toBeUndefined()
+    './worker.ts',
+    './worker',
+    'worker.ts',
+    '../src/worker.ts?v=1#top',
+    './worker.ts?url',
+    '/src/worker.ts',
+    '@/worker'
+  ])('the dev server asks for a file named by its URL, which is no import: %s', async url => {
+    await expect(asking({ urls: ['./other.ts', url] }).result).resolves.toBeUndefined()
   })
 
   test.each([
-    "import '@/worker.ts'",
-    "import '@/worker.ts'\nnew URL('./other.ts', import.meta.url)",
-    "import '@/worker.ts'\nnew URL('./worker.ts', document.baseURI)"
-  ])('the dev server stops at an import through an alias: %s', async text => {
-    await expect(asking(text, 'serve')).rejects.toThrow('through an alias or a path mapping')
+    ['nothing by its URL', []],
+    ['another file by its URL', ['./other.ts', '@/other', 'missing']]
+  ])('the dev server stops at an import of a unit that names %s', async (_named, urls) => {
+    await expect(asking({ imports: ['@/worker'], urls }).result).rejects.toThrow(
+      'src/app.ts imports the source unit src/worker.ts through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as "./worker.ts"'
+    )
+  })
+
+  test('the dev server stops at what only another plugin can have asked for', async () => {
+    await expect(asking({}).result).rejects.toThrow('through an alias or a path mapping')
+  })
+
+  test('the dev server stops at an import through an alias of a file also named by its URL', async () => {
+    const both = { imports: ['vite', '@/other', '@/worker'], urls: ['./worker.ts'] }
+    await expect(asking(both).result).rejects.toThrow('through an alias or a path mapping')
+  })
+
+  test.each(['./worker', '@/other', '@/worker.ts?worker', 'vite'])(
+    'an import that Intlify follows, or that leads to no such unit, leaves the file to its URL: %s',
+    async specifier => {
+      const both = { imports: [specifier], urls: ['./worker.ts'] }
+      await expect(asking(both).result).resolves.toBeUndefined()
+    }
+  )
+
+  test('the unit is read as its file holds it, at its path below the project root', async () => {
+    const { result, native } = asking({ urls: ['./worker.ts'] })
+    await result
+    expect(native.filesNamed.mock.calls).toEqual([['src/app.ts', 'export {}\n']])
+  })
+
+  test('the dev server stops at the import of a unit whose file cannot be read', async () => {
+    const { result, native } = asking({ urls: ['./worker.ts'] }, { importer: 'src/gone.ts' })
+    await expect(result).rejects.toThrow('through an alias or a path mapping')
+    expect(native.filesNamed).not.toHaveBeenCalled()
+  })
+
+  test('what the hook asks in turn is marked, and is left to Vite', async () => {
+    const { result, context, worker, app } = asking({ urls: ['@/worker'] })
+    await result
+    const [, marked] = context.resolve.mock.calls
+    expect(marked).toEqual(['@/worker', app, { skipSelf: true, custom: { intlify: true } }])
+    const { hook } = plugin({}, 'serve', resolve(app, '../..'))
+    expect(hook('resolveId').call(context, worker, app, marked[2])).toBeUndefined()
+    expect(context.resolve).toHaveBeenCalledTimes(2)
   })
 
   test('a build asks for no file named by its URL, so what it asks for is an import', async () => {
-    const both = "import '@/worker.ts'\nnew URL('./worker.ts', import.meta.url)"
-    await expect(asking(both, 'build')).rejects.toThrow('through an alias or a path mapping')
+    const { result, native } = asking({ urls: ['./worker.ts'] }, { command: 'build' })
+    await expect(result).rejects.toThrow('through an alias or a path mapping')
+    expect(native.filesNamed).not.toHaveBeenCalled()
   })
 })
 

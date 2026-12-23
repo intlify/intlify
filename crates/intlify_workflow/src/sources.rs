@@ -277,7 +277,7 @@ fn walk(
 }
 
 /// What the file `name` is as a unit, when it is one.
-fn kind_of(name: &str) -> Option<UnitKind> {
+pub(crate) fn kind_of(name: &str) -> Option<UnitKind> {
     let path = Path::new(name);
     // A declaration file, such as `types.d.ts`, holds no source.
     let declarations = Path::new(path.file_stem()?).extension() == Some("d".as_ref());

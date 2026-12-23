@@ -49,6 +49,7 @@ use self::split::{Placement, Split};
 mod boundary;
 mod edit;
 pub mod map;
+pub mod named;
 mod split;
 
 /// One recognized site of the module, by byte range.

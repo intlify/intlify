@@ -17,6 +17,10 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use intlify_target_web::NamedFiles;
+
+use crate::sources::kind_of;
+
 /// The extensions a unit may have, in the order Vite tries them.
 const EXTENSIONS: [&str; 4] = [".mjs", ".js", ".mts", ".ts"];
 
@@ -44,6 +48,17 @@ pub fn resolve_unit(importer: &str, specifier: &str, units: &BTreeSet<String>) -
     candidates(&path, typescript)
         .into_iter()
         .find(|candidate| units.contains(candidate))
+}
+
+/// The files the module at `path` names, by its imports and by URLs, `code`
+/// being what its file holds. One that is no unit, or does not parse, is said
+/// to name none.
+#[must_use]
+pub fn named_files(path: &str, code: &str) -> NamedFiles {
+    let (_, name) = path.rsplit_once('/').unwrap_or(("", path));
+    kind_of(name)
+        .and_then(|kind| NamedFiles::of(code, kind.grammar().source_type()).ok())
+        .unwrap_or_default()
 }
 
 /// `specifier` read from `directory`, with `.` and `..` resolved, or nothing
@@ -94,6 +109,26 @@ mod tests {
 
     fn units(paths: &[&str]) -> BTreeSet<String> {
         paths.iter().map(|path| (*path).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_unit_names_files_as_its_grammar_reads_it() {
+        let typed =
+            "import { a } from '@/a'\nconst b: string = a(new URL('./c.ts', import.meta.url))\n";
+        let named = named_files("src/lib/app.ts", typed);
+        assert_eq!(named.imports, units(&["@/a"]));
+        assert_eq!(named.urls, units(&["./c.ts"]));
+        assert_eq!(named_files("app.mts", typed), named);
+        // Types are no JavaScript.
+        assert_eq!(named_files("src/app.js", typed), NamedFiles::default());
+    }
+
+    #[test]
+    fn a_module_that_is_no_unit_names_no_file() {
+        let code = "import '@/a'\n";
+        for path in ["src/app.vue", "src/app.d.ts", "src/app.ts/readme"] {
+            assert_eq!(named_files(path, code), NamedFiles::default(), "{path}");
+        }
     }
 
     #[test]

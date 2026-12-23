@@ -36,6 +36,7 @@ use intlify_workflow::html::warnings_in_page;
 use intlify_workflow::identity::{
     kinds, options_from_anywhere, update_in_development, UpdateReport, Warning,
 };
+use intlify_workflow::imports::named_files;
 use intlify_workflow::place::Place;
 use intlify_workflow::release::{self, Basis, Output};
 use intlify_workflow::sources::module_unread;
@@ -446,6 +447,28 @@ pub fn excluded_by(
         .exclude
         .excluded_by(&path)
         .map(|pattern| pattern.as_str().to_owned()))
+}
+
+/// The files a source unit names, each as it is written.
+#[napi(object)]
+pub struct FilesNamed {
+    /// The specifiers of its imports and of its exports from other modules,
+    /// but where only types are taken.
+    pub imports: Vec<String>,
+    /// The URLs it resolves against its own.
+    pub urls: Vec<String>,
+}
+
+/// The files the module at `path`, below the project root, names, `code`
+/// being what its file holds. One that is no source unit, or does not parse,
+/// is said to name none.
+#[napi]
+pub fn files_named(path: String, code: String) -> FilesNamed {
+    let named = named_files(&path, &code);
+    FilesNamed {
+        imports: named.imports.into_iter().collect(),
+        urls: named.urls.into_iter().collect(),
+    }
 }
 
 /// The messages a development build shows as source text, one line each,

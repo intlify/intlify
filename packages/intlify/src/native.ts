@@ -108,6 +108,16 @@ export interface UnreadModule {
 }
 
 /**
+ * The files a source unit names, each as it is written.
+ */
+export interface FilesNamed {
+  /** The specifiers of its imports and of its exports from other modules, but where only types are taken. */
+  readonly imports: readonly string[]
+  /** The URLs it resolves against its own, as `new URL('./worker.ts', import.meta.url)` does. */
+  readonly urls: readonly string[]
+}
+
+/**
  * What the build makes of one module.
  */
 export interface TransformedUnit {
@@ -174,6 +184,14 @@ export interface NativeBinding {
    * @returns The first pattern that does, or `null` when none does.
    */
   excludedBy(config: string, profile: string | null, path: string): string | null
+  /**
+   * Read which files a source unit names, by its imports and by URLs.
+   *
+   * @param path - The unit's path below the project root, with `/` separators.
+   * @param code - What its file holds.
+   * @returns The files, none for a module that is no unit or does not parse.
+   */
+  filesNamed(path: string, code: string): FilesNamed
   /**
    * Lower one source unit.
    *

@@ -94,6 +94,7 @@ import type { BuildEnv } from './bundled.ts'
 import type {
   BuildBasis,
   FailurePlace,
+  FilesNamed,
   NativeBinding,
   ProjectWarnings,
   ReleaseOutput,
@@ -158,9 +159,21 @@ type Building = {
   warn(message: string): void
 }
 
+/** What a hook asks where an import leads. */
+type Resolving = {
+  resolve(
+    id: string,
+    importer: string,
+    options: { skipSelf: boolean; custom: Readonly<Record<string, unknown>> }
+  ): Promise<{ readonly id: string } | null>
+}
+
 const CATALOG = 'virtual:intlify/locales'
 const LOCALE = 'virtual:intlify/locale/'
 const SERVICES = 'virtual:intlify/services'
+
+/** The mark, among the options of the plugins, of what this plugin asks itself. */
+const ASKED = 'intlify'
 
 /** The Release manifest's file, at the top of the build's output. */
 const RELEASE_MANIFEST = 'intlify-release.json'
@@ -230,6 +243,34 @@ export default function intlify(
   const sourcePath = (id: string): string | undefined => {
     const path = unitPath(config, id)
     return path === undefined || excludedBy(path) !== undefined ? undefined : path
+  }
+  // Whether the dev server asks where an import of `importer` leads only
+  // because the unit names the file of `path` by its URL. The server watches
+  // such a file, and asks for it in the way it asks for an import that an
+  // alias has led there, so only what the unit writes tells the two apart.
+  const isNamedByUrl = async (context: Resolving, importer: string, path: string) => {
+    const file = fileOf(importer) ?? importer
+    let named: FilesNamed
+    try {
+      named = native().filesNamed(projectPath(config, file), readFileSync(file, 'utf8'))
+    } catch {
+      return false
+    }
+    const leadsThere = async (written: string): Promise<boolean> => {
+      const options = { skipSelf: true, custom: { [ASKED]: true } }
+      const led = await context.resolve(written, importer, options)
+      return led !== null && unitPath(config, led.id) === path
+    }
+    const anyLeadsThere = async (written: readonly string[]): Promise<boolean> =>
+      (await Promise.all(written.map(leadsThere))).includes(true)
+    const urls = named.urls.map(url => url.split(/[?#]/, 1)[0])
+    const isUrl =
+      urls.some(url => unitPath(config, resolve(dirname(file), url)) === path) ||
+      (await anyLeadsThere(urls))
+    // An import by a relative path is followed, so nothing stops at it.
+    return (
+      isUrl && !(await anyLeadsThere(named.imports.filter(specifier => !specifier.startsWith('.'))))
+    )
   }
   // Say what a production build stops at, or only warn of it when the build
   // is told to go on.
@@ -372,21 +413,26 @@ export default function intlify(
       // an alias or a path mapping, which the analysis does not follow. Vite
       // hands this hook the path an alias makes, not what the unit wrote, so
       // the stop names the importing unit; its place shows the import.
-      if (importer === undefined || id.startsWith('.') || id.startsWith('\0')) {
+      if (
+        importer === undefined ||
+        id.startsWith('.') ||
+        id.startsWith('\0') ||
+        resolveOptions.custom?.[ASKED] !== undefined
+      ) {
         return undefined
       }
       const from = sourcePath(importer)
       if (from === undefined) {
         return undefined
       }
-      return this.resolve(id, importer, { ...resolveOptions, skipSelf: true }).then(resolved => {
+      const asked = this.resolve(id, importer, { ...resolveOptions, skipSelf: true })
+      return asked.then(async resolved => {
         const target =
           resolved === null || resolved.external === true ? undefined : sourcePath(resolved.id)
-        // The dev server also asks for each file a unit names by its URL.
         if (
           target !== undefined &&
           resolved !== null &&
-          !(development && namesByUrl(importer, resolved.id))
+          !(development && (await isNamedByUrl(this, importer, target)))
         ) {
           this.error(
             `${from} imports the source unit ${target} through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as ${JSON.stringify(relativeSpecifier(importer, resolved.id))}`
@@ -583,29 +629,6 @@ function releaseOutput(
     }
   }
   return roles.size === 0 ? undefined : { file, roles: [...roles], locales }
-}
-
-/** A file named by its URL, as `new URL('./worker.ts', import.meta.url)` does. */
-const NAMED_BY_URL = /\bnew\s+URL\(\s*(['"`])(.+?)\1\s*,\s*import\.meta\.url\b/g
-
-/**
- * Whether a module names a file by its URL, which is no import of it.
- *
- * @param id - The module's ID.
- * @param target - The file it may name.
- * @returns Whether it does.
- */
-function namesByUrl(id: string, target: string): boolean {
-  const file = fileOf(id) ?? id
-  let source: string
-  try {
-    source = readFileSync(file, 'utf8')
-  } catch {
-    return false
-  }
-  return [...source.matchAll(NAMED_BY_URL)].some(
-    ([, , url]) => resolve(dirname(file), url.split(/[?#]/, 1)[0]) === resolve(target)
-  )
 }
 
 /**
