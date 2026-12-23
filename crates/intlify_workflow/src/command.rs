@@ -30,7 +30,7 @@ use crate::args::{self, Asked, Given, Misuse};
 use crate::config::read_config;
 use crate::help;
 use crate::identity::{
-    self, grouped, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
+    self, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
     UpdateOutcome, UpdateReport, Warning,
 };
 use crate::project::STATE_DIR;
@@ -937,7 +937,7 @@ fn listed_text(
             row
         })
         .collect();
-    let warning_block = text::warnings(&grouped(warnings), warnings.len());
+    let warning_block = text::warnings(warnings);
     // On a terminal, the table and what follows it share the screen, so a
     // blank line parts them.
     let mut stderr = if terminal.stdout && !messages.is_empty() {
@@ -1059,7 +1059,7 @@ fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Opti
     let lacking = messages.iter().filter(|listed| lacking(listed)).count();
     let warned = warnings
         .iter()
-        .filter(|warning| warning.reason != crate::reason::FALLBACK_UNUSED)
+        .filter(|warning| warning.stops_a_check())
         .count();
     let mut parts = Vec::new();
     if lacking > 0 {
@@ -1355,7 +1355,7 @@ fn updated(
     match result {
         Ok(outcome) => {
             let mut receipt = reported(&outcome.report);
-            let warned = text::warnings(&grouped(&outcome.warnings), outcome.warnings.len());
+            let warned = text::warnings(&outcome.warnings);
             if !warned.is_empty() {
                 receipt.push('\n');
                 receipt.push_str(&warned);
@@ -1572,7 +1572,7 @@ mod tests {
             concat!(
                 "The identity registry is up to date\n",
                 "\n",
-                "Warning: The project has 4 diagnostics that stop nothing\n",
+                "Warning: The project has 4 warnings that stop a production build\n",
                 "  markup-not-assembled: It is text.\n",
                 "  fix: Assemble it.\n",
                 "    src/search.ts:4:17  'record.name'\n",
@@ -3494,7 +3494,7 @@ mod tests {
         assert_eq!(text.exit_code, 1);
         let warning = text
             .stderr
-            .find("\nWarning: The project has 1 diagnostic that stops nothing\n  markup-not-assembled: ")
+            .find("\nWarning: The project has 1 warning that stops a production build\n  markup-not-assembled: ")
             .expect("the warning follows the blocking diagnostics");
         assert!(
             text.stderr[..warning].contains("\n  sink-value-dynamic: ")

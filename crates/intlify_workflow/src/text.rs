@@ -11,6 +11,7 @@
 
 use std::fmt::Write as _;
 
+use crate::identity::{grouped, Warning};
 use crate::report::{Failure, Next};
 
 /// How many items of a list a reader sees before the rest is counted.
@@ -93,24 +94,41 @@ pub(crate) fn error(failure: &Failure, all: &[String]) -> String {
     }
     if !failure.warned.is_empty() {
         out.push('\n');
-        out.push_str(&warnings(&failure.warned, failure.warnings.len()));
+        out.push_str(&warnings(&failure.warned));
     }
     out
 }
 
-/// The diagnostics that stop nothing, of the sources, the configuration,
-/// or the page, as a warning for a reader: how many there are, then each
-/// kind of them in `groups`, with every place.
-pub(crate) fn warnings(groups: &[String], diagnostics: usize) -> String {
-    if groups.is_empty() {
+/// The warnings of the sources, the configuration, or the page, for a
+/// reader: how many there are and how many of them stop a production build,
+/// then each kind of them, with every place.
+pub(crate) fn warnings(warnings: &[Warning]) -> String {
+    if warnings.is_empty() {
         return String::new();
     }
+    let all = warnings.len();
+    let stopping = warnings
+        .iter()
+        .filter(|warning| warning.stops_a_check())
+        .count();
+    let consequence = if stopping == 0 {
+        format!(", which stop{} nothing", if all == 1 { "s" } else { "" })
+    } else if stopping == all {
+        format!(
+            " that stop{} a production build",
+            if all == 1 { "s" } else { "" }
+        )
+    } else {
+        format!(
+            ", {stopping} of which stop{} a production build",
+            if stopping == 1 { "s" } else { "" }
+        )
+    };
     let mut out = format!(
-        "Warning: The project has {} that stop{} nothing\n",
-        count(diagnostics, "diagnostic", "diagnostics"),
-        if diagnostics == 1 { "s" } else { "" }
+        "Warning: The project has {}{consequence}\n",
+        count(all, "warning", "warnings"),
     );
-    out.push_str(&indented(groups));
+    out.push_str(&indented(&grouped(warnings)));
     out
 }
 
@@ -231,11 +249,10 @@ mod tests {
         assert_eq!(error(&bare, &[]), "Error: Couldn't read a.json.\n");
         let mut noted = Failure::new(&reason::IO_FAILED, "Couldn't read a.json.");
         noted.note = Some("Fix it.".to_owned());
-        noted.warned = vec!["page-text: It is not read.\nfix: Read it.\n  index.html:1:1  'a'\n  index.html:2:1  'b'".to_owned()];
-        noted.warnings = vec![serde_json::json!({}), serde_json::json!({})];
+        noted.warned = vec![warning("page-text", 1), warning("page-text", 2)];
         assert_eq!(
             error(&noted, &words("intlify sync --json")),
-            "Error: Couldn't read a.json.\n\nFix it.\n\nWarning: The project has 2 diagnostics that stop nothing\n  page-text: It is not read.\n  fix: Read it.\n    index.html:1:1  'a'\n    index.html:2:1  'b'\n"
+            "Error: Couldn't read a.json.\n\nFix it.\n\nWarning: The project has 2 warnings that stop a production build\n  page-text: It is page-text.\n  fix: Fix it.\n    src/a.ts:1:1  'a'\n    src/a.ts:2:1  'a'\n"
         );
     }
 
@@ -263,18 +280,70 @@ mod tests {
         );
     }
 
+    /// A warning of `code`, explained, at `line` of a unit.
+    fn warning(code: &str, line: usize) -> Warning {
+        Warning {
+            place: crate::place::Place {
+                path: "src/a.ts".to_owned(),
+                line,
+                column: 1,
+                text: "'a'".to_owned(),
+            },
+            reason: code.to_owned(),
+            explained: Some(crate::identity::Explained {
+                about: None,
+                meaning: format!("It is {code}."),
+                fix: "Fix it.".to_owned(),
+            }),
+        }
+    }
+
     #[test]
-    fn warnings_say_how_many_stop_nothing_and_show_each_kind() {
-        assert_eq!(warnings(&[], 0), "");
-        // Two kinds, of three diagnostics.
+    fn warnings_say_how_many_stop_a_production_build_and_show_each_kind() {
+        assert_eq!(warnings(&[]), "");
+        let unused = reason::FALLBACK_UNUSED;
         assert_eq!(
-            warnings(&["a\n  x".to_owned(), "b".to_owned()], 3),
-            "Warning: The project has 3 diagnostics that stop nothing\n  a\n    x\n  b\n"
+            warnings(&[
+                warning("page-text", 1),
+                warning(unused, 4),
+                warning("page-text", 2)
+            ]),
+            concat!(
+                "Warning: The project has 3 warnings, 2 of which stop a production build\n",
+                "  page-text: It is page-text.\n",
+                "  fix: Fix it.\n",
+                "    src/a.ts:1:1  'a'\n",
+                "    src/a.ts:2:1  'a'\n",
+                "  fallback_unused: It is fallback_unused.\n",
+                "  fix: Fix it.\n",
+                "    src/a.ts:4:1  'a'\n",
+            )
         );
-        assert_eq!(
-            warnings(&["a".to_owned()], 1),
-            "Warning: The project has 1 diagnostic that stops nothing\n  a\n"
-        );
+        let headline = |found: &[Warning]| warnings(found).lines().next().unwrap().to_owned();
+        for (found, said) in [
+            (
+                vec![warning("page-text", 1)],
+                "Warning: The project has 1 warning that stops a production build",
+            ),
+            (
+                vec![warning("page-text", 1), warning("module-unread", 1)],
+                "Warning: The project has 2 warnings that stop a production build",
+            ),
+            (
+                vec![warning(unused, 1)],
+                "Warning: The project has 1 warning, which stops nothing",
+            ),
+            (
+                vec![warning(unused, 1), warning(unused, 2)],
+                "Warning: The project has 2 warnings, which stop nothing",
+            ),
+            (
+                vec![warning(unused, 1), warning("page-text", 1)],
+                "Warning: The project has 2 warnings, 1 of which stops a production build",
+            ),
+        ] {
+            assert_eq!(headline(&found), said);
+        }
     }
 
     #[test]

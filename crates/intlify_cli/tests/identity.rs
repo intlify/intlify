@@ -221,7 +221,7 @@ fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
 /// A value computed at run time in an attribute cannot be one message, so
 /// it stops the update and the build where it is written, as at
 /// `textContent`. Kept as written with `noIntent()`, it passes, and the
-/// build warns only of what stops nothing.
+/// build gives only the warnings it had.
 #[test]
 fn a_value_computed_at_run_time_in_an_attribute_stops_until_it_is_kept() {
     let dir = example_project();

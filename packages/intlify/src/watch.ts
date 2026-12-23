@@ -4,13 +4,19 @@
  */
 
 /**
- * Which files the integration builds from, and how the dev server answers a
- * change to one.
+ * Which files the integration builds from, and how the dev server and a
+ * watching build answer a change to one.
  *
  * @module
  */
 
-import { relative, resolve, sep } from 'node:path'
+import { readdirSync, realpathSync, statSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+
+import { newIn, warned } from './warnings.ts'
+
+import type { WarningKind } from './native.ts'
+import type { Told } from './warnings.ts'
 
 /**
  * The dev server, as far as the integration uses it.
@@ -28,18 +34,24 @@ export type DevServer = {
 }
 
 /**
- * A reload the dev server is waiting to send.
+ * What the dev server is waiting to do once.
  */
-export type PendingReload = {
-  /** The timer that sends the reload, while one is waiting. */
+export type Pending = {
+  /** The timer that does it, while it is waiting. */
   timer: ReturnType<typeof setTimeout> | undefined
 }
 
 /** The prefix of an id this integration resolves. */
 export const RESOLVED = '\0'
-/** How long the dev server waits for more changes before it reloads the page. */
-export const RELOAD_DELAY_MS = 100
+/** The page every project has, at its root, whose text the project's own warnings name. */
+export const PAGE = 'index.html'
+/** How long the dev server waits for more of the same before it reloads the page, or logs. */
+export const DELAY_MS = 100
 const GENERATED = `${RESOLVED}virtual:intlify/`
+/** The query of a module that gives the file's text or its address, and holds none of its code. */
+const ASIDE = /[?&](?:raw|url)(?:&|$)/
+/** The query of a module that starts a worker of the file. */
+const WORKER = /[?&](?:shared)?worker(?:&|$)/
 
 /**
  * The configuration file's path.
@@ -64,6 +76,16 @@ export function projectPath(config: string, file: string): string {
 }
 
 /**
+ * The file a module's id names.
+ *
+ * @param id - The module's id.
+ * @returns The file's path, or `undefined` for an id that is no path, as one a plugin makes up.
+ */
+export function fileOf(id: string): string | undefined {
+  return isAbsolute(id) ? id.split('?', 1)[0] : undefined
+}
+
+/**
  * Whether a file belongs to the project's kept registry or Store.
  *
  * @param config - The configuration file's path; its directory is the project root.
@@ -77,15 +99,16 @@ export function isKept(config: string, file: string): boolean {
 /**
  * The path of a module below the project root, when it is a source unit: a
  * script under `src`, outside any hidden directory and any `node_modules`,
- * as the workflow captures the units.
+ * as the workflow captures the units. A module that only starts a worker of
+ * such a file, or gives its text or address, is none.
  *
  * @param config - The configuration file's path; its directory is the project root.
  * @param id - The module's id.
  * @returns The path with `/` separators, or `undefined`.
  */
 export function unitPath(config: string, id: string): string | undefined {
-  const file = id.split('?', 1)[0]
-  if (!/\.(?:m?ts|m?js)$/.test(file) || /\.d\.m?ts$/.test(file)) {
+  const file = ASIDE.test(id) || WORKER.test(id) ? undefined : fileOf(id)
+  if (file === undefined || !/\.(?:m?ts|m?js)$/.test(file) || /\.d\.m?ts$/.test(file)) {
     return undefined
   }
   const path = projectPath(config, file)
@@ -97,6 +120,153 @@ export function unitPath(config: string, id: string): string | undefined {
     return undefined
   }
   return path
+}
+
+/**
+ * Whether a path from the project root leads to a file that is not the
+ * project's own: one outside the root, or a dependency's.
+ *
+ * @param path - The path, as {@link projectPath} gives it.
+ * @returns Whether it does.
+ */
+export function isOutside(path: string): boolean {
+  return (
+    path === '..' ||
+    path.startsWith('../') ||
+    /^[a-z]:/i.test(path) ||
+    path.split('/').includes('node_modules')
+  )
+}
+
+/**
+ * The path of a module below the project root, when the build bundles it
+ * and no analysis reads it: a script in the project, outside any
+ * `node_modules`, that is no source unit, such as one outside `src`, a
+ * `.tsx` file, or one in a hidden directory. A module that starts a worker
+ * is told by its worker's file; one that gives a file's text or its address
+ * bundles no code of it.
+ *
+ * @param config - The configuration file's path; its directory is the project root.
+ * @param id - The module's id.
+ * @returns The path with `/` separators, or `undefined`.
+ */
+export function unreadPath(config: string, id: string): string | undefined {
+  const file = fileOf(id)
+  if (
+    file === undefined ||
+    (ASIDE.test(id) && !WORKER.test(id)) ||
+    !/\.(?:[mc]?[jt]s|[jt]sx)$/i.test(file) ||
+    /\.d\.[mc]?ts$/i.test(file)
+  ) {
+    return undefined
+  }
+  const path = projectPath(config, file)
+  return isOutside(path) || unitPath(config, file) !== undefined ? undefined : path
+}
+
+/**
+ * Whether each build of a watch makes a module anew, whatever became of its
+ * file: a source unit, which the binding lowers, or a page, whose text is
+ * read while Vite makes it.
+ *
+ * @param config - The configuration file's path; its directory is the project root.
+ * @param id - The module's id.
+ * @returns Whether it does.
+ */
+export function isRemade(config: string, id: string): boolean {
+  return unitPath(config, id) !== undefined || fileOf(id)?.endsWith('.html') === true
+}
+
+/**
+ * The path below the project root of the file a module is, when that is not
+ * the path it is imported by: where letters' case makes no difference, or
+ * through a link.
+ *
+ * @param config - The configuration file's path; its directory is the project root.
+ * @param path - The path the module is imported by, below the project root.
+ * @returns The file's own path with `/` separators; `undefined` when it is `path`, or no file of the project holds the module.
+ */
+export function ownPath(config: string, path: string): string | undefined {
+  try {
+    const root = realpathSync.native(dirname(config))
+    const own = relative(root, realpathSync.native(join(root, path)))
+      .split(sep)
+      .join('/')
+    return own === path || isOutside(own) ? undefined : own
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Whether a path leads to a file.
+ *
+ * @param path - The path.
+ * @returns Whether it does.
+ */
+export function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The path below the project root of a page the build tool serves, when the
+ * project's warnings do not name its text themselves.
+ *
+ * @param config - The configuration file's path; its directory is the project root.
+ * @param filename - The page's file, as the build tool names it.
+ * @param development - Whether a dev server serves it. An application that renders its own pages hands the server each address it answers, which no file holds; the page they are made from is named as `index.html`, unless that is a file.
+ * @returns The path with `/` separators, or `undefined`: for the project's own `index.html`, a dependency's page, and one only the dev server names.
+ */
+export function pagePath(
+  config: string,
+  filename: string,
+  development: boolean
+): string | undefined {
+  const path = projectPath(config, filename)
+  if (path === PAGE || path === '') {
+    return isFile(join(dirname(config), PAGE)) ? undefined : PAGE
+  }
+  const isServed = !path.split('/').includes('node_modules') && (!development || isFile(filename))
+  return isServed ? path : undefined
+}
+
+/**
+ * What a production build is made from, for a build that watches: the
+ * configuration, the page, and what `src` and `.intlify` hold. A build that
+ * stops before it reads any of them is made again once one changes.
+ *
+ * @param config - The configuration file's path; its directory is the project root.
+ * @returns The files, and the directories a new file may come in.
+ */
+export function madeFrom(config: string): string[] {
+  const root = dirname(config)
+  return [config, join(root, PAGE), ...['src', '.intlify'].flatMap(name => below(join(root, name)))]
+}
+
+/**
+ * A directory and all it holds, but hidden names and `node_modules`.
+ *
+ * @param directory - The directory.
+ * @returns The paths; the directory's alone when there is none yet.
+ */
+function below(directory: string): string[] {
+  let entries
+  try {
+    entries = readdirSync(directory, { withFileTypes: true })
+  } catch {
+    return [directory]
+  }
+  const paths = entries
+    .filter(({ name }) => !name.startsWith('.') && name !== 'node_modules')
+    .flatMap(entry => {
+      const path = join(directory, entry.name)
+      return entry.isDirectory() ? below(path) : [path]
+    })
+  return [directory, ...paths]
 }
 
 /**
@@ -138,28 +308,26 @@ export function reportUntranslated(
 }
 
 /**
- * Warn of the diagnostics that stop nothing, once for each list.
+ * Give the warnings a reader was not told of yet.
  *
  * @param server - The dev server, once it is configured.
- * @param kinds - The warnings, one entry for each kind of them.
- * @param count - How many diagnostics they are.
- * @param reported - The list last reported, as it was warned.
- * @returns The list reported now, which is `reported` when nothing was.
+ * @param kinds - The warnings now.
+ * @param told - What the reader was told of before.
+ * @returns What the reader is told of now, which is `told` before the server is configured.
  */
 export function reportWarnings(
   server: DevServer | undefined,
-  kinds: readonly string[],
-  count: number,
-  reported: string
-): string {
-  const text = kinds.length > 0 ? warned(kinds, count) : ''
-  if (server === undefined || text === reported) {
-    return reported
+  kinds: readonly WarningKind[],
+  told: Told
+): Told {
+  if (server === undefined) {
+    return told
   }
-  if (kinds.length > 0) {
-    server.config.logger.warn(`[intlify] ${text}`)
+  const { fresh, now } = newIn(kinds, told)
+  if (fresh.length > 0) {
+    server.config.logger.warn(`[intlify] ${warned(fresh)}`)
   }
-  return text
+  return now
 }
 
 /**
@@ -196,33 +364,20 @@ export function fallingBack(lines: readonly string[]): string {
 }
 
 /**
- * Say what the warnings are, for one log entry: how many there are, then
- * each kind, with what it means, how to fix it and each place it is at,
- * every line indented under the first.
+ * Do something once it is no longer asked for again for {@link DELAY_MS}, so
+ * a burst of changes, such as the files one update writes, or of modules,
+ * such as those a page loads, does it once.
  *
- * @param kinds - The warnings, one entry for each kind of them.
- * @param count - How many diagnostics they are.
- * @returns The text, without a prefix.
+ * @param pending - What is already waiting, which starts to wait again.
+ * @param run - What to do. It keeps no process running that is done otherwise.
  */
-export function warned(kinds: readonly string[], count: number): string {
-  return `${count} diagnostic(s) stop nothing:\n  ${kinds.join('\n').replaceAll('\n', '\n  ')}`
-}
-
-/**
- * Reload the page once changes stop for {@link RELOAD_DELAY_MS}, so a burst
- * of changes, such as the files one update writes, reloads it once.
- *
- * @param server - The dev server.
- * @param pending - The reload already waiting, which is started again.
- */
-export function scheduleReload(server: DevServer, pending: PendingReload): void {
-  if (pending.timer !== undefined) {
-    clearTimeout(pending.timer)
-  }
+export function schedule(pending: Pending, run: () => void): void {
+  clearTimeout(pending.timer)
   pending.timer = setTimeout(() => {
     pending.timer = undefined
-    server.ws.send({ type: 'full-reload' })
-  }, RELOAD_DELAY_MS)
+    run()
+  }, DELAY_MS)
+  pending.timer.unref()
 }
 
 /**

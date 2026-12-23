@@ -1,22 +1,45 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
+import { parseAst } from 'vite'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import intlify, { isKept, unitPath } from '../src/vite.ts'
+import { stopped, warned } from '../src/warnings.ts'
 import {
   configPath,
+  fileOf,
   invalidateGenerated,
+  isFile,
+  isOutside,
   isWatchedChange,
+  madeFrom,
+  ownPath,
+  pagePath,
   projectPath,
   reportUntranslated,
   reportWarnings,
-  scheduleReload
+  schedule,
+  unreadPath
 } from '../src/watch.ts'
 
-import type { BuildBasis, FailurePlace, NativeBinding } from '../src/native.ts'
-import type { DevServer, PendingReload } from '../src/watch.ts'
+import type {
+  BuildBasis,
+  FailurePlace,
+  NativeBinding,
+  ProjectWarnings,
+  WarningKind
+} from '../src/native.ts'
+import type { DevServer, Pending } from '../src/watch.ts'
 
 const root = resolve('/project')
 const config = resolve(root, 'intlify.config.json')
@@ -29,23 +52,34 @@ const basis: BuildBasis = {
 }
 
 function plugin(
-  options: { devUpdates?: boolean } = {},
+  options: { devUpdates?: boolean; stopOnWarnings?: boolean } = {},
   command: 'build' | 'serve' = 'build',
-  at = root
+  at = root,
+  resolved: {
+    plugins?: readonly { name?: string }[]
+    isWorker?: boolean
+    env?: Readonly<Record<string, unknown>>
+  } = {}
 ) {
   const native = {
-    buildBasis: vi.fn<NativeBinding['buildBasis']>(() => basis),
+    buildStart: vi.fn<NativeBinding['buildStart']>(() => ({ basis, stopping: [], passing: [] })),
+    projectWarnings: vi.fn<NativeBinding['projectWarnings']>(() => whole()),
+    // The text of each page, and each module, the binding's words aside.
+    outsideWarnings: vi.fn<NativeBinding['outsideWarnings']>((pages, modules) => [
+      ...pages.map(({ path, html }) => kind(PAGE_TEXT, `${path}:1:1  ${html}`)),
+      ...modules.map(({ path }) => kind(UNREAD, `${path}:1:1`))
+    ]),
     releaseManifest: vi.fn<NativeBinding['releaseManifest']>(() => 'manifest'),
-    transformUnit: vi.fn<NativeBinding['transformUnit']>((_config, _profile, path, code) =>
-      path === 'src/app.ts' ? `lowered:${code}` : null
-    ),
+    transformUnit: vi.fn<NativeBinding['transformUnit']>((_config, _profile, path, code) => ({
+      unit: true,
+      ...(path === 'src/app.ts' ? { code: `lowered:${code}` } : {})
+    })),
     localeModule: vi.fn<NativeBinding['localeModule']>(
       (_config, _profile, locale) => `module:${locale}`
     ),
     catalogModule: vi.fn<NativeBinding['catalogModule']>(() => ({
       code: 'catalog',
       warnings: [],
-      warned: 0,
       fallbacks: []
     })),
     servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
@@ -53,11 +87,16 @@ function plugin(
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
   const instance = intlify({ profile: 'web-app', ...options }, () => native)
+  // Every hook is called for one environment, unless a test says otherwise.
+  const usual = context()
   const hook = (name: string) => {
     const value = (instance as unknown as Record<string, unknown>)[name]
-    return (typeof value === 'function' ? value : (value as { handler: unknown }).handler) as (
-      ...args: unknown[]
-    ) => unknown
+    const handler = (
+      typeof value === 'function' ? value : (value as { handler: unknown }).handler
+    ) as (this: unknown, ...args: unknown[]) => unknown
+    return function (this: unknown, ...args: unknown[]): unknown {
+      return handler.apply(this ?? usual, args)
+    }
   }
   const invalidated: unknown[] = []
   const logged: string[] = []
@@ -81,7 +120,14 @@ function plugin(
     },
     ws: { send: (payload: unknown) => sent.push(payload) }
   }
-  hook('configResolved')({ root: at, command })
+  hook('configResolved')({
+    root: at,
+    command,
+    plugins: [],
+    isWorker: false,
+    env: { DEV: false, PROD: true },
+    ...resolved
+  })
   hook('configureServer')(server)
   // Vite begins a build, and the dev server, with this hook.
   hook('buildStart')()
@@ -93,6 +139,74 @@ function plugin(
   ) => hook('hotUpdate').call({ environment: { name: environment } }, { type, file, server })
   return { instance, native, hook, update, server, invalidated, logged, sent }
 }
+
+/** The environment a hook is called for when a test names none. */
+const client = {}
+
+/**
+ * A plugin context, as the build tool gives one to each hook.
+ *
+ * @param options - What it is asked for besides.
+ * @param options.environment - The environment the hook is called for.
+ * @param options.watching - Whether the build watches.
+ * @param options.modules - The code of each module the build read, by its ID.
+ * @param options.importers - The IDs of the modules that import each.
+ * @returns The context, with what a hook warned of, and what it asked to watch.
+ */
+function context({
+  environment = client,
+  watching = false,
+  modules = {},
+  importers = {}
+}: {
+  environment?: object
+  watching?: boolean
+  modules?: Record<string, string>
+  importers?: Record<string, string[]>
+} = {}) {
+  const said: string[] = []
+  const watched: string[] = []
+  return {
+    said,
+    watched,
+    environment,
+    meta: { rolldownVersion: '1.0.0', watchMode: watching },
+    warn: (message: string) => said.push(message),
+    info: (message: string) => said.push(`info ${message}`),
+    addWatchFile: (path: string) => watched.push(path),
+    getModuleIds: () => Object.keys(modules).values(),
+    getModuleInfo: (id: string) =>
+      id in modules ? { code: modules[id], importers: importers[id] ?? [] } : null,
+    parse: parseAst
+  }
+}
+
+/**
+ * A kind of warning, as the binding gives it.
+ *
+ * @param said - What it says.
+ * @param places - Each place it is at, with the text there.
+ * @returns The kind.
+ */
+function kind(said: string, ...places: string[]): WarningKind {
+  return {
+    said,
+    places: places.map(shown => ({ shown, subject: shown.replace(/:\d+:\d+/, '') }))
+  }
+}
+
+/**
+ * What the binding warns a dev server of when a build can be made.
+ *
+ * @param kinds - The warnings.
+ * @returns All of them.
+ */
+function whole(...kinds: WarningKind[]): ProjectWarnings {
+  return { kinds, whole: true }
+}
+
+const PAGE_TEXT = 'page-text: It is not read.\nfix: Mark it.'
+const UNREAD = 'module-unread: It is not read.\nfix: Move it.'
 
 /**
  * A failure the binding throws, with the place of the declaration it names.
@@ -122,13 +236,14 @@ function thrown(run: () => unknown): Error & { id?: string; loc?: unknown } {
 
 const declared = { path: 'src/app.ts', line: 23, column: 22 }
 
-/** One kind of warning, as the binding gives it: its code with what it means, how to fix it, and two places. */
-const MARKUP =
-  "markup-not-assembled: It is text.\nfix: Assemble it.\n  src/app.ts:3:15  'Read {#b}this{/b}'\n  src/app.ts:9:15  'And {#b}that{/b}'"
-
-/** The same kind in a log entry, each line indented under the first. */
-const MARKUP_INDENTED =
-  "markup-not-assembled: It is text.\n  fix: Assemble it.\n    src/app.ts:3:15  'Read {#b}this{/b}'\n    src/app.ts:9:15  'And {#b}that{/b}'"
+/** A kind of warning of the project's sources, at two places. */
+const MARKUP = kind(
+  'markup-not-assembled: It is text.\nfix: Assemble it.',
+  "src/app.ts:3:15  'Read {#b}this{/b}'",
+  "src/app.ts:9:15  'And {#b}that{/b}'"
+)
+/** One of the project's page. */
+const INBOX = kind(PAGE_TEXT, "index.html:1:8  'Inbox'")
 const app = resolve(root, 'src/app.ts')
 /** The projects the tests wrote, removed after each test. */
 const written: string[] = []
@@ -352,24 +467,600 @@ describe('resolveId', () => {
 describe('buildStart', () => {
   test('a build begins from what the binding says it read', () => {
     const { native } = plugin()
-    expect(native.buildBasis).toHaveBeenCalledOnce()
-    expect(native.buildBasis).toHaveBeenCalledWith(config, 'web-app')
+    expect(native.buildStart).toHaveBeenCalledOnce()
+    expect(native.buildStart).toHaveBeenCalledWith(config, 'web-app')
   })
 
   test('the dev server begins from no basis', () => {
     const { native } = plugin({}, 'serve')
-    expect(native.buildBasis).not.toHaveBeenCalled()
+    expect(native.buildStart).not.toHaveBeenCalled()
   })
 
   test('a build that cannot begin shows the failure by its message', () => {
     const { native, hook } = plugin()
     const thrownByBinding = failure(declared)
-    native.buildBasis.mockImplementation(() => {
+    native.buildStart.mockImplementation(() => {
       throw thrownByBinding
     })
     const error = thrown(() => hook('buildStart')())
     expect(error).toBe(thrownByBinding)
-    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}\n`)
+  })
+
+  test('a build warns where it begins of what it goes on with', () => {
+    const { native, hook } = plugin()
+    native.buildStart.mockReturnValue({ basis, stopping: [], passing: [MARKUP] })
+    const build = context()
+    hook('buildStart').call(build)
+    expect(build.said).toEqual([warned([MARKUP])])
+    hook('buildEnd').call(build)
+    expect(build.said).toHaveLength(1)
+  })
+
+  test('a build that warns of nothing says nothing where it begins', () => {
+    const { hook } = plugin()
+    const build = context()
+    hook('buildStart').call(build)
+    expect(build.said).toEqual([])
+  })
+
+  test('a build reads its modules before it stops at what the project warns of', () => {
+    const { native, hook } = plugin()
+    native.buildStart.mockReturnValue({ basis, stopping: [INBOX], passing: [MARKUP] })
+    const build = context()
+    hook('buildStart').call(build)
+    expect(build.said).toEqual([warned([MARKUP])])
+    const error = thrown(() => hook('buildEnd').call(build))
+    expect(error.message).toBe(stopped([INBOX]))
+    // The frames that threw it say nothing about the application.
+    expect(error.stack).toBe(`Error: ${error.message}\n`)
+  })
+
+  test('a build told not to stop at warnings gives them and goes on', () => {
+    const { native, hook } = plugin({ stopOnWarnings: false })
+    native.buildStart.mockReturnValue({ basis, stopping: [INBOX], passing: [] })
+    const build = context()
+    hook('buildStart').call(build)
+    hook('buildEnd').call(build)
+    expect(build.said).toEqual([warned([INBOX])])
+  })
+
+  test("a worker's build leaves the project's warnings to the application's", () => {
+    const { native, hook } = plugin({}, 'build', root, { isWorker: true })
+    native.buildStart.mockReturnValue({ basis, stopping: [INBOX], passing: [MARKUP] })
+    const build = context()
+    hook('buildStart').call(build)
+    hook('buildEnd').call(build)
+    expect(build.said).toEqual([])
+    // It is made from the same state of the project.
+    hook('load').call(build, '\0virtual:intlify/locale/ja')
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', false, basis)
+  })
+
+  test('a build that watches is made again when what it is made from changes, whatever stopped it', () => {
+    const project = projectWith('export {}\n')
+    const { native, hook } = plugin({}, 'build', project)
+    native.buildStart.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const build = context({ watching: true })
+    thrown(() => hook('buildStart').call(build))
+    expect(build.watched).toEqual(madeFrom(join(project, 'intlify.config.json')))
+    expect(build.watched).toContain(join(project, 'src/app.ts'))
+  })
+
+  test('a build that watches and stops at its end names what to watch, with the modules it read', () => {
+    const { native, hook } = plugin({}, 'build', projectWith('export {}\n'))
+    native.buildStart.mockReturnValue({ basis, stopping: [INBOX], passing: [] })
+    const read = { modules: { '/project/about.html': '', '/project/lib/banner.ts': '' } }
+    hook('buildStart')()
+    const { watchFiles } = thrown(() =>
+      hook('buildEnd').call(context({ watching: true, ...read }))
+    ) as { watchFiles?: string[] }
+    expect(watchFiles).toEqual([
+      ...['intlify.config.json', 'index.html', 'src', 'src/app.ts', '.intlify'].map(path =>
+        join(written[0], path)
+      ),
+      '/project/about.html',
+      '/project/lib/banner.ts'
+    ])
+    expect(thrown(() => hook('buildEnd').call(context(read)))).not.toHaveProperty('watchFiles')
+  })
+
+  test("a worker's build asks to be made again, as it is not told whether a build watches", () => {
+    const project = projectWith('export {}\n')
+    const { hook } = plugin({}, 'build', project, { isWorker: true })
+    const build = context()
+    hook('buildStart').call(build)
+    expect(build.watched).toEqual(madeFrom(join(project, 'intlify.config.json')))
+  })
+
+  test('a build that does not watch asks to watch nothing', () => {
+    const { hook } = plugin({}, 'build', projectWith('export {}\n'))
+    const build = context()
+    hook('buildStart').call(build)
+    expect(build.watched).toEqual([])
+  })
+})
+
+describe('transformIndexHtml', () => {
+  const about = resolve(root, 'about.html')
+
+  test('a page is read as its file holds it, before another plugin changes it', () => {
+    expect(plugin().instance.transformIndexHtml).toMatchObject({ order: 'pre' })
+  })
+
+  test('a build stops once it has read its modules at the text of another page it serves', () => {
+    const { native, hook } = plugin()
+    expect(hook('transformIndexHtml')('<h1>About</h1>', { filename: about })).toBeUndefined()
+    expect(thrown(() => hook('buildEnd')()).message).toBe(
+      stopped([kind(PAGE_TEXT, 'about.html:1:1  <h1>About</h1>')])
+    )
+    expect(native.outsideWarnings).toHaveBeenCalledWith(
+      [{ path: 'about.html', html: '<h1>About</h1>' }],
+      []
+    )
+  })
+
+  test('a page is given as it is, blank lines and all, for its places to be counted in', () => {
+    const { native, hook } = plugin()
+    const html = '\n\n<h1>About</h1>\n'
+    hook('transformIndexHtml')(html, { filename: about })
+    thrown(() => hook('buildEnd')())
+    expect(native.outsideWarnings).toHaveBeenCalledWith([{ path: 'about.html', html }], [])
+  })
+
+  test("a build stops once, naming the text of every page with the project's warnings", () => {
+    const { native, hook } = plugin()
+    native.buildStart.mockReturnValue({ basis, stopping: [INBOX, MARKUP], passing: [] })
+    hook('buildStart')()
+    hook('transformIndexHtml')('<h1>About</h1>', { filename: about })
+    expect(thrown(() => hook('buildEnd')()).message).toBe(
+      stopped([
+        kind(PAGE_TEXT, "index.html:1:8  'Inbox'", 'about.html:1:1  <h1>About</h1>'),
+        MARKUP
+      ])
+    )
+  })
+
+  test("the project's own index.html is left to the project's warnings", () => {
+    const project = projectWith('export {}\n')
+    writeFileSync(join(project, 'index.html'), '<h1>Inbox</h1>')
+    const { native, hook } = plugin({}, 'build', project)
+    // Vite and the plugins before this one may have changed what it holds.
+    hook('transformIndexHtml')('<h1>Inbox</h1><script nonce="x"></script>', {
+      filename: join(project, 'index.html')
+    })
+    hook('buildEnd')()
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+  })
+
+  test('an index.html that no file of the project holds is a page of its own', () => {
+    const { native, hook } = plugin({}, 'build', projectWith('export {}\n'))
+    const filename = resolve(written[0], 'index.html')
+    hook('transformIndexHtml')('<h1>Inbox</h1>', { filename })
+    thrown(() => hook('buildEnd')())
+    expect(native.outsideWarnings).toHaveBeenCalledWith(
+      [{ path: 'index.html', html: '<h1>Inbox</h1>' }],
+      []
+    )
+  })
+
+  test('a build says nothing of another page without text', () => {
+    const { native, hook } = plugin()
+    native.outsideWarnings.mockReturnValue([])
+    hook('transformIndexHtml')('<p id="app"></p>', { filename: about })
+    const build = context()
+    hook('buildEnd').call(build)
+    expect(native.outsideWarnings).toHaveBeenCalledOnce()
+    expect(build.said).toEqual([])
+  })
+
+  test('a build of a watch says nothing of a page only the build before it served', () => {
+    const { native, hook } = plugin()
+    hook('transformIndexHtml')('<h1>About</h1>', { filename: about })
+    hook('buildStart')()
+    hook('buildEnd')()
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+  })
+
+  test('a build told not to stop at warnings warns of another page and goes on', () => {
+    const { hook } = plugin({ stopOnWarnings: false })
+    hook('transformIndexHtml')('<h1>About</h1>', { filename: about })
+    const build = context()
+    hook('buildEnd').call(build)
+    expect(build.said).toEqual([warned([kind(PAGE_TEXT, 'about.html:1:1  <h1>About</h1>')])])
+  })
+
+  test('a build that failed says nothing more at its end', () => {
+    const { native, hook } = plugin()
+    native.buildStart.mockReturnValue({ basis, stopping: [INBOX], passing: [] })
+    hook('buildStart')()
+    hook('transformIndexHtml')('<h1>About</h1>', { filename: about })
+    hook('buildEnd')(new Error('failed'))
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+  })
+
+  test('the page of one environment stops no other', () => {
+    const { native, hook } = plugin()
+    const ssr = context({ environment: {} })
+    const page = context()
+    hook('buildStart').call(page)
+    hook('buildStart').call(ssr)
+    hook('transformIndexHtml').call(page, '<h1>About</h1>', { filename: about })
+    hook('buildEnd').call(ssr)
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(thrown(() => hook('buildEnd').call(page)).message).toContain('about.html:1:1')
+  })
+
+  test('a build tool that names no environment for a page means the build that began last', () => {
+    const { hook } = plugin()
+    const build = context({ environment: {} })
+    hook('buildStart').call(build)
+    hook('transformIndexHtml').call({}, '<h1>About</h1>', { filename: about })
+    expect(thrown(() => hook('buildEnd').call(build)).message).toContain('about.html:1:1')
+  })
+})
+
+describe('generateBundle', () => {
+  const banner = resolve(root, 'lib/banner.ts')
+  const label = resolve(root, 'lib/label.ts')
+
+  /**
+   * A bundle of one chunk.
+   *
+   * @param ids - The IDs of the modules the chunk holds code of.
+   * @returns The bundle.
+   */
+  function bundleOf(...ids: string[]): object {
+    return {
+      'index.js': {
+        type: 'chunk',
+        modules: Object.fromEntries(
+          ids.map(id => [id, { renderedLength: 9, code: 'title.textContent = "OK"' }])
+        )
+      },
+      'style.css': { type: 'asset' }
+    }
+  }
+
+  test('a build stops at a module its bundle holds and no analysis reads', () => {
+    const { native, hook } = plugin()
+    expect(hook('transform')('code', banner)).toBeUndefined()
+    // Which modules the bundle holds is not known before.
+    hook('buildEnd')()
+    const error = thrown(() => hook('generateBundle')({}, bundleOf(banner)))
+    expect(error.message).toBe(stopped([kind(UNREAD, 'lib/banner.ts:1:1')]))
+    expect(native.outsideWarnings).toHaveBeenCalledOnce()
+    expect(native.outsideWarnings).toHaveBeenCalledWith([], [{ path: 'lib/banner.ts' }])
+    expect(native.transformUnit).not.toHaveBeenCalled()
+  })
+
+  test('a build goes on when its bundle holds nothing of the module', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', banner)
+    const build = context({ modules: { [banner]: "export const start = () => 'Dev'" } })
+    hook('generateBundle').call(build, {}, bundleOf(label))
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+  })
+
+  test('a build stops at a module whose constant the bundle holds elsewhere', () => {
+    const { hook } = plugin()
+    hook('transform')('code', label)
+    const code = "import { label } from './label.ts'\ntitle.textContent = label"
+    const build = context({
+      modules: { [label]: "export const label = 'OK'", [banner]: code },
+      importers: { [label]: [banner] }
+    })
+    const error = thrown(() => hook('generateBundle').call(build, {}, bundleOf(banner)))
+    expect(error.message).toContain('lib/label.ts:1:1')
+  })
+
+  test.each([
+    ['for production', { DEV: false, PROD: true }, 'PROD'],
+    ['that is not for production', { DEV: true, PROD: false }, 'DEV']
+  ])('a build %s stops at a constant that its own branch shows', (_kind, env, name) => {
+    const { hook } = plugin({}, 'build', root, { env })
+    hook('transform')('code', label)
+    const use = `if (import.meta.env.${name}) title.textContent = label`
+    const build = context({
+      modules: {
+        [label]: "export const label = 'OK'",
+        [banner]: `import { label } from './label.ts'\n${use}`
+      },
+      importers: { [label]: [banner] }
+    })
+    const error = thrown(() => hook('generateBundle').call(build, {}, bundleOf(banner)))
+    expect(error.message).toContain('lib/label.ts:1:1')
+  })
+
+  test.each([
+    ['for production', { DEV: false, PROD: true }, 'DEV'],
+    ['that is not for production', { DEV: true, PROD: false }, 'PROD']
+  ])('a build %s goes on past a constant that only another shows', (_kind, env, name) => {
+    const { native, hook } = plugin({}, 'build', root, { env })
+    hook('transform')('code', label)
+    const use = `if (import.meta.env.${name}) log(label)\ntitle.textContent = 'OK'`
+    const build = context({
+      modules: {
+        [label]: "export const label = 'OK'",
+        [banner]: `import { label } from './label.ts'\n${use}`
+      },
+      importers: { [label]: [banner] }
+    })
+    hook('generateBundle').call(build, {}, bundleOf(banner))
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+  })
+
+  test('a build goes on when its bundle holds no constant of the module', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', label)
+    const build = context({ modules: { [label]: "export const label = 'Dev panel'" } })
+    hook('generateBundle').call(build, {}, bundleOf(banner))
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+  })
+
+  test('a build told not to stop warns of the module once, however many formats it writes', () => {
+    const { hook } = plugin({ stopOnWarnings: false })
+    hook('transform')('code', banner)
+    const build = context()
+    hook('generateBundle').call(build, {}, bundleOf(banner))
+    hook('generateBundle').call(build, {}, bundleOf(banner))
+    expect(build.said).toEqual([warned([kind(UNREAD, 'lib/banner.ts:1:1')])])
+  })
+
+  test('a build logs nothing of the module while it reads it', () => {
+    vi.useFakeTimers()
+    const { native, hook } = plugin()
+    hook('transform')('code', banner)
+    vi.advanceTimersByTime(100)
+    expect(native.projectWarnings).not.toHaveBeenCalled()
+  })
+
+  test('a build that read no such module asks for nothing', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', app)
+    hook('generateBundle')({}, bundleOf(app))
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+  })
+
+  test('a build of a watch says nothing of a module only the build before it read', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', banner)
+    hook('buildStart')()
+    hook('generateBundle')({}, bundleOf())
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+  })
+
+  test('the module of one environment stops no other', () => {
+    const { native, hook } = plugin()
+    const ssr = context({ environment: {} })
+    const page = context()
+    hook('buildStart').call(page)
+    hook('transform').call(page, 'code', banner)
+    // It begins while the other is still being built.
+    hook('buildStart').call(ssr)
+    hook('generateBundle').call(ssr, {}, bundleOf(app))
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    const error = thrown(() => hook('generateBundle').call(page, {}, bundleOf(banner)))
+    expect(error.message).toContain('lib/banner.ts:1:1')
+  })
+
+  test('the dev server stops at no bundle', () => {
+    const { native, hook } = plugin({}, 'serve')
+    hook('transform')('code', banner)
+    hook('generateBundle')({}, bundleOf(banner))
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+  })
+})
+
+describe('the log of the dev server', () => {
+  const about = 'about.html'
+  const lib = 'lib/banner.ts'
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  /**
+   * A dev server of a project on disk whose page and module `about.html`
+   * and `lib/banner.ts` are, once it logged what it starts with.
+   *
+   * @param project - The project's warnings where the server starts.
+   * @param plugins - The other plugins of the server.
+   * @returns The server, as {@link plugin} gives it, and the project's root.
+   */
+  function serving(project: WarningKind[] = [], plugins: readonly { name?: string }[] = []) {
+    const at = projectWith('export {}\n')
+    writeFileSync(join(at, about), '')
+    mkdirSync(join(at, 'lib'))
+    writeFileSync(join(at, lib), '')
+    const server = plugin({}, 'serve', at, { plugins })
+    server.native.projectWarnings.mockReturnValue(whole(...project))
+    vi.advanceTimersByTime(100)
+    return { ...server, at }
+  }
+
+  test("it gives the project's warnings where it starts, whatever the page loads", () => {
+    const { native, logged } = serving([MARKUP])
+    expect(native.projectWarnings).toHaveBeenCalledWith(
+      join(written[0], 'intlify.config.json'),
+      'web-app'
+    )
+    expect(logged).toEqual([`warn [intlify] ${warned([MARKUP])}`])
+  })
+
+  test('each environment it starts is no news', () => {
+    const { native, hook, logged } = serving([MARKUP])
+    hook('buildStart').call(context({ environment: {} }))
+    hook('buildStart').call(context({ environment: {} }))
+    vi.advanceTimersByTime(100)
+    expect(native.projectWarnings).toHaveBeenCalledTimes(2)
+    expect(logged).toHaveLength(1)
+  })
+
+  test.each(['src/app.ts', '.intlify/registry/current.json', 'intlify.config.json', 'index.html'])(
+    'what is new once %s changes is told, and only that',
+    file => {
+      const { native, update, logged, at } = serving([MARKUP])
+      native.projectWarnings.mockReturnValue(whole(MARKUP, INBOX))
+      update(join(at, file))
+      vi.advanceTimersByTime(99)
+      expect(logged).toHaveLength(1)
+      vi.advanceTimersByTime(1)
+      expect(logged.slice(1)).toEqual([`warn [intlify] ${warned([INBOX])}`])
+    }
+  )
+
+  test('a changed index.html is left to Vite, which serves it again', () => {
+    const { update, invalidated, sent, at } = serving()
+    expect(update(join(at, 'index.html'))).toBeUndefined()
+    vi.advanceTimersByTime(100)
+    expect(invalidated).toEqual([])
+    expect(sent).toEqual([])
+  })
+
+  test('a file the project is not made from is no reason to look again', () => {
+    const { native, update, at } = serving()
+    update(join(at, 'README.md'))
+    vi.advanceTimersByTime(100)
+    expect(native.projectWarnings).toHaveBeenCalledOnce()
+  })
+
+  test('the modules a page loads are told of together, once each', () => {
+    const { native, hook, logged, at } = serving()
+    const load = (file: string) => hook('transform')('code', join(at, file))
+    load('lib/a.ts')
+    vi.advanceTimersByTime(60)
+    load('lib/b.ts')
+    vi.advanceTimersByTime(99)
+    expect(logged).toEqual([])
+    vi.advanceTimersByTime(1)
+    const both = `warn [intlify] ${warned([kind(UNREAD, 'lib/a.ts:1:1', 'lib/b.ts:1:1')])}`
+    expect(logged).toEqual([both])
+    // The page is loaded again, which is no reason to look again.
+    load('lib/a.ts')
+    vi.advanceTimersByTime(100)
+    expect(logged).toEqual([both])
+    expect(native.projectWarnings).toHaveBeenCalledTimes(2)
+  })
+
+  test('a module that becomes a source unit is told of again once it is none', () => {
+    const { native, hook, logged, at } = serving()
+    const load = (unit: boolean) => {
+      native.transformUnit.mockReturnValue({ unit })
+      hook('transform')('code', join(at, 'src/made.ts'))
+      vi.advanceTimersByTime(100)
+      return logged.splice(0)
+    }
+    const made = `warn [intlify] ${warned([kind(UNREAD, 'src/made.ts:1:1')])}`
+    expect(load(false)).toEqual([made])
+    expect(load(true)).toEqual([])
+    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [])
+    expect(load(false)).toEqual([made])
+  })
+
+  test('a source unit read again is no reason to look again', () => {
+    const { native, hook, at } = serving()
+    hook('transform')('code', join(at, 'src/app.ts'))
+    vi.advanceTimersByTime(100)
+    expect(native.projectWarnings).toHaveBeenCalledOnce()
+  })
+
+  test('another page is told of once for the same text, and again when it changes', () => {
+    const { hook, logged, at } = serving()
+    const open = (html: string) => {
+      hook('transformIndexHtml')(html, { filename: join(at, about) })
+      vi.advanceTimersByTime(100)
+    }
+    open('<h1>About</h1>')
+    open('<h1>About</h1>')
+    open('<h1>About us</h1>')
+    expect(logged).toEqual([
+      `warn [intlify] ${warned([kind(PAGE_TEXT, 'about.html:1:1  <h1>About</h1>')])}`,
+      `warn [intlify] ${warned([kind(PAGE_TEXT, 'about.html:1:1  <h1>About us</h1>')])}`
+    ])
+  })
+
+  test('a page served again as it was is no reason to look again', () => {
+    const { native, hook, at } = serving()
+    for (let opened = 0; opened < 2; opened += 1) {
+      hook('transformIndexHtml')('<h1>About</h1>', { filename: join(at, about) })
+      vi.advanceTimersByTime(100)
+    }
+    expect(native.projectWarnings).toHaveBeenCalledTimes(2)
+  })
+
+  test('an address no file holds is no page of its own', () => {
+    const { native, hook, at } = serving()
+    hook('transformIndexHtml')('<h1>Inbox</h1>', { filename: join(at, 'inbox/3') })
+    vi.advanceTimersByTime(100)
+    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [])
+  })
+
+  test('while the project cannot be read, its modules show why, and nothing is told', () => {
+    const { native, hook, update, logged, at } = serving()
+    native.projectWarnings.mockImplementationOnce(() => {
+      throw failure()
+    })
+    hook('transform')('code', join(at, lib))
+    vi.advanceTimersByTime(100)
+    expect(logged).toEqual([])
+    update(join(at, 'src/app.ts'))
+    vi.advanceTimersByTime(100)
+    expect(logged).toEqual([`warn [intlify] ${warned([kind(UNREAD, 'lib/banner.ts:1:1')])}`])
+  })
+
+  test('what only a whole build finds is no news once one can be made again', () => {
+    const { native, update, logged, at } = serving([MARKUP, INBOX])
+    const after = (project: ProjectWarnings) => {
+      native.projectWarnings.mockReturnValue(project)
+      update(join(at, 'src/app.ts'))
+      vi.advanceTimersByTime(100)
+      return logged.splice(0)
+    }
+    expect(logged.splice(0)).toHaveLength(1)
+    // A stop leaves only the project's own to be known.
+    expect(after({ kinds: [INBOX], whole: false })).toEqual([])
+    expect(after(whole(MARKUP, INBOX))).toEqual([])
+    // What a whole build no longer finds is gone.
+    expect(after(whole(INBOX))).toEqual([])
+    expect(after(whole(MARKUP, INBOX))).toEqual([`warn [intlify] ${warned([MARKUP])}`])
+  })
+
+  test('a server that is closed logs nothing more', () => {
+    const { hook, update, logged, native, at } = serving()
+    native.projectWarnings.mockReturnValue(whole(MARKUP))
+    update(join(at, 'src/app.ts'))
+    hook('buildEnd')()
+    vi.advanceTimersByTime(100)
+    expect(logged).toEqual([])
+  })
+
+  test('a server started again by the same plugin tells of each again', () => {
+    const { hook, server, logged } = serving([MARKUP])
+    hook('configureServer')(server)
+    hook('buildStart')()
+    vi.advanceTimersByTime(100)
+    expect(logged).toEqual(Array.from({ length: 2 }, () => `warn [intlify] ${warned([MARKUP])}`))
+  })
+
+  test('a test run logs neither the tests nor the pages it serves', () => {
+    const { native, hook, logged, at } = serving(
+      [MARKUP],
+      [{}, { name: 'vite:css' }, { name: 'vitest:browser' }]
+    )
+    hook('transform')('code', join(at, lib))
+    hook('transformIndexHtml')('<title>Tests</title>', { filename: join(at, about) })
+    vi.advanceTimersByTime(100)
+    expect(native.projectWarnings).not.toHaveBeenCalled()
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(logged).toEqual([])
+  })
+
+  test('a plugin without a name is run beside this one', () => {
+    const { logged } = serving([MARKUP], [{}, { name: 'vite:css' }])
+    expect(logged).toHaveLength(1)
   })
 })
 
@@ -429,6 +1120,15 @@ function writtenBundle(): string {
 }
 
 describe('writeBundle', () => {
+  test('a unit another environment lowered is not named', () => {
+    const { native, hook } = plugin()
+    const ssr = context({ environment: {} })
+    hook('buildStart').call(ssr)
+    hook('transform').call(ssr, 'code', app)
+    hook('writeBundle')({ dir: writtenBundle() }, bundle)
+    expect(native.releaseManifest.mock.calls[0]?.[3][0]).toMatchObject({ roles: ['catalog'] })
+  })
+
   test('a build writes the Release manifest of the written files that hold its modules and units', () => {
     const { native, hook } = plugin()
     hook('transform')('code', resolve(root, 'src/app.ts'))
@@ -480,7 +1180,7 @@ describe('writeBundle', () => {
   test('a unit lowered again to nothing is no longer named', () => {
     const { native, hook } = plugin()
     hook('transform')('code', resolve(root, 'src/app.ts'))
-    native.transformUnit.mockImplementation(() => null)
+    native.transformUnit.mockReturnValue({ unit: true })
     hook('transform')('code', resolve(root, 'src/app.ts'))
     hook('writeBundle').call({}, { dir: writtenBundle() }, bundle)
     expect(native.releaseManifest.mock.calls[0]?.[3][0]).toMatchObject({
@@ -512,7 +1212,7 @@ describe('writeBundle', () => {
     const dir = writtenBundle()
     const error = thrown(() => hook('writeBundle').call({}, { dir }, bundle))
     expect(error).toBe(thrownByBinding)
-    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}\n`)
     expect(readdirSync(dir)).not.toContain('intlify-release.json')
   })
 })
@@ -566,48 +1266,31 @@ describe('load', () => {
     ])
   })
 
-  test('a build warns of the diagnostics that stop nothing when it loads the catalog', () => {
+  test('a build does not warn when it loads the catalog, as it warns whether it does or not', () => {
     const { native, hook } = plugin()
-    native.catalogModule.mockImplementation(() => ({
-      code: 'catalog',
-      warnings: [MARKUP],
-      warned: 2,
-      fallbacks: []
-    }))
-    const warned: string[] = []
-    const code = hook('load').call(
-      { warn: (message: string) => warned.push(message) },
-      '\0virtual:intlify/locales'
-    )
+    native.catalogModule.mockReturnValue({ code: 'catalog', warnings: [MARKUP], fallbacks: [] })
+    const build = context()
+    const code = hook('load').call(build, '\0virtual:intlify/locales')
     expect(code).toBe('catalog')
-    // One preparation gives the catalog and its warnings.
     expect(native.catalogModule).toHaveBeenCalledOnce()
     expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', false, basis)
-    expect(warned).toEqual([`2 diagnostic(s) stop nothing:\n  ${MARKUP_INDENTED}`])
+    expect(build.said).toEqual([])
   })
 
-  test('a build without such diagnostics warns of nothing', () => {
-    const { hook } = plugin()
-    const warned: string[] = []
-    hook('load').call(
-      { warn: (message: string) => warned.push(message) },
-      '\0virtual:intlify/locales'
-    )
-    expect(warned).toEqual([])
-  })
-
-  test('the dev server reports the diagnostics that stop nothing once for the same list', () => {
+  test('the dev server leaves the warnings of the catalog to its log', () => {
     const { native, hook, logged } = plugin({}, 'serve')
-    native.catalogModule.mockImplementation(() => ({
-      code: 'catalog',
-      warnings: [MARKUP],
-      warned: 2,
-      fallbacks: []
-    }))
-    hook('load')('\0virtual:intlify/locales')
+    native.catalogModule.mockReturnValue({ code: 'catalog', warnings: [MARKUP], fallbacks: [] })
     hook('load')('\0virtual:intlify/locales')
     expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', true, undefined)
-    expect(logged).toEqual([`warn [intlify] 2 diagnostic(s) stop nothing:\n  ${MARKUP_INDENTED}`])
+    expect(logged).toEqual([])
+  })
+
+  test('a test run logs what the application it loads warns of, once', () => {
+    const { native, hook, logged } = plugin({}, 'serve', root, { plugins: [{ name: 'vitest' }] })
+    native.catalogModule.mockReturnValue({ code: 'catalog', warnings: [MARKUP], fallbacks: [] })
+    hook('load')('\0virtual:intlify/locales')
+    hook('load')('\0virtual:intlify/locales')
+    expect(logged).toEqual([`warn [intlify] ${warned([MARKUP])}`])
   })
 
   test('a build says what falls back to another locale, and warns of nothing for it', () => {
@@ -615,30 +1298,20 @@ describe('load', () => {
     native.catalogModule.mockImplementation(() => ({
       code: 'catalog',
       warnings: [],
-      warned: 0,
       fallbacks: ['fr-CA falls back to fr for 3 messages', 'de-AT falls back to de for 1 message']
     }))
-    const said: string[] = []
-    hook('load').call(
-      {
-        info: (message: string) => said.push(`info ${message}`),
-        warn: (message: string) => said.push(`warn ${message}`)
-      },
-      '\0virtual:intlify/locales'
-    )
-    expect(said).toEqual([
+    const build = context()
+    hook('load').call(build, '\0virtual:intlify/locales')
+    expect(build.said).toEqual([
       'info fr-CA falls back to fr for 3 messages\n  de-AT falls back to de for 1 message\n  `intlify status` shows each'
     ])
   })
 
   test('a build in which nothing falls back says nothing of it', () => {
     const { hook } = plugin()
-    const said: string[] = []
-    hook('load').call(
-      { info: (message: string) => said.push(message) },
-      '\0virtual:intlify/locales'
-    )
-    expect(said).toEqual([])
+    const build = context()
+    hook('load').call(build, '\0virtual:intlify/locales')
+    expect(build.said).toEqual([])
   })
 
   test('the dev server says what falls back once for the same list, and again when it changes', () => {
@@ -647,7 +1320,6 @@ describe('load', () => {
       native.catalogModule.mockImplementation(() => ({
         code: 'catalog',
         warnings: [],
-        warned: 0,
         fallbacks
       }))
       hook('load')('\0virtual:intlify/locales')
@@ -684,7 +1356,162 @@ describe('load', () => {
   })
 })
 
+describe('shouldTransformCachedModule', () => {
+  test.each(['src/app.ts', 'src/app.ts?worker_file&type=module', 'about.html'])(
+    'a build of a watch reads %s again',
+    id => {
+      const { hook } = plugin()
+      expect(hook('shouldTransformCachedModule')({ id: `${root}/${id}` })).toBe(true)
+    }
+  )
+
+  test.each([
+    'lib/banner.ts',
+    'node_modules/vendor/index.js',
+    'src/style.css',
+    'src/app.ts?raw',
+    '../elsewhere/lib/a.ts'
+  ])('whether a build of a watch reads %s again is left to other plugins', id => {
+    const { hook } = plugin()
+    expect(hook('shouldTransformCachedModule')({ id: `${root}/${id}` })).toBeUndefined()
+  })
+
+  test('a module no analysis reads is told of though a build of a watch does not read it again', () => {
+    const project = projectWith('export {}\n')
+    mkdirSync(join(project, 'lib'))
+    writeFileSync(join(project, 'lib/banner.ts'), 'export {}\n')
+    symlinkSync(join(project, 'lib'), join(project, 'linked'), 'junction')
+    const { native, hook } = plugin({ stopOnWarnings: false }, 'build', project)
+    const [banner, other] = ['linked/banner.ts', 'lib/other.ts'].map(path => join(project, path))
+    for (const id of [banner, other]) {
+      hook('shouldTransformCachedModule')({ id })
+    }
+    const modules = { [banner]: { renderedLength: 1 } }
+    hook('generateBundle').call(
+      context({ modules: { [other]: 'export {}' } }),
+      {},
+      { 'index.js': { type: 'chunk', modules } }
+    )
+    expect(native.outsideWarnings).toHaveBeenCalledWith(
+      [],
+      [{ path: 'linked/banner.ts', file: 'lib/banner.ts' }]
+    )
+  })
+
+  test('a module not read again is told of in its own environment', () => {
+    const { native, hook } = plugin({ stopOnWarnings: false })
+    const [page, ssr] = [context(), context({ environment: {} })]
+    hook('buildStart').call(page)
+    hook('buildStart').call(ssr)
+    const id = resolve(root, 'lib/banner.ts')
+    hook('shouldTransformCachedModule').call(page, { id })
+    const bundle = { 'index.js': { type: 'chunk', modules: { [id]: { renderedLength: 1 } } } }
+    hook('generateBundle').call(ssr, {}, bundle)
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    hook('generateBundle').call(page, {}, bundle)
+    expect(native.outsideWarnings).toHaveBeenCalledOnce()
+  })
+
+  test('whether a build of a watch reads a generated module again is left to other plugins', () => {
+    const { hook } = plugin()
+    const id = '\0virtual:intlify/locales'
+    expect(hook('shouldTransformCachedModule')({ id })).toBeUndefined()
+  })
+})
+
 describe('transform', () => {
+  /**
+   * What the binding is told of the modules a build bundles that no
+   * analysis reads, once it has read those of `ids`.
+   *
+   * @param project - The project's root.
+   * @param ids - The IDs of the modules.
+   * @param read - Which paths are source units, of those the plugin takes for one.
+   * @returns The modules, none when the binding is not asked.
+   */
+  function unreadOf(project: string, ids: string[], read = (_path: string) => true) {
+    const { native, hook } = plugin({ stopOnWarnings: false }, 'build', project)
+    native.transformUnit.mockImplementation((_config, _profile, path) => ({ unit: read(path) }))
+    for (const id of ids) {
+      hook('transform')('code', id)
+    }
+    const modules = Object.fromEntries(ids.map(id => [id, { renderedLength: 1 }]))
+    hook('generateBundle')({}, { 'index.js': { type: 'chunk', modules } })
+    return native.outsideWarnings.mock.calls[0]?.[1] ?? []
+  }
+
+  test('a dependency, a declaration, a module elsewhere and a generated one are not the project’s', () => {
+    expect(
+      unreadOf(root, [
+        resolve(root, 'node_modules/vendor/index.js'),
+        resolve(root, 'src/types.d.ts'),
+        resolve('/elsewhere/lib/a.ts'),
+        '\0virtual:intlify/locales',
+        'virtual:routes.ts',
+        resolve(root, 'src/style.css')
+      ])
+    ).toEqual([])
+  })
+
+  test('a module in src that no file there holds is one no analysis reads', () => {
+    const project = projectWith('export {}\n')
+    expect(
+      unreadOf(
+        project,
+        [join(project, 'src/app.ts'), join(project, 'src/made.ts')],
+        path => path === 'src/app.ts'
+      )
+    ).toEqual([{ path: 'src/made.ts' }])
+  })
+
+  test('a module imported by another name than its file’s is told of with that name', () => {
+    const project = projectWith('export {}\n')
+    symlinkSync(join(project, 'src'), join(project, 'src/again'), 'junction')
+    expect(unreadOf(project, [join(project, 'src/again/app.ts')], () => false)).toEqual([
+      { path: 'src/again/app.ts', file: 'src/app.ts' }
+    ])
+  })
+
+  test('the text or the address of a file in src is no module to lower', () => {
+    const { native, hook } = plugin()
+    for (const query of ['raw', 'url', 'v=1&raw']) {
+      expect(hook('transform')('export default "…"', `${app}?${query}`)).toBeUndefined()
+    }
+    expect(native.transformUnit).not.toHaveBeenCalled()
+    expect(unreadOf(root, [`${app}?raw`, `${app}?url`])).toEqual([])
+  })
+
+  test('the text or the address of a file elsewhere bundles no module of it', () => {
+    const banner = resolve(root, 'lib/banner.ts')
+    expect(unreadOf(root, [`${banner}?raw`, `${banner}?url`, `${banner}?v=1&raw`])).toEqual([])
+    // A query that only looks like one of them bundles the module.
+    for (const query of ['rawest', 'curl']) {
+      expect(unreadOf(root, [`${banner}?${query}`])).toEqual([{ path: 'lib/banner.ts' }])
+    }
+  })
+
+  test('what starts a worker of a unit is not the unit, whose own build lowers it', () => {
+    const { native, hook } = plugin()
+    for (const query of ['worker', 'sharedworker', 'worker&url', 'worker&inline']) {
+      expect(hook('transform')('', `${app}?${query}`)).toBeUndefined()
+    }
+    expect(native.transformUnit).not.toHaveBeenCalled()
+    expect(unreadOf(root, [`${app}?worker`, `${app}?sharedworker&url`])).toEqual([])
+  })
+
+  test('the module of a worker is lowered', () => {
+    const { hook } = plugin()
+    expect(hook('transform')('code', `${app}?worker_file&type=module`)).toMatchObject({
+      code: 'lowered:code'
+    })
+  })
+
+  test('a worker of a file no analysis reads is told of by its file', () => {
+    const count = resolve(root, 'lib/count.ts')
+    expect(unreadOf(root, [`${count}?worker`])).toEqual([{ path: 'lib/count.ts' }])
+    expect(unreadOf(root, [`${count}?worker&url`])).toEqual([{ path: 'lib/count.ts' }])
+  })
+
   test('a source unit is lowered', () => {
     const { native, hook } = plugin()
     expect(hook('transform')('code', resolve(root, 'src/app.ts'))).toEqual({
@@ -783,7 +1610,7 @@ describe('transform', () => {
     })
     const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
     expect(error).toBe(thrownByBinding)
-    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}\n`)
     expect(error.id).toBeUndefined()
     expect(error.loc).toBeUndefined()
   })
@@ -959,6 +1786,23 @@ const unitPaths = JSON.parse(
   )
 ) as { path: string; unit: boolean }[]
 
+describe('fileOf', () => {
+  test('an id that is a path names that file, without its query', () => {
+    expect(fileOf(`${app}?v=1&t=2`)).toBe(app)
+  })
+
+  test('an id that is no path names no file', () => {
+    for (const id of [
+      'virtual:routes.ts',
+      '~build/meta.js',
+      '#routes.ts',
+      '\0/project/src/app.ts'
+    ]) {
+      expect(fileOf(id)).toBeUndefined()
+    }
+  })
+})
+
 describe('unitPath', () => {
   test.each(unitPaths)('agrees with the workflow on $path', ({ path, unit }) => {
     expect(unitPath(config, resolve(root, path))).toBe(unit ? path : undefined)
@@ -986,6 +1830,202 @@ describe('unitPath', () => {
 
   test('a script outside the project is not a unit', () => {
     expect(unitPath(config, resolve('/elsewhere/src/app.ts'))).toBeUndefined()
+  })
+})
+
+describe('isOutside', () => {
+  test('a file above the project, or on another drive, is outside it', () => {
+    for (const path of ['..', '../lib/a.ts', 'D:/lib/a.ts', 'd:/lib/a.ts']) {
+      expect(isOutside(path)).toBe(true)
+    }
+  })
+
+  test("a dependency's file is not the project's own", () => {
+    expect(isOutside('node_modules/vendor/index.js')).toBe(true)
+    expect(isOutside('packages/app/node_modules/vendor/index.js')).toBe(true)
+  })
+
+  test('a file in the project is its own', () => {
+    for (const path of ['index.html', 'src/app.ts', '..notes/a.ts', 'lib/node_modules.ts']) {
+      expect(isOutside(path)).toBe(false)
+    }
+  })
+})
+
+describe('unreadPath', () => {
+  test('a script outside src is bundled and not read', () => {
+    expect(unreadPath(config, resolve(root, 'lib/banner.ts'))).toBe('lib/banner.ts')
+  })
+
+  test('the query of a module id is not part of the path', () => {
+    expect(unreadPath(config, `${resolve(root, 'lib/banner.ts')}?v=1`)).toBe('lib/banner.ts')
+  })
+
+  test('a script at the project root is bundled and not read', () => {
+    expect(unreadPath(config, resolve(root, 'main.ts'))).toBe('main.ts')
+  })
+
+  test('a script under src of a kind no analysis reads is bundled and not read', () => {
+    for (const path of ['src/app.tsx', 'src/app.jsx', 'src/app.cts', 'src/app.cjs']) {
+      expect(unreadPath(config, resolve(root, path))).toBe(path)
+    }
+  })
+
+  test('a script whose extension is in capitals is bundled and not read', () => {
+    for (const path of ['src/app.TS', 'lib/banner.Js']) {
+      expect(unreadPath(config, resolve(root, path))).toBe(path)
+    }
+    expect(unreadPath(config, resolve(root, 'lib/types.D.TS'))).toBeUndefined()
+  })
+
+  test('a script in a hidden directory under src is bundled and not read', () => {
+    expect(unreadPath(config, resolve(root, 'src/.generated/app.ts'))).toBe('src/.generated/app.ts')
+  })
+
+  test('a source unit is read', () => {
+    expect(unreadPath(config, `${resolve(root, 'src/app.ts')}?v=1`)).toBeUndefined()
+  })
+
+  test("a dependency is not the project's", () => {
+    expect(unreadPath(config, resolve(root, 'node_modules/vendor/index.js'))).toBeUndefined()
+  })
+
+  test('a module outside the project is not read as one of its own', () => {
+    expect(unreadPath(config, resolve('/elsewhere/lib/a.ts'))).toBeUndefined()
+  })
+
+  test('a declaration file and a file other than a script hold no text to read', () => {
+    expect(unreadPath(config, resolve(root, 'lib/types.d.ts'))).toBeUndefined()
+    expect(unreadPath(config, resolve(root, 'lib/style.css'))).toBeUndefined()
+  })
+
+  test('a module a plugin generates is not a file', () => {
+    expect(unreadPath(config, '\0virtual:intlify/locales')).toBeUndefined()
+    // Where Vite runs in the project, as it does, such an id would read as
+    // a path below the root.
+    const here = configPath(process.cwd(), undefined)
+    for (const id of ['\0plugin/generated.ts', 'virtual:routes.ts', '#routes.ts']) {
+      expect(unreadPath(here, id)).toBeUndefined()
+      expect(unitPath(here, `src/${id}`)).toBeUndefined()
+    }
+  })
+})
+
+describe('ownPath', () => {
+  test('a file imported by its own name has no other', () => {
+    const project = projectWith('export {}\n')
+    expect(ownPath(join(project, 'intlify.config.json'), 'src/app.ts')).toBeUndefined()
+  })
+
+  test('a file imported through a link of the project is named by where it is', () => {
+    const project = projectWith('export {}\n')
+    symlinkSync(join(project, 'src'), join(project, 'lib'), 'junction')
+    expect(ownPath(join(project, 'intlify.config.json'), 'lib/app.ts')).toBe('src/app.ts')
+  })
+
+  test('a project reached through a link is still the project', () => {
+    const project = projectWith('export {}\n')
+    const link = join(mkdtempSync(join(tmpdir(), 'intlify-link-')), 'app')
+    written.push(resolve(link, '..'))
+    symlinkSync(project, link, 'junction')
+    expect(ownPath(join(link, 'intlify.config.json'), 'src/app.ts')).toBeUndefined()
+  })
+
+  test('a file outside the project is not named', () => {
+    const project = projectWith('export {}\n')
+    const elsewhere = projectWith('export {}\n')
+    symlinkSync(join(elsewhere, 'src'), join(project, 'lib'), 'junction')
+    expect(ownPath(join(project, 'intlify.config.json'), 'lib/app.ts')).toBeUndefined()
+  })
+
+  test('a module no file holds has none', () => {
+    expect(ownPath(config, 'src/made.ts')).toBeUndefined()
+  })
+})
+
+describe('isFile', () => {
+  test('a file is one, and a directory, a missing path and one below a file are not', () => {
+    const project = projectWith('export {}\n')
+    expect(isFile(join(project, 'src/app.ts'))).toBe(true)
+    expect(isFile(join(project, 'src'))).toBe(false)
+    expect(isFile(join(project, 'none.ts'))).toBe(false)
+    expect(isFile(join(project, 'src/app.ts/3'))).toBe(false)
+  })
+})
+
+describe('pagePath', () => {
+  test("a page beside the project's own is told of by its path", () => {
+    expect(pagePath(config, resolve(root, 'docs/about.html'), false)).toBe('docs/about.html')
+  })
+
+  test('a page outside the project is told of too, as the build serves it', () => {
+    expect(pagePath(config, resolve(root, '../index.html'), false)).toBe('../index.html')
+  })
+
+  test("a dependency's page is not told of", () => {
+    const page = 'node_modules/vendor/tester.html'
+    expect(pagePath(config, resolve(root, page), false)).toBeUndefined()
+    expect(pagePath(config, resolve(root, '..', page), false)).toBeUndefined()
+  })
+
+  test('the page of the project is told of only while no file holds it', () => {
+    const project = projectWith('export {}\n')
+    const at = join(project, 'intlify.config.json')
+    for (const development of [false, true]) {
+      expect(pagePath(at, join(project, 'index.html'), development)).toBe('index.html')
+    }
+    // The address of a site's front page, which names no file.
+    expect(pagePath(at, project, true)).toBe('index.html')
+    writeFileSync(join(project, 'index.html'), '')
+    expect(pagePath(at, join(project, 'index.html'), false)).toBeUndefined()
+    expect(pagePath(at, project, true)).toBeUndefined()
+  })
+
+  test('an address the dev server answers is a page only when a file holds it', () => {
+    const project = projectWith('export {}\n')
+    const at = join(project, 'intlify.config.json')
+    expect(pagePath(at, join(project, 'about.html'), true)).toBeUndefined()
+    expect(pagePath(at, join(project, 'src'), true)).toBeUndefined()
+    writeFileSync(join(project, 'about.html'), '')
+    expect(pagePath(at, join(project, 'about.html'), true)).toBe('about.html')
+  })
+})
+
+describe('madeFrom', () => {
+  test('a project is made from its configuration, its page, its sources and what is kept', () => {
+    const project = projectWith('export {}\n')
+    for (const path of ['src/lib/a.ts', 'src/.cache/b.ts', 'src/node_modules/c.ts']) {
+      mkdirSync(join(project, path, '..'), { recursive: true })
+      writeFileSync(join(project, path), '')
+    }
+    mkdirSync(join(project, '.intlify/store'), { recursive: true })
+    writeFileSync(join(project, '.intlify/store/ja.json'), '{}')
+    // A file that is not there yet is watched for, and so is a new one.
+    expect(madeFrom(join(project, 'web.json')).sort()).toEqual(
+      [
+        'web.json',
+        'index.html',
+        'src',
+        'src/app.ts',
+        'src/lib',
+        'src/lib/a.ts',
+        '.intlify',
+        '.intlify/store',
+        '.intlify/store/ja.json'
+      ]
+        .map(path => join(project, path))
+        .sort()
+    )
+  })
+
+  test('what is not there yet is waited for', () => {
+    const project = projectWith('export {}\n')
+    const config = join(project, 'empty/intlify.config.json')
+    expect(madeFrom(config)).toEqual(
+      ['intlify.config.json', 'index.html', 'src', '.intlify'].map(path =>
+        join(project, 'empty', path)
+      )
+    )
   })
 })
 
@@ -1044,64 +2084,64 @@ describe('reportUntranslated', () => {
 })
 
 describe('reportWarnings', () => {
-  test('a list is warned with each kind under the count, and becomes the reported list', () => {
+  test('a reader is told of each warning, and then only of new ones', () => {
     const { server, logged } = devServer()
-    const said = `3 diagnostic(s) stop nothing:\n  ${MARKUP_INDENTED}\n  page-text: Not read.\n  fix: Mark it.\n    index.html:1:8  'Inbox'`
-    expect(
-      reportWarnings(
-        server,
-        [MARKUP, "page-text: Not read.\nfix: Mark it.\n  index.html:1:8  'Inbox'"],
-        3,
-        ''
-      )
-    ).toBe(said)
-    expect(logged).toEqual([`warn [intlify] ${said}`])
+    const told = reportWarnings(server, [MARKUP], new Map())
+    reportWarnings(server, [MARKUP, INBOX], told)
+    expect(logged).toEqual([
+      `warn [intlify] ${warned([MARKUP])}`,
+      `warn [intlify] ${warned([INBOX])}`
+    ])
   })
 
-  test('the list already reported is not warned again', () => {
+  test('without a new warning, nothing is logged', () => {
     const { server, logged } = devServer()
-    const said = `2 diagnostic(s) stop nothing:\n  ${MARKUP_INDENTED}`
-    expect(reportWarnings(server, [MARKUP], 2, said)).toBe(said)
+    const told = reportWarnings(server, [], new Map())
+    expect(reportWarnings(server, [], told)).toEqual(new Map())
     expect(logged).toEqual([])
   })
 
-  test('an empty list becomes the reported list without a warning', () => {
-    const { server, logged } = devServer()
-    expect(reportWarnings(server, [], 0, 'a  one')).toBe('')
-    expect(logged).toEqual([])
-  })
-
-  test('before the dev server is configured, nothing is reported', () => {
-    expect(reportWarnings(undefined, [MARKUP], 2, '')).toBe('')
+  test('before the dev server is configured, nobody is told', () => {
+    const told = new Map()
+    expect(reportWarnings(undefined, [MARKUP], told)).toBe(told)
   })
 })
 
-describe('scheduleReload', () => {
+describe('schedule', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
 
-  test('the page reloads once the delay has passed', () => {
-    const { server, sent } = devServer()
-    const pending: PendingReload = { timer: undefined }
-    scheduleReload(server, pending)
+  test('it is done once the delay has passed', () => {
+    const run = vi.fn<() => void>()
+    const pending: Pending = { timer: undefined }
+    schedule(pending, run)
     vi.advanceTimersByTime(99)
-    expect(sent).toEqual([])
+    expect(run).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
-    expect(sent).toEqual([{ type: 'full-reload' }])
+    expect(run).toHaveBeenCalledOnce()
     expect(pending.timer).toBeUndefined()
   })
 
-  test('a reload asked for while one waits starts the wait again', () => {
-    const { server, sent } = devServer()
-    const pending: PendingReload = { timer: undefined }
-    scheduleReload(server, pending)
+  test('asked for again while it waits, it starts to wait again', () => {
+    const [first, second] = [vi.fn<() => void>(), vi.fn<() => void>()]
+    const pending: Pending = { timer: undefined }
+    schedule(pending, first)
     vi.advanceTimersByTime(60)
-    scheduleReload(server, pending)
+    schedule(pending, second)
     vi.advanceTimersByTime(60)
-    expect(sent).toEqual([])
+    expect(second).not.toHaveBeenCalled()
     vi.advanceTimersByTime(40)
-    expect(sent).toEqual([{ type: 'full-reload' }])
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledOnce()
+  })
+
+  test('it keeps no process running that is done otherwise', () => {
+    vi.useRealTimers()
+    const pending: Pending = { timer: undefined }
+    schedule(pending, () => {})
+    expect(pending.timer?.hasRef()).toBe(false)
+    clearTimeout(pending.timer)
   })
 })
 

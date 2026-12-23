@@ -1,20 +1,27 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The text of the project's `index.html`, which no build reads.
+//! The text of the project's `index.html`, and of any other page a build
+//! serves, which no build reads, and the modules written in it.
 //!
-//! Vite serves `index.html` as it is, so the text of its elements, the
-//! title among them, is shown as written in every locale. What `<script>`
-//! and `<style>` hold is not text a reader sees, nor are comments, nor is a
-//! run without a letter, such as `×` or `&copy; 2024`, its character
-//! references read as what they write. An element marked
-//! `translate="no"`, and what it holds unless an element in it says
-//! `translate="yes"`, keeps its text as written on purpose. The page is
-//! read as HTML reads it where that decides which element holds a run: what
-//! `<title>` and `<textarea>` hold is text, a `/>` ends no element that has
-//! content, and an element whose end tag is left out ends where HTML ends
-//! it, such as a `p` before a `div` or an `li` before the next.
+//! Vite serves a page as it is, so the text of its elements, the title
+//! among them, is shown as written in every locale, and so is the value of
+//! each attribute a reader is told: the attributes HTML lists as
+//! translatable, such as `alt`, `placeholder` and `title`, and the `aria-`
+//! attributes that hold text, such as `aria-label`. What `<script>` and
+//! `<style>` hold is not text a reader sees, nor are comments, nor is a run
+//! without a letter, such as `×` or `&copy; 2024`, its character references
+//! read as what they write; but a module written in a `<script>` is bundled
+//! like one of a file, and no analysis reads it, so it is told of whole. An
+//! element marked `translate="no"`, its own attributes, and what it holds
+//! unless an element in it says `translate="yes"`, keep their text as
+//! written on purpose. The page is read as HTML reads it where that decides
+//! which element holds a run: what `<title>` and `<textarea>` hold is text,
+//! a `/>` ends no element that has content, and an element whose end tag is
+//! left out ends where HTML ends it, such as a `p` before a `div` or an
+//! `li` before the next.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read as _};
@@ -23,7 +30,8 @@ use std::path::Path;
 use intlify_authoring::explanation::Explanation;
 
 use crate::identity::{Explained, Warning};
-use crate::place::Place;
+use crate::place::{on_one_line, Lines, Place};
+use crate::sources::MODULE_UNREAD;
 
 mod references;
 
@@ -169,7 +177,7 @@ const ITEM_SCOPE: [&str; 59] = [
 /// What the warning of text in the page means, and what to do about it.
 pub const PAGE_TEXT: Explanation = Explanation {
     code: "page-text",
-    meaning: "Text in `index.html` is not read, so it is shown as written in every locale.",
+    meaning: "Text in an HTML page, or in an attribute of it a reader is told, such as `alt` or `placeholder`, is not read, so it is shown as written in every locale.",
     fix: "Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate=\"no\"`.",
 };
 
@@ -181,9 +189,9 @@ pub const PAGE_UNREAD: Explanation = Explanation {
     fix: "Keep `index.html` a regular file of UTF-8 text of at most 1 MiB in the project, with its UI text written in source files.",
 };
 
-/// A warning for each run of text a reader sees in the page of the project
-/// at `root`, outside an element marked `translate="no"`; none without a
-/// page, and one that says why for a page that is there and not read.
+/// The warnings of the page of the project at `root`, as
+/// [`warnings_in_page`] gives them; none without a page, and one that says
+/// why for a page that is there and not read.
 pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
     let source = match read_page(root) {
         Ok(Some(source)) => source,
@@ -200,19 +208,36 @@ pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
             )];
         }
     };
-    texts(&source)
+    warnings_in_page(PAGE, &source)
+}
+
+/// A warning for each run of text a reader sees in the page at `path`, which
+/// holds `source`, and each attribute a reader is told, outside an element
+/// marked `translate="no"`; and one for each module written in it.
+#[must_use]
+pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
+    let lines = Lines::of(Cow::Borrowed(source));
+    let warned = |at: usize, text: String, explanation: &Explanation| {
+        let (line, column) = lines.line_and_column(at);
+        let place = Place {
+            path: path.to_owned(),
+            line,
+            column,
+            text: on_one_line(&text),
+        };
+        (at, warning(place, explanation))
+    };
+    let Held { texts, modules } = held_in(source);
+    let mut found: Vec<(usize, Warning)> = texts
         .into_iter()
-        .map(|(at, text)| {
-            let (line, column) = line_and_column(&source, at);
-            let place = Place {
-                path: PAGE.to_owned(),
-                line,
-                column,
-                text: format!("'{}'", shortened(&text)),
-            };
-            warning(place, &PAGE_TEXT)
-        })
-        .collect()
+        .map(|(at, text)| warned(at, format!("'{}'", shortened(&text)), &PAGE_TEXT))
+        .chain(modules.into_iter().map(|(start, end)| {
+            let tag = source[start..end].split_whitespace().collect::<Vec<_>>();
+            warned(start, shortened(&tag.join(" ")), &MODULE_UNREAD)
+        }))
+        .collect();
+    found.sort_by_key(|(at, _)| *at);
+    found.into_iter().map(|(_, warning)| warning).collect()
 }
 
 fn warning(place: Place, explanation: &Explanation) -> Warning {
@@ -265,11 +290,23 @@ fn read_page(root: &Path) -> Result<Option<String>, &'static str> {
         .map_err(|_| "it is not UTF-8 text")
 }
 
-/// Each run of text a reader sees in `source`, outside an element marked
-/// `translate="no"`: the byte offset of its first character other than
-/// white space, and the run with its white space collapsed.
-fn texts(source: &str) -> Vec<(usize, String)> {
+/// What a page holds that a build shows or runs as it is written.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Held {
+    /// Each run of text a reader sees, and each value of an attribute a
+    /// reader is told, outside an element marked `translate="no"`, in the
+    /// order they are written: the byte offset of its first character other
+    /// than white space, and the text with its white space collapsed.
+    texts: Vec<(usize, String)>,
+    /// Each module written in the page: where its `<script>` starts, and
+    /// where what it holds does.
+    modules: Vec<(usize, usize)>,
+}
+
+/// What the page `source` holds that is shown or run as it is written.
+fn held_in(source: &str) -> Held {
     let mut found = Vec::new();
+    let mut modules = Vec::new();
     let mut open = Open::default();
     let mut start = 0;
     let mut at = 0;
@@ -277,44 +314,66 @@ fn texts(source: &str) -> Vec<(usize, String)> {
         let tag = at + offset;
         let rest = &source[tag..];
         let translated = open.translating();
-        // Where the text after the markup starts, and the text the markup
-        // holds as text, with whether it is translated.
+        // Where the text after the markup starts, the text the markup holds
+        // as text, with whether it is translated, and the values of its
+        // attributes a reader is told, when they are translated.
         let markup = if rest.starts_with("<!--") {
-            Some((after(source, tag + 4, "-->"), None))
+            Some((after(source, tag + 4, "-->"), None, Vec::new()))
         } else if rest.starts_with("<!") || rest.starts_with("<?") {
-            Some((after(source, tag + 2, ">"), None))
+            Some((after(source, tag + 2, ">"), None, Vec::new()))
         } else if let Some(name) = rest.strip_prefix("</").and_then(tag_name) {
             let name = name.to_ascii_lowercase();
             if let Some(index) = open.innermost(&name) {
                 open.truncate(index);
             }
-            Some((after(source, tag + 2, ">"), None))
+            Some((after(source, tag + 2, ">"), None, Vec::new()))
         } else if let Some(name) = rest.strip_prefix('<').and_then(tag_name) {
             let name = name.to_ascii_lowercase();
-            let (end, translate) = start_tag(source, tag + 1 + name.len());
+            let StartTag {
+                end,
+                translate,
+                attributes,
+            } = start_tag(source, tag + 1 + name.len());
             end_implied(&mut open, &name);
             let own = translate.unwrap_or_else(|| open.translating());
+            // An element's own `translate` says whether its attributes are.
+            let told: Vec<Attribute> = if own {
+                attributes
+                    .iter()
+                    .filter(|attribute| told(&name, attribute, &attributes))
+                    .cloned()
+                    .collect()
+            } else {
+                Vec::new()
+            };
             if RAW.contains(&name.as_str()) {
                 // What it holds runs to its end tag, after a `/>` too.
-                Some((end_tag(source, end, &name).1, None))
+                let (close, next) = end_tag(source, end, &name);
+                if holds_a_module(&name, &attributes) && !source[end..close].trim().is_empty() {
+                    modules.push((tag, end));
+                }
+                Some((next, None, told))
             } else if RCDATA.contains(&name.as_str()) {
                 // What it holds is text, whatever it looks like.
                 let (close, next) = end_tag(source, end, &name);
-                Some((next, Some((end, close, own))))
+                Some((next, Some((end, close, own)), told))
             } else {
                 // A `/>` ends no element that has content.
                 if !VOID.contains(&name.as_str()) {
                     open.push(name, own);
                 }
-                Some((end, None))
+                Some((end, None, told))
             }
         } else {
             None
         };
         match markup {
-            Some((next, held)) => {
+            Some((next, held, told)) => {
                 if translated {
                     collect(source, start, tag, &mut found);
+                }
+                for attribute in told {
+                    collect_value(&attribute, &mut found);
                 }
                 if let Some((from, to, true)) = held {
                     collect(source, from, to, &mut found);
@@ -329,7 +388,25 @@ fn texts(source: &str) -> Vec<(usize, String)> {
     if open.translating() {
         collect(source, start, source.len(), &mut found);
     }
-    found
+    Held {
+        texts: found,
+        modules,
+    }
+}
+
+/// Whether the element `name`, which has `attributes`, is a `script` whose
+/// content is a module: one of that type that names no file, as what a
+/// `script` with a `src` holds is not run.
+fn holds_a_module(name: &str, attributes: &[Attribute]) -> bool {
+    let value_of = |name: &str| {
+        attributes
+            .iter()
+            .find(|attribute| attribute.name == name)
+            .map_or("", |attribute| attribute.value.as_str())
+    };
+    name == "script"
+        && value_of("type").eq_ignore_ascii_case("module")
+        && value_of("src").is_empty()
 }
 
 /// The elements open at a point of the page, innermost last, with where
@@ -466,20 +543,49 @@ fn tag_name(rest: &str) -> Option<&str> {
     Some(&rest[..end])
 }
 
-/// The attributes of a start tag from `from`, after its name: the offset
-/// after its `>`, and what its `translate` attribute says, if anything.
-fn start_tag(source: &str, from: usize) -> (usize, Option<bool>) {
+/// What a start tag says after its name.
+struct StartTag {
+    /// The offset after its `>`.
+    end: usize,
+    /// What its `translate` attribute says, if anything.
+    translate: Option<bool>,
+    /// Its attributes, in order.
+    attributes: Vec<Attribute>,
+}
+
+/// One attribute of a start tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Attribute {
+    /// Its name, in lower case.
+    name: String,
+    /// Its value as written, empty without one.
+    value: String,
+    /// The byte offset of its value's first character, or of its name
+    /// without a value.
+    at: usize,
+}
+
+/// The attributes of a start tag from `from`, after its name.
+fn start_tag(source: &str, from: usize) -> StartTag {
     let bytes = source.as_bytes();
     let mut index = from;
     let mut translate = None;
+    let mut attributes = Vec::new();
     while index < bytes.len() {
         match bytes[index] {
-            b'>' => return (index + 1, translate),
+            b'>' => {
+                return StartTag {
+                    end: index + 1,
+                    translate,
+                    attributes,
+                }
+            }
             byte if byte.is_ascii_alphabetic() => {
                 let name_end = source[index..]
                     .find(|ch: char| ch.is_whitespace() || matches!(ch, '=' | '>' | '/'))
                     .map_or(bytes.len(), |end| index + end);
                 let name = source[index..name_end].to_ascii_lowercase();
+                let mut at = index;
                 index = name_end;
                 while index < bytes.len() && bytes[index].is_ascii_whitespace() {
                     index += 1;
@@ -490,18 +596,84 @@ fn start_tag(source: &str, from: usize) -> (usize, Option<bool>) {
                     while index < bytes.len() && bytes[index].is_ascii_whitespace() {
                         index += 1;
                     }
-                    let (text, end) = attribute_value(source, index);
+                    let (text, start, end) = attribute_value(source, index);
                     value = text;
+                    at = start;
                     index = end;
                 }
                 if name == "translate" {
                     translate = translation(&value);
                 }
+                attributes.push(Attribute { name, value, at });
             }
             _ => index += 1,
         }
     }
-    (bytes.len(), translate)
+    StartTag {
+        end: bytes.len(),
+        translate,
+        attributes,
+    }
+}
+
+/// The `aria-` attributes whose value is text a reader is told.
+const TOLD_ARIA: [&str; 5] = [
+    "aria-description",
+    "aria-label",
+    "aria-placeholder",
+    "aria-roledescription",
+    "aria-valuetext",
+];
+
+/// The values of `name` on a `meta` element whose `content` is shown, as a
+/// page's description or name, by a search engine or a shared link.
+const SHOWN_META: [(&str, &str); 11] = [
+    ("name", "application-name"),
+    ("name", "apple-mobile-web-app-title"),
+    ("name", "description"),
+    ("name", "keywords"),
+    ("name", "twitter:description"),
+    ("name", "twitter:title"),
+    ("property", "og:description"),
+    ("property", "og:site_name"),
+    ("property", "og:title"),
+    ("property", "twitter:description"),
+    ("property", "twitter:title"),
+];
+
+/// Whether `attribute` of the element `element`, which has `attributes`, is
+/// one a reader is told: one HTML lists as translatable, or an `aria-`
+/// attribute that holds text. The value of an `input` is a button's name
+/// only on a button, and the `content` of a `meta` only where its name or
+/// property shows it.
+fn told(element: &str, attribute: &Attribute, attributes: &[Attribute]) -> bool {
+    let value_of = |name: &str| {
+        attributes
+            .iter()
+            .find(|attribute| attribute.name == name)
+            .map(|attribute| attribute.value.to_ascii_lowercase())
+    };
+    match attribute.name.as_str() {
+        "title" => true,
+        name if TOLD_ARIA.contains(&name) => true,
+        "abbr" => element == "th",
+        "alt" => matches!(element, "area" | "img" | "input"),
+        "download" => matches!(element, "a" | "area"),
+        "label" => matches!(element, "optgroup" | "option" | "track"),
+        "placeholder" => matches!(element, "input" | "textarea"),
+        "value" => {
+            element == "input"
+                && value_of("type")
+                    .is_some_and(|kind| matches!(kind.as_str(), "button" | "reset" | "submit"))
+        }
+        "content" => {
+            element == "meta"
+                && SHOWN_META
+                    .iter()
+                    .any(|(key, shown)| value_of(key).as_deref() == Some(*shown))
+        }
+        _ => false,
+    }
 }
 
 /// What a `translate` attribute says, as HTML reads it: its value empty or
@@ -517,19 +689,32 @@ fn translation(value: &str) -> Option<bool> {
     }
 }
 
-/// An attribute's value at `from`, quoted or not, and the offset after it.
-fn attribute_value(source: &str, from: usize) -> (String, usize) {
+/// An attribute's value at `from`, quoted or not, the offset where it
+/// starts, inside its quote, and the offset after it.
+fn attribute_value(source: &str, from: usize) -> (String, usize, usize) {
     let rest = &source[from..];
     for quote in ['"', '\''] {
         if let Some(inner) = rest.strip_prefix(quote) {
             let end = inner.find(quote).unwrap_or(inner.len());
-            return (inner[..end].to_owned(), from + 1 + end + 1);
+            return (inner[..end].to_owned(), from + 1, from + 1 + end + 1);
         }
     }
     let end = rest
         .find(|ch: char| ch.is_whitespace() || ch == '>')
         .unwrap_or(rest.len());
-    (rest[..end].to_owned(), from + end)
+    (rest[..end].to_owned(), from, from + end)
+}
+
+/// Add the value of `attribute`, when it holds a letter, its character
+/// references read as what they write and its white space collapsed.
+fn collect_value(attribute: &Attribute, found: &mut Vec<(usize, String)>) {
+    let text = decoded(&attribute.value);
+    if !text.chars().any(char::is_alphabetic) {
+        return;
+    }
+    let first = attribute.value.len() - attribute.value.trim_start().len();
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    found.push((attribute.at + first, collapsed));
 }
 
 /// Add the text of `source[start..end]`, when it holds a letter, its
@@ -626,25 +811,24 @@ fn shortened(text: &str) -> String {
     }
 }
 
-/// The line and the column, both from 1, of the byte offset `at` of
-/// `source`, the column counted in characters.
-fn line_and_column(source: &str, at: usize) -> (usize, usize) {
-    let before = &source[..at];
-    let line = before.matches('\n').count() + 1;
-    let column = before
-        .rsplit('\n')
-        .next()
-        .map_or(0, |last| last.chars().count())
-        + 1;
-    (line, column)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn texts(source: &str) -> Vec<(usize, String)> {
+        held_in(source).texts
+    }
+
     fn shown(source: &str) -> Vec<String> {
         texts(source).into_iter().map(|(_, text)| text).collect()
+    }
+
+    /// Each warning of a page as its code, its place, and the text there.
+    fn told_of(source: &str) -> Vec<String> {
+        warnings_in_page("a.html", source)
+            .iter()
+            .map(|warning| format!("{} {}", warning.reason, warning.place))
+            .collect()
     }
 
     #[test]
@@ -672,10 +856,130 @@ mod tests {
             "  <script src=\"/main.js\" />document</scriptx>.title</script>\n",
             "  <script>const sample = \"</script-x>\"; const label = \"Read\";</script>\n",
             "  <style>p::before { content: 'Style' }</style>\n",
-            "  <p>&nbsp;</p><br><img alt=\"Logo\" src=\"/logo.svg\" />\n",
+            "  <p>&nbsp;</p><br><img src=\"/logo.svg\" class=\"Logo\" />\n",
             "</body>\n",
         );
         assert!(shown(page).is_empty(), "{:?}", shown(page));
+    }
+
+    #[test]
+    fn each_attribute_a_reader_is_told_is_text_and_no_other() {
+        let table: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/told-attributes.json"
+        )))
+        .unwrap();
+        for row in table.as_array().unwrap() {
+            let page = row["html"].as_str().unwrap();
+            let told: Vec<&str> = row["told"].as_str().into_iter().collect();
+            assert_eq!(shown(page), told, "{page}");
+        }
+    }
+
+    #[test]
+    fn an_attribute_is_read_where_it_is_written_and_kept_by_its_element() {
+        let page = "<p title=\" Hint\n  here \">Text</p><img alt=Logo>\n\
+                    <div translate=\"no\" title=\"Brand\"><img alt=\"Acme\">\
+                    <img translate=\"yes\" alt=\"Again\"></div>";
+        let found = texts(page);
+        let at = |needle: &str| page.find(needle).unwrap();
+        // Its value starts inside its quote, at its first character other
+        // than white space; an attribute comes before the text the element
+        // holds.
+        assert_eq!(
+            found,
+            [
+                (at("Hint"), "Hint here".to_owned()),
+                (at("Text"), "Text".to_owned()),
+                (at("Logo"), "Logo".to_owned()),
+                (at("Again"), "Again".to_owned()),
+            ]
+        );
+        // So it does for an element whose content is text.
+        assert_eq!(
+            shown("<textarea placeholder=\"Note\">Draft</textarea>"),
+            ["Note", "Draft"]
+        );
+        assert_eq!(
+            warnings_in_page("about.html", page)
+                .iter()
+                .map(|warning| warning.place.to_string())
+                .collect::<Vec<_>>(),
+            [
+                "about.html:1:12  'Hint here'",
+                "about.html:2:10  'Text'",
+                "about.html:2:27  'Logo'",
+                "about.html:3:77  'Again'",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_module_written_in_a_page_is_told_of_where_it_starts() {
+        let page = concat!(
+            "<title>Inbox</title>\n",
+            "<body>\n",
+            "  <script type=\"module\">\n    document.title = 'Script'\n  </script>\n",
+            "  <p>Read</p>\n",
+            "  <SCRIPT\n    async\n    TYPE=Module>show('</p>')</SCRIPT>\n",
+            "</body>\n",
+        );
+        assert_eq!(
+            told_of(page),
+            [
+                "page-text a.html:1:8  'Inbox'",
+                "module-unread a.html:3:3  <script type=\"module\">",
+                "page-text a.html:6:6  'Read'",
+                "module-unread a.html:7:3  <SCRIPT async TYPE=Module>",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_script_that_holds_no_module_is_not_told_of() {
+        for page in [
+            // One that names its file, whose content is not run.
+            "<script type=\"module\" src=\"/src/main.ts\"></script>",
+            "<script type=\"module\" src=\"/src/main.ts\">show('Read')</script>",
+            // One that holds nothing.
+            "<script type=\"module\"></script>",
+            "<script type=\"module\">\n  </script>",
+            // One of another type, which is not bundled.
+            "<script>show('Read')</script>",
+            "<script type=\"application/json\">{ \"a\": \"Read\" }</script>",
+            "<script type=\"importmap\">{ \"imports\": {} }</script>",
+            // What only looks like one.
+            "<!-- <script type=\"module\">show('Read')</script> -->",
+            "<title translate=\"no\"><script type=\"module\">show('Read')</script></title>",
+            "<style type=\"module\">p::before { content: 'Read' }</style>",
+        ] {
+            assert_eq!(told_of(page), Vec::<String>::new(), "{page}");
+        }
+        // An empty `src` names no file, as a build reads it.
+        let page = "<script type=\"module\" src=\"\">show('Read')</script>";
+        assert_eq!(told_of(page).len(), 1);
+    }
+
+    #[test]
+    fn a_control_character_of_a_page_is_escaped() {
+        assert_eq!(
+            told_of("<p>Read\u{1b}[31m\tme\r\nnow</p>"),
+            ["page-text a.html:1:4  'Read\\x1b[31m me now'"]
+        );
+    }
+
+    #[test]
+    fn a_page_of_many_texts_is_placed_without_reading_it_for_each() {
+        // Read again for each text, 200,000 of them would take minutes.
+        let page = "<p>a</p>\n".repeat(200_000);
+        let started = std::time::Instant::now();
+        let warnings = warnings_in_page("licenses.html", &page);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+        assert_eq!(warnings.len(), 200_000);
+        assert_eq!(
+            warnings[199_999].place.to_string(),
+            "licenses.html:200000:4  'a'"
+        );
     }
 
     #[test]
@@ -866,7 +1170,7 @@ mod tests {
         assert_eq!(
             found
                 .iter()
-                .map(|(at, _)| line_and_column(page, *at))
+                .map(|(at, _)| Lines::of(Cow::Borrowed(page)).line_and_column(*at))
                 .collect::<Vec<_>>(),
             [(2, 3), (3, 4), (3, 11)]
         );

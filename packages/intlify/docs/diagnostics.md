@@ -4,11 +4,13 @@ What the analysis of the sources, the configuration, and `index.html` report. [T
 
 ## Warnings
 
-What stops nothing is reported as a warning, at each place it is about: by `intlify registry update`, `intlify registry confirm`, and `intlify status` on standard error, by the dev server in its log, and by a build through Vite's warnings. Where a diagnostic stops a command or a build, those about the sources and about the text in `index.html` come with it, so one run names every text to fix.
+What does not stop a command is reported as a warning, at each place it is about: by `intlify registry update`, `intlify registry confirm`, and `intlify status` on standard error, by the dev server in its log, and by a build through Vite's warnings. Where a diagnostic stops a command or a build, those about the sources and about the text in `index.html` come with it, so one run names every text to fix.
+
+A warning fails `intlify status --check`, and a production build stops while one remains, except `fallback_unused` and what a build says of how a translation formats a parameter, which it gives and goes on. A build also finds what no command can, and stops at it: the text of another page it serves than `index.html` (`page-text`), and a module file of the project it bundles that Intlify does not read (`module-unread`). Its failure names each warning it stops at. A module file that the bundle leaves out, as one only development uses, does not stop it; a script written in a page does, whatever the bundle holds of it. What the bundle holds is known only once it is made, when Vite has emptied the output directory, so build into a directory that nothing serves. The plugin's `stopOnWarnings: false` builds anyway. The dev server never stops at a warning: it logs each once, as it finds it.
 
 ## Diagnostics
 
-`intlify registry update` and a build stop at a diagnostic that blocks the analysis, and report one that stops nothing as a warning. The text a command, a build, or the dev server writes names each kind once, by its code, with what the code means and how to fix it, and then each place it is at, with the text there, one line each:
+`intlify registry update` and a build stop at a diagnostic that blocks the analysis, and report one that does not block it as a warning. The text a command, a build, or the dev server writes names each kind once, by its code, with what the code means and how to fix it, and then each place it is at, with the text there, one line each:
 
 ```text
 sink-value-dynamic: A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message and would be shown as it is.
@@ -76,11 +78,12 @@ A place a diagnostic about one parameter is at names the parameter before its te
 | `metadata-value-invalid` | An annotation's value is empty or longer than allowed. | Give the value some text, or shorten it. |
 | `metadata-value-not-string` | An annotation member's value is not a string. | Write the value as a string. |
 | `module-reference` | `intent()` names an import that is not an `mf2` declaration of a source file Intlify follows. | Import the declaration by a relative path from the file under `src` that exports it. |
+| `module-unread` | A module the build bundles is not a source file Intlify reads, so its text is shown as written in every locale. | Move the module to a `.ts`, `.mts`, `.js` or `.mjs` file under `src`, outside a hidden directory, import it by the name of that file, and write its UI text with `intent()`. |
 | `occurrence-owner-foreign` | A place belongs to another project than the one analyzed. | This is not caused by the source; report it to Intlify with the code that shows it. |
 | `occurrence-role-invalid` | A place was given a role other than a declaration's. | This is not caused by the source; report it to Intlify with the code that shows it. |
 | `origin-argument-unsupported` | Text is written to an element found by something other than one string literal. | Find the element with one string literal, such as `document.querySelector('#title')`, or write the text with `intent()`. |
 | `origin-scope-dynamic` | Text is written to an element found in a function that `with` or a direct `eval` makes dynamically scoped. | Remove the `with` statement or the direct `eval`, or write the text with `intent()`. |
-| `page-text` | Text in `index.html` is not read, so it is shown as written in every locale. | Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate="no"`. |
+| `page-text` | Text in an HTML page, or in an attribute of it a reader is told, such as `alt` or `placeholder`, is not read, so it is shown as written in every locale. | Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate="no"`. |
 | `page-unread` | `index.html` is not read, so its text is not checked; a page is read when it is a regular file of UTF-8 text of at most 1 MiB in the project. | Keep `index.html` a regular file of UTF-8 text of at most 1 MiB in the project, with its UI text written in source files. |
 | `parameter-accessor` | A parameter is a getter, a setter or a method. | Give each parameter as a value. |
 | `parameter-bindings` | One call passes more parameters than the analysis reads. | Pass fewer parameters, or split the message. |

@@ -9,10 +9,22 @@ use std::fs::{self, File};
 use std::io::{self, PipeWriter};
 use std::path::Path;
 use std::process::Command;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod common;
 
 use common::example_project;
+
+/// Held by the one test that runs.
+static ALONE: Mutex<()> = Mutex::new(());
+
+/// Wait until no other test of this file runs, and let none run while the
+/// result is held. A pipe takes two steps to be kept from the processes
+/// started meanwhile, as on macOS, and one that another test starts between
+/// them holds the reader `unread` closes, so that the pipe can be written.
+fn alone() -> MutexGuard<'static, ()> {
+    ALONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The executable, to run with `args` in the copy of the example at
 /// `dir`, without its Japanese translations.
@@ -45,6 +57,7 @@ fn unread() -> PipeWriter {
 
 #[test]
 fn a_receipt_comes_before_the_line_a_script_reads() {
+    let _alone = alone();
     let dir = example_project();
     let (code, log) = logged(dir.path(), &["sync"]);
     assert_eq!(code, Some(0), "{log}");
@@ -57,6 +70,7 @@ fn a_receipt_comes_before_the_line_a_script_reads() {
 
 #[test]
 fn a_table_comes_before_what_is_said_of_it() {
+    let _alone = alone();
     let dir = example_project();
     let (code, log) = logged(dir.path(), &["status", "--check"]);
     assert_eq!(code, Some(1), "{log}");
@@ -69,6 +83,7 @@ fn a_table_comes_before_what_is_said_of_it() {
 
 #[test]
 fn the_line_a_script_reads_is_written_where_the_receipt_cannot_be() {
+    let _alone = alone();
     let dir = example_project();
     let output = untranslated(dir.path(), &["sync"])
         .stderr(unread())
@@ -83,6 +98,7 @@ fn the_line_a_script_reads_is_written_where_the_receipt_cannot_be() {
 
 #[test]
 fn a_receipt_is_written_where_the_line_a_script_reads_cannot_be() {
+    let _alone = alone();
     let dir = example_project();
     let output = untranslated(dir.path(), &["sync"])
         .stdout(unread())
@@ -95,6 +111,7 @@ fn a_receipt_is_written_where_the_line_a_script_reads_cannot_be() {
 
 #[test]
 fn a_table_is_written_where_what_is_said_of_it_cannot_be() {
+    let _alone = alone();
     let dir = example_project();
     let output = untranslated(dir.path(), &["status"])
         .stderr(unread())
@@ -107,6 +124,7 @@ fn a_table_is_written_where_what_is_said_of_it_cannot_be() {
 
 #[test]
 fn what_is_said_of_a_table_is_written_where_the_table_cannot_be() {
+    let _alone = alone();
     let dir = example_project();
     let output = untranslated(dir.path(), &["status"])
         .stdout(unread())

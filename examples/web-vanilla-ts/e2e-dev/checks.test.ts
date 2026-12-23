@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,15 +19,66 @@ const written: string[] = []
  * @returns The warnings the build gave.
  */
 async function built(): Promise<string[]> {
+  const { warnings, failure } = await attempted()
+  if (failure !== undefined) {
+    throw failure
+  }
+  return warnings
+}
+
+/**
+ * Build the example into a directory of its own, whether the build stops
+ * or not. The directory holds `earlier.txt` before, as from a build before.
+ *
+ * @param input - The pages to build, when not only `index.html`.
+ * @returns The directory, the warnings the build gave, and its failure, if it stopped.
+ */
+async function attempted(
+  input?: Record<string, string>
+): Promise<{ outDir: string; warnings: string[]; failure?: Error }> {
   const outDir = mkdtempSync(join(tmpdir(), 'intlify-checks-'))
   written.push(outDir)
+  writeFileSync(join(outDir, 'earlier.txt'), 'earlier')
   const warnings: string[] = []
   const logger = createLogger('warn')
   logger.warn = message => {
     warnings.push(message)
   }
-  await build({ root, customLogger: logger, build: { outDir, emptyOutDir: true } })
-  return warnings
+  try {
+    await build({
+      root,
+      customLogger: logger,
+      build: { outDir, emptyOutDir: true, rollupOptions: input === undefined ? {} : { input } }
+    })
+    return { outDir, warnings }
+  } catch (error) {
+    return { outDir, warnings, failure: error as Error }
+  }
+}
+
+/**
+ * Run `body` while the example has other files too, then remove them.
+ *
+ * @param files - What each file holds, by its path from the example's directory. The directory of each is made, and removed with it, unless it is the example's own.
+ * @param body - What to run while they are there.
+ * @returns What `body` returns.
+ */
+async function adding<T>(files: Record<string, string>, body: () => Promise<T>): Promise<T> {
+  const added = Object.keys(files).map(file => join(root, file.split('/')[0]))
+  if (added.some(path => existsSync(path))) {
+    throw new Error(`the example has one of ${added.join(', ')} already`)
+  }
+  try {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(join(root, file, '..'), { recursive: true })
+      writeFileSync(join(root, file), text)
+    }
+    return await body()
+  } finally {
+    for (const path of added) {
+      rmSync(path, { recursive: true, force: true })
+    }
+  }
 }
 
 /**
@@ -117,16 +168,88 @@ describe('a production build', () => {
     expect(warned).toContain('`coverage` requires a translation of each message into `ja`')
   }, 60_000)
 
-  test('warns of text in index.html unless it is marked to stay as written', async () => {
+  test('stops at text in index.html unless it is marked to stay as written', async () => {
     // The example marks its title, so it warns of nothing in the page.
     expect((await built()).join('\n')).not.toContain('index.html')
-    const warnings = await changing(
+    const { outDir, failure } = await changing(
       'index.html',
       text => text.replace('<title translate="no">', '<title>'),
-      built
+      () => attempted()
     )
-    const warned = warnings.join('\n')
-    expect(warned).toContain("index.html:6:12  'Intlify example: vanilla TypeScript'")
-    expect(warned).toContain('Text in `index.html` is not read')
+    expect(failure?.message).toContain('1 warning(s) stop a production build')
+    expect(failure?.message).toContain('Text in an HTML page')
+    expect(failure?.message).toContain("index.html:6:12  'Intlify example: vanilla TypeScript'")
+    // It stops before Vite empties the directory it writes to.
+    expect(existsSync(join(outDir, 'earlier.txt'))).toBe(true)
+  }, 60_000)
+
+  test('stops once at the text of each page it serves', async () => {
+    const about =
+      '<!doctype html>\n<html lang="en">\n  <body>\n    <h1>About us</h1>\n    <img alt="Our team" src="/logo.svg" />\n  </body>\n</html>\n'
+    const { failure } = await adding({ 'about.html': about }, () =>
+      changing(
+        'index.html',
+        text => text.replace('<title translate="no">', '<title>'),
+        () => attempted({ main: join(root, 'index.html'), about: join(root, 'about.html') })
+      )
+    )
+    expect(failure?.message).toContain('3 warning(s) stop a production build')
+    expect(failure?.message).toMatch(
+      /index\.html:6:12 {2}'Intlify example: vanilla TypeScript'\n\s+about\.html:4:9 {2}'About us'\n\s+about\.html:5:15 {2}'Our team'/
+    )
+  }, 60_000)
+
+  test('stops at a module written in a page, whose text no analysis reads', async () => {
+    const { failure } = await changing(
+      'index.html',
+      text =>
+        text.replace(
+          '</body>',
+          '  <script type="module">document.title = \'Hi\'</script>\n  </body>'
+        ),
+      () => attempted()
+    )
+    expect(failure?.message).toContain('module-unread: ')
+    expect(failure?.message).toMatch(/index\.html:\d+:\d+ {2}<script type="module">/)
+  }, 60_000)
+
+  /**
+   * What a build stops at while the entry imports `lib/more.ts`.
+   *
+   * @param code - What the module holds.
+   * @param entry - What the entry does with it.
+   * @returns What the build says, or `undefined` when it goes on.
+   */
+  async function importing(code: string, entry: string): Promise<string | undefined> {
+    const { failure } = await adding({ 'lib/more.ts': code }, () =>
+      changing(
+        'src/main.ts',
+        text => `import * as more from '../lib/more.ts'\n${text}\n${entry}\n`,
+        () => attempted()
+      )
+    )
+    return failure?.message
+  }
+
+  test('stops at a module outside src that its bundle holds', async () => {
+    const stopped = await importing("document.title = 'More'\nexport {}\n", 'console.log(more)')
+    expect(stopped).toContain('1 warning(s) stop a production build')
+    expect(stopped).toContain('lib/more.ts:1:1')
+  }, 60_000)
+
+  test('goes on when only development uses the module', async () => {
+    const stopped = await importing(
+      "export function start(): void {\n  console.log('Development')\n}\n",
+      // `import.meta.env.DEV` holds in a test run, whatever it builds.
+      "if (import.meta.env.MODE === 'development') {\n  more.start()\n}"
+    )
+    expect(stopped).toBeUndefined()
+  }, 60_000)
+
+  test('stops at the module of a constant, which the bundle may hold where it is used', async () => {
+    // The bundler writes so short a string where it is used, and no chunk
+    // names the module it is from.
+    const stopped = await importing("export const label = 'OK'\n", 'console.log(more.label)')
+    expect(stopped).toContain('lib/more.ts:1:1')
   }, 60_000)
 })

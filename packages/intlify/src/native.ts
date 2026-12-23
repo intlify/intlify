@@ -22,7 +22,7 @@ export interface FailurePlace {
 
 /**
  * What a production build read, each part as a `sha256:` digest. Each call
- * of the build after {@link NativeBinding.buildBasis} passes it back, and
+ * of the build after {@link NativeBinding.buildStart} passes it back, and
  * fails, naming what changed, when the project is no longer in that state.
  */
 export interface BuildBasis {
@@ -34,6 +34,85 @@ export interface BuildBasis {
   readonly store: string
   /** The bytes of each source unit. */
   readonly sources: string
+}
+
+/**
+ * One kind of warning.
+ */
+export interface WarningKind {
+  /**
+   * Its code with what it means, and how to fix it, each on a line of its
+   * own; or a sentence, for one the build reports without a code.
+   */
+  readonly said: string
+  /** Each place it is reported at. */
+  readonly places: readonly WarnedPlace[]
+}
+
+/**
+ * One place a warning is reported at.
+ */
+export interface WarnedPlace {
+  /** The place, with the text there. */
+  readonly shown: string
+  /** The same without the line and the column, which an edit elsewhere in the file moves. */
+  readonly subject: string
+}
+
+/**
+ * How a production build begins: what it read, and what it warns of.
+ */
+export interface BuildStart {
+  /** What the build read, which each later call of the build passes back. */
+  readonly basis: BuildBasis
+  /** The warnings a production build stops at: those that fail `intlify status --check`. */
+  readonly stopping: WarningKind[]
+  /** The warnings it goes on with. */
+  readonly passing: WarningKind[]
+}
+
+/**
+ * What a dev server warns of.
+ */
+export interface ProjectWarnings {
+  /** The warnings. */
+  readonly kinds: WarningKind[]
+  /**
+   * Whether they are all of a development build. While something keeps one
+   * from being made, only those of the project are known, and none of how a
+   * translation formats a parameter.
+   */
+  readonly whole: boolean
+}
+
+/**
+ * A page the build tool serves besides the project's `index.html`.
+ */
+export interface ServedPage {
+  /** Its path below the project root, with `/` separators. */
+  readonly path: string
+  /** Its HTML, as the build tool read it. */
+  readonly html: string
+}
+
+/**
+ * A module the build bundles that no analysis reads.
+ */
+export interface UnreadModule {
+  /** Its path below the project root, with `/` separators, as it is imported. */
+  readonly path: string
+  /** The path of its file, when that is another, such as one in other letters' case. */
+  readonly file?: string
+}
+
+/**
+ * What the build makes of one module.
+ */
+export interface TransformedUnit {
+  /** Whether the module is a source unit of the project, which the analysis read. */
+  readonly unit: boolean
+  /** Its lowered code; none for a unit that uses no intrinsic, and for a module that is no unit. */
+  readonly code?: string
 }
 
 /**
@@ -57,13 +136,32 @@ export interface ReleaseOutput {
 export interface NativeBinding {
   /**
    * Begin a production build: prepare it from the project's files, and say
-   * what it read.
+   * what it read and what it warns of. A build that cannot begin says the
+   * project's warnings too, in the error it throws.
    *
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
-   * @returns The basis each later call of the build passes.
+   * @returns The basis each later call of the build passes, and the project's warnings.
    */
-  buildBasis(config: string, profile: string | null): BuildBasis
+  buildStart(config: string, profile: string | null): BuildStart
+  /**
+   * List what a dev server warns of, which stops at none of it.
+   *
+   * @param config - The configuration file's path.
+   * @param profile - The profile to use, or `null` when the file declares one.
+   * @returns The warnings of a development build, and those of the project alone while something keeps one from being made.
+   */
+  projectWarnings(config: string, profile: string | null): ProjectWarnings
+  /**
+   * Word as warnings what only the build tool finds: what each page it
+   * serves besides `index.html` holds, and each module it bundles that no
+   * analysis reads.
+   *
+   * @param pages - The pages, by their path below the project root.
+   * @param modules - The modules.
+   * @returns The warnings, each of which stops a production build.
+   */
+  outsideWarnings(pages: readonly ServedPage[], modules: readonly UnreadModule[]): WarningKind[]
   /**
    * Lower one source unit.
    *
@@ -73,7 +171,7 @@ export interface NativeBinding {
    * @param code - The unit's current code.
    * @param development - Whether this is a development build.
    * @param basis - What the production build began from.
-   * @returns The lowered code, or `null` when the unit uses no intrinsic.
+   * @returns Whether the module is a unit, and its lowered code when it uses an intrinsic.
    */
   transformUnit(
     config: string,
@@ -82,7 +180,7 @@ export interface NativeBinding {
     code: string,
     development: boolean,
     basis?: BuildBasis
-  ): string | null
+  ): TransformedUnit
   /**
    * Generate one locale's module.
    *
@@ -114,7 +212,7 @@ export interface NativeBinding {
    * @param profile - The profile to use, or `null` when the file declares one.
    * @param development - Whether this is a development build.
    * @param basis - What the production build began from.
-   * @returns The module's code, the warnings, one entry for each kind with what it means, how to fix it and each place it is at, how many diagnostics they are, and one line for each requested locale that shows messages in another.
+   * @returns The module's code, the warnings, and one line for each requested locale that shows messages in another.
    */
   catalogModule(
     config: string,
@@ -123,8 +221,7 @@ export interface NativeBinding {
     basis?: BuildBasis
   ): {
     readonly code: string
-    readonly warnings: string[]
-    readonly warned: number
+    readonly warnings: WarningKind[]
     readonly fallbacks: string[]
   }
   /**

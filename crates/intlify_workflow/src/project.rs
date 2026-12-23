@@ -90,8 +90,8 @@ fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Blocking>
         .collect()
 }
 
-/// Each warning, the diagnostics that stop nothing, at the place in the
-/// captured units it is about.
+/// Each warning, a diagnostic that does not stop the analysis, at the place
+/// in the captured units it is about.
 pub(crate) fn warnings(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Warning> {
     located(units, diagnostics, Severity::Warning)
         .map(|(place, reason, explained)| Warning {
@@ -510,7 +510,7 @@ mod tests {
                     "authoring-form-unsupported".to_owned()
                 ),
                 // A whole unit is named by the unit at line 0.
-                ("src.app.ts:0:0".to_owned(), "parameter-extra".to_owned()),
+                ("src/app.ts:0:0".to_owned(), "parameter-extra".to_owned()),
             ]
         );
     }

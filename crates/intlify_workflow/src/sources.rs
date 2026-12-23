@@ -23,12 +23,46 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use intlify_authoring::explanation::Explanation;
 use intlify_authoring::{IntegrityDigest, OwnerIdentity, SourceSnapshot, Token};
 use intlify_authoring_js::Grammar;
 use intlify_shared_json::encoding::digest_bytes;
 
+use crate::identity::{Explained, Warning};
+use crate::place::Place;
+
 /// The directory below the project root that holds the units.
 pub const SOURCE_DIR: &str = "src";
+
+/// What the warning of a module a build bundles and no analysis reads
+/// means, and what to do about it.
+pub const MODULE_UNREAD: Explanation = Explanation {
+    code: "module-unread",
+    meaning: "A module the build bundles is not a source file Intlify reads, so its text is shown as written in every locale.",
+    fix: "Move the module to a `.ts`, `.mts`, `.js` or `.mjs` file under `src`, outside a hidden directory, import it by the name of that file, and write its UI text with `intent()`.",
+};
+
+/// The warning that the module at `path`, below the project root, is
+/// bundled and not read as a source unit; `file` is the path of its file,
+/// when the module is imported by another name, such as one in other
+/// letters' case.
+#[must_use]
+pub fn module_unread(path: &str, file: Option<&str>) -> Warning {
+    Warning {
+        place: Place {
+            path: path.to_owned(),
+            line: 1,
+            column: 1,
+            text: String::new(),
+        },
+        reason: MODULE_UNREAD.code.to_owned(),
+        explained: Some(Explained {
+            about: file.map(|file| format!("its file is {file}")),
+            meaning: MODULE_UNREAD.meaning.to_owned(),
+            fix: MODULE_UNREAD.fix.to_owned(),
+        }),
+    }
+}
 
 /// What a unit is, decided once from its file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -262,6 +296,30 @@ mod tests {
 
     fn owner() -> OwnerIdentity {
         OwnerIdentity::new(OwnerKind::Application, "storefront").unwrap()
+    }
+
+    #[test]
+    fn a_module_no_analysis_reads_is_warned_of_by_its_path() {
+        let warning = module_unread("lib/banner.ts", None);
+        assert!(warning.stops_a_check());
+        assert_eq!(warning.place.to_string().trim_end(), "lib/banner.ts:1:1");
+        assert_eq!(warning.reason, "module-unread");
+        let explained = warning.explained.expect("an explanation");
+        assert_eq!(explained.about, None);
+        assert_eq!(explained.meaning, MODULE_UNREAD.meaning);
+        assert_eq!(explained.fix, MODULE_UNREAD.fix);
+    }
+
+    #[test]
+    fn a_module_imported_by_another_name_than_its_file_s_says_that_name() {
+        let warning = module_unread("src/Banner.ts", Some("src/banner.ts"));
+        assert_eq!(
+            crate::identity::grouped(&[warning]),
+            [format!(
+                "module-unread: {}\nfix: {}\n  src/Banner.ts:1:1  (its file is src/banner.ts)",
+                MODULE_UNREAD.meaning, MODULE_UNREAD.fix
+            )]
+        );
     }
 
     fn write(root: &Path, path: &str, text: &str) {
