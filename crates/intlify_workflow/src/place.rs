@@ -40,6 +40,17 @@ impl fmt::Display for Place {
     }
 }
 
+/// `location`, where a message was, for a reader. The path of a file that is
+/// read is below `src/`, so a name without a `/` is that of a unit whose file
+/// is gone, or excluded now.
+pub(crate) fn formerly(location: &str) -> String {
+    if location.contains('/') {
+        location.to_owned()
+    } else {
+        format!("{location}, in a file no longer read")
+    }
+}
+
 /// Turns occurrences into places, from the captured bytes.
 pub(crate) struct Places<'a> {
     units: BTreeMap<&'a str, Captured<'a>>,
@@ -256,6 +267,19 @@ mod tests {
 
     fn range(start: u64, end: u64) -> ByteRange {
         ByteRange::new(start, end).unwrap()
+    }
+
+    #[test]
+    fn a_place_in_a_file_that_is_read_is_told_as_it_is() {
+        assert_eq!(formerly("src/user/store.ts:8:19"), "src/user/store.ts:8:19");
+    }
+
+    #[test]
+    fn a_place_in_a_file_that_is_gone_is_told_with_that() {
+        assert_eq!(
+            formerly("src.user.store.ts:8:19"),
+            "src.user.store.ts:8:19, in a file no longer read"
+        );
     }
 
     #[test]

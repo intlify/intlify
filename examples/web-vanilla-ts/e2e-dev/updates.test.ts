@@ -105,6 +105,31 @@ async function until(done: () => boolean, failure: string, ms: number): Promise<
 }
 
 /**
+ * Save `text` as `file`, and wait until the dev server saw that, told the page
+ * to reload and does nothing more. What an edit leads to comes in parts: the
+ * update says what it did, the page is told, the server logs what is new, and
+ * the watcher tells of the registry's files, each of which may come late.
+ *
+ * @param file - An absolute path.
+ * @param text - What the file holds from now on.
+ */
+async function save(file: string, text: string): Promise<void> {
+  const before = seen.length
+  const isTold = (): boolean => {
+    const since = seen.slice(before)
+    const edit = since.findIndex(what => what.endsWith(` ${relative(root, file)}`))
+    return edit !== -1 && since.includes('socket full-reload', edit)
+  }
+  writeFileSync(file, text)
+  await until(isTold, 'the page was not told to reload', 40_000)
+  let count = 0
+  while (count < seen.length) {
+    count = seen.length
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+}
+
+/**
  * Whether the dev server's watcher watches `file`.
  *
  * @param file - An absolute path.
@@ -190,11 +215,7 @@ describe('after an edit to a source unit', () => {
     // The dev server sees an edit only once its watcher watches the unit.
     await until(() => watched(app), 'the dev server does not watch src/app.ts', 10_000)
     before = activeIds()
-    writeFileSync(app, edited)
-    await until(() => reloads > 0, 'the page was not told to reload', 40_000)
-    // The update writes the registry's files too; wait out the rest of the
-    // burst before counting the reloads.
-    await new Promise(resolve => setTimeout(resolve, 1000))
+    await save(app, edited)
     // The modules the reloaded page loads.
     en = await served('en')
     ja = await served('ja')
@@ -241,17 +262,14 @@ describe('after an edit to a source unit', () => {
 })
 
 describe('after a source unit is created', () => {
-  let earlier = 0
   let before: string[] = []
 
   beforeAll(async () => {
-    earlier = reloads
     before = activeIds()
-    writeFileSync(
+    await save(
       created,
       "import { intent } from 'intlify'\n\nexport function render(): string {\n  return intent('Created')\n}\n"
     )
-    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
   })
 
   test('the registry keeps a copy of the created unit', () => {
@@ -265,15 +283,11 @@ describe('after a source unit is created', () => {
 })
 
 describe('after messages whose markup is only formatted to text are written', () => {
-  let earlier = 0
-
   beforeAll(async () => {
-    earlier = reloads
-    writeFileSync(
+    await save(
       created,
       "import { intent } from 'intlify'\n\nexport function render(): string {\n  return intent('Created')\n}\n\nexport function help(): string {\n  return intent('Read the {#b}docs{/b}')\n}\n\nexport function more(): string {\n  return intent('Ask {#b}us{/b}')\n}\n"
     )
-    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
     await until(
       () => warnings.some(warning => warning.includes('markup-not-assembled')),
       'the dev server did not warn of the markup',
@@ -293,19 +307,29 @@ describe('after messages whose markup is only formatted to text are written', ()
   })
 })
 
+describe('after a message is deleted', () => {
+  beforeAll(async () => {
+    const source = readFileSync(created, 'utf8')
+    await save(created, source.slice(0, source.indexOf('\nexport function more')))
+  })
+
+  test('the dev server names the ID it retired, with where the message was and its text', () => {
+    expect(infos.at(-1)).toMatch(
+      /^\[intlify\] identity registry updated: 0 continued, 0 allocated, 1 retired\n {2}retired {4}[0-9a-f]{32} {2}was at src\/created\.ts:12:17 {2}'Ask \{#b\}us\{\/b\}'$/
+    )
+  })
+})
+
 describe('after an edit that needs an explicit decision', () => {
-  let earlier = 0
   let before: string[] = []
   let entry: Failure = {}
   let locale: Failure = {}
 
   beforeAll(async () => {
-    earlier = reloads
     before = activeIds()
     // Wrapped in intent(), the literal is no longer the element's text by
     // itself, so at the same place it means something else.
-    writeFileSync(app, edited.replace("'Save now'\n", "intent('Save now')\n"))
-    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
+    await save(app, edited.replace("'Save now'\n", "intent('Save now')\n"))
     // The reloaded page builds its entry, which imports no intrinsic, first.
     entry = await failureOf('/src/main.ts')
     locale = await failureOf('virtual:intlify/locale/ja')
@@ -365,12 +389,10 @@ describe('after an edit that needs an explicit decision', () => {
 })
 
 describe('after a message moves in one save', () => {
-  let earlier = 0
   let before: string[] = []
   let moved = 0
 
   beforeAll(async () => {
-    earlier = reloads
     before = activeIds()
     // The edited line goes below the brand's in one save: the update removes
     // a declaration and adds one that means the same.
@@ -378,8 +400,7 @@ describe('after a message moves in one save', () => {
     const brand = "  brand.textContent = noIntent('Intlify', 'Product name')\n"
     const text = edited.replace(line, '').replace(brand, brand + line)
     moved = lineOf(text, line)
-    writeFileSync(app, text)
-    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
+    await save(app, text)
   })
 
   test('the dev server names the ID the update removed, where it was, and the command that keeps it', () => {
@@ -397,11 +418,7 @@ describe('after a message moves in one save', () => {
 
 describe('after the edit is taken back', () => {
   beforeAll(async () => {
-    const earlier = reloads
-    writeFileSync(app, edited)
-    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
-    // The server logs what is new a moment after the change, if anything is.
-    await new Promise(resolve => setTimeout(resolve, 500))
+    await save(app, edited)
   })
 
   test('the project builds again', async () => {

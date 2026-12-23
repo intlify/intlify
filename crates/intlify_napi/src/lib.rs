@@ -531,11 +531,12 @@ pub fn command_here(words: String, config: String, profile: Option<String>) -> S
     intlify_line(&words, &options_here(&config, profile.as_deref()))
 }
 
-/// Update the registry in a development session, and describe what changed.
-/// An edit that needs an explicit decision fails with the reason and the
-/// `intlify registry confirm` command that settles it, and nothing is
-/// written. The command names this configuration file by its absolute path
-/// and the profile, so it reads them from any directory.
+/// Update the registry in a development session, and describe what changed,
+/// with each message that is gone. An edit that needs an explicit decision
+/// fails with the reason and the `intlify registry confirm` command that
+/// settles it, and nothing is written. The command names this configuration
+/// file by its absolute path and the profile, so it reads them from any
+/// directory.
 #[napi]
 pub fn dev_update(config: String, profile: Option<String>) -> Result<String> {
     let options = options_from_anywhere(Path::new(&config), profile.as_deref());
@@ -545,11 +546,6 @@ pub fn dev_update(config: String, profile: Option<String>) -> Result<String> {
         .report
     {
         UpdateReport::Unchanged => Ok(String::new()),
-        UpdateReport::Updated(changes) => Ok(format!(
-            "{} continued, {} allocated, {} retired",
-            changes.continued.len(),
-            changes.allocated.len(),
-            changes.retired.len()
-        )),
+        UpdateReport::Updated(changes) => Ok(changes.in_short()),
     }
 }

@@ -58,7 +58,7 @@ use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
 use crate::describe;
 use crate::limits::{host_limits, identity_limits, CONFIRMATIONS, STATE_LIMITS};
-use crate::place::{on_one_line, Lines, Place, Places};
+use crate::place::{formerly, on_one_line, Lines, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
     STATE_DIR,
@@ -110,8 +110,38 @@ pub struct Changes {
     /// Retired IDs a confirmation gave back, with the declaration each
     /// returns to.
     pub restored: Vec<(String, Place)>,
-    /// IDs whose declaration is gone.
-    pub retired: Vec<String>,
+    /// IDs whose declaration is gone, each with where it was.
+    pub retired: Vec<(String, Place)>,
+}
+
+impl Changes {
+    /// A line for each retired ID, with where its message was. All of them
+    /// are shown, since no command names an ID once it is retired.
+    pub(crate) fn retirements(&self) -> Vec<String> {
+        self.retired
+            .iter()
+            .map(|(id, was)| {
+                let at = formerly(&was.location());
+                format!("retired    {id}  was at {at}  {}", was.text)
+            })
+            .collect()
+    }
+
+    /// How many IDs changed, and below that each one that was retired: what a
+    /// development session says of an update.
+    #[must_use]
+    pub fn in_short(&self) -> String {
+        let mut said = format!(
+            "{} continued, {} allocated, {} retired",
+            self.continued.len(),
+            self.allocated.len(),
+            self.retired.len()
+        );
+        for line in self.retirements() {
+            let _ = write!(said, "\n  {line}");
+        }
+        said
+    }
 }
 
 /// One identity the evidence does not establish.
@@ -160,8 +190,10 @@ impl Unestablished {
                         ),
                         Some(location) => write!(
                             told,
-                            "\n    the update removed {} from {location}: {}",
-                            candidate.id, candidate.text
+                            "\n    the update removed {} from {}: {}",
+                            candidate.id,
+                            formerly(location),
+                            candidate.text
                         ),
                     };
                 }
@@ -1636,11 +1668,14 @@ fn update_in(
             _ => {}
         }
     }
-    for (id, class) in plan.classification().entries() {
-        if matches!(class, EntryClass::Absent) {
-            changes.retired.push(id.value().as_str().to_owned());
-        }
-    }
+    let were = KeptPlaces::new(&kept);
+    changes.retired = retired_by(plan.classification(), base)
+        .into_iter()
+        .map(|entry| {
+            let id = entry.intent_id().value().as_str().to_owned();
+            (id, were.place(&places, entry.declaration()))
+        })
+        .collect();
 
     write_state(
         &dir,
@@ -3373,6 +3408,11 @@ mod tests {
         (dir, config, ids)
     }
 
+    /// The IDs an update retired.
+    fn retired(changes: &Changes) -> Vec<&str> {
+        changes.retired.iter().map(|(id, _)| id.as_str()).collect()
+    }
+
     #[test]
     fn init_makes_the_registry_directory_or_writes_nothing() {
         let dir = tempfile::tempdir().unwrap();
@@ -4323,7 +4363,7 @@ mod tests {
         let Ok(UpdateReport::Updated(changes)) = update(&config) else {
             panic!("the update retires it");
         };
-        assert_eq!(changes.retired, [ids["'Save'"].clone()]);
+        assert_eq!(retired(&changes), [ids["'Save'"].as_str()]);
         assert_eq!(changes.kept, 2);
     }
 
@@ -4437,7 +4477,7 @@ mod tests {
         let Ok(UpdateReport::Updated(changes)) = develop(&config) else {
             panic!("the session retires it");
         };
-        assert_eq!(changes.retired, [ids["'Save'"].clone()]);
+        assert_eq!(retired(&changes), [ids["'Save'"].as_str()]);
     }
 
     #[test]
@@ -4460,8 +4500,8 @@ mod tests {
         let Ok(UpdateReport::Updated(changes)) = develop(&config) else {
             panic!("the session retires each");
         };
-        let retired: BTreeSet<&String> = changes.retired.iter().collect();
-        assert_eq!(retired, ids.values().collect());
+        let gone: BTreeSet<&str> = retired(&changes).into_iter().collect();
+        assert_eq!(gone, ids.values().map(String::as_str).collect());
         assert_eq!(changes.kept, 0);
     }
 
@@ -4735,7 +4775,7 @@ mod tests {
         let Ok(UpdateReport::Updated(changes)) = update(&config) else {
             panic!("the update retires it");
         };
-        assert_eq!(changes.retired, [ids["'Save'"].clone()]);
+        assert_eq!(retired(&changes), [ids["'Save'"].as_str()]);
     }
 
     #[test]
@@ -4785,7 +4825,7 @@ mod tests {
         let Ok(UpdateReport::Updated(changes)) = update(&config) else {
             panic!("the update retires it");
         };
-        assert_eq!(changes.retired, [ids["'Save'"].clone()]);
+        assert_eq!(retired(&changes), [ids["'Save'"].as_str()]);
     }
 
     #[test]
@@ -5518,6 +5558,91 @@ mod tests {
     }
 
     #[test]
+    fn a_retired_id_is_told_with_where_its_message_was() {
+        let (dir, config, ids) = project();
+        // What comes before it changed as well.
+        edit(
+            dir.path(),
+            "  save.textContent = 'Save'\n  heading.textContent = intent('Welcome')\n",
+            "",
+        );
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires both");
+        };
+        assert_eq!(
+            changes.retired,
+            [
+                (ids["'Save'"].clone(), place(6, 22, "'Save'")),
+                (ids["'Welcome'"].clone(), place(7, 32, "'Welcome'")),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_id_an_update_retires_is_told_with_its_message() {
+        let (dir, config) = project_of(SHOWN + 2);
+        std::fs::write(dir.path().join("src/app.ts"), lines_of(1)).unwrap();
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires all but the first");
+        };
+        let told: Vec<String> = changes
+            .retired
+            .iter()
+            .enumerate()
+            .map(|(index, (id, _))| {
+                let (line, message) = (index + 3, index + 1);
+                format!("retired    {id}  was at src/app.ts:{line}:32  'M{message}'")
+            })
+            .collect();
+        assert_eq!(told.len(), SHOWN + 1);
+        assert_eq!(changes.retirements(), told);
+        // A development session says it as well.
+        assert_eq!(
+            changes.in_short(),
+            format!(
+                "0 continued, 0 allocated, 6 retired\n  {}",
+                told.join("\n  ")
+            )
+        );
+    }
+
+    #[test]
+    fn an_update_that_retires_nothing_is_told_by_its_counts_alone() {
+        let (dir, config) = project_of(1);
+        std::fs::write(dir.path().join("src/app.ts"), lines_of(2)).unwrap();
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update gives the new one an ID");
+        };
+        assert_eq!(changes.in_short(), "0 continued, 1 allocated, 0 retired");
+    }
+
+    #[test]
+    fn a_message_of_a_file_that_is_gone_is_told_by_the_name_of_its_unit() {
+        let (dir, config) = project_from("");
+        let path = dir.path().join("src/user/store.ts");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, lines_of(1)).unwrap();
+        update(&config).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        // Moved to another file, it may have left the one that is gone.
+        std::fs::write(dir.path().join("src/app.ts"), lines_of(1)).unwrap();
+        let told = stopped_at(&config)[0].told(&[]);
+        assert!(
+            told.ends_with(" from src.user.store.ts:2:32, in a file no longer read: 'M0'"),
+            "{told}"
+        );
+        std::fs::write(dir.path().join("src/app.ts"), "").unwrap();
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires it");
+        };
+        assert!(
+            changes.retirements()[0]
+                .ends_with("  was at src.user.store.ts:2:32, in a file no longer read  'M0'"),
+            "{changes:?}"
+        );
+    }
+
+    #[test]
     fn a_session_that_left_messages_says_where_they_are_and_how_to_go_on() {
         let messages: Vec<(Place, String)> = (1..=SHOWN + 2)
             .map(|line| (place(line, 5, "'Save'"), format!("id-{line}")))
@@ -6149,7 +6274,7 @@ mod tests {
             panic!("the update retires it");
         };
         assert_eq!(changes.allocated.len(), 2);
-        assert_eq!(changes.retired, [ids["'Welcome'"].clone()]);
+        assert_eq!(retired(&changes), [ids["'Welcome'"].as_str()]);
     }
 
     #[test]
@@ -6165,7 +6290,7 @@ mod tests {
         };
         assert_ne!(new, &ids["'Save'"]);
         assert_eq!(at, &place(6, 29, "'Save'"));
-        assert_eq!(changes.retired, [ids["'Save'"].clone()]);
+        assert_eq!(retired(&changes), [ids["'Save'"].as_str()]);
         assert_eq!(changes.continued, []);
         assert!(kept_update(dir.path()).contains("\"Allocated by hand: 'Save'\""));
         assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
@@ -6180,7 +6305,7 @@ mod tests {
             panic!("the allocation updates");
         };
         assert_eq!(changes.allocated.len(), 1);
-        assert_eq!(changes.retired, [ids["'Welcome'"].clone()]);
+        assert_eq!(retired(&changes), [ids["'Welcome'"].as_str()]);
     }
 
     #[test]
@@ -6274,7 +6399,7 @@ mod tests {
         assert_eq!(changes.kept, 2);
         assert_eq!(changes.continued, []);
         assert_eq!(changes.allocated.len(), 1);
-        assert_eq!(changes.retired, [ids["'Welcome'"].clone()]);
+        assert_eq!(retired(&changes), [ids["'Welcome'"].as_str()]);
     }
 
     #[test]
@@ -6285,7 +6410,7 @@ mod tests {
         let Ok(UpdateReport::Updated(removed)) = update(&config) else {
             panic!("the removal updates");
         };
-        assert_eq!(removed.retired, std::slice::from_ref(&save));
+        assert_eq!(retired(&removed), [save.as_str()]);
         edit(
             dir.path(),
             "  heading.textContent",

@@ -1650,7 +1650,7 @@ fn registry_json(report: &UpdateReport) -> serde_json::Value {
 }
 
 /// Each ID an update continued, allocated, restored or retired, with the
-/// place of its declaration.
+/// place of its declaration, or where that was and its text.
 fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
     let UpdateReport::Updated(changes) = report else {
         return Vec::new();
@@ -1663,12 +1663,15 @@ fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
     let mut results = placed("continued", &changes.continued);
     results.extend(placed("allocated", &changes.allocated));
     results.extend(placed("restored", &changes.restored));
-    results.extend(
-        changes
-            .retired
-            .iter()
-            .map(|id| json!({ "change": "retired", "id": id, "place": null })),
-    );
+    results.extend(changes.retired.iter().map(|(id, was)| {
+        json!({
+            "change": "retired",
+            "id": id,
+            "place": null,
+            "removedFrom": was.location(),
+            "text": was.text,
+        })
+    }));
     results
 }
 
@@ -1726,10 +1729,14 @@ fn reported(report: &UpdateReport, options: &[String]) -> String {
                         .map(|(id, place)| format!("{label}  {id}  {place}")),
                 );
             }
-            items.extend(changes.retired.iter().map(|id| format!("retired    {id}")));
             if !items.is_empty() {
                 out.push('\n');
                 out.push_str(&text::shown(&items, &intlify_words("status", options)));
+            }
+            let retired = changes.retirements();
+            if !retired.is_empty() {
+                out.push('\n');
+                out.push_str(&text::indented(&retired));
             }
             out
         }
@@ -3169,7 +3176,7 @@ mod tests {
             continued: vec![("c".to_owned(), at(1))],
             allocated: vec![("a".to_owned(), at(2))],
             restored: vec![("r".to_owned(), at(3))],
-            retired: vec!["x".to_owned()],
+            retired: vec![("x".to_owned(), at(4))],
         });
         let outcome = |report: &UpdateReport| UpdateOutcome {
             report: report.clone(),
@@ -3195,7 +3202,13 @@ mod tests {
                 json!({ "change": "continued", "id": "c", "place": place(1) }),
                 json!({ "change": "allocated", "id": "a", "place": place(2) }),
                 json!({ "change": "restored", "id": "r", "place": place(3) }),
-                json!({ "change": "retired", "id": "x", "place": null }),
+                json!({
+                    "change": "retired",
+                    "id": "x",
+                    "place": null,
+                    "removedFrom": "src/app.ts:4:3",
+                    "text": "'a'",
+                }),
             ]
         );
         assert!(changes(&UpdateReport::Unchanged).is_empty());
@@ -5100,23 +5113,34 @@ mod tests {
             counts
         );
         changes.restored.push(("0a1b".to_owned(), at(2)));
-        changes.retired.push("2c3d".to_owned());
+        changes.retired.push(("2c3d".to_owned(), at(7)));
         assert_eq!(
             reported(&UpdateReport::Updated(changes.clone()), &[]),
             counts
                 .replace("restored   0", "restored   1")
                 .replace("retired    0", "retired    1")
-                + "\n  restored   0a1b  src/app.ts:2:9  'Save'\n  retired    2c3d\n"
+                + "\n  restored   0a1b  src/app.ts:2:9  'Save'\n\n  retired    2c3d  was at src/app.ts:7:9  'Save'\n"
         );
         // The command that shows each is given the options of the update.
-        changes.allocated = (1..=5)
-            .map(|line| (format!("{line:032x}"), at(line)))
-            .collect();
+        // None shows an ID that is retired, so all of those are here.
+        let five = |what: &str| -> Vec<(String, Place)> {
+            (1..=5)
+                .map(|line| (format!("{what}{line}"), at(line)))
+                .collect()
+        };
+        changes.allocated = five("a");
+        changes.retired.extend(five("b"));
         let options = ["--config", "web.json"].map(str::to_owned);
         let cut = reported(&UpdateReport::Updated(changes), &options);
         assert!(
+            cut.contains(
+                "\n  and 1 more; to see them all, run:\n    intlify status --config web.json\n\n  retired    2c3d  was at "
+            ),
+            "{cut}"
+        );
+        assert!(
             cut.ends_with(
-                "  and 2 more; to see them all, run:\n    intlify status --config web.json\n"
+                "  retired    b4  was at src/app.ts:4:9  'Save'\n  retired    b5  was at src/app.ts:5:9  'Save'\n"
             ),
             "{cut}"
         );
