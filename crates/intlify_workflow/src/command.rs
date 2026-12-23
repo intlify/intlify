@@ -36,7 +36,7 @@ use crate::identity::{
     UpdateOutcome, UpdateReport, Warning,
 };
 use crate::kept::{self, Kept};
-use crate::place::on_one_line;
+use crate::place::{excerpt, on_one_line};
 use crate::project::STATE_DIR;
 use crate::release::{self, Verification, MANIFEST_FILE};
 use crate::report::{self, next_json, Context, Failure, InitAgain, Next};
@@ -1142,18 +1142,19 @@ fn kept_table(kept: &[Kept], terminal: bool) -> String {
     text::table(&header, &rows, terminal)
 }
 
-/// The texts `kept` keeps, as a table shows them: the first, each after it
-/// while they fit, and how many more there are.
+/// The texts `kept` keeps, as a table shows them: the start of the first,
+/// that of each after it while they fit, and how many more there are.
 fn kept_texts(kept: &Kept) -> String {
     /// The most characters of two texts or more.
     const FIT: usize = 60;
-    let mut out = kept.place.text.clone();
+    let mut out = excerpt(&kept.place.text);
     let mut shown = 0;
     for place in &kept.others {
-        if out.chars().count() + ", ".len() + place.text.chars().count() > FIT {
+        let text = excerpt(&place.text);
+        if out.chars().count() + ", ".len() + text.chars().count() > FIT {
             break;
         }
-        let _ = write!(out, ", {}", place.text);
+        let _ = write!(out, ", {text}");
         shown += 1;
     }
     let more = kept.others.len() - shown;
@@ -3749,6 +3750,19 @@ mod tests {
                 shown
             );
         }
+    }
+
+    #[test]
+    fn a_row_shows_the_start_of_a_long_text_and_a_document_all_of_it() {
+        let long = format!("`<p>\n{}</p>`", "a".repeat(60));
+        let after_a_short_one = kept(KeptBy::Annotation, 1, &["'b'", &long], None);
+        let kept = kept(KeptBy::Annotation, 1, &[&long, &long, "'b'"], None);
+        let start = format!("`<p>\\n{}…", "a".repeat(43));
+        assert_eq!(kept_texts(&kept), format!("{start} and 2 more"));
+        assert_eq!(kept_texts(&after_a_short_one), format!("'b', {start}"));
+        let places = &kept_json(std::slice::from_ref(&kept))[0]["places"];
+        assert_eq!(places[0]["text"], long);
+        assert_eq!(places[1]["text"], long);
     }
 
     #[test]

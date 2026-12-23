@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
+use std::ops::Range;
 
 use intlify_authoring::{ByteRange, Occurrence, SourceSnapshot};
 
@@ -50,6 +51,12 @@ struct Captured<'a> {
     lines: OnceCell<Lines<'a>>,
 }
 
+impl<'a> Captured<'a> {
+    fn lines(&self) -> &Lines<'a> {
+        self.lines.get_or_init(|| Lines::new(&self.unit.bytes))
+    }
+}
+
 impl<'a> Places<'a> {
     pub(crate) fn new(units: &'a [CapturedUnit]) -> Self {
         Self {
@@ -78,24 +85,36 @@ impl<'a> Places<'a> {
     /// captured as it is; without a range, its file, at line 0; and the
     /// unit's name, at line 0, when it is not captured.
     pub(crate) fn at(&self, source: &SourceSnapshot, range: Option<ByteRange>) -> Place {
-        let unit = source.unit().as_str();
-        let captured = self
-            .units
-            .get(unit)
-            .filter(|captured| source == &captured.unit.snapshot);
-        match (captured, range) {
-            (Some(Captured { unit, lines }), Some(range)) => lines
-                .get_or_init(|| Lines::new(&unit.bytes))
-                .place(&unit.path, range),
+        match (self.captured(source), range) {
+            (Some(captured), Some(range)) => captured.lines().place(&captured.unit.path, range),
             (captured, _) => Place {
                 path: captured
-                    .map_or(unit, |captured| &captured.unit.path)
+                    .map_or(source.unit().as_str(), |captured| &captured.unit.path)
                     .to_owned(),
                 line: 0,
                 column: 0,
                 text: String::new(),
             },
         }
+    }
+
+    /// The place [`Self::at`] gives, with all of its text, as the source
+    /// holds it.
+    pub(crate) fn whole(&self, source: &SourceSnapshot, range: ByteRange) -> Place {
+        let text = self.captured(source).map_or_else(String::new, |captured| {
+            captured.lines().text(range).to_owned()
+        });
+        Place {
+            text,
+            ..self.at(source, Some(range))
+        }
+    }
+
+    /// The unit `source` names, when it is captured as it is.
+    fn captured(&self, source: &SourceSnapshot) -> Option<&Captured<'a>> {
+        self.units
+            .get(source.unit().as_str())
+            .filter(|captured| source == &captured.unit.snapshot)
     }
 }
 
@@ -156,20 +175,24 @@ impl<'a> Lines<'a> {
 
     /// The place of `range` in the file, whose path is `path`.
     fn place(&self, path: &str, range: ByteRange) -> Place {
-        let start = offset(range.start()).min(self.text.len());
-        let end = offset(range.end()).clamp(start, self.text.len());
-        let (line, column) = self.line_and_column(start);
-        let declared = &self.text[start..end];
-        let mut text: String = declared.chars().take(SHOWN).collect();
-        if text.len() < declared.len() {
-            text.push('…');
-        }
+        let (line, column) = self.line_and_column(self.held(range).start);
         Place {
             path: path.to_owned(),
             line,
             column,
-            text: on_one_line(&text),
+            text: excerpt(self.text(range)),
         }
+    }
+
+    /// The text of `range`.
+    fn text(&self, range: ByteRange) -> &str {
+        &self.text[self.held(range)]
+    }
+
+    /// The part of `range` that the file has.
+    fn held(&self, range: ByteRange) -> Range<usize> {
+        let start = offset(range.start()).min(self.text.len());
+        start..offset(range.end()).clamp(start, self.text.len())
     }
 }
 
@@ -185,6 +208,16 @@ fn characters_in(bytes: &[u8]) -> usize {
 /// The place of `range` in `bytes`, the contents of the file at `path`.
 pub(crate) fn place_in(path: &str, bytes: &[u8], range: ByteRange) -> Place {
     Lines::new(bytes).place(path, range)
+}
+
+/// The start of `text`, as a place shows it: on one line, and with `…` after
+/// it when there is more.
+pub(crate) fn excerpt(text: &str) -> String {
+    let mut shown: String = text.chars().take(SHOWN).collect();
+    if shown.len() < text.len() {
+        shown.push('…');
+    }
+    on_one_line(&shown)
 }
 
 /// `text` with each line break written as `\n`, as the source spells one,
@@ -315,14 +348,50 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_unit_is_named_by_its_file_and_one_not_captured_by_its_name() {
+    fn a_range_past_the_end_of_a_file_is_what_the_file_has_of_it() {
+        let past = place_in("x", b"a\nbc", range(3, 9));
+        assert_eq!(past.to_string(), "x:2:2  c");
+        let beyond = place_in("x", b"a\nbc", range(7, 9));
+        assert_eq!(beyond.to_string(), "x:2:3  ");
+    }
+
+    fn unit(path: &str, bytes: &[u8]) -> CapturedUnit {
         let owner = OwnerIdentity::new(OwnerKind::Application, "storefront").unwrap();
-        let unit = |path: &str, bytes: &[u8]| CapturedUnit {
+        CapturedUnit {
             path: path.to_owned(),
             kind: UnitKind::Script(Grammar::TsModule),
             bytes: bytes.to_vec(),
             snapshot: snapshot_of(&owner, &unit_of(path).unwrap(), Grammar::TsModule, bytes),
-        };
+        }
+    }
+
+    #[test]
+    fn a_place_holds_its_text_as_the_source_has_it_when_all_of_it_is_asked_for() {
+        let text = format!("x = `{}\n\tmore`", "a".repeat(60));
+        let units = [unit("src/app.ts", text.as_bytes())];
+        let places = Places::new(&units);
+        let (source, range) = (&units[0].snapshot, range(4, text.len() as u64));
+        let whole = places.whole(source, range);
+        assert_eq!(whole.location(), "src/app.ts:1:5");
+        assert_eq!(whole.text, text[4..]);
+        assert!(places.at(source, Some(range)).text.ends_with('…'));
+    }
+
+    #[test]
+    fn all_of_a_text_in_a_unit_that_is_not_captured_is_none() {
+        let units = [unit("src/app.ts", b"x = 'Saved'")];
+        let places = Places::new(&units);
+        for source in [
+            unit("src/app.ts", b"x = 'Lost'"),
+            unit("src/other.ts", b"x"),
+        ] {
+            let place = places.whole(&source.snapshot, range(0, 1));
+            assert_eq!((place.line, place.text.as_str()), (0, ""));
+        }
+    }
+
+    #[test]
+    fn a_whole_unit_is_named_by_its_file_and_one_not_captured_by_its_name() {
         let units = [unit("src/a.b.ts", b"'a'\n")];
         let places = Places::new(&units);
         let named = |place: Place| (place.location(), place.text);

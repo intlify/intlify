@@ -243,9 +243,12 @@ pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
 pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
     runs_kept(root)
         .into_iter()
-        .map(|(_, place)| Kept {
+        .map(|(run, place)| Kept {
             by: KeptBy::Translate,
-            place,
+            place: Place {
+                text: format!("'{}'", words(&run.read)),
+                ..place
+            },
             others: Vec::new(),
             reason: None,
         })
@@ -1304,6 +1307,21 @@ mod tests {
                 assert_eq!(kept, held_in(&page).runs.len(), "{page}");
             }
         }
+    }
+
+    #[test]
+    fn all_of_a_text_the_page_keeps_is_given_as_a_reader_sees_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let long = "Acme Mail, the mail of the people who make everything at ";
+        fs::write(
+            dir.path().join(PAGE),
+            format!("<title translate=\"no\">{long}\n  Tom &amp; Co</title>"),
+        )
+        .unwrap();
+        let kept = page_kept(dir.path());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].place.location(), "index.html:1:23");
+        assert_eq!(kept[0].place.text, format!("'{long}Tom & Co'"));
     }
 
     #[test]

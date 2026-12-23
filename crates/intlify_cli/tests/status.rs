@@ -134,6 +134,55 @@ fn the_status_lists_each_text_kept_as_written_and_why() {
     assert_eq!(error["data"]["kept"], kept);
 }
 
+/// The table shows the start of a long text, and the document holds all of
+/// it, so that text a reader would want is found wherever in it it is.
+#[test]
+fn a_long_text_kept_as_written_is_whole_in_the_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let markup = "<section class=\"hero\">\n  <img src=\"/hero.png\" alt=\"\">\n  <h1>Get started</h1>\n</section>";
+    let first = "the id of a page, as long as a sentence, and the first of two";
+    let id = "an id of the page as long as a sentence, which no reader sees";
+    let title = "Acme Mail, the mail of the people who make everything at Acme";
+    common::write(
+        &dir.path().join("src/app.ts"),
+        &format!(
+            "import {{ noIntent }} from 'intlify'\n\n/* @intlify {{ \"noIntent\": \"IDs\" }} */\nconst IDS = ['{first}', '{id}']\n\nexport function render(view: HTMLElement): void {{\n  view.id = IDS[1]\n  view.innerHTML = noIntent(`{markup}`, 'Markup')\n}}\n"
+        ),
+    );
+    common::write(
+        &dir.path().join("index.html"),
+        &format!("<title translate=\"no\">{title}</title>\n"),
+    );
+    let init = intlify(dir.path(), &["init", "--project", "mail", "--no-agents"]);
+    assert_eq!(init.exit_code, 0, "{}", init.stderr);
+    let document = common::json_stdout(&intlify(dir.path(), &["status", "--json"]));
+    let texts: Vec<Vec<&str>> = document["kept"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|kept| {
+            let places = kept["places"].as_array().unwrap();
+            places
+                .iter()
+                .map(|place| place["text"].as_str().unwrap())
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            vec![format!("'{title}'")],
+            vec![format!("'{first}'"), format!("'{id}'")],
+            vec![format!("noIntent(`{markup}`, 'Markup')")],
+        ]
+    );
+    let table = intlify(dir.path(), &["status", "--kept"]).stdout;
+    assert!(
+        table.contains("\tnoIntent(`<section class=\"hero\">\\n  <img src=\"/he…\t"),
+        "{table}"
+    );
+}
+
 /// A string nothing decides about is asked about, which fails the check and
 /// stops a production build, until it is a message, is kept as written, or
 /// the project says not to ask. A string that stops where it is shown does so
