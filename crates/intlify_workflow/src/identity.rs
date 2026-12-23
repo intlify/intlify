@@ -37,10 +37,10 @@ use intlify_authoring::{
     MessageIntentId, Occurrence, Token,
 };
 use intlify_authoring_identity::{
-    detail, AdmittedRegistry, AllocationBasis, BasisGap, ContinuationBasis, DeclarationClass,
-    EntryClass, EntryState, ExplicitBasis, ExplicitDecision, IdentityAdmissionFailure,
-    IdentityDecision, RegistryEntry, RetainedSourceFailure, RetainedSources, SnapshotFailure,
-    SourceEdit, Unresolved, UpdateFailure,
+    admit_update, detail, AdmittedRegistry, AllocationBasis, BasisGap, ContinuationBasis,
+    DeclarationClass, EntryClass, EntryState, ExplicitBasis, ExplicitDecision,
+    IdentityAdmissionFailure, IdentityDecision, IdentityLimitKind, ReconcileFailure, RegistryEntry,
+    RetainedSourceFailure, RetainedSources, SnapshotFailure, SourceEdit, Unresolved, UpdateFailure,
 };
 use intlify_local_host::host::{
     create_state, read_state, write_state, Acquisition, DeriveFailure, HostFailure, HostSetup,
@@ -53,8 +53,7 @@ use intlify_local_host::{Action, Principal, UpdateMode};
 use crate::analysis::{self, AnalysisFailure};
 use crate::config::ProjectConfig;
 use crate::describe;
-use crate::limits::CONFIRMATIONS;
-use crate::limits::{host_limits, STATE_LIMITS};
+use crate::limits::{host_limits, identity_limits, CONFIRMATIONS, STATE_LIMITS};
 use crate::place::{place_in, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
@@ -532,6 +531,9 @@ pub enum IdentityFailure {
     Blocked(Vec<Blocking>, Vec<Warning>),
     /// An edit cannot be derived for a unit.
     Derive(String, DeriveFailure),
+    /// The edits since the last update are more than one update may record;
+    /// nothing was written.
+    TooMuchChanged,
     /// The host refused an operation.
     Host(HostFailure),
     /// A named choice does not fit; nothing was written.
@@ -647,6 +649,9 @@ impl fmt::Display for IdentityFailure {
                 f,
                 "no edit can be derived for {unit}: {}",
                 describe::derive(*failure)
+            ),
+            Self::TooMuchChanged => f.write_str(
+                "too much changed since the last update for one update to record, so nothing was updated; put part of the change back as it was, run `intlify registry update`, and bring that part in again after it",
             ),
             Self::Host(failure) => {
                 write!(f, "the registry host refused: {}", describe::host(failure))
@@ -1173,7 +1178,7 @@ fn update_in(
                 links: &[],
             },
         )
-        .map_err(IdentityFailure::Host)?;
+        .map_err(unplanned)?;
     let prepared = match preparation {
         Preparation::Unchanged => {
             return Ok(UpdateOutcome {
@@ -1194,11 +1199,14 @@ fn update_in(
         }
         Preparation::Prepared(prepared) => prepared,
     };
+    let plan = prepared.plan();
+    let update = serde_json::to_vec(plan.update().artifact()).expect("an update serializes");
+    // What is kept has to be read again, and one file holds only so much.
+    admit_update(&update, &identity_limits()).map_err(|_| IdentityFailure::TooMuchChanged)?;
     session
         .publish(&prepared, &confirmations, mode)
         .map_err(IdentityFailure::Host)?;
 
-    let plan = prepared.plan();
     let result = plan.result();
     let mut changes = Changes::default();
     for (occurrence, class) in plan.classification().declarations() {
@@ -1250,7 +1258,7 @@ fn update_in(
         &StoredState {
             registry: current_registry(&host)?,
             step: Some(StoredStep {
-                update: serde_json::to_vec(plan.update().artifact()).expect("an update serializes"),
+                update,
                 inventory: analysis.artifact,
             }),
             sources: units
@@ -1589,6 +1597,17 @@ fn replaced_at(edit: &SourceEdit, old: ByteRange, new: ByteRange) -> bool {
 /// with it or touch one of its ends, as an edit at its boundary does.
 const fn falls_on(start: u64, end: u64, declaration: ByteRange) -> bool {
     start <= declaration.end() && declaration.start() <= end
+}
+
+/// Why the host planned no update: the edits are more than one update may
+/// record, or what else it says.
+fn unplanned(failure: HostFailure) -> IdentityFailure {
+    match failure {
+        HostFailure::Reconcile(ReconcileFailure::Limit(
+            IdentityLimitKind::Replacements | IdentityLimitKind::ReplacementBytes,
+        )) => IdentityFailure::TooMuchChanged,
+        failure => IdentityFailure::Host(failure),
+    }
 }
 
 /// The sealed bytes of the host's current registry.
@@ -2317,6 +2336,92 @@ mod tests {
             "{failure:?}"
         );
         assert!(dir.path().join(".intlify").is_file());
+    }
+
+    /// A project of one unit that holds `count` messages, one on a line,
+    /// whose registry is current.
+    fn project_of(count: usize) -> (tempfile::TempDir, ProjectConfig) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        let mut source = "import { intent } from 'intlify'\n".to_owned();
+        for index in 0..count {
+            let _ = writeln!(source, "export const m{index} = () => intent('M{index}')");
+        }
+        std::fs::write(dir.path().join("src/app.ts"), source).unwrap();
+        let config =
+            crate::config::read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+        init(&config).unwrap();
+        update(&config).unwrap();
+        (dir, config)
+    }
+
+    #[test]
+    fn a_line_at_the_top_of_a_unit_of_many_messages_moves_each_of_them() {
+        let (dir, config) = project_of(300);
+        edit(dir.path(), "import {", "// About the messages.\nimport {");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("each message keeps its ID");
+        };
+        assert_eq!(changes.kept, 300);
+        assert!(changes.continued.is_empty() && changes.allocated.is_empty());
+        assert!(changes.retired.is_empty());
+        // What was kept is read again.
+        assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
+    }
+
+    #[test]
+    fn an_update_that_could_not_be_read_again_is_not_written() {
+        // Each of 330 messages records each of 330 changed lines.
+        let (dir, config) = project_of(330);
+        let pointer = dir.path().join(STATE_DIR).join("current.json");
+        let kept = std::fs::read(&pointer).unwrap();
+        let path = dir.path().join("src/app.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, source.replace("intent('", "intent( '")).unwrap();
+        assert_eq!(update(&config), Err(IdentityFailure::TooMuchChanged));
+        assert_eq!(std::fs::read(&pointer).unwrap(), kept);
+        // A part of the edit at a time is taken.
+        for lines in [150, 331] {
+            let mixed: Vec<String> = source
+                .lines()
+                .enumerate()
+                .map(|(at, line)| {
+                    if at < lines {
+                        line.replace("intent('", "intent( '")
+                    } else {
+                        line.to_owned()
+                    }
+                })
+                .collect();
+            std::fs::write(&path, mixed.join("\n")).unwrap();
+            assert!(
+                matches!(update(&config), Ok(UpdateReport::Updated(changes)) if changes.kept == 330),
+                "{lines} lines"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_bound_of_the_edits_says_that_too_much_changed() {
+        let refused = |kind| HostFailure::Reconcile(ReconcileFailure::Limit(kind));
+        for kind in [
+            IdentityLimitKind::Replacements,
+            IdentityLimitKind::ReplacementBytes,
+        ] {
+            assert_eq!(unplanned(refused(kind)), IdentityFailure::TooMuchChanged);
+        }
+        let other = refused(IdentityLimitKind::Candidates);
+        assert_eq!(unplanned(other.clone()), IdentityFailure::Host(other));
+    }
+
+    #[test]
+    fn an_update_of_more_replacements_than_the_bound_is_said_as_one_too_large() {
+        let (dir, config) = project_of(400);
+        let path = dir.path().join("src/app.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, source.replace("intent('", "intent( '")).unwrap();
+        assert_eq!(update(&config), Err(IdentityFailure::TooMuchChanged));
     }
 
     /// More lines than one derived edit may carry.

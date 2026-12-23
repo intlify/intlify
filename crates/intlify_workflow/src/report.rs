@@ -861,6 +861,14 @@ pub(crate) fn identity_failure(
             failure.warned.clone_from(warnings);
             failure
         }
+        IdentityFailure::TooMuchChanged => Failure::new(
+            &reason::HOST_REFUSED,
+            "Couldn't update the identity registry. Too much changed since the last update for one update to record: update after each part of the change.",
+        )
+        .then(context.again(
+            context.options,
+            "After putting part of the change back as it was, to bring in again after the update",
+        )),
         IdentityFailure::Derive(..) | IdentityFailure::Host(_) => Failure::new(
             if matches!(failure, IdentityFailure::Host(_)) {
                 &reason::HOST_REFUSED
@@ -2138,6 +2146,27 @@ mod tests {
                     (name, 1, 0)
                 );
             }
+        });
+    }
+
+    #[test]
+    fn an_update_of_too_much_is_run_again_after_a_part_of_it() {
+        within("registry update", |context| {
+            let failure = identity_failure(&IdentityFailure::TooMuchChanged, context, &[]);
+            assert_eq!(
+                (failure.reason.name, failure.exit_code()),
+                ("host_refused", 1)
+            );
+            assert!(failure.message.ends_with(
+                "Too much changed since the last update for one update to record: update after each part of the change."
+            ));
+            assert_eq!(
+                commands(&failure),
+                ["intlify registry update --cwd app --config web.json --profile web"]
+            );
+            assert!(failure.next[0]
+                .when
+                .starts_with("After putting part of the change back"));
         });
     }
 

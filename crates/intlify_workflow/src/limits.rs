@@ -81,8 +81,11 @@ pub(crate) fn identity_limits() -> IdentityLimits {
         decisions: 1 << 14,
         lineage_links: 256,
         lineage_members: 1024,
-        source_edits: 256,
-        replacements: 1 << 14,
+        // Each decision carries the edit of its unit, so one line written at
+        // the top of a unit gives as many edits as the unit has messages.
+        // How much of this one file keeps is checked where it is written.
+        source_edits: 1 << 14,
+        replacements: 1 << 17,
         replacement_bytes: 16 * 1024 * 1024,
         history_steps: 64,
         candidates: 1 << 14,
@@ -131,6 +134,14 @@ mod tests {
         assert!(CAPTURE_LIMITS.units as u64 <= host.authority.sources);
         assert_eq!(host.authority.confirmations, CONFIRMATIONS as u64);
         assert_eq!(host.identity, identity_limits());
+    }
+
+    #[test]
+    fn every_message_may_move_in_one_update() {
+        let identity = identity_limits();
+        assert!(identity.decisions >= analysis_limits().authoring.declarations);
+        assert!(identity.source_edits >= identity.decisions);
+        assert!(identity.replacements >= identity.source_edits);
     }
 
     #[test]
