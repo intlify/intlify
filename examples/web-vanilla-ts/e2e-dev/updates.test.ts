@@ -158,7 +158,7 @@ afterAll(async () => {
 // What the dev server says of a message whose markup is only formatted to
 // text: what it means, then how to fix it.
 const MARKUP_NOT_ASSEMBLED =
-  'markup-not-assembled: The message has markup, but it is only formatted to text, so the markup is never shown.\n  fix: Assemble the message into nodes with `intentNodes()` from `intlify/dom`, or remove the markup.'
+  'markup-not-assembled: The message has markup, but it is only formatted to text, so the markup is never shown.\n  fix: Assemble the message into nodes with `intentNodes()` from `intlify/dom`, and put them into the element with `replaceChildren()`, or remove the markup.'
 
 /** The warning the build gives for the Russian seats, whose translation formats `$used` as a number. */
 const SEATS =

@@ -179,7 +179,7 @@ const ITEM_SCOPE: [&str; 59] = [
 pub const PAGE_TEXT: Explanation = Explanation {
     code: "page-text",
     meaning: "Text in an HTML page, or in an attribute of it a reader is told, such as `alt` or `placeholder`, is not read, so it is shown as written in every locale.",
-    fix: "Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate=\"no\"`, unless code writes to its element too: leave that element empty.",
+    fix: "Take the text out of the page, and write it with `intent()` from `intlify` in a function of a source file, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate=\"no\"`, unless code writes to its element too: leave that element empty.",
 };
 
 /// What the warning of a page that is there and not read means, and what

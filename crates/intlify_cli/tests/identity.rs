@@ -242,7 +242,12 @@ fn a_value_computed_at_run_time_in_an_attribute_stops_until_it_is_kept() {
              one message and would be shown as it is.\n  \
              fix: Write the whole text as one message with placeholders, such as \
              `field.title = intent('Search {{$folder}}', {{ folder }})`. Give it a date or a number \
-             itself, with its format in the message, such as `{{$date :date}}`. Keep a value as \
+             itself, with its format in the message, such as `{{$date :date}}`. A value that is a \
+             message already is chosen in one `const`, such as \
+             `const label = open ? intent('Close') : intent('Open')`, or, by a key, \
+             returned from a function, such as `case 'sent': return intent('Sent')` and \
+             `default: return noIntent('', 'No label')`. Where callers give the text, return the element and have each write it, \
+             such as `iconButton().ariaLabel = intent('Close')`. Keep a value as \
              written with `noIntent(value, reason)` only when it must not be translated, such as a \
              file name or a name the user typed.\n    \
              src/app.ts:{line}:{column}  name\n"

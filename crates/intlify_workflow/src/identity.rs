@@ -2862,7 +2862,7 @@ mod tests {
                 explained: Some(Explained {
                     about: None,
                     meaning: "The message has markup, but it is only formatted to text, so the markup is never shown.".to_owned(),
-                    fix: "Assemble the message into nodes with `intentNodes()` from `intlify/dom`, or remove the markup.".to_owned(),
+                    fix: "Assemble the message into nodes with `intentNodes()` from `intlify/dom`, and put them into the element with `replaceChildren()`, or remove the markup.".to_owned(),
                 }),
             }]
         );

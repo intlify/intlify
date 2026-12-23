@@ -26,7 +26,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "host-syntax-invalid",
         "The file is not valid JavaScript or TypeScript.",
-        "Fix the syntax error that TypeScript reports for this file.",
+        "Fix the syntax error: `tsc` says where it is in a TypeScript file, and `node --check` in a JavaScript one.",
     ),
     explained(
         "intrinsic-use-unsupported",
@@ -46,7 +46,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "elements-opaque",
         "The mapping of `intentNodes()` is not an object literal, or a `const` or an import that holds one.",
-        "Write the mapping as an object literal, such as `{ link: () => anchor }`, or as a `const` that holds one.",
+        "Write the mapping as an object literal where it is passed, such as `{ link: () => anchor }`, or as a `const` that is one; a function that returns one is not followed.",
     ),
     explained(
         "elements-written",
@@ -90,13 +90,13 @@ pub const DETAILS: [Explanation; 73] = [
     ),
     explained(
         "conditional-selection",
-        "`intent()` chooses with a condition among something other than `mf2` declarations.",
-        "Declare each message with `mf2` and choose among the declarations, such as `intent(done ? saved : saving)`, or write one message with `.match`.",
+        "`intent()` chooses with a condition among something other than names of `mf2` declarations.",
+        "Write the condition around `intent()`, such as `done ? intent('Saved') : intent('Saving…')`, or declare each message with `mf2` in a `const` of its own and choose among those, such as `intent(done ? saved : saving)`.",
     ),
     explained(
         "module-reference",
         "`intent()` names an import that is not an `mf2` declaration of a source file Intlify follows.",
-        "Import the declaration by a relative path from the file under `src` that exports it.",
+        "Declare the message with `mf2` in the file under `src` that exports it, and import it from there by a relative path.",
     ),
     explained(
         "declaration-alias",
@@ -106,7 +106,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "declaration-read",
         "An `mf2` declaration is read as a value, but a declaration has no text until a use formats it.",
-        "Pass the declaration to `intent()` or `intentNodes()`, and use what they return.",
+        "Pass the declaration to `intent()` or `intentNodes()`, and use what they return, such as `show(intent(saved))`.",
     ),
     explained(
         "explicit-forms-nested",
@@ -121,7 +121,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "message-dynamic",
         "The message is computed at run time, so it cannot be translated.",
-        "Write the message as a literal, or declare it with `mf2` and pass the declaration.",
+        "Write the message as a literal, or declare it with `mf2` in a `const` and name that. A text a caller gives is a message already when the caller writes it with `intent()`: use it as it is. To choose by a key, return each from a function, such as `case 'idle': return intent('Idle')` and `default: return noIntent('', 'No title')`, and write what it returns, such as `document.title = titleOf(state)`. One of a table, such as `{ idle: intent('Idle'), busy: intent('Working…') }`, goes into an element with `replaceChildren(labels[state])`.",
     ),
     explained(
         "parameters-opaque",
@@ -176,7 +176,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "template-escape-invalid",
         "A tagged template has an escape with no value.",
-        "Correct the escape, or write the character itself.",
+        "Correct the escape, or write the character itself. A backslash that a reader sees is written as four, such as `C:\\\\\\\\xampp`, since MF2 reads two as one.",
     ),
     explained(
         "receiver-evidence-invalidated",
@@ -186,7 +186,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "receiver-binding-unsupported",
         "Text is written to an element held in `let` or `var`, at a script's top level, or through a rename made in another function.",
-        "Hold the element in a `const` in the function that writes to it, or write the text with `intent()`.",
+        "Find the element in the function that writes to it, and hold it in a `const` there, such as `const title = document.querySelector('#title')`, or write the text with `intent()`.",
     ),
     explained(
         "receiver-captured",
@@ -206,17 +206,17 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "sink-value-dynamic",
         "A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message and would be shown as it is.",
-        "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Give it a date or a number itself, with its format in the message, such as `{$date :date}`. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a brand name or a name the user typed.",
+        "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Give it a date or a number itself, with its format in the message, such as `{$date :date}`. A value that is a message already is chosen in one `const`, such as `const label = busy ? intent('Saving…') : intent('Save')`, or put in with `replaceChildren(label)`. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a brand name or a name the user typed.",
     ),
     explained(
         "attribute-value-dynamic",
         "A value computed at run time is written to `ariaLabel`, `title`, `placeholder` or `alt`, or set as one of those attributes, so it cannot be translated as one message and would be shown as it is.",
-        "Write the whole text as one message with placeholders, such as `field.title = intent('Search {$folder}', { folder })`. Give it a date or a number itself, with its format in the message, such as `{$date :date}`. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a file name or a name the user typed.",
+        "Write the whole text as one message with placeholders, such as `field.title = intent('Search {$folder}', { folder })`. Give it a date or a number itself, with its format in the message, such as `{$date :date}`. A value that is a message already is chosen in one `const`, such as `const label = open ? intent('Close') : intent('Open')`, or, by a key, returned from a function, such as `case 'sent': return intent('Sent')` and `default: return noIntent('', 'No label')`. Where callers give the text, return the element and have each write it, such as `iconButton().ariaLabel = intent('Close')`. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a file name or a name the user typed.",
     ),
     explained(
         "sink-compound-assignment",
         "Text is updated with an operator such as `+=`, which builds it from pieces that cannot be translated as one message.",
-        "Assign the whole text as one message, such as `element.textContent = intent('{$count} new', { count })`. Give it a date or a number itself, with its format in the message, such as `{$date :date}`.",
+        "Assign the whole text as one message, such as `element.textContent = intent('{$count} new', { count })`. Give it a date or a number itself, with its format in the message, such as `{$date :date}`. With `||=`, `&&=` or `??=`, assign it in an `if`, such as `if (document.title === '') document.title = intent('Inbox')`.",
     ),
     explained(
         "sink-descriptor",
@@ -226,12 +226,12 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "receiver-unproven",
         "A string is written to an element Intlify does not follow, such as a parameter, so it cannot be localized there and would be shown as it is.",
-        "Write UI text with `intent()`, such as `element.textContent = intent('Close')`, or find the element with `document.querySelector()` or `document.getElementById()` in the function that writes to it. Keep text that must not be translated with `noIntent(text, reason)`.",
+        "Write UI text with `intent()` from `intlify`, such as `element.textContent = intent('Close')`, or, for an element the page has already, find it with `document.querySelector()` or `document.getElementById()` in the function that writes to it. Keep text that must not be translated with `noIntent(text, reason)`.",
     ),
     explained(
         "text-unfollowed",
         "Text is shown through something Intlify does not localize, such as `innerHTML`, `append()`, `alert()` or `document.title`, so it would be shown as it is.",
-        "Write UI text with `intent()`, such as `document.title = intent('Inbox')`, or with `intentNodes()` from `intlify/dom` when it holds markup, put into the element with `replaceChildren()`. Give a message a date or a number itself, with its format in the message, such as `{$date :date}`. Keep text that must not be translated with `noIntent(text, reason)`.",
+        "Write UI text with `intent()` from `intlify`, such as `document.title = intent('Inbox')`. To choose it by a key, return each from a function, such as `case 'sent': return intent('Sent')` and `default: return noIntent('', 'No title')`, and write what it returns. For text with markup in it, write each tag in the message, such as `{#kbd}K{/kbd}`, give `intentNodes()` from `intlify/dom` a function that makes each element, such as `{ kbd: () => document.createElement('kbd') }`, and put in the nodes it returns with `replaceChildren()`. For markup around text, keep the markup alone with `noIntent(markup, reason)`, and write each text into its element. Give a message a date or a number itself, with its format in the message, such as `{$date :date}`. Keep text that must not be translated with `noIntent(text, reason)`.",
     ),
     explained(
         "value-preformatted",
@@ -241,12 +241,12 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "text-undecided",
         "Nothing says whether a reader sees this string, so it would be shown as written if one does.",
-        "If a reader sees it, write it with `intent()`, where the whole text is one message. If none does, or it must stay as written, say so: with `noIntent(text, reason)` around it, or, where no reader sees it, with `/* @intlify { \"noIntent\": \"<reason>\" } */` on the line before the innermost statement that holds it.",
+        "If a reader sees it, write it with `intent()` from `intlify`, where the whole text is one message. If it must be shown as written, put `noIntent(text, reason)` around it. If no reader sees it, do the same, or put `/* @intlify { \"noIntent\": \"<reason>\" } */` on the line before the innermost statement that holds it: that keeps every string of the statement but those in `intent()`, so write what a reader sees with `intent()` first.",
     ),
     explained(
         "text-undecided-rest",
         "From here on, the file holds more strings nothing decides about than are listed one by one.",
-        "Decide about a statement that holds many at once: `/* @intlify { \"noIntent\": \"<reason>\" } */` before it keeps all of its own as written.",
+        "Decide about a statement that holds many at once: `/* @intlify { \"noIntent\": \"<reason>\" } */` on the line before it keeps all of its own as written, but none inside a function, a class or a block it holds.",
     ),
     explained(
         "units",
@@ -336,7 +336,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "metadata-member-unknown",
         "The annotation has a member other than `sourceLocale`, `surfaceClass`, `description` and `noIntent`.",
-        "Remove the member, or correct its spelling.",
+        "Correct the member's spelling, or remove it, and the annotation with it when nothing is left.",
     ),
     explained(
         "metadata-value-not-string",
@@ -346,12 +346,12 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "metadata-value-empty",
         "An annotation member's value is blank.",
-        "Give the member some text, or remove it.",
+        "Give the member some text, or remove it, and the annotation with it when nothing is left.",
     ),
     explained(
         "metadata-misplaced",
         "An annotation is not directly before a statement: it is inside one, after the last, or on the line where another ends.",
-        "Put the annotation on the line before the innermost statement that declares the message or holds the string, inside the function or block that holds it. A class field, a default value, and an arrow function without braces have none: declare the message with `mf2` and annotate that, or keep the string with `noIntent(text, reason)`.",
+        "Put the annotation on the line before the innermost statement that declares the message or holds the string, inside the function or block that holds it. A member of an object, a class field, a default value, and an arrow function without braces have none: declare the message with `mf2` and annotate that, or keep the string with `noIntent(text, reason)`.",
     ),
     explained(
         "metadata-repeated",

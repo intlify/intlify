@@ -41,8 +41,8 @@ pub const SOURCE_DIR: &str = "src";
 /// means, and what to do about it.
 pub const MODULE_UNREAD: Explanation = Explanation {
     code: "module-unread",
-    meaning: "A module the build bundles is not a source file Intlify reads, so its text is shown as written in every locale.",
-    fix: "Move the module to a `.ts`, `.mts`, `.js` or `.mjs` file under `src`, outside a hidden directory, that no pattern of `sources.exclude` matches, import it by the name of that file, and write its UI text with `intent()`.",
+    meaning: "A module the application loads is not a source file Intlify reads, so its text is shown as written in every locale.",
+    fix: "Move the module to a `.ts`, `.mts`, `.js` or `.mjs` file under `src`, outside a hidden directory, that no pattern of `sources.exclude` matches, import it by the name of that file, and write its UI text with `intent()` from `intlify`, in its functions.",
 };
 
 /// The warning that the module at `path`, below the project root, is

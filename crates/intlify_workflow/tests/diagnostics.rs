@@ -29,9 +29,12 @@ fn the_table_of_diagnostics_lists_every_code_with_what_a_report_says() {
             &intlify_workflow::notes::MESSAGE_REPEATED,
         ])
         .map(|explanation| {
+            // A bar ends a cell of the table, in code too.
             format!(
                 "| `{}` | {} | {} |",
-                explanation.code, explanation.meaning, explanation.fix
+                explanation.code,
+                explanation.meaning.replace('|', "\\|"),
+                explanation.fix.replace('|', "\\|")
             )
         })
         .collect();
