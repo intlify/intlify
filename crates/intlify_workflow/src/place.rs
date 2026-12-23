@@ -174,7 +174,7 @@ impl<'a> Lines<'a> {
     }
 
     /// The place of `range` in the file, whose path is `path`.
-    fn place(&self, path: &str, range: ByteRange) -> Place {
+    pub(crate) fn place(&self, path: &str, range: ByteRange) -> Place {
         let (line, column) = self.line_and_column(self.held(range).start);
         Place {
             path: path.to_owned(),

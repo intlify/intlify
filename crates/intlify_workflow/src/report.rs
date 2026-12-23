@@ -23,10 +23,9 @@ use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
-    grouped, option_words, settlement, shell_line_but, About, Blocking, Choice, Explained,
-    IdentityFailure, Settle, Unestablished, Warning,
+    grouped, option_words, settlement, shell_line_but, too_many_choices, About, Blocking, Choice,
+    ChoiceFailure, Explained, IdentityFailure, Settle, Unestablished, Warning,
 };
-use crate::limits::CONFIRMATIONS;
 use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
@@ -865,10 +864,7 @@ pub(crate) fn identity_failure(
             &reason::HOST_REFUSED,
             "Couldn't update the identity registry. Too much changed since the last update for one update to record: update after each part of the change.",
         )
-        .then(context.again(
-            context.options,
-            "After putting part of the change back as it was, to bring in again after the update",
-        )),
+        .then(context.again(context.options, PART_BACK)),
         IdentityFailure::Derive(..) | IdentityFailure::Host(_) => Failure::new(
             if matches!(failure, IdentityFailure::Host(_)) {
                 &reason::HOST_REFUSED
@@ -880,6 +876,11 @@ pub(crate) fn identity_failure(
                 clause(&failure.to_string())
             ),
         ),
+        IdentityFailure::Choice(ChoiceFailure::TooMany(_)) => Failure::new(
+            &reason::CHOICE_NOT_TAKEN,
+            &format!("Can't take the choices: {}.", clause(&failure.to_string())),
+        )
+        .then(Next::of("registry update", context.options, PART_BACK)),
         IdentityFailure::Choice(_) => Failure::new(
             &reason::CHOICE_NOT_TAKEN,
             &format!("Can't take the choice: {}.", clause(&failure.to_string())),
@@ -899,6 +900,10 @@ pub(crate) fn unregistered(failure: &IdentityFailure, update: &Context<'_>) -> F
         failure
     }
 }
+
+/// When to run an update again that stopped because too much changed.
+const PART_BACK: &str =
+    "After putting part of the change back as it was, to bring in again after the update";
 
 /// What a stopped update did not establish, and the commands that settle
 /// it, each run when what it says applies.
@@ -928,7 +933,8 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
             Unestablished::Declaration(..) => None,
         })
         .collect();
-    let message = match declarations.len() {
+    let steps = settlement(items, options, choices);
+    let mut message = match declarations.len() {
         0 => format!(
             "Couldn't update the identity registry. {} lost {} in a way the update cannot settle.",
             count(ids.len(), "ID", "IDs"),
@@ -943,10 +949,16 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
             format!("Couldn't update the identity registry. {many} declarations need an ID chosen.")
         }
     };
+    for step in steps.iter().flatten() {
+        if let Settle::TooMany { count, .. } = step {
+            message.push(' ');
+            message.push_str(&too_many_choices(*count));
+        }
+    }
     let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message);
     failure.details = items.iter().map(detail).collect();
     let mut refused = Vec::new();
-    let Some(steps) = settlement(items, options, choices) else {
+    let Some(steps) = steps else {
         return failure
             .with("declarations", declarations)
             .with("ids", ids)
@@ -962,12 +974,9 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
                 refused.push(place);
                 continue;
             }
-            Settle::TooMany(count) => {
-                failure.details.push(format!(
-                    "Choosing for every declaration takes {count} choices, more than the {CONFIRMATIONS} one update confirms; make the edits in smaller steps, updating after each"
-                ));
+            Settle::TooMany { count, update } => {
                 failure = failure.with("tooManyChoices", count);
-                continue;
+                Next::words(update, PART_BACK)
             }
             Settle::Update(command) => {
                 Next::words(command, "To update without the choices that were not taken")
@@ -2064,9 +2073,7 @@ mod tests {
             for (failure, name) in [
                 (IdentityFailure::Occupied(dir.clone()), "registry_occupied"),
                 (
-                    IdentityFailure::Choice(crate::identity::ChoiceFailure::NoEntry(
-                        "0a1b".to_owned(),
-                    )),
+                    IdentityFailure::Choice(ChoiceFailure::NoEntry("0a1b".to_owned())),
                     "choice_not_taken",
                 ),
                 (
@@ -2146,6 +2153,29 @@ mod tests {
                     (name, 1, 0)
                 );
             }
+        });
+    }
+
+    #[test]
+    fn more_choices_than_one_update_confirms_are_made_after_a_part_of_the_change() {
+        within("registry confirm", |context| {
+            let failure = identity_failure(
+                &IdentityFailure::Choice(ChoiceFailure::TooMany(300)),
+                context,
+                &[],
+            );
+            assert_eq!(
+                (failure.reason.name, &*failure.message),
+                (
+                    "choice_not_taken",
+                    "Can't take the choices: 300 choices are named, more than the 256 one update confirms, so nothing was updated."
+                )
+            );
+            assert_eq!(
+                commands(&failure),
+                ["intlify registry update --cwd app --config web.json --profile web"]
+            );
+            assert_eq!(failure.next[0].when, PART_BACK);
         });
     }
 
@@ -2460,6 +2490,15 @@ mod tests {
         assert_eq!(
             crowded.data["tooManyChoices"],
             json!(crate::limits::CONFIRMATIONS + 1)
+        );
+        assert_eq!(
+            crowded.message,
+            "Couldn't update the identity registry. 257 declarations need an ID chosen. Choosing for each takes 257 choices, more than the 256 one update confirms."
+        );
+        assert_eq!(commands(&crowded), ["intlify registry update"]);
+        assert_eq!(
+            crowded.next[0].when,
+            "After putting part of the change back as it was, to bring in again after the update"
         );
     }
 

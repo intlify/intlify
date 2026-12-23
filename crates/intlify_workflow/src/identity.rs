@@ -24,10 +24,12 @@
 //! ID drawn for an allocation that is not published is never seen again.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::{self, Write as _};
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::explanation::Explanation;
@@ -38,7 +40,7 @@ use intlify_authoring::{
 };
 use intlify_authoring_identity::{
     admit_update, detail, AdmittedRegistry, AllocationBasis, BasisGap, ContinuationBasis,
-    DeclarationClass, EntryClass, EntryState, ExplicitBasis, ExplicitDecision,
+    ContinuityFailure, DeclarationClass, EntryClass, EntryState, ExplicitBasis, ExplicitDecision,
     IdentityAdmissionFailure, IdentityDecision, IdentityLimitKind, ReconcileFailure, RegistryEntry,
     RetainedSourceFailure, RetainedSources, SnapshotFailure, SourceEdit, Unresolved, UpdateFailure,
 };
@@ -54,13 +56,14 @@ use crate::analysis::{self, AnalysisFailure};
 use crate::config::ProjectConfig;
 use crate::describe;
 use crate::limits::{host_limits, identity_limits, CONFIRMATIONS, STATE_LIMITS};
-use crate::place::{place_in, Place, Places};
+use crate::place::{Lines, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
     STATE_DIR,
 };
 use crate::sources::{CaptureFailure, CapturedUnit};
 use crate::sync::STORE_DIR;
+use crate::text::SHOWN;
 
 /// The host's identity for the project's registry destination.
 const BINDING: &str = "intlify-local-registry";
@@ -136,7 +139,8 @@ impl fmt::Display for Unestablished {
         match self {
             Self::Declaration(place, reason, candidates) => {
                 write!(f, "{place}\n    {reason}")?;
-                for candidate in candidates {
+                let shown = candidates.len().min(CANDIDATES_SHOWN);
+                for candidate in &candidates[..shown] {
                     match &candidate.removed {
                         None => write!(
                             f,
@@ -150,12 +154,21 @@ impl fmt::Display for Unestablished {
                         )?,
                     }
                 }
-                Ok(())
+                match candidates.len() - shown {
+                    0 => Ok(()),
+                    more => write!(
+                        f,
+                        "\n    and {more} more, which `intlify registry update --json` names"
+                    ),
+                }
             }
             Self::Entry(id, reason) => write!(f, "{id}\n    {reason}"),
         }
     }
 }
+
+/// How many of a declaration's candidates a text names.
+const CANDIDATES_SHOWN: usize = 8;
 
 /// One explicit choice a developer names for the current declaration at
 /// `place`.
@@ -229,6 +242,8 @@ pub enum ChoiceFailure {
     Active(String),
     /// Two choices name this place or ID.
     Repeated(String),
+    /// So many are named, more than one update confirms.
+    TooMany(usize),
 }
 
 impl fmt::Display for ChoiceFailure {
@@ -239,6 +254,10 @@ impl fmt::Display for ChoiceFailure {
             Self::Retired(id) => write!(f, "{id} is retired; give it back with --restore"),
             Self::Active(id) => write!(f, "{id} is active; keep it with --continue"),
             Self::Repeated(what) => write!(f, "{what} is named by two choices"),
+            Self::TooMany(count) => write!(
+                f,
+                "{count} choices are named, more than the {CONFIRMATIONS} one update confirms"
+            ),
         }
     }
 }
@@ -737,8 +756,16 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
             items.len()
         )
     };
-    for item in items {
+    for item in items.iter().take(SHOWN) {
         let _ = writeln!(out, "  {item}");
+    }
+    if items.len() > SHOWN {
+        let _ = writeln!(
+            out,
+            "  and {} more, which `{} --json` names",
+            items.len() - SHOWN,
+            intlify_line("registry update", options)
+        );
     }
     let Some(steps) = settlement(items, options, choices) else {
         out.push_str("Undo the edit, or remove the declaration and update.");
@@ -758,9 +785,11 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
                 "To confirm the other choices, run:\n  {}",
                 shell_line(command)
             ),
-            Settle::TooMany(count) => writeln!(
+            Settle::TooMany { count, update } => writeln!(
                 out,
-                "Choosing for every declaration takes {count} choices, more than the {CONFIRMATIONS} one update confirms; make the edits in smaller steps, updating after each."
+                "{} Put part of the change back as it was, run this, and bring that part in again after it:\n  {}",
+                too_many_choices(*count),
+                shell_line(update)
             ),
             Settle::Keep { command, allocates } => {
                 let rest = if *allocates {
@@ -796,6 +825,14 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
     out
 }
 
+/// That settling every declaration takes `count` choices, too many for one
+/// confirmation.
+pub(crate) fn too_many_choices(count: usize) -> String {
+    format!(
+        "Choosing for each takes {count} choices, more than the {CONFIRMATIONS} one update confirms."
+    )
+}
+
 /// One way a report offers to settle an update that stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settle {
@@ -806,8 +843,14 @@ pub enum Settle {
     Update(Vec<String>),
     /// Confirm the choices that were taken: the command.
     ConfirmOthers(Vec<String>),
-    /// More choices than one confirmation takes: how many.
-    TooMany(usize),
+    /// More choices than one confirmation takes, so only a part of the change
+    /// at a time is settled.
+    TooMany {
+        /// How many.
+        count: usize,
+        /// The command that updates once the rest is as it was.
+        update: Vec<String>,
+    },
     /// Keep each declaration's one candidate ID, and give a new ID to each
     /// declaration without a candidate when `allocates`.
     Keep {
@@ -895,7 +938,10 @@ pub fn settlement(
     // One confirmation takes only so many choices.
     let count = taken.len() + open.len();
     if count > CONFIRMATIONS {
-        steps.push(Settle::TooMany(count));
+        steps.push(Settle::TooMany {
+            count,
+            update: words("update"),
+        });
         return Some(steps);
     }
     let offered = open
@@ -1107,6 +1153,11 @@ pub fn confirm(
     config: &ProjectConfig,
     choices: &[Choice],
 ) -> Result<UpdateOutcome, IdentityFailure> {
+    if choices.len() > CONFIRMATIONS {
+        return Err(IdentityFailure::Choice(ChoiceFailure::TooMany(
+            choices.len(),
+        )));
+    }
     update_in(config, UpdateMode::Manual, choices)
 }
 
@@ -1352,6 +1403,7 @@ fn decisions(
         draw(allocations).map_err(IdentityFailure::Host)?
     }
     .into_iter();
+    let was = KeptPlaces::new(kept);
     let mut decisions = Vec::with_capacity(fitted.len());
     for (choice, fit) in choices.iter().zip(fitted) {
         let reason = |default: String| {
@@ -1368,7 +1420,7 @@ fn decisions(
                 to.clone(),
                 ContinuationBasis::Explicit(reason(format!(
                     "Continued by hand: {} → {}",
-                    kept_text(kept, entry.declaration()),
+                    was.text(entry.declaration()),
                     places.of(to).text
                 ))),
             ),
@@ -1395,35 +1447,53 @@ fn decisions(
     Ok(decisions)
 }
 
-/// The source text a kept declaration was, shortened, from the bytes kept
-/// with the registry; empty when they are not kept.
-fn kept_text(kept: &StoredState, occurrence: &Occurrence) -> String {
-    kept.sources
-        .iter()
-        .find(|source| &source.snapshot == occurrence.source())
-        .map_or_else(String::new, |source| {
-            place_in("", &source.bytes, occurrence.range()).text
-        })
-}
+/// The sources kept with the registry, and the lines of each once a place in
+/// it was asked for.
+struct KeptPlaces<'a>(Vec<(&'a StoredSource, OnceCell<Lines<'a>>)>);
 
-/// Where a kept declaration was, from the bytes kept with the registry: in
-/// its unit's captured path while the unit is captured, else under the
-/// unit's name, and at line 0 when its bytes are not kept.
-fn kept_place(kept: &StoredState, places: &Places<'_>, occurrence: &Occurrence) -> Place {
-    let unit = occurrence.source().unit().as_str();
-    let path = places.path(unit).unwrap_or(unit);
-    kept.sources
-        .iter()
-        .find(|source| &source.snapshot == occurrence.source())
-        .map_or_else(
+impl<'a> KeptPlaces<'a> {
+    fn new(kept: &'a StoredState) -> Self {
+        Self(
+            kept.sources
+                .iter()
+                .map(|source| (source, OnceCell::new()))
+                .collect(),
+        )
+    }
+
+    /// The lines of the source a kept declaration was in, when its bytes are
+    /// kept.
+    fn lines(&self, occurrence: &Occurrence) -> Option<&Lines<'a>> {
+        self.0
+            .iter()
+            .find(|(source, _)| &source.snapshot == occurrence.source())
+            .map(|(source, lines)| lines.get_or_init(|| Lines::new(&source.bytes)))
+    }
+
+    /// The source text a kept declaration was, shortened; empty when its
+    /// bytes are not kept.
+    fn text(&self, occurrence: &Occurrence) -> String {
+        self.lines(occurrence).map_or_else(String::new, |lines| {
+            lines.place("", occurrence.range()).text
+        })
+    }
+
+    /// Where a kept declaration was: in its unit's captured path while the
+    /// unit is captured, else under the unit's name, and at line 0 when its
+    /// bytes are not kept.
+    fn place(&self, places: &Places<'_>, occurrence: &Occurrence) -> Place {
+        let unit = occurrence.source().unit().as_str();
+        let path = places.path(unit).unwrap_or(unit);
+        self.lines(occurrence).map_or_else(
             || Place {
                 path: path.to_owned(),
                 line: 0,
                 column: 0,
                 text: String::new(),
             },
-            |source| place_in(path, &source.bytes, occurrence.range()),
+            |lines| lines.place(path, occurrence.range()),
         )
+    }
 }
 
 /// What a stopped update has at hand to report what it could not establish.
@@ -1436,24 +1506,12 @@ struct Stopped<'a> {
 
 /// Each identity `report` does not establish: a stopped declaration, with
 /// each unresolved ID whose kept declaration its edit replaced at its place
-/// or the update removed with the same meaning, and a stopped ID.
+/// or the update removed with the same meaning, and a stopped ID. The IDs are
+/// left out where more declarations stopped than one confirmation settles,
+/// since no command could name them.
 fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablished> {
     let classification = report.classification();
-    // The report classifies active entries only.
-    let open: BTreeSet<&str> = classification
-        .entries()
-        .iter()
-        .filter(|(_, class)| matches!(class, EntryClass::Unresolved(_)))
-        .map(|(id, _)| id.value().as_str())
-        .collect();
-    let entries: Vec<&RegistryEntry> = stopped
-        .base
-        .snapshot()
-        .entries()
-        .iter()
-        .filter(|entry| open.contains(entry.intent_id().value().as_str()))
-        .collect();
-    let mut items: Vec<Unestablished> = classification
+    let declarations: Vec<(&Occurrence, String)> = classification
         .declarations()
         .iter()
         .filter_map(|(occurrence, class)| {
@@ -1464,15 +1522,53 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
                 }
                 _ => return None,
             };
+            Some((occurrence, reason))
+        })
+        .collect();
+    let few = declarations.len() <= CONFIRMATIONS;
+    // The report classifies active entries only.
+    let open: BTreeSet<&str> = classification
+        .entries()
+        .iter()
+        .filter(|(_, class)| few && matches!(class, EntryClass::Unresolved(_)))
+        .map(|(id, _)| id.value().as_str())
+        .collect();
+    let replaced: Vec<Replaced<'_>> = stopped.edits.iter().map(Replaced::by).collect();
+    let kept = KeptPlaces::new(stopped.kept);
+    let mut entries: Vec<(&RegistryEntry, Vec<Falling>)> = stopped
+        .base
+        .snapshot()
+        .entries()
+        .iter()
+        .filter(|entry| open.contains(entry.intent_id().value().as_str()))
+        .map(|entry| (entry, falling_on_old(&replaced, entry.declaration())))
+        .collect();
+    // In the order they were written, not in that of their IDs.
+    entries.sort_by_key(|(entry, _)| {
+        let declaration = entry.declaration();
+        let range = declaration.range();
+        (
+            declaration.source().unit().as_str(),
+            range.start(),
+            range.end(),
+        )
+    });
+    let mut items: Vec<Unestablished> = declarations
+        .into_iter()
+        .map(|(occurrence, reason)| {
+            let place = stopped.places.of(occurrence);
+            let new = falling_on_new(&replaced, occurrence);
             let mut candidates: Vec<Candidate> = entries
                 .iter()
-                .filter(|entry| replaced(stopped.edits, entry.declaration(), occurrence))
-                .map(|entry| Candidate {
+                .filter(|(_, old)| fall_on_both(old, &new))
+                .map(|(entry, _)| Candidate {
                     id: entry.intent_id().value().as_str().to_owned(),
-                    text: kept_text(stopped.kept, entry.declaration()),
+                    text: kept.text(entry.declaration()),
                     removed: None,
                 })
                 .collect();
+            // The likeliest first, since a text names only some of many.
+            candidates.sort_by_key(|candidate| unquoted(&candidate.text) != unquoted(&place.text));
             // A declaration that may be a moved message names what was
             // removed with its meaning, besides what was replaced here.
             let removed = report
@@ -1484,26 +1580,22 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
                 })
                 .flat_map(Diagnostic::related);
             for declaration in removed {
-                let Some(entry) = entries
+                let Some((entry, _)) = entries
                     .iter()
-                    .find(|entry| entry.declaration() == declaration)
+                    .find(|(entry, _)| entry.declaration() == declaration)
                 else {
                     continue;
                 };
                 // A removed entry is gone, not one a replacement held here,
                 // so no ID is named twice.
-                let place = kept_place(stopped.kept, stopped.places, declaration);
+                let was = kept.place(stopped.places, declaration);
                 candidates.push(Candidate {
                     id: entry.intent_id().value().as_str().to_owned(),
-                    removed: Some(place.location()),
-                    text: place.text,
+                    removed: Some(was.location()),
+                    text: was.text,
                 });
             }
-            Some(Unestablished::Declaration(
-                stopped.places.of(occurrence),
-                reason,
-                candidates,
-            ))
+            Unestablished::Declaration(place, reason, candidates)
         })
         .collect();
     items.extend(
@@ -1564,49 +1656,117 @@ fn bytes_at(bytes: &[u8], range: ByteRange) -> Option<&[u8]> {
     bytes.get(usize::try_from(range.start()).ok()?..usize::try_from(range.end()).ok()?)
 }
 
-/// Whether one derived edit replaced the kept declaration `old` with bytes
-/// the current declaration `new` lies on.
-fn replaced(edits: &[SourceEdit], old: &Occurrence, new: &Occurrence) -> bool {
-    edits.iter().any(|edit| {
-        edit.before() == Some(old.source())
-            && edit.after() == Some(new.source())
-            && replaced_at(edit, old.range(), new.range())
+/// What a declaration's source text says, whichever quotes it is written in.
+fn unquoted(text: &str) -> &str {
+    text.trim_matches(['\'', '"', '`'])
+}
+
+/// What an edit replaced: the bytes each of its replacements took from the
+/// source before the edit, and those it wrote in the source after it, in
+/// order.
+struct Replaced<'a> {
+    edit: &'a SourceEdit,
+    took: Vec<Range<u64>>,
+    wrote: Vec<Range<u64>>,
+}
+
+impl<'a> Replaced<'a> {
+    fn by(edit: &'a SourceEdit) -> Self {
+        // Replacements are in `before` order, so each one's text starts after
+        // every earlier one's, shifted by what they removed and inserted.
+        let (mut removed, mut inserted) = (0, 0);
+        let (took, wrote) = edit
+            .replacements()
+            .iter()
+            .map(|replacement| {
+                let range = replacement.range();
+                let length = replacement.text().len() as u64;
+                let start = range.start() - removed + inserted;
+                removed += range.end() - range.start();
+                inserted += length;
+                (range.start()..range.end(), start..start + length)
+            })
+            .unzip();
+        Self { edit, took, wrote }
+    }
+}
+
+/// The replacements of one edit that fall on a declaration: which edit, and
+/// which of its replacements.
+type Falling = (usize, Range<usize>);
+
+/// The replacements that took bytes of the kept declaration `old`.
+fn falling_on_old(replaced: &[Replaced<'_>], old: &Occurrence) -> Vec<Falling> {
+    replaced
+        .iter()
+        .enumerate()
+        .filter(|(_, replaced)| replaced.edit.before() == Some(old.source()))
+        .map(|(edit, replaced)| (edit, falling_on(&replaced.took, old.range())))
+        .collect()
+}
+
+/// The replacements that wrote bytes of the current declaration `new`.
+fn falling_on_new(replaced: &[Replaced<'_>], new: &Occurrence) -> Vec<Falling> {
+    replaced
+        .iter()
+        .enumerate()
+        .filter(|(_, replaced)| replaced.edit.after() == Some(new.source()))
+        .map(|(edit, replaced)| (edit, falling_on(&replaced.wrote, new.range())))
+        .collect()
+}
+
+/// Which of `replaced`, bytes in order that share none, fall on
+/// `declaration`: they share a byte with it or touch one of its ends, as an
+/// edit at its boundary does.
+fn falling_on(replaced: &[Range<u64>], declaration: ByteRange) -> Range<usize> {
+    let before = replaced.partition_point(|bytes| bytes.end < declaration.start());
+    let through = replaced.partition_point(|bytes| bytes.start <= declaration.end());
+    before..through
+}
+
+/// Whether one replacement is among both `old` and `new`.
+fn fall_on_both(old: &[Falling], new: &[Falling]) -> bool {
+    old.iter().any(|(edit, took)| {
+        new.iter().any(|(other, wrote)| {
+            edit == other && took.start.max(wrote.start) < took.end.min(wrote.end)
+        })
     })
 }
 
-/// Whether one replacement of `edit` falls on `old` in the bytes before the
-/// edit, and its text on `new` in the bytes after it.
-fn replaced_at(edit: &SourceEdit, old: ByteRange, new: ByteRange) -> bool {
-    // Replacements are in `before` order, so each one's text starts after
-    // every earlier one's, shifted by what they removed and inserted.
-    let (mut removed, mut inserted) = (0, 0);
-    for replacement in edit.replacements() {
-        let range = replacement.range();
-        let length = replacement.text().len() as u64;
-        let start = range.start() - removed + inserted;
-        if falls_on(range.start(), range.end(), old) && falls_on(start, start + length, new) {
-            return true;
-        }
-        removed += range.end() - range.start();
-        inserted += length;
-    }
-    false
-}
-
-/// Whether the bytes `start..end` fall on `declaration`: they share a byte
-/// with it or touch one of its ends, as an edit at its boundary does.
-const fn falls_on(start: u64, end: u64, declaration: ByteRange) -> bool {
-    start <= declaration.end() && declaration.start() <= end
-}
-
-/// Why the host planned no update: the edits are more than one update may
-/// record, or what else it says.
+/// Why the host planned no update: more changed than one update may record,
+/// or what else it says.
 fn unplanned(failure: HostFailure) -> IdentityFailure {
-    match failure {
-        HostFailure::Reconcile(ReconcileFailure::Limit(
-            IdentityLimitKind::Replacements | IdentityLimitKind::ReplacementBytes,
-        )) => IdentityFailure::TooMuchChanged,
-        failure => IdentityFailure::Host(failure),
+    let too_much = match &failure {
+        // What an update records was too large to write.
+        HostFailure::Reconcile(ReconcileFailure::Unsealable) => true,
+        HostFailure::Reconcile(
+            ReconcileFailure::Limit(kind)
+            | ReconcileFailure::Evidence(ContinuityFailure::Limit(kind)),
+        ) => is_of_a_change(*kind),
+        _ => false,
+    };
+    if too_much {
+        IdentityFailure::TooMuchChanged
+    } else {
+        IdentityFailure::Host(failure)
+    }
+}
+
+/// Whether what `kind` bounds is as much as changed, so that a smaller change
+/// stays in it, and not all that the project has.
+const fn is_of_a_change(kind: IdentityLimitKind) -> bool {
+    match kind {
+        IdentityLimitKind::Decisions
+        | IdentityLimitKind::LineageLinks
+        | IdentityLimitKind::LineageMembers
+        | IdentityLimitKind::SourceEdits
+        | IdentityLimitKind::Replacements
+        | IdentityLimitKind::ReplacementBytes
+        | IdentityLimitKind::Candidates
+        | IdentityLimitKind::Diagnostics => true,
+        IdentityLimitKind::Entries
+        | IdentityLimitKind::HistorySteps
+        | IdentityLimitKind::Targets => false,
     }
 }
 
@@ -2083,18 +2243,44 @@ mod tests {
     }
 
     #[test]
-    fn more_choices_than_one_update_confirms_give_no_command() {
+    fn more_choices_than_one_update_confirms_ask_for_a_part_of_the_change_first() {
         let items: Vec<Unestablished> = (1..=CONFIRMATIONS + 1)
             .map(|line| stopped(place(line, 1, "'a'"), vec![]))
             .collect();
-        let report = unresolved_report(&items, &[], &[]);
-        assert!(!report.contains("  intlify "));
-        assert!(report.contains(
-            "Choosing for every declaration takes 257 choices, more than the 256 one update confirms"
-        ));
+        let report = unresolved_report(&items, &["--profile".to_owned(), "app".to_owned()], &[]);
+        assert!(
+            report.ends_with(concat!(
+                "Choosing for each takes 257 choices, more than the 256 one update confirms. ",
+                "Put part of the change back as it was, run this, and bring that part in again after it:\n",
+                "  intlify registry update --profile app\n",
+                "Otherwise, undo the edit."
+            )),
+            "{report}"
+        );
         // As many as it confirms still give the command.
         let fits = unresolved_report(&items[1..], &[], &[]);
         assert!(fits.contains("To give each declaration a new ID, run:"));
+    }
+
+    #[test]
+    fn a_stopped_update_shows_a_few_and_says_what_names_the_others() {
+        let items: Vec<Unestablished> = (1..=SHOWN + 2)
+            .map(|line| stopped(place(line, 1, "'a'"), vec![]))
+            .collect();
+        let options = ["--profile".to_owned(), "app".to_owned()];
+        let report = unresolved_report(&items, &options, &[]);
+        assert!(report.contains("\n  src/app.ts:5:1  'a'\n"), "{report}");
+        assert!(!report.contains("\n  src/app.ts:6:1  'a'\n"), "{report}");
+        assert!(
+            report.contains(
+                "\n  and 2 more, which `intlify registry update --profile app --json` names\n"
+            ),
+            "{report}"
+        );
+        // The command that settles them names each all the same.
+        assert!(report.contains(" --allocate src/app.ts:7:1\n"), "{report}");
+        let few = unresolved_report(&items[2..], &options, &[]);
+        assert!(!few.contains(" more, which"), "{few}");
     }
 
     #[test]
@@ -2174,6 +2360,12 @@ mod tests {
         assert_eq!(shell_word("src/app-1.ts:3:7"), "src/app-1.ts:3:7");
     }
 
+    /// Whether the bytes `start..end` fall on `declaration`.
+    fn falls_on(start: u64, end: u64, declaration: ByteRange) -> bool {
+        let replaced = start..end;
+        !falling_on(std::slice::from_ref(&replaced), declaration).is_empty()
+    }
+
     #[test]
     fn bytes_sharing_one_with_a_declaration_fall_on_it() {
         assert!(falls_on(2, 5, range(4, 9)));
@@ -2191,6 +2383,22 @@ mod tests {
     fn bytes_apart_from_a_declaration_do_not_fall_on_it() {
         assert!(!falls_on(10, 12, range(4, 9)));
         assert!(!falls_on(0, 3, range(4, 9)));
+    }
+
+    #[test]
+    fn each_replacement_that_falls_on_a_declaration_is_named() {
+        let replaced = [0..3, 4..5, 6..6, 9..12, 14..15];
+        assert_eq!(falling_on(&replaced, range(5, 9)), 1..4);
+        assert_eq!(falling_on(&replaced, range(12, 13)), 3..4);
+        assert_eq!(falling_on(&replaced, range(20, 21)), 5..5);
+    }
+
+    /// Whether one replacement of `edit` falls on `old` before it and on
+    /// `new` after it.
+    fn replaced_at(edit: &SourceEdit, old: ByteRange, new: ByteRange) -> bool {
+        let replaced = Replaced::by(edit);
+        let fall = |bytes: &[Range<u64>], declaration| vec![(0, falling_on(bytes, declaration))];
+        fall_on_both(&fall(&replaced.took, old), &fall(&replaced.wrote, new))
     }
 
     #[test]
@@ -2221,6 +2429,14 @@ mod tests {
     }
 
     #[test]
+    fn a_replacement_of_another_edit_is_not_the_same_one() {
+        assert!(fall_on_both(&[(0, 0..2), (1, 3..5)], &[(1, 4..9)]));
+        assert!(!fall_on_both(&[(0, 4..5)], &[(1, 4..5)]));
+        assert!(!fall_on_both(&[(1, 0..4)], &[(1, 4..5)]));
+        assert!(!fall_on_both(&[(1, 5..6)], &[(1, 4..5)]));
+    }
+
+    #[test]
     fn a_choice_that_does_not_fit_says_which_part() {
         for (failure, text) in [
             (
@@ -2242,6 +2458,10 @@ mod tests {
             (
                 ChoiceFailure::Repeated("0a1b".to_owned()),
                 "0a1b is named by two choices",
+            ),
+            (
+                ChoiceFailure::TooMany(300),
+                "300 choices are named, more than the 256 one update confirms",
             ),
         ] {
             assert_eq!(
@@ -2403,16 +2623,145 @@ mod tests {
     }
 
     #[test]
-    fn only_a_bound_of_the_edits_says_that_too_much_changed() {
-        let refused = |kind| HostFailure::Reconcile(ReconcileFailure::Limit(kind));
+    fn a_bound_of_what_changed_says_that_too_much_did() {
         for kind in [
+            IdentityLimitKind::Decisions,
+            IdentityLimitKind::LineageLinks,
+            IdentityLimitKind::LineageMembers,
+            IdentityLimitKind::SourceEdits,
             IdentityLimitKind::Replacements,
             IdentityLimitKind::ReplacementBytes,
+            IdentityLimitKind::Candidates,
+            IdentityLimitKind::Diagnostics,
         ] {
-            assert_eq!(unplanned(refused(kind)), IdentityFailure::TooMuchChanged);
+            for failure in [
+                ReconcileFailure::Limit(kind),
+                ReconcileFailure::Evidence(ContinuityFailure::Limit(kind)),
+            ] {
+                assert_eq!(
+                    unplanned(HostFailure::Reconcile(failure)),
+                    IdentityFailure::TooMuchChanged,
+                    "{kind:?}"
+                );
+            }
         }
-        let other = refused(IdentityLimitKind::Candidates);
-        assert_eq!(unplanned(other.clone()), IdentityFailure::Host(other));
+    }
+
+    #[test]
+    fn an_update_too_large_to_write_says_that_too_much_changed() {
+        assert_eq!(
+            unplanned(HostFailure::Reconcile(ReconcileFailure::Unsealable)),
+            IdentityFailure::TooMuchChanged
+        );
+    }
+
+    #[test]
+    fn a_refusal_that_a_smaller_change_does_not_help_is_said_as_it_is() {
+        for failure in [
+            HostFailure::Reconcile(ReconcileFailure::Limit(IdentityLimitKind::Entries)),
+            HostFailure::Reconcile(ReconcileFailure::Limit(IdentityLimitKind::HistorySteps)),
+            HostFailure::Reconcile(ReconcileFailure::Limit(IdentityLimitKind::Targets)),
+            HostFailure::Reconcile(ReconcileFailure::Cancelled),
+            HostFailure::HistoryFull,
+        ] {
+            assert_eq!(
+                unplanned(failure.clone()),
+                IdentityFailure::Host(failure.clone())
+            );
+        }
+    }
+
+    /// The items an update of `config` stops at.
+    fn stopped_at(config: &ProjectConfig) -> Vec<Unestablished> {
+        match update(config) {
+            Err(IdentityFailure::Unresolved(items)) => items,
+            other => panic!("the update stops: {other:?}"),
+        }
+    }
+
+    /// Write the messages of [`project_of`] anew, all in one replacement: in
+    /// other quotes, and with a line put in before each `every` of them.
+    fn write_anew(dir: &Path, every: usize) {
+        let path = dir.join("src/app.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        let mut anew = String::new();
+        for (index, line) in source.lines().enumerate() {
+            if index % every == 0 {
+                anew.push_str("/* put in */\n");
+            }
+            anew.push_str(&line.replace('\'', "\""));
+            anew.push('\n');
+        }
+        std::fs::write(&path, anew).unwrap();
+    }
+
+    #[test]
+    fn each_message_of_a_part_written_anew_names_each_id_the_part_had() {
+        // So many that their IDs, drawn at random, are not in their order.
+        let (dir, config) = project_of(9);
+        write_anew(dir.path(), 1);
+        let items = stopped_at(&config);
+        // The one that says the same first, and the others as they were written.
+        for (line, named) in [
+            (4, [0, 1, 2, 3, 4, 5, 6, 7, 8]),
+            (12, [4, 0, 1, 2, 3, 5, 6, 7, 8]),
+            (20, [8, 0, 1, 2, 3, 4, 5, 6, 7]),
+        ] {
+            let texts: Vec<&str> = candidates_at(&items, line, 32)
+                .iter()
+                .map(|candidate| candidate.text.as_str())
+                .collect();
+            assert_eq!(
+                texts,
+                named.map(|index| format!("'M{index}'")),
+                "line {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_names_some_of_many_candidates_and_counts_the_rest() {
+        let named = |count: usize| {
+            let candidates = (0..count).map(|index| candidate(&format!("id{index}"), "'a'"));
+            stopped(place(3, 7, "'a'"), candidates.collect()).to_string()
+        };
+        let all = named(CANDIDATES_SHOWN);
+        assert_eq!(all.matches("the edit replaced").count(), CANDIDATES_SHOWN);
+        assert!(!all.contains("more"));
+        let some = named(CANDIDATES_SHOWN + 2);
+        assert_eq!(some.matches("the edit replaced").count(), CANDIDATES_SHOWN);
+        assert!(
+            some.ends_with("\n    and 2 more, which `intlify registry update --json` names"),
+            "{some}"
+        );
+    }
+
+    /// How many IDs each declaration of `items` that stopped names.
+    fn named_by_each(items: &[Unestablished]) -> Vec<usize> {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                Unestablished::Declaration(_, _, candidates) => Some(candidates.len()),
+                Unestablished::Entry(..) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_change_that_one_confirmation_settles_names_the_ids_to_keep() {
+        let (dir, config) = project_of(CONFIRMATIONS);
+        write_anew(dir.path(), 1);
+        assert_eq!(
+            named_by_each(&stopped_at(&config)),
+            [CONFIRMATIONS; CONFIRMATIONS]
+        );
+    }
+
+    #[test]
+    fn a_change_that_no_one_confirmation_settles_names_no_ids_to_keep() {
+        let (dir, config) = project_of(CONFIRMATIONS + 1);
+        write_anew(dir.path(), 1);
+        assert_eq!(named_by_each(&stopped_at(&config)), [0; CONFIRMATIONS + 1]);
     }
 
     #[test]
@@ -3217,6 +3566,29 @@ mod tests {
             ),
             Err(IdentityFailure::Choice(ChoiceFailure::Repeated(
                 "src/app.ts:6:22".to_owned()
+            )))
+        );
+    }
+
+    #[test]
+    fn more_choices_than_one_update_confirms_are_refused_together() {
+        let (_dir, config, _) = project();
+        let choices = |count: usize| -> Vec<Choice> {
+            (1..=count)
+                .map(|line| allocate(&format!("src/none.ts:{line}:1")))
+                .collect()
+        };
+        assert_eq!(
+            confirm(&config, &choices(CONFIRMATIONS + 1)),
+            Err(IdentityFailure::Choice(ChoiceFailure::TooMany(
+                CONFIRMATIONS + 1
+            )))
+        );
+        // As many as it confirms are each looked at.
+        assert_eq!(
+            confirm(&config, &choices(CONFIRMATIONS)),
+            Err(IdentityFailure::Choice(ChoiceFailure::NoDeclaration(
+                "src/none.ts:1:1".to_owned()
             )))
         );
     }
