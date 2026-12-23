@@ -72,6 +72,7 @@ import { merged, stopped, warned } from './warnings.ts'
 import {
   configPath,
   fallingBack,
+  fileOf,
   invalidateGenerated,
   isRemade,
   isWatchedChange,
@@ -93,6 +94,7 @@ import type { BuildEnv } from './bundled.ts'
 import type {
   BuildBasis,
   FailurePlace,
+  FilesNamed,
   NativeBinding,
   ProjectWarnings,
   ReleaseOutput,
@@ -157,9 +159,21 @@ type Building = {
   warn(message: string): void
 }
 
+/** What a hook asks where an import leads. */
+type Resolving = {
+  resolve(
+    id: string,
+    importer: string,
+    options: { skipSelf: boolean; custom: Readonly<Record<string, unknown>> }
+  ): Promise<{ readonly id: string } | null>
+}
+
 const CATALOG = 'virtual:intlify/locales'
 const LOCALE = 'virtual:intlify/locale/'
 const SERVICES = 'virtual:intlify/services'
+
+/** The mark, among the options of the plugins, of what this plugin asks itself. */
+const ASKED = 'intlify'
 
 /** The Release manifest's file, at the top of the build's output. */
 const RELEASE_MANIFEST = 'intlify-release.json'
@@ -213,6 +227,50 @@ export default function intlify(
     const state = states.get(environment) ?? begun()
     states.set(environment, state)
     return state
+  }
+  // The configuration's pattern that excludes a script under `src`, when one
+  // does. While the configuration cannot be read, none does, and each module
+  // that needs the project shows why.
+  const excludedBy = (path: string): string | undefined => {
+    try {
+      return native().excludedBy(config, profile, path) ?? undefined
+    } catch {
+      return undefined
+    }
+  }
+  // The path of a source unit below the project root, when `id` is one: a
+  // script under `src` that no pattern excludes.
+  const sourcePath = (id: string): string | undefined => {
+    const path = unitPath(config, id)
+    return path === undefined || excludedBy(path) !== undefined ? undefined : path
+  }
+  // Whether the dev server asks where an import of `importer` leads only
+  // because the unit names the file of `path` by its URL. The server watches
+  // such a file, and asks for it in the way it asks for an import that an
+  // alias has led there, so only what the unit writes tells the two apart.
+  const isNamedByUrl = async (context: Resolving, importer: string, path: string) => {
+    const file = fileOf(importer) ?? importer
+    let named: FilesNamed
+    try {
+      named = native().filesNamed(projectPath(config, file), readFileSync(file, 'utf8'))
+    } catch {
+      return false
+    }
+    const leadsThere = async (written: string): Promise<boolean> => {
+      const options = { skipSelf: true, custom: { [ASKED]: true } }
+      const led = await context.resolve(written, importer, options)
+      return led !== null && unitPath(config, led.id) === path
+    }
+    const anyLeadsThere = async (written: readonly string[]): Promise<boolean> =>
+      (await Promise.all(written.map(leadsThere))).includes(true)
+    const urls = named.urls.map(url => url.split(/[?#]/, 1)[0])
+    const isUrl =
+      urls.some(url => unitPath(config, resolve(dirname(file), url)) === path) ||
+      (await anyLeadsThere(urls))
+    // An import by a relative path is followed, so nothing stops at it.
+    return (
+      isUrl && !(await anyLeadsThere(named.imports.filter(specifier => !specifier.startsWith('.'))))
+    )
   }
   // Say what a production build stops at, or only warn of it when the build
   // is told to go on.
@@ -355,19 +413,27 @@ export default function intlify(
       // an alias or a path mapping, which the analysis does not follow. Vite
       // hands this hook the path an alias makes, not what the unit wrote, so
       // the stop names the importing unit; its place shows the import.
-      if (importer === undefined || id.startsWith('.') || id.startsWith('\0')) {
+      if (
+        importer === undefined ||
+        id.startsWith('.') ||
+        id.startsWith('\0') ||
+        resolveOptions.custom?.[ASKED] !== undefined
+      ) {
         return undefined
       }
-      const from = unitPath(config, importer)
+      const from = sourcePath(importer)
       if (from === undefined) {
         return undefined
       }
-      return this.resolve(id, importer, { ...resolveOptions, skipSelf: true }).then(resolved => {
+      const asked = this.resolve(id, importer, { ...resolveOptions, skipSelf: true })
+      return asked.then(async resolved => {
         const target =
-          resolved === null || resolved.external === true
-            ? undefined
-            : unitPath(config, resolved.id)
-        if (target !== undefined && resolved !== null) {
+          resolved === null || resolved.external === true ? undefined : sourcePath(resolved.id)
+        if (
+          target !== undefined &&
+          resolved !== null &&
+          !(development && (await isNamedByUrl(this, importer, target)))
+        ) {
           this.error(
             `${from} imports the source unit ${target} through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as ${JSON.stringify(relativeSpecifier(importer, resolved.id))}`
           )
@@ -434,16 +500,21 @@ export default function intlify(
     transform(code, id) {
       const { basis, lowered, unread } = stateOf(this)
       const path = unitPath(config, id)
+      const pattern = path === undefined ? undefined : excludedBy(path)
       const made =
-        path === undefined
+        path === undefined || pattern !== undefined
           ? undefined
           : built(() => native().transformUnit(config, profile, path, code, development, basis))
-      // A path in `src` may be no file of it: one a plugin makes up, or a
-      // file's name in other letters' case, which some systems take for it.
+      // A path in `src` may be no file the analysis reads: one a pattern
+      // excludes, one a plugin makes up, or a file's name in other letters'
+      // case, which some systems take for it.
       const other = made?.unit === true ? undefined : (path ?? unreadPath(config, id))
-      const isNews = other === undefined ? unread.delete(id) : !unread.has(id)
+      const known = unread.get(id)
+      // The configuration may exclude it by another pattern than before.
+      const isNews =
+        other === undefined ? unread.delete(id) : known === undefined || known.pattern !== pattern
       if (isNews && other !== undefined) {
-        unread.set(id, { path: other, file: ownPath(config, other) })
+        unread.set(id, { path: other, file: ownPath(config, other), pattern })
       }
       if (isNews && development) {
         logSoon()
@@ -494,8 +565,13 @@ export default function intlify(
       if (!isWatchedChange(config, file)) {
         return undefined
       }
+      // A script under `src` that the patterns exclude, such as a test,
+      // changes nothing the integration generates.
+      if (unitPath(config, file) !== undefined && sourcePath(file) === undefined) {
+        return undefined
+      }
       const dev = server as unknown as DevServer
-      if (options.devUpdates === true && unitPath(config, file) !== undefined) {
+      if (options.devUpdates === true && sourcePath(file) !== undefined) {
         try {
           const changed = native().devUpdate(config, profile)
           if (changed !== '') {

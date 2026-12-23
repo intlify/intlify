@@ -35,6 +35,7 @@ import {
 import type {
   BuildBasis,
   FailurePlace,
+  FilesNamed,
   NativeBinding,
   ProjectWarnings,
   WarningKind
@@ -83,6 +84,11 @@ function plugin(
       fallbacks: []
     })),
     servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
+    // A test beside the code is excluded, as `init` writes it.
+    excludedBy: vi.fn<NativeBinding['excludedBy']>((_config, _profile, path) =>
+      path.includes('.test.') ? '**/*.test.*' : null
+    ),
+    filesNamed: vi.fn<NativeBinding['filesNamed']>(() => ({ imports: [], urls: [] })),
     untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
@@ -334,18 +340,25 @@ describe('resolveId', () => {
    * @param id - The specifier.
    * @param importer - The importing module's file.
    * @param resolved - What Vite resolves the specifier to.
-   * @param how - Whether Vite resolves it as external, and the options the hook is given.
+   * @param how - How the hook is called.
    * @param how.external - Whether Vite resolves it as external.
    * @param how.options - The options the hook is given.
+   * @param how.command - Whether a build or the dev server calls it.
+   * @param how.at - The project's root.
    * @returns What the hook returned, and the context it was called with.
    */
   function resolving(
     id: string,
     importer: string | undefined,
     resolved: string | null,
-    { external = false, options = {} }: { external?: boolean; options?: object } = {}
+    {
+      external = false,
+      options = {},
+      command = 'build',
+      at = root
+    }: { external?: boolean; options?: object; command?: 'build' | 'serve'; at?: string } = {}
   ) {
-    const { hook } = plugin()
+    const { hook } = plugin({}, command, at)
     const context = {
       resolve: vi.fn<
         (
@@ -461,6 +474,133 @@ describe('resolveId', () => {
     )
     expect(outside.result).toBeUndefined()
     expect(outside.context.resolve).not.toHaveBeenCalled()
+  })
+
+  test('an excluded script, which is no unit, imports a unit through an alias', () => {
+    const { result, context } = resolving(
+      '@/inbox',
+      resolve(root, 'src/inbox.test.ts'),
+      resolve(root, 'src/inbox.ts')
+    )
+    expect(result).toBeUndefined()
+    expect(context.resolve).not.toHaveBeenCalled()
+  })
+
+  test('an excluded script a unit imports through an alias is no unit to import by a relative path', async () => {
+    const { result } = resolving(
+      '@/inbox.test',
+      resolve(root, 'src/app.ts'),
+      resolve(root, 'src/inbox.test.ts')
+    )
+    await expect(result).resolves.toBeUndefined()
+  })
+
+  /**
+   * Ask for the unit `src/worker.ts` for the unit `src/app.ts`, as the dev
+   * server does for an import that an alias has led there, and for a file the
+   * unit names by its URL.
+   *
+   * @param named - What the binding says `src/app.ts` names.
+   * @param how - How it is asked.
+   * @param how.command - Whether a build or the dev server asks.
+   * @param how.importer - The importing unit, when it is another.
+   * @returns What the hook returned, what it asked in turn, and the binding.
+   */
+  function asking(
+    { imports = [], urls = [] }: Partial<FilesNamed>,
+    {
+      command = 'serve',
+      importer = 'src/app.ts'
+    }: { command?: 'build' | 'serve'; importer?: string } = {}
+  ) {
+    const at = projectWith('export {}\n')
+    const worker = join(at, 'src/worker.ts')
+    const { hook, native } = plugin({}, command, at)
+    native.filesNamed.mockReturnValue({ imports, urls })
+    const led: Record<string, string> = {
+      [worker]: worker,
+      './worker': worker,
+      '/src/worker.ts': worker,
+      '@/worker': worker,
+      '@/worker.ts?worker': `${worker}?worker`,
+      '@/other': join(at, 'src/other.ts')
+    }
+    const context = {
+      resolve: vi.fn<
+        (id: string, importer: string, options: object) => Promise<{ id: string } | null>
+      >(async id => (id in led ? { id: led[id] } : null)),
+      error: (message: string) => {
+        throw new Error(message)
+      }
+    }
+    const result = hook('resolveId').call(context, worker, join(at, importer), {})
+    return { result, context, native, worker, app: join(at, 'src/app.ts') }
+  }
+
+  test.each([
+    './worker.ts',
+    './worker',
+    'worker.ts',
+    '../src/worker.ts?v=1#top',
+    './worker.ts?url',
+    '/src/worker.ts',
+    '@/worker'
+  ])('the dev server asks for a file named by its URL, which is no import: %s', async url => {
+    await expect(asking({ urls: ['./other.ts', url] }).result).resolves.toBeUndefined()
+  })
+
+  test.each([
+    ['nothing by its URL', []],
+    ['another file by its URL', ['./other.ts', '@/other', 'missing']]
+  ])('the dev server stops at an import of a unit that names %s', async (_named, urls) => {
+    await expect(asking({ imports: ['@/worker'], urls }).result).rejects.toThrow(
+      'src/app.ts imports the source unit src/worker.ts through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as "./worker.ts"'
+    )
+  })
+
+  test('the dev server stops at what only another plugin can have asked for', async () => {
+    await expect(asking({}).result).rejects.toThrow('through an alias or a path mapping')
+  })
+
+  test('the dev server stops at an import through an alias of a file also named by its URL', async () => {
+    const both = { imports: ['vite', '@/other', '@/worker'], urls: ['./worker.ts'] }
+    await expect(asking(both).result).rejects.toThrow('through an alias or a path mapping')
+  })
+
+  test.each(['./worker', '@/other', '@/worker.ts?worker', 'vite'])(
+    'an import that Intlify follows, or that leads to no such unit, leaves the file to its URL: %s',
+    async specifier => {
+      const both = { imports: [specifier], urls: ['./worker.ts'] }
+      await expect(asking(both).result).resolves.toBeUndefined()
+    }
+  )
+
+  test('the unit is read as its file holds it, at its path below the project root', async () => {
+    const { result, native } = asking({ urls: ['./worker.ts'] })
+    await result
+    expect(native.filesNamed.mock.calls).toEqual([['src/app.ts', 'export {}\n']])
+  })
+
+  test('the dev server stops at the import of a unit whose file cannot be read', async () => {
+    const { result, native } = asking({ urls: ['./worker.ts'] }, { importer: 'src/gone.ts' })
+    await expect(result).rejects.toThrow('through an alias or a path mapping')
+    expect(native.filesNamed).not.toHaveBeenCalled()
+  })
+
+  test('what the hook asks in turn is marked, and is left to Vite', async () => {
+    const { result, context, worker, app } = asking({ urls: ['@/worker'] })
+    await result
+    const [, marked] = context.resolve.mock.calls
+    expect(marked).toEqual(['@/worker', app, { skipSelf: true, custom: { intlify: true } }])
+    const { hook } = plugin({}, 'serve', resolve(app, '../..'))
+    expect(hook('resolveId').call(context, worker, app, marked[2])).toBeUndefined()
+    expect(context.resolve).toHaveBeenCalledTimes(2)
+  })
+
+  test('a build asks for no file named by its URL, so what it asks for is an import', async () => {
+    const { result, native } = asking({ urls: ['./worker.ts'] }, { command: 'build' })
+    await expect(result).rejects.toThrow('through an alias or a path mapping')
+    expect(native.filesNamed).not.toHaveBeenCalled()
   })
 })
 
@@ -1028,6 +1168,37 @@ describe('the log of the dev server', () => {
     expect(after(whole(MARKUP, INBOX))).toEqual([`warn [intlify] ${warned([MARKUP])}`])
   })
 
+  test('a script that is excluded no more is a unit, and no longer told of', () => {
+    const { native, hook, at } = serving()
+    const load = () => {
+      hook('transform')('code', join(at, 'src/app.test.ts'))
+      vi.advanceTimersByTime(100)
+    }
+    load()
+    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [expect.anything()])
+    native.excludedBy.mockReturnValue(null)
+    load()
+    hook('buildStart')()
+    vi.advanceTimersByTime(100)
+    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [])
+  })
+
+  test('a script that another pattern excludes now is told of with that pattern', () => {
+    const { native, hook, at } = serving()
+    const load = () => {
+      hook('transform')('code', join(at, 'src/app.test.ts'))
+      vi.advanceTimersByTime(100)
+      return native.outsideWarnings.mock.lastCall?.[1]
+    }
+    expect(load()).toEqual([{ path: 'src/app.test.ts', pattern: '**/*.test.*' }])
+    native.excludedBy.mockReturnValue('src/*.test.ts')
+    expect(load()).toEqual([{ path: 'src/app.test.ts', pattern: 'src/*.test.ts' }])
+    expect(native.projectWarnings).toHaveBeenCalledTimes(3)
+    // The same pattern is no reason to look again.
+    load()
+    expect(native.projectWarnings).toHaveBeenCalledTimes(3)
+  })
+
   test('a server that is closed logs nothing more', () => {
     const { hook, update, logged, native, at } = serving()
     native.projectWarnings.mockReturnValue(whole(MARKUP))
@@ -1464,6 +1635,27 @@ describe('transform', () => {
     ).toEqual([{ path: 'src/made.ts' }])
   })
 
+  test('an excluded script under src is no unit, and is told of with the pattern', () => {
+    const test = resolve(root, 'src/app.test.ts')
+    const { native, hook } = plugin()
+    expect(hook('transform')('code', test)).toBeUndefined()
+    expect(native.excludedBy).toHaveBeenCalledWith(config, 'web-app', 'src/app.test.ts')
+    expect(native.transformUnit).not.toHaveBeenCalled()
+    expect(unreadOf(root, [test])).toEqual([{ path: 'src/app.test.ts', pattern: '**/*.test.*' }])
+  })
+
+  test('a script shows why the project cannot be read when its patterns cannot be either', () => {
+    const { native, hook } = plugin()
+    const unreadable = new Error('intlify.config.json is not valid')
+    native.excludedBy.mockImplementation(() => {
+      throw new Error('the patterns cannot be read')
+    })
+    native.transformUnit.mockImplementation(() => {
+      throw unreadable
+    })
+    expect(thrown(() => hook('transform')('code', app))).toBe(unreadable)
+  })
+
   test('a module imported by another name than its file’s is told of with that name', () => {
     const project = projectWith('export {}\n')
     symlinkSync(join(project, 'src'), join(project, 'src/again'), 'junction')
@@ -1653,6 +1845,15 @@ describe('hotUpdate', () => {
     expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('an excluded script under src is left alone, and updates no registry', () => {
+    const { native, update, invalidated, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/app.test.ts'))).toBeUndefined()
+    expect(invalidated).toEqual([])
+    expect(native.devUpdate).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([])
   })
 
   test('another file is left alone', () => {

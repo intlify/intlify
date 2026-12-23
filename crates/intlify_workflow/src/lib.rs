@@ -42,6 +42,7 @@ pub mod command;
 pub mod config;
 mod coverage;
 mod describe;
+pub mod exclude;
 pub mod help;
 pub mod html;
 pub mod identity;

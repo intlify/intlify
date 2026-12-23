@@ -103,6 +103,18 @@ export interface UnreadModule {
   readonly path: string
   /** The path of its file, when that is another, such as one in other letters' case. */
   readonly file?: string
+  /** The pattern of the configuration that excludes it from the source units, when one does. */
+  readonly pattern?: string
+}
+
+/**
+ * The files a source unit names, each as it is written.
+ */
+export interface FilesNamed {
+  /** The specifiers of its imports and of its exports from other modules, but where only types are taken. */
+  readonly imports: readonly string[]
+  /** The URLs it resolves against its own, as `new URL('./worker.ts', import.meta.url)` does. */
+  readonly urls: readonly string[]
 }
 
 /**
@@ -162,6 +174,24 @@ export interface NativeBinding {
    * @returns The warnings, each of which stops a production build.
    */
   outsideWarnings(pages: readonly ServedPage[], modules: readonly UnreadModule[]): WarningKind[]
+  /**
+   * Find the pattern of the configuration that excludes a file from the
+   * source units, as a test is.
+   *
+   * @param config - The configuration file's path.
+   * @param profile - The profile to use, or `null` when the file declares one.
+   * @param path - The file's path below the project root, with `/` separators.
+   * @returns The first pattern that does, or `null` when none does.
+   */
+  excludedBy(config: string, profile: string | null, path: string): string | null
+  /**
+   * Read which files a source unit names, by its imports and by URLs.
+   *
+   * @param path - The unit's path below the project root, with `/` separators.
+   * @param code - What its file holds.
+   * @returns The files, none for a module that is no unit or does not parse.
+   */
+  filesNamed(path: string, code: string): FilesNamed
   /**
    * Lower one source unit.
    *

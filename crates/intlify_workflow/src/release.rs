@@ -351,6 +351,14 @@ pub fn basis_of(
             }),
         })
         .collect();
+    // The patterns in any order exclude the same files.
+    let mut exclude: Vec<&str> = config
+        .exclude
+        .patterns()
+        .iter()
+        .map(crate::exclude::Pattern::as_str)
+        .collect();
+    exclude.sort_unstable();
     let configuration = json!({
         "profile": config.profile,
         "projectId": config.owner.identity().as_str(),
@@ -359,6 +367,7 @@ pub fn basis_of(
         "defaultRequestedLocale": config.default_requested_locale,
         "defaultSourceLocale": config.default_source_locale,
         "coverage": coverage,
+        "sourcesExclude": exclude,
     });
     let store: Vec<Value> = store
         .iter()
@@ -827,6 +836,28 @@ mod tests {
             let digest = basis(&edited).unwrap().configuration;
             assert_ne!(digest, pinned, "{from} -> {to}");
         }
+        // The patterns of the sources, in whichever order they are written.
+        let excluding = |patterns: &str| {
+            let path = dir.path().join("excluding.config.json");
+            fs::write(
+                &path,
+                base.replace(
+                    r#""defaultSourceLocale": "en""#,
+                    &format!(
+                        r#""defaultSourceLocale": "en", "sources": {{ "exclude": [{patterns}] }}"#
+                    ),
+                ),
+            )
+            .unwrap();
+            basis(&read_config(&path, None).unwrap())
+                .unwrap()
+                .configuration
+        };
+        let one = excluding(r#""**/*.test.*", "**/__mocks__/**""#);
+        assert_ne!(one, pinned);
+        assert_eq!(one, excluding(r#""**/__mocks__/**", "**/*.test.*""#));
+        assert_ne!(one, excluding(r#""**/*.test.*""#));
+        assert_eq!(excluding(""), pinned);
     }
 
     #[test]

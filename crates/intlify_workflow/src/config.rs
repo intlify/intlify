@@ -5,9 +5,10 @@
 //!
 //! The file has the project-profile shape: a root with `schemaVersion` and
 //! `profiles`, and one declaration per Profile ID. Only the identity and
-//! locale members of the selected profile, and the two that say what may
-//! stand in for a translation, are read, and their values are used as
-//! written, after a shape check. The other members a project profile
+//! locale members of the selected profile, the two that say what may stand
+//! in for a translation, and `sources`, which says which files under `src`
+//! are no source units, are read, and their values are used as written,
+//! after a shape check. The other members a project profile
 //! declares are accepted and not read; any other member is refused. Nothing
 //! resolves the rest of the profile, and nothing here searches parent
 //! directories for the file.
@@ -26,6 +27,7 @@ use intlify_planning::{Coverage, RequestedLocale};
 use serde_json::{Map, Value};
 
 use crate::coverage::{self, Unused};
+use crate::exclude::{Exclude, Pattern};
 use crate::identity::Warning;
 use crate::place::Place;
 use crate::reason;
@@ -54,6 +56,8 @@ pub struct ProjectConfig {
     /// What may meet the requirements of each requested locale, in the order
     /// of `requested_locales`.
     pub coverage: Vec<Coverage>,
+    /// The files under `src` that are no source units, such as tests.
+    pub exclude: Exclude,
     /// What the file writes that changes nothing a build does, at the place
     /// it writes it.
     pub warnings: Vec<Warning>,
@@ -364,9 +368,9 @@ pub(crate) fn read_bounded(path: &Path) -> Result<Vec<u8>, ConfigFailure> {
     Ok(bytes)
 }
 
-/// The members a profile may declare: the seven read here, then the ones a
+/// The members a profile may declare: the eight read here, then the ones a
 /// project profile declares that nothing reads yet.
-const PROFILE_MEMBERS: [&str; 12] = [
+const PROFILE_MEMBERS: [&str; 13] = [
     "projectId",
     "selectionScope",
     "requestedLocales",
@@ -374,6 +378,7 @@ const PROFILE_MEMBERS: [&str; 12] = [
     "defaultSourceLocale",
     "messageFallback",
     "coverage",
+    "sources",
     "policies",
     "targetProfiles",
     "deploymentGroups",
@@ -382,7 +387,10 @@ const PROFILE_MEMBERS: [&str; 12] = [
 ];
 
 /// How many of [`PROFILE_MEMBERS`] are read.
-const READ_MEMBERS: usize = 7;
+const READ_MEMBERS: usize = 8;
+
+/// The members `sources` may declare.
+const SOURCES_MEMBERS: [&str; 1] = ["exclude"];
 
 /// How an identity is spelled.
 const IDENTITY: &str =
@@ -533,6 +541,7 @@ fn parse(
         "the locale the UI text is written in, such as \"en\"",
         &mut problems,
     );
+    let exclude = profile.exclude(&mut problems);
     // Both name locales, so they are read once the locales are known.
     let declared = match (&requested_locales, &default_source_locale) {
         (Some(requested), Some(source)) => Some(coverage::read(
@@ -569,6 +578,7 @@ fn parse(
                 default_requested_locale,
                 default_source_locale,
                 coverage: declared.coverage,
+                exclude,
                 warnings: Vec::new(),
             },
             declared.unused,
@@ -606,6 +616,81 @@ impl Profile<'_> {
                 None
             }
         }
+    }
+
+    /// The patterns `sources.exclude` holds, none without them, after the
+    /// problems of `sources` are added.
+    fn exclude(&self, problems: &mut Vec<Problem>) -> Exclude {
+        let id = self.id;
+        let field = format!("profiles.{id}.sources");
+        let Some(sources) = self.declaration.get("sources") else {
+            return Exclude::default();
+        };
+        let Some(sources) = sources.as_object() else {
+            problems.push(problem(
+                field,
+                format!(
+                    "profile `{id}`: `sources` is not an object: write the files under `src` that are no source units, such as {{ \"exclude\": [\"**/*.test.*\"] }}"
+                ),
+            ));
+            return Exclude::default();
+        };
+        for member in sources
+            .keys()
+            .filter(|key| !SOURCES_MEMBERS.contains(&key.as_str()))
+        {
+            problems.push(problem(
+                format!("{field}.{member}"),
+                format!(
+                    "profile `{id}`: `sources` has an unknown member `{member}`: the member read is `exclude`"
+                ),
+            ));
+        }
+        let Some(exclude) = sources.get("exclude") else {
+            return Exclude::default();
+        };
+        let field = format!("{field}.exclude");
+        let Some(items) = exclude.as_array() else {
+            problems.push(problem(
+                field,
+                format!(
+                    "profile `{id}`: `sources.exclude` is not an array: write patterns of paths from the project root, such as [\"**/*.test.*\"]"
+                ),
+            ));
+            return Exclude::default();
+        };
+        let mut patterns = Vec::with_capacity(items.len());
+        let mut seen = BTreeSet::new();
+        for item in items {
+            let Some(written) = item.as_str() else {
+                problems.push(problem(
+                    field.clone(),
+                    format!(
+                        "profile `{id}`: `sources.exclude` holds {item}, which is not a string: write each pattern as a string, such as \"**/*.test.*\""
+                    ),
+                ));
+                continue;
+            };
+            if !seen.insert(written) {
+                problems.push(problem(
+                    field.clone(),
+                    format!(
+                        "profile `{id}`: `sources.exclude` holds \"{written}\" twice: write each pattern once"
+                    ),
+                ));
+                continue;
+            }
+            match Pattern::parse(written) {
+                Ok(pattern) => patterns.push(pattern),
+                Err(why) => problems.push(problem(
+                    field.clone(),
+                    format!(
+                        "profile `{id}`: `sources.exclude` holds \"{written}\", which is no pattern: {why}"
+                    ),
+                )),
+            }
+        }
+        Exclude::new(patterns)
     }
 
     /// The locale `member` holds, or `None` after its problem is added.
@@ -1052,6 +1137,80 @@ mod tests {
     }
 
     #[test]
+    fn the_patterns_of_sources_are_read_in_order_and_none_without_them() {
+        let mut declaration = profile();
+        declaration["sources"] = json!({ "exclude": ["**/*.test.*", "**/__mocks__/**"] });
+        let config = parsed(&config(&json!({ "web-app": declaration })), None).unwrap();
+        let written: Vec<&str> = config
+            .exclude
+            .patterns()
+            .iter()
+            .map(Pattern::as_str)
+            .collect();
+        assert_eq!(written, ["**/*.test.*", "**/__mocks__/**"]);
+        assert!(config.exclude.excluded_by("src/app.test.ts").is_some());
+        let config = parsed(&config_of_profile(&profile()), None).unwrap();
+        assert_eq!(config.exclude, Exclude::default());
+        // An empty `sources`, and an empty list, exclude nothing either.
+        for sources in [json!({}), json!({ "exclude": [] })] {
+            let mut declaration = profile();
+            declaration["sources"] = sources;
+            let config = parsed(&config_of_profile(&declaration), None).unwrap();
+            assert_eq!(config.exclude, Exclude::default());
+        }
+    }
+
+    fn config_of_profile(declaration: &Value) -> Value {
+        config(&json!({ "web-app": declaration }))
+    }
+
+    #[test]
+    fn each_problem_of_sources_is_named_with_the_others() {
+        for (sources, problem) in [
+            (
+                json!(["**/*.test.*"]),
+                "profile `web-app`: `sources` is not an object: write the files under `src` that are no source units, such as { \"exclude\": [\"**/*.test.*\"] }",
+            ),
+            (
+                json!({ "exclude": "**/*.test.*" }),
+                "profile `web-app`: `sources.exclude` is not an array: write patterns of paths from the project root, such as [\"**/*.test.*\"]",
+            ),
+            (
+                json!({ "exclude": [7] }),
+                "profile `web-app`: `sources.exclude` holds 7, which is not a string: write each pattern as a string, such as \"**/*.test.*\"",
+            ),
+            (
+                json!({ "exclude": ["**/*.test.*", "**/*.test.*"] }),
+                "profile `web-app`: `sources.exclude` holds \"**/*.test.*\" twice: write each pattern once",
+            ),
+            (
+                json!({ "exclude": [""] }),
+                "profile `web-app`: `sources.exclude` holds \"\", which is no pattern: it is empty",
+            ),
+            (
+                json!({ "exclude": ["**/*.{test,spec}.*"] }),
+                "profile `web-app`: `sources.exclude` holds \"**/*.{test,spec}.*\", which is no pattern: it holds `{`, which is no part of a pattern here: only `*` and `**` match more than themselves",
+            ),
+            (
+                json!({ "include": ["src/**"] }),
+                "profile `web-app`: `sources` has an unknown member `include`: the member read is `exclude`",
+            ),
+        ] {
+            let mut declaration = profile();
+            declaration["sources"] = sources;
+            // Named with the problems of the other members.
+            declaration.as_object_mut().unwrap().remove("projectId");
+            let found = problems(&config_of_profile(&declaration));
+            assert_eq!(found.len(), 2, "{found:?}");
+            assert!(found.contains(&problem.to_owned()), "{found:?}");
+        }
+        // Each pattern is read, so each that cannot be is named.
+        let mut declaration = profile();
+        declaration["sources"] = json!({ "exclude": ["/src/*.ts", "src/?.ts", "**/*.test.*"] });
+        assert_eq!(problems(&config_of_profile(&declaration)).len(), 2);
+    }
+
+    #[test]
     fn every_problem_is_reported_at_once() {
         let mut declaration = profile();
         let object = declaration.as_object_mut().unwrap();
@@ -1065,7 +1224,7 @@ mod tests {
             [
                 "the configuration root has an unknown member `fmt`: it holds only `$schema`, `schemaVersion` and `profiles`".to_owned(),
                 "the configuration has no `schemaVersion`: write \"schemaVersion\": \"0\"".to_owned(),
-                "profile `web-app` has an unknown member `locales`: the members read are `projectId`, `selectionScope`, `requestedLocales`, `defaultRequestedLocale`, `defaultSourceLocale`, `messageFallback`, `coverage`".to_owned(),
+                "profile `web-app` has an unknown member `locales`: the members read are `projectId`, `selectionScope`, `requestedLocales`, `defaultRequestedLocale`, `defaultSourceLocale`, `messageFallback`, `coverage`, `sources`".to_owned(),
                 format!("profile `web-app` has no `projectId`: write an identity such as \"my-app\" ({IDENTITY})"),
                 format!("profile `web-app`: `selectionScope` is not an identity: write {IDENTITY}, such as \"my-app.web\""),
                 format!("profile `web-app`: `requestedLocales` holds \"ja_JP\", which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\""),

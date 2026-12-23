@@ -36,6 +36,7 @@ use intlify_workflow::html::warnings_in_page;
 use intlify_workflow::identity::{
     kinds, options_from_anywhere, update_in_development, UpdateReport, Warning,
 };
+use intlify_workflow::imports::named_files;
 use intlify_workflow::place::Place;
 use intlify_workflow::release::{self, Basis, Output};
 use intlify_workflow::sources::module_unread;
@@ -288,6 +289,9 @@ pub struct UnreadModule {
     /// The path of its file, when that is another, such as one in other
     /// letters' case.
     pub file: Option<String>,
+    /// The pattern of the configuration that excludes it from the source
+    /// units, when one does.
+    pub pattern: Option<String>,
 }
 
 /// The warnings of each of `pages`, and of each of `modules`. A production
@@ -298,11 +302,13 @@ pub fn outside_warnings(pages: Vec<ServedPage>, modules: Vec<UnreadModule>) -> V
     for page in &pages {
         warnings.extend(warnings_in_page(&page.path, &page.html));
     }
-    warnings.extend(
-        modules
-            .iter()
-            .map(|module| module_unread(&module.path, module.file.as_deref())),
-    );
+    warnings.extend(modules.iter().map(|module| {
+        module_unread(
+            &module.path,
+            module.file.as_deref(),
+            module.pattern.as_deref(),
+        )
+    }));
     warning_kinds(&warnings)
 }
 
@@ -427,6 +433,42 @@ pub fn release_manifest(
     let manifest =
         release::manifest(&project, release, outputs).map_err(|failure| reason(&failure))?;
     Ok(release::manifest_text(&manifest))
+}
+
+/// The first pattern of the configuration that excludes `path`, a path below
+/// the project root, from the source units, as a test is.
+#[napi]
+pub fn excluded_by(
+    config: String,
+    profile: Option<String>,
+    path: String,
+) -> Result<Option<String>> {
+    Ok(config_of(&config, profile.as_deref())?
+        .exclude
+        .excluded_by(&path)
+        .map(|pattern| pattern.as_str().to_owned()))
+}
+
+/// The files a source unit names, each as it is written.
+#[napi(object)]
+pub struct FilesNamed {
+    /// The specifiers of its imports and of its exports from other modules,
+    /// but where only types are taken.
+    pub imports: Vec<String>,
+    /// The URLs it resolves against its own.
+    pub urls: Vec<String>,
+}
+
+/// The files the module at `path`, below the project root, names, `code`
+/// being what its file holds. One that is no source unit, or does not parse,
+/// is said to name none.
+#[napi]
+pub fn files_named(path: String, code: String) -> FilesNamed {
+    let named = named_files(&path, &code);
+    FilesNamed {
+        imports: named.imports.into_iter().collect(),
+        urls: named.urls.into_iter().collect(),
+    }
 }
 
 /// The messages a development build shows as source text, one line each,

@@ -59,8 +59,13 @@ pub(crate) fn capture_and_analyze(
     context: &TestContext,
     overrides: &BTreeMap<String, Vec<u8>>,
 ) -> Result<(Vec<CapturedUnit>, Analysis), IdentityFailure> {
-    let mut units = capture_sources(&config.root, &config.owner, &CAPTURE_LIMITS)
-        .map_err(IdentityFailure::Capture)?;
+    let mut units = capture_sources(
+        &config.root,
+        &config.owner,
+        &CAPTURE_LIMITS,
+        &config.exclude,
+    )
+    .map_err(IdentityFailure::Capture)?;
     for unit in &mut units {
         if let Some(bytes) = overrides.get(&unit.path) {
             let token = unit_of(&unit.path).expect("a captured unit has a name");
