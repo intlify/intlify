@@ -55,7 +55,11 @@ function plugin(
   options: { devUpdates?: boolean; stopOnWarnings?: boolean } = {},
   command: 'build' | 'serve' = 'build',
   at = root,
-  resolved: { plugins?: readonly { name?: string }[]; isWorker?: boolean } = {}
+  resolved: {
+    plugins?: readonly { name?: string }[]
+    isWorker?: boolean
+    env?: Readonly<Record<string, unknown>>
+  } = {}
 ) {
   const native = {
     buildStart: vi.fn<NativeBinding['buildStart']>(() => ({ basis, stopping: [], passing: [] })),
@@ -116,7 +120,14 @@ function plugin(
     },
     ws: { send: (payload: unknown) => sent.push(payload) }
   }
-  hook('configResolved')({ root: at, command, plugins: [], isWorker: false, ...resolved })
+  hook('configResolved')({
+    root: at,
+    command,
+    plugins: [],
+    isWorker: false,
+    env: { DEV: false, PROD: true },
+    ...resolved
+  })
   hook('configureServer')(server)
   // Vite begins a build, and the dev server, with this hook.
   hook('buildStart')()
@@ -159,7 +170,7 @@ function context({
     said,
     watched,
     environment,
-    meta: { watchMode: watching },
+    meta: { rolldownVersion: '1.0.0', watchMode: watching },
     warn: (message: string) => said.push(message),
     info: (message: string) => said.push(`info ${message}`),
     addWatchFile: (path: string) => watched.push(path),
@@ -743,6 +754,42 @@ describe('generateBundle', () => {
     })
     const error = thrown(() => hook('generateBundle').call(build, {}, bundleOf(banner)))
     expect(error.message).toContain('lib/label.ts:1:1')
+  })
+
+  test.each([
+    ['for production', { DEV: false, PROD: true }, 'PROD'],
+    ['that is not for production', { DEV: true, PROD: false }, 'DEV']
+  ])('a build %s stops at a constant that its own branch shows', (_kind, env, name) => {
+    const { hook } = plugin({}, 'build', root, { env })
+    hook('transform')('code', label)
+    const use = `if (import.meta.env.${name}) title.textContent = label`
+    const build = context({
+      modules: {
+        [label]: "export const label = 'OK'",
+        [banner]: `import { label } from './label.ts'\n${use}`
+      },
+      importers: { [label]: [banner] }
+    })
+    const error = thrown(() => hook('generateBundle').call(build, {}, bundleOf(banner)))
+    expect(error.message).toContain('lib/label.ts:1:1')
+  })
+
+  test.each([
+    ['for production', { DEV: false, PROD: true }, 'DEV'],
+    ['that is not for production', { DEV: true, PROD: false }, 'PROD']
+  ])('a build %s goes on past a constant that only another shows', (_kind, env, name) => {
+    const { native, hook } = plugin({}, 'build', root, { env })
+    hook('transform')('code', label)
+    const use = `if (import.meta.env.${name}) log(label)\ntitle.textContent = 'OK'`
+    const build = context({
+      modules: {
+        [label]: "export const label = 'OK'",
+        [banner]: `import { label } from './label.ts'\n${use}`
+      },
+      importers: { [label]: [banner] }
+    })
+    hook('generateBundle').call(build, {}, bundleOf(banner))
+    expect(native.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('a build goes on when its bundle holds no constant of the module', () => {

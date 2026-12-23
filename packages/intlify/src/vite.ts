@@ -89,6 +89,7 @@ import {
   unreadPath
 } from './watch.ts'
 
+import type { BuildEnv } from './bundled.ts'
 import type {
   BuildBasis,
   FailurePlace,
@@ -176,6 +177,8 @@ export default function intlify(
 ): Plugin {
   let config = configPath(process.cwd(), options.config)
   let development = false
+  // What a build gives its modules as `import.meta.env`.
+  let env: BuildEnv = {}
   // Whether a test runner serves the project. It serves the tests and pages
   // of its own beside the application, and neither is what a build bundles.
   let testing = false
@@ -260,6 +263,7 @@ export default function intlify(
     configResolved(resolved) {
       config = configPath(resolved.root, options.config)
       development = resolved.command === 'serve'
+      env = resolved.env
       inWorker = resolved.isWorker
       // Vite runs a plugin that was given no name too.
       const plugins = resolved.plugins as readonly { readonly name?: string }[]
@@ -330,7 +334,7 @@ export default function intlify(
       // Only now is it known which modules the bundle holds.
       const { unread } = stateOf(this)
       const chunks = Object.values(bundle).filter(output => output.type === 'chunk')
-      const isHeld = heldIn(this, chunks)
+      const isHeld = heldIn(this, chunks, env)
       const held: UnreadModule[] = []
       for (const [id, module] of unread) {
         if (isHeld(id)) {

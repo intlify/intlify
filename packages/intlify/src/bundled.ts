@@ -8,7 +8,7 @@
  *
  * A build reads a module and then leaves it out when nothing it keeps uses
  * the module, such as one that only development uses and that a file still
- * imports at its top. A bundler also leaves out a module whose constants it
+ * imports at its top. Rolldown also leaves out a module whose constants it
  * wrote where other modules use them, and the text of those is shown.
  *
  * @module
@@ -41,9 +41,11 @@ export type SyntaxNode = {
 }
 
 /**
- * What a build tool tells of the modules it read.
+ * What a build tool tells of itself and of the modules it read.
  */
 export type ModuleReader = {
+  /** What the build tool is. Rollup writes no constant of a module into another. */
+  readonly meta: { readonly rolldownVersion?: string }
   /** The module of an ID, with its code as every plugin left it, and the IDs of the modules that import it. */
   getModuleInfo(
     id: string
@@ -52,84 +54,114 @@ export type ModuleReader = {
   parse(code: string): SyntaxNode
 }
 
-/** The values a bundler leaves where they are written, with the strings in them. */
-const KEPT_WHOLE = new Set([
-  'ArrayExpression',
-  'ArrowFunctionExpression',
-  'ClassDeclaration',
-  'ClassExpression',
-  'FunctionDeclaration',
-  'FunctionExpression',
-  'ObjectExpression'
-])
+/**
+ * What a build gives its modules as `import.meta.env`, by the names of its values.
+ */
+export type BuildEnv = Readonly<Record<string, string | boolean>>
 
-/** The nodes that give a string in them as it is, where any other makes one of it. */
-const GIVES_A_PART = new Set([
-  'ConditionalExpression',
-  'LogicalExpression',
-  'VariableDeclaration',
-  'VariableDeclarator'
-])
+/** A value that only the bundler knows, and that may be text. */
+export const UNKNOWN = Symbol('unknown')
+
+/** A value that is no text, whatever it is. */
+const NO_TEXT = Symbol('no text')
+
+/** What stands for `import.meta` among names. */
+const META = 'import.meta'
+
+/** What follows a name that is used in a way that may read any member of it. */
+const WHOLE = '.*'
 
 /**
- * What a module of the bundle got of those it imports.
+ * What a bundler writes where a constant is used, as far as code tells it.
+ */
+type Value = string | number | boolean | null | symbol | Constants
+
+/**
+ * Constants by their names. Those of a namespace are a value too.
+ */
+interface Constants extends ReadonlyMap<string, Value> {}
+
+/**
+ * A module that imports others.
  */
 type Importer = {
-  /** The strings the bundler wrote into it. */
-  readonly given: ReadonlySet<string>
-  /** Whether another module may import a constant through it. */
-  readonly isPassage: boolean
+  /** The module's syntax tree, as every plugin left its code. */
+  readonly program: Program
+  /** What it uses, as {@link usedBy} gives it; nothing when the bundle holds no code of it. */
+  readonly uses: ReadonlySet<string>
+  /** The strings its code in the bundle holds, and {@link UNKNOWN}, which any code may hold. */
+  readonly strings: ReadonlySet<Value>
 }
 
 /**
  * Tell whether a bundle holds what a module says: a chunk holds code of it,
- * or a module that uses a constant of it got the constant's text instead.
+ * or code of a module that uses a constant of it, with the constant's text.
  *
- * Where a module got a text that two of those it imports export, nothing
- * tells which of the two gave it, and each is taken to be held: a build that
- * stops says so, and text that is shown as it is written does not.
+ * What is not known here is taken to be so. A constant that is made of others
+ * may hold any text, and code may stay in the bundle whatever condition it is
+ * under, so the same text in the module that uses it may be the constant's. A
+ * build that stops says why, and text that is shown as it is written does not.
  *
  * @param reader - The build tool.
  * @param chunks - The chunks of the bundle.
+ * @param env - What the build gives as `import.meta.env`.
  * @returns What tells it of a module, by the module's ID; it is so of one that cannot be read.
  */
-export function heldIn(reader: ModuleReader, chunks: readonly Chunk[]): (id: string) => boolean {
+export function heldIn(
+  reader: ModuleReader,
+  chunks: readonly Chunk[],
+  env: BuildEnv
+): (id: string) => boolean {
+  // Whether a build is for a server is not told here, and is no text.
+  const settings = new Map<string, Value>([['SSR', NO_TEXT], ...Object.entries(env)])
+  const meta: Constants = new Map([['env', settings]])
   const renderedOf = (id: string): RenderedModule | undefined =>
     chunks.map(({ modules }) => modules[id]).find(module => (module?.renderedLength ?? 0) > 0)
+  const programOf = (id: string): Program => parsed(reader, reader.getModuleInfo(id)?.code)
   // One module may import many of those that are asked of.
   const importers = new Map<string, Importer>()
   const importerOf = (id: string): Importer => {
+    const known = importers.get(id)
+    if (known !== undefined) {
+      return known
+    }
+    const program = programOf(id)
     const rendered = renderedOf(id)
-    if (rendered === undefined) {
-      return { given: new Set(), isPassage: true }
-    }
-    const own = parsed(reader, reader.getModuleInfo(id)?.code)
-    return { given: writtenInto(own, parsed(reader, rendered.code)), isPassage: passesOn(own) }
+    const importer =
+      rendered === undefined
+        ? { program, uses: new Set<string>(), strings: new Set<Value>() }
+        : {
+            program,
+            uses: usedBy(program, meta),
+            strings: new Set([UNKNOWN, ...stringsIn(parsed(reader, rendered.code))])
+          }
+    importers.set(id, importer)
+    return importer
   }
-  const isGiven = (id: string, texts: ReadonlySet<string | undefined>): boolean => {
-    const passages = new Set([id])
-    for (const passage of passages) {
-      for (const user of reader.getModuleInfo(passage)?.importers ?? []) {
-        const importer = importers.get(user) ?? importerOf(user)
-        importers.set(user, importer)
-        const { given, isPassage } = importer
-        if ([...given].some(text => texts.has(text) || texts.has(undefined))) {
-          return true
-        }
-        if (isPassage) {
-          passages.add(user)
-        }
+  const isShown = (id: string, constants: Constants, asked: Set<string>): boolean =>
+    (reader.getModuleInfo(id)?.importers ?? []).some(user => {
+      const { program, uses, strings } = importerOf(user)
+      const given = givenTo(program, constants)
+      if (usesOf(given).some(([use, value]) => uses.has(use) && strings.has(value))) {
+        return true
       }
-    }
-    return false
-  }
+      // Modules may import each other, and pass on what they are given.
+      const passed = [...passedOnBy(program, constants, given, meta)].filter(([name, value]) => {
+        const key = JSON.stringify([user, name, value])
+        return !asked.has(key) && asked.add(key)
+      })
+      return passed.length > 0 && isShown(user, new Map(passed), asked)
+    })
   return id => {
     if (renderedOf(id) !== undefined) {
       return true
     }
+    if (reader.meta.rolldownVersion === undefined) {
+      return false
+    }
     try {
-      const { texts } = exportsOf(parsed(reader, reader.getModuleInfo(id)?.code))
-      return texts.size > 0 && isGiven(id, texts)
+      const constants = constantsOf(programOf(id), meta)
+      return constants.size > 0 && isShown(id, constants, new Set())
     } catch {
       return true
     }
@@ -143,172 +175,400 @@ export function heldIn(reader: ModuleReader, chunks: readonly Chunk[]): (id: str
  * @param code - The code, when the build tool knows it.
  * @returns The syntax tree.
  */
-function parsed(reader: ModuleReader, code: string | null | undefined): SyntaxNode {
+function parsed(reader: ModuleReader, code: string | null | undefined): Program {
   if (typeof code !== 'string') {
     throw new TypeError('the code of a module is not known')
   }
-  return reader.parse(code)
+  return reader.parse(code) as Program
 }
 
 /**
- * The strings a bundler wrote into a module where it names a constant of
- * another. It writes each as a string of its own, whatever the module makes
- * of it: only the minifier joins them, once each module has its code.
+ * The names a module has for the constants of one it imports.
  *
- * The bundler also leaves out code of the module, with the strings in it. So
- * the chunk may hold a string no more often than the module does, and yet one
- * that the bundler wrote: it stands where the module names an import.
- *
- * @param own - The module's syntax tree, as every plugin left its code.
- * @param rendered - The syntax tree of its code in a chunk.
- * @returns Each string with a letter that the chunk's code holds more often, in all or in such a place.
- */
-function writtenInto(own: SyntaxNode, rendered: SyntaxNode): Set<string> {
-  const { strings, uses } = read(own)
-  const left = new Map<string, number>()
-  const count = (key: string, by: number): number => {
-    const now = (left.get(key) ?? 0) + by
-    left.set(key, now)
-    return now
-  }
-  for (const [text, place] of strings) {
-    count(text, 1)
-    count(text + place, 1)
-  }
-  const written = read(rendered).strings.filter(
-    ([text, place]) => count(text, -1) < 0 || (uses.has(place) && count(text + place, -1) < 0)
-  )
-  return new Set(written.map(([text]) => text))
-}
-
-/**
- * What code holds that tells whether a bundler wrote into it.
- */
-type Reading = {
-  /** Each string with a letter, or part of a template, and where it stands, as often as the code holds it. */
-  readonly strings: readonly [text: string, place: string][]
-  /** Where the code names what it imports. */
-  readonly uses: ReadonlySet<string>
-}
-
-/**
- * Read the strings of code, and where it names what it imports.
- *
- * @param program - The code's syntax tree.
- * @returns What it holds.
- */
-function read(program: SyntaxNode): Reading {
-  const imported = importedBy(program)
-  const strings: [string, string][] = []
-  const uses = new Set<string>()
-  const nodes: [node: unknown, holder: object, key: string][] = [[program, program, '']]
-  for (const [value, holder, key] of nodes) {
-    if (typeof value !== 'object' || value === null) {
-      continue
-    }
-    const node = value as Named & { readonly object?: Named }
-    // The text of a constant is written in place of its name, or of the
-    // member of a namespace that it is.
-    if (imported.has((node.object ?? node).name)) {
-      uses.add(placeIn(holder, key))
-    }
-    for (const text of writtenBy(node) ?? []) {
-      strings.push([text, placeIn(holder, key)])
-    }
-    for (const [name, part] of Object.entries(node)) {
-      // An item of a list stands where the list does.
-      nodes.push(Array.isArray(node) ? [part, holder, key] : [part, node, name])
-    }
-  }
-  return { strings, uses }
-}
-
-/**
- * What tells a place in a node from others: what the node holds there, and
- * the name of what the node calls, sets, or declares.
- *
- * @param node - The node.
- * @param key - What it holds the place as.
- * @returns The place.
- */
-function placeIn(node: object, key: string): string {
-  const { type, callee, left, id, key: named } = node as Readonly<Record<string, unknown>>
-  const set = type === 'AssignmentExpression' ? left : undefined
-  const target = (callee ?? set ?? id ?? named) as (Named & { property?: Named }) | undefined
-  return ` ${key} ${(target?.property ?? target)?.name ?? ''}`
-}
-
-/**
- * The names a module gives what it imports.
+ * Nothing tells which module an import names, so one of another module under
+ * the same name is taken for this one's.
  *
  * @param program - The module's syntax tree.
- * @returns The names.
+ * @param constants - The constants, by the names they are exported under.
+ * @returns The constants, by the names in the module.
  */
-function importedBy(program: SyntaxNode): Set<string | undefined> {
-  const imports = (program as Program).body.filter(({ type }) => type === 'ImportDeclaration')
-  return new Set(
-    imports.flatMap(({ specifiers = [] }) => specifiers.map(({ local }) => local?.name))
-  )
-}
-
-/**
- * Whether another module may import through a module what that one imports.
- *
- * @param program - The module's syntax tree.
- * @returns Whether it exports what another module does, or what is made with a name it imports.
- */
-function passesOn(program: SyntaxNode): boolean {
-  const { names } = exportsOf(program)
-  return (
-    [...importedBy(program)].some(name => names.has(name)) ||
-    (program as Program).body.some(({ type, source }) => type.startsWith('Export') && source)
-  )
-}
-
-/**
- * What a module exports that a bundler may write where it is used. No chunk
- * names the module then, though its text is shown.
- */
-type Exports = {
-  /** The strings with a letter; `undefined` for one that is made of another, which only the bundler knows. */
-  readonly texts: ReadonlySet<string | undefined>
-  /** The names of the module that the exports are, or are made of. */
-  readonly names: ReadonlySet<string | undefined>
-}
-
-/**
- * Read what a module exports that a bundler may write where it is used.
- *
- * @param program - The module's syntax tree.
- * @returns What it exports.
- */
-export function exportsOf(program: SyntaxNode): Exports {
-  const values = new Map<string, unknown>()
-  const exported: unknown[] = []
-  for (const statement of (program as Program).body) {
-    const { type, declaration, specifiers = [] } = statement
-    if (type.startsWith('Export')) {
-      exported.push(declaration, ...specifiers.map(({ local }) => local))
+function givenTo(program: Program, constants: Constants): Map<string, Value> {
+  const given = new Map<string, Value>()
+  for (const { type, imported, local } of program.body.flatMap(
+    ({ specifiers = [] }) => specifiers
+  )) {
+    const name = type === 'ImportDefaultSpecifier' ? 'default' : nameOf(imported)
+    const value = type === 'ImportNamespaceSpecifier' ? constants : constants.get(name)
+    if (value !== undefined) {
+      given.set(nameOf(local), value)
     }
-    for (const { id, init } of (declaration ?? statement).declarations ?? []) {
-      if (id.name !== undefined) {
-        values.set(id.name, init)
+  }
+  return given
+}
+
+/**
+ * The constants that others may import through a module: those of one it
+ * imports, and what it makes of them.
+ *
+ * @param program - The module's syntax tree.
+ * @param constants - The constants, by the names they are exported under.
+ * @param given - The same, by the names in the module.
+ * @param meta - What the build gives as `import.meta`.
+ * @returns The constants, by the names the module exports them under.
+ */
+function passedOnBy(
+  program: Program,
+  constants: Constants,
+  given: Constants,
+  meta: Constants
+): Map<string, Value> {
+  const passed = constantsOf(program, meta, given)
+  for (const { type, source, exported, specifiers = [] } of program.body) {
+    if (type === 'ExportAllDeclaration') {
+      for (const [name, value] of exported ? [[nameOf(exported), constants] as const] : constants) {
+        passed.set(name, value)
+      }
+    }
+    for (const specifier of type === 'ExportNamedDeclaration' && source ? specifiers : []) {
+      const value = constants.get(nameOf(specifier.local))
+      if (value !== undefined) {
+        passed.set(nameOf(specifier.exported), value)
       }
     }
   }
-  const known = new Map<string, readonly (string | undefined)[]>()
-  const textsOfName = (name: string): readonly (string | undefined)[] => {
-    const texts = known.get(name)
-    if (texts !== undefined) {
-      return texts
+  return passed
+}
+
+/**
+ * Each constant, with those of namespaces, by what uses it.
+ *
+ * @param constants - The constants.
+ * @returns What {@link usesIn} says when code uses it, and its value.
+ */
+function usesOf(constants: Constants): (readonly [use: string, value: Value])[] {
+  return [...constants].flatMap(([name, value]) =>
+    value instanceof Map
+      ? usesOf(value).flatMap(([use, member]) => [
+          [`${name}.${use}`, member] as const,
+          [`${name}${WHOLE}`, member] as const
+        ])
+      : [[name, value] as const]
+  )
+}
+
+/**
+ * Read the constants of a module that a bundler may write where they are
+ * used. No chunk names the module then, though its text is shown.
+ *
+ * @param program - The module's syntax tree.
+ * @param meta - What the build gives as `import.meta`.
+ * @param given - The constants of another module, by the names in this one, to read only what is made of those.
+ * @returns The constants that may be text, by the names the module exports them under.
+ */
+export function constantsOf(
+  program: SyntaxNode,
+  meta: Constants,
+  given?: Constants
+): Map<string, Value> {
+  const variables = new Map<string, unknown>()
+  const exports = new Map<string, unknown>()
+  const values = new Map<string, Value>([[META, meta]])
+  for (const statement of (program as Program).body) {
+    const { type, declaration, source, specifiers = [] } = statement
+    const declared = declaration ?? statement
+    for (const node of declared.declarations ?? [declared]) {
+      const name = nameOf(node.id)
+      variables.set(name, node.init ?? node)
+      // A pattern gives no name here, and neither does a value that is the default.
+      if (declaration && name !== '') {
+        exports.set(name, node.init ?? node)
+      }
+    }
+    if (type === 'ExportDefaultDeclaration') {
+      exports.set('default', declaration)
+    }
+    for (const { local, exported } of specifiers) {
+      if (type === 'ImportDeclaration') {
+        // The module that it imports says what this is.
+        values.set(nameOf(local), NO_TEXT)
+      } else if (!source) {
+        exports.set(nameOf(exported), local)
+      }
+    }
+  }
+  for (const [name, value] of given ?? []) {
+    values.set(name, value)
+  }
+  const valueOfName = (name: string): Value => {
+    const known = values.get(name)
+    if (known !== undefined) {
+      return known
     }
     // A name may be given itself, by way of others.
-    known.set(name, [])
-    const found = [...new Set(textsOf(values.get(name), textsOfName))]
-    known.set(name, found)
-    return found
+    values.set(name, UNKNOWN)
+    const value = valueOf(variables.get(name), valueOfName)
+    values.set(name, value)
+    return value
   }
-  return { texts: new Set(textsOf(exported, textsOfName)), names: new Set(known.keys()) }
+  const isMadeOf = (others: Constants, value: unknown): boolean => {
+    const names = usesIn([value], meta)
+    for (const name of names) {
+      if (others.has(name)) {
+        return true
+      }
+      for (const inner of usesIn([variables.get(name)], meta)) {
+        names.add(inner)
+      }
+    }
+    return false
+  }
+  const constants = new Map<string, Value>()
+  for (const [name, node] of exports) {
+    const value = valueOf(node, valueOfName)
+    if (mayBeText(value) && (given === undefined || isMadeOf(given, node))) {
+      constants.set(name, value)
+    }
+  }
+  return constants
+}
+
+/**
+ * Whether a value may be text, which has a letter, or hold some.
+ *
+ * @param value - The value.
+ * @returns Whether it may.
+ */
+function mayBeText(value: Value): boolean {
+  return typeof value === 'string'
+    ? /\p{L}/u.test(value)
+    : value === UNKNOWN || value instanceof Map
+}
+
+/** The kinds of values that a bundler leaves where they are written. */
+const LEFT_IN_PLACE = new Set([
+  'ArrayExpression',
+  'ArrowFunctionExpression',
+  'ClassDeclaration',
+  'ClassExpression',
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'NewExpression',
+  'ObjectExpression'
+])
+
+/**
+ * Work out what a bundler writes where a value is used.
+ *
+ * @param part - The value's node.
+ * @param valueOfName - What gives the value of a name, or of `import.meta`.
+ * @returns The value, as far as code tells it.
+ */
+function valueOf(part: unknown, valueOfName: (name: string) => Value): Value {
+  const node = (part ?? {}) as Code
+  const { type, operator, computed, property } = node
+  const at = (name: string): Value => valueOf(node[name], valueOfName)
+  switch (type) {
+    case 'Literal':
+      return isWritten(node.value) ? node.value : NO_TEXT
+    case 'TemplateLiteral': {
+      const [first, ...others] = node.quasis as readonly Quasi[]
+      return others.length === 0 ? first.value.cooked : UNKNOWN
+    }
+    case 'Identifier':
+      return valueOfName(nameOf(node))
+    case 'MetaProperty':
+      return valueOfName(META)
+    case 'MemberExpression': {
+      const object = at('object')
+      const name = computed ? at('property') : nameOf(property as SyntaxNode)
+      if (object instanceof Map) {
+        return (object as Map<Value, Value>).get(name) ?? UNKNOWN
+      }
+      return object === UNKNOWN ? UNKNOWN : NO_TEXT
+    }
+    case 'CallExpression': {
+      // It calls the methods of a string that it knows, and leaves other calls.
+      const object = valueOf((node.callee as Code).object, valueOfName)
+      return typeof object === 'string' ? UNKNOWN : NO_TEXT
+    }
+    case 'ConditionalExpression': {
+      const test = at('test')
+      return isWritten(test) ? at(test ? 'consequent' : 'alternate') : UNKNOWN
+    }
+    case 'LogicalExpression': {
+      const left = at('left')
+      if (!isWritten(left)) {
+        return UNKNOWN
+      }
+      return isDecidedBy(left, operator) ? left : at('right')
+    }
+    case 'BinaryExpression': {
+      const sides = [at('left'), at('right')]
+      if (operator === '+') {
+        return sides.some(mayBeText) ? UNKNOWN : NO_TEXT
+      }
+      return sides.every(isWritten) && (operator === '===' || operator === '!==')
+        ? (sides[0] === sides[1]) === (operator === '===')
+        : NO_TEXT
+    }
+    case 'UnaryExpression': {
+      const argument = at('argument')
+      return operator === '!' && isWritten(argument) ? !argument : NO_TEXT
+    }
+    default:
+      return LEFT_IN_PLACE.has(type) ? NO_TEXT : UNKNOWN
+  }
+}
+
+/**
+ * Whether code writes a value, or tells all of what one is made of.
+ *
+ * @param value - The value.
+ * @returns Whether it does.
+ */
+function isWritten(value: unknown): value is string | number | boolean | null {
+  return value === null || ['string', 'number', 'boolean'].includes(typeof value)
+}
+
+/**
+ * Whether what is left of a logical operator is the value, without the right.
+ *
+ * @param left - What is left of it.
+ * @param operator - The operator.
+ * @returns Whether it is.
+ */
+function isDecidedBy(left: Value, operator: unknown): boolean {
+  return operator === '??' ? left !== null : Boolean(left) === (operator === '||')
+}
+
+/**
+ * What a module uses in code that a bundler may keep: all but the branches
+ * that the build never runs, and the functions that nothing else names.
+ *
+ * @param program - The module's syntax tree.
+ * @param meta - What the build gives as `import.meta`.
+ * @returns What it uses, as {@link usesIn} gives it.
+ */
+function usedBy(program: Program, meta: Constants): Set<string> {
+  const functions = new Map<string, unknown>()
+  const nodes: unknown[] = []
+  for (const statement of program.body) {
+    for (const declared of statement.source ? [] : (statement.declarations ?? [statement])) {
+      const value = declared.init ?? declared
+      if (value.type.includes('Function')) {
+        functions.set(nameOf(declared.id), value)
+      } else {
+        nodes.push(declared)
+      }
+    }
+  }
+  return usesIn(nodes, meta, functions)
+}
+
+/**
+ * The names that code uses, such as `labels`, and the members of those, such
+ * as `labels.save`, or {@link WHOLE} of them.
+ *
+ * @param code - The nodes of the code.
+ * @param meta - What the build gives as `import.meta`.
+ * @param functions - The functions that are code only once something uses their names.
+ * @returns The names and the members.
+ */
+function usesIn(
+  code: readonly unknown[],
+  meta: Constants,
+  functions = new Map<string, unknown>()
+): Set<string> {
+  const uses = new Set<string>()
+  const nodes = [...code]
+  for (const value of nodes) {
+    if (typeof value !== 'object' || value === null) {
+      continue
+    }
+    const path = pathOf(value)
+    if (path.length > 0) {
+      const [name] = path
+      nodes.push(functions.get(name))
+      functions.delete(name)
+      for (const [index] of path.entries()) {
+        uses.add(path.slice(0, index + 1).join('.'))
+      }
+      uses.add(`${path.join('.')}${WHOLE}`)
+      continue
+    }
+    const idle = idlePartsOf(value as Code, meta)
+    for (const [name, part] of Object.entries(value)) {
+      if (!idle.includes(name)) {
+        nodes.push(part)
+      }
+    }
+  }
+  return uses
+}
+
+/**
+ * The parts of a node that a build never runs, or that name nothing of the
+ * module, such as a property.
+ *
+ * @param node - The node.
+ * @param meta - What the build gives as `import.meta`.
+ * @returns The names of the parts.
+ */
+function idlePartsOf(node: Code, meta: Constants): readonly string[] {
+  const { type, computed, operator } = node
+  const isLogical = type === 'LogicalExpression'
+  if (!isLogical && type !== 'IfStatement' && type !== 'ConditionalExpression') {
+    return computed === false ? ['key', 'property', 'exported'] : ['exported']
+  }
+  const condition = valueOf(isLogical ? node.left : node.test, name =>
+    name === META ? meta : UNKNOWN
+  )
+  if (!isWritten(condition)) {
+    return []
+  }
+  if (isLogical) {
+    return isDecidedBy(condition, operator) ? ['right'] : []
+  }
+  return [condition ? 'alternate' : 'consequent']
+}
+
+/**
+ * The names by which a node reads a member of a name, such as `labels.save`.
+ *
+ * @param value - The node.
+ * @returns The name and those of the members; none when the node is anything else.
+ */
+function pathOf(value: unknown): readonly string[] {
+  const { type, object, property, computed } = value as Code
+  if (type === 'Identifier') {
+    return [nameOf(value as SyntaxNode)]
+  }
+  if (type !== 'MemberExpression' || computed) {
+    return []
+  }
+  const path = pathOf(object)
+  return path.length > 0 ? [...path, nameOf(property as SyntaxNode)] : []
+}
+
+/**
+ * The strings that code holds.
+ *
+ * @param program - The code's syntax tree.
+ * @returns The strings.
+ */
+function stringsIn(program: Program): Set<string> {
+  const strings = new Set<string>()
+  const nodes: unknown[] = [program]
+  for (const node of nodes) {
+    if (typeof node === 'object' && node !== null) {
+      const { value } = node as Code
+      if (typeof value === 'string') {
+        strings.add(value)
+      }
+      nodes.push(...Object.values(node))
+    }
+  }
+  return strings
 }
 
 /**
@@ -323,20 +583,33 @@ type Program = SyntaxNode & {
  * A statement of a module, as far as this reads it.
  */
 type Statement = SyntaxNode & {
-  /** What an export declares. */
+  /** What an export declares; `null` for one that only lists names. */
   readonly declaration?: Declaration | null
   /** The names an import or an export lists. */
-  readonly specifiers?: readonly { readonly local?: Named }[]
+  readonly specifiers?: readonly (SyntaxNode & {
+    /** The name in the module that is imported. */
+    readonly imported?: Named
+    /** The name in this module, or in the one an export names. */
+    readonly local?: Named
+    /** The name for others. */
+    readonly exported?: Named
+  })[]
+  /** The name that an export of all another module exports gives it. */
+  readonly exported?: Named | null
   /** The module an import or an export names. */
   readonly source?: SyntaxNode | null
 } & Declaration
 
 /**
- * What a statement declares, when that is variables, or else exports.
+ * What may declare names: a function, a variable, or a statement of variables.
  */
-type Declaration = Named & {
-  /** The variables. */
-  readonly declarations?: readonly { readonly id: Named; readonly init: SyntaxNode | null }[]
+type Declaration = SyntaxNode & {
+  /** The name it declares. */
+  readonly id?: Named | null
+  /** What it gives a variable. */
+  readonly init?: SyntaxNode | null
+  /** The variables it declares. */
+  readonly declarations?: readonly Declaration[]
 }
 
 /**
@@ -345,69 +618,30 @@ type Declaration = Named & {
 type Named = SyntaxNode & {
   /** The name, when it is one. */
   readonly name?: string
+  /** The name, when it is written as a string. */
+  readonly value?: unknown
 }
 
 /**
- * The strings with a letter that a bundler may write where a value is used.
- *
- * @param value - The value's node, or a part of it.
- * @param textsOfName - What gives the strings of what the module names.
- * @returns The strings, as {@link Exports} has them.
+ * A part of a template's text.
  */
-function textsOf(
-  value: unknown,
-  textsOfName: (name: string) => readonly (string | undefined)[]
-): readonly (string | undefined)[] {
-  if (typeof value !== 'object' || value === null) {
-    return []
-  }
-  if (Array.isArray(value)) {
-    return value.flatMap(item => textsOf(item, textsOfName))
-  }
-  const node = value as SyntaxNode & Readonly<Record<string, unknown>>
-  if (KEPT_WHOLE.has(node.type)) {
-    return []
-  }
-  if (node.type === 'Identifier') {
-    return textsOfName(String(node.name))
-  }
-  if (node.type === 'MetaProperty') {
-    // The build writes a value of its own where a module reads this.
-    return [undefined]
-  }
-  const texts = writtenBy(node)
-  if (texts !== undefined) {
-    return texts
-  }
-  const parts = Object.values(node).flatMap(part => textsOf(part, textsOfName))
-  const isPart =
-    GIVES_A_PART.has(node.type) ||
-    (node.type === 'TemplateLiteral' && (node.expressions as readonly unknown[]).length === 0)
-  return isPart || parts.length === 0 ? parts : [undefined]
+type Quasi = {
+  /** The text. */
+  readonly value: { readonly cooked: string }
 }
 
 /**
- * The string with a letter that a node writes.
+ * Any node of a syntax tree, with its parts.
+ */
+type Code = SyntaxNode & Readonly<Record<string, unknown>>
+
+/**
+ * The name a node is.
  *
  * @param node - The node.
- * @returns The string alone, or nothing when it has no letter; `undefined` for a node that writes no string itself.
+ * @returns The name, or nothing when it is none.
  */
-function writtenBy(node: SyntaxNode): string[] | undefined {
-  const { type, value } = node as SyntaxNode & { readonly value?: unknown }
-  if (type === 'Literal') {
-    return withLetter(value)
-  }
-  return type === 'TemplateElement'
-    ? withLetter((value as { readonly cooked: unknown }).cooked)
-    : undefined
-}
-
-/**
- * A value, when it is a string with a letter.
- *
- * @param value - The value.
- * @returns The value alone, or nothing.
- */
-function withLetter(value: unknown): string[] {
-  return typeof value === 'string' && /\p{L}/u.test(value) ? [value] : []
+function nameOf(node: SyntaxNode | null | undefined): string {
+  const { name, value } = (node ?? {}) as Partial<Named>
+  return name ?? (typeof value === 'string' ? value : '')
 }
