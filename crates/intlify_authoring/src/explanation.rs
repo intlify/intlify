@@ -157,7 +157,7 @@ pub const FAMILIES: [Explanation; 11] = [
     explained(
         "authoring-identity-update-required",
         "A new or moved message has no ID in the registry yet.",
-        "Run `intlify registry update`, or start the dev server with `devUpdates`.",
+        "Run `intlify registry update`. With `devUpdates`, the dev server updates the registry at the next change of a source file.",
     ),
     explained(
         "authoring-identity-conflict",
