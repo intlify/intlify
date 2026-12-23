@@ -85,6 +85,8 @@ The commands below are experimental: they exist only in a build of the command l
 
 4. Write UI text in the source, in the source locale: as a string literal on an element [Intlify follows](#where-text-is-shown), such as `save.textContent = 'Save'`, and with `intent()` anywhere else. Keep text that stays as written with `noIntent()`. Then have the entry module create a Localizer for the locale it shows and instantiate the rest for it, as [Files and Localizers](#files-and-localizers) shows, and set the document's `lang`.
 
+   A string literal written to an element is the text itself, its braces included. What `intent()` and `mf2` take is a message of [MessageFormat 2](https://unicode.org/reports/tr35/tr35-messageFormat.html), where `{$name}` is the value of `name`, so a brace or a backslash to show has a backslash before it. JavaScript reads one backslash of a string or a template itself: `intent('Write \\{name\\} where the name goes')` shows `Write {name} where the name goes`, and ``mf2`C:\\\\mail` `` shows `C:\mail`. Without them, `{name}` is the word itself, and shows as `name`.
+
 5. After editing UI text, run `intlify registry update`. It gives each new message an ID, and names what is left to decide about, as `init` does. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify registry confirm` commands to choose with. It records the change it is made from, and stops too where one is too large to record, such as other quotes around each of several hundred messages of one file: bring such a change in part by part, with an update after each.
 
 6. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message that has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`, which checks every item and writes each candidate into `.intlify/store`, or writes nothing and names each problem. It takes a candidate that is the same as its `source` in another language too, and warns of it (`candidate_unchanged`), as it may be one left to translate. An item of a count, filled in Japanese, which has no `one` form:
@@ -203,7 +205,7 @@ A string is not asked about where it is never text a reader sees:
 | A property that holds no text | The properties of those names, `className` and `htmlFor`, and each of a `style` and a `dataset`, with `setProperty()`, `getPropertyValue()`, and `removeProperty()` |
 | A URL, and how to load it | `fetch()`, `open()`, `location.assign()`, `new URL()`, `new URLSearchParams()`, `new Request()`, `new Headers()`, `new WebSocket()`, `new EventSource()`, `new Worker()`, `new SharedWorker()`, and `navigator.serviceWorker.register()` |
 | A locale or a format | `Intl`, `toLocaleString()`, `toLocaleUpperCase()` and their kin, `new RegExp()`, `new Date()`, and a function of `intlify/runtime`, such as `createLocalizer()` |
-| What only a developer reads | `console.log()` and its kin, `new Error()` and its kin, and `new DOMException()` |
+| What only a developer reads | `console.log()` and its kin, `new Error()` and its kin, and `new DOMException()`. Where the page shows an error's `message`, write that with `intent()` too: `new Error(intent('Choose a page first'))` |
 
 `super()` in a class that extends one of these is read as `new` of it is, so the first argument of one in a class that extends `CustomEvent` is the name of an event.
 
@@ -220,7 +222,7 @@ Intlify reads the source files under `src`, and nothing else becomes a message. 
 - **HTML pages.** The text of `index.html`, its `<title>` included, and of each other page a build serves, and the value of each attribute of theirs a reader is told, where either holds a letter: one HTML lists as translatable, such as `alt`, `placeholder`, `title`, the `label` of an `option`, the `value` of a button, or the `content` of a `meta` description, and an `aria-` attribute that holds text, such as `aria-label` (`page-text`). Write UI text from code instead, such as `document.title = intent('Inbox')`, and mark an element whose text stays the same in every locale, such as a language's own name in a language switcher, with `translate="no"`. An element in it marked `translate="yes"` is checked again. A page that is there and cannot be read, such as one larger than 1 MiB, one that is not UTF-8 text, or a link that leads out of the project, is warned of as such (`page-unread`).
 - **Modules.** A module of the project a build bundles that Intlify does not read: one outside `src`, one in a hidden directory, one written in a page between the tags of a `<script type="module">`, a `.tsx`, `.jsx`, `.cts`, or `.cjs` file, or one the configuration [excludes](./docs/configuration.md#files-that-are-no-source-files) (`module-unread`). Move it, or the text in it, into a source file.
 
-No check tells of the text in a stylesheet's `content`, a web app manifest, a `data-` attribute, an event attribute such as `onclick`, `srcdoc`, a `style`, or a field's `value`; in a script of a page that is no module, a file in `public/`, or one imported with `?raw` or `?url`; in a file of another kind that a plugin makes a module of, such as a `.vue` file; or in a module of a dependency, in `node_modules`, or outside the directory of the project: look for UI text there yourself. What a JSON file holds is a value computed at run time where the code shows it.
+No check tells of the text in a stylesheet's `content`, a web app manifest, a `data-` attribute, an event attribute such as `onclick`, `srcdoc`, a `style`, or a field's `value`; in a script of a page that is no module, a file in `public/`, or one imported with `?raw` or `?url`; in a file of another kind that a plugin makes a module of, such as a `.vue` file; or in a module of a dependency, in `node_modules`, or outside the directory of the project: look for UI text there yourself. No command reads a JSON file either. What one holds is a value computed at run time where the code shows it: it stops at `textContent`, as any other does, but `append()` takes it without a word. Write UI text in a source file rather than in one.
 
 ### Checking the running page
 
@@ -236,7 +238,7 @@ It names a text once it has been there as it is for a quarter of a second, or wh
 
 - It checks what the page has shown. Open each page, and each state of it that shows text of its own, such as an error.
 - Open the page in a locale other than the source's. There, a text written past Intlify differs from every translation; in the source locale, one that is the same as a message's text is not told from it.
-- A string kept by an annotation is one no reader sees, so it is named where the page shows it. So is, in HTML that `noIntent()` keeps, an attribute no reader is told, such as the `value` of an `<option>`.
+- A string kept by an annotation is one no reader sees, so it is named where the page shows it, unless it is there in markup that `noIntent()` keeps, all the texts of which count as kept. An attribute no reader is told, such as the `value` of an `<option>`, does not.
 - Texts are compared letter for letter, wherever the page shows them, so one of its own that is the same as a text Intlify gave elsewhere, such as a word in HTML that `noIntent()` keeps, is not named. One the code changes after Intlify gave it, as `toUpperCase()` does, or takes apart, as a search that marks the words it finds does, is named too: leave that to CSS, or pass what is shown through `noIntent(text, reason)`. One joined from texts Intlify gave is not named, so a word spelled from letters that `noIntent()` keeps one by one is missed. HTML that comes in parts, as an answer may, is to go through `noIntent()` whole each time it is set, since a part may start in a tag. Once Intlify gave a text in which a start tag is cut off, or a `<title>` or an `<xmp>` is not closed, such as a part of an answer or `Each page needs a <title>`, a text with a tag in it, such as `title="<Back"`, is not named in an attribute or in one of those elements.
 - A text that code writes and that is gone within a quarter of a second, such as a `Loading…` that an answer replaces at once, is not named. Nor is one that is there only while a script keeps the page busy, such as an `Exporting…`, since the check cannot run then. One that changes several times a second, such as `⠋ Connecting…` whose sign turns, may not be named until it stops or the page is left. After the check has read what changed, it rests for up to ten times as long as that took, and for a second at most, and may miss a text that comes or goes in that time too. Of the lines with a value in them, it knows the last 130,000: one that the page shows again after so many others is named.
 - It knows only what Intlify gave on the page itself. A text that a worker localized and sent to the page is named, until the page passes it through `noIntent(text, reason)` where it shows it. So is each text of a page that a server drew, localized or not: turn the check off for such a project with `devCheck: false`, and ask in a test, as below, once the page's own code has drawn the same.
@@ -536,6 +538,9 @@ Code that formats with `Intl` and joins the result to text becomes one message, 
 | `new Intl.NumberFormat(locale, { style: 'percent' }).format(n)` | `{$n :percent}` |
 | `new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(n)` | `{$n :currency currency=EUR}`, or `{$n :currency}` given an `Amount` |
 | `new Intl.PluralRules(locale).select(count)`, then a text for each form | `.input {$count :number}`, `.match $count`, and a variant for each form, `*` for the rest |
+| `new Intl.DateTimeFormat(locale).format(d)`, or `d.toLocaleDateString(locale)` | `{$d :date length=short}` |
+| `d.toLocaleString(locale)` | `{$d :datetime dateLength=short timePrecision=second}` |
+| `d.toLocaleTimeString(locale)` | `{$d :time precision=second}` |
 | `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(d)` | `{$d :date}` |
 | `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(d)` | `{$d :date length=long}` |
 | `new Intl.DateTimeFormat(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(d)` | `{$d :date fields=year-month-day-weekday length=long}` |
@@ -632,11 +637,28 @@ export function countLabel(count: number): string {
 export const labels = { save: intent('Save'), cancel: intent('Cancel') }
 ```
 
-Creating what needs a Localizer may run nothing else of the application, so at the top of a file it is a function; a class that extends only a name imported or declared before it and has no static block, computed key, or decorator; or a `const` that binds one name to a function, an arrow function that does not read `arguments`, an `mf2` tag, a literal, a name imported or declared before it, an `intent()` without parameters, one of these that `noIntent()` keeps, or an object or array of them, which a static field of the class may hold too. `labels` above is therefore formatted once for each Localizer. Anything else there that needs a Localizer stops the build at its place: a statement that formats or reads what needs one, which would run once for no Localizer, a `let` or `var`, and a `const` that holds another call or an `intent()` with parameters. Move such code into a function, and receive the function from `localizer.instantiate(module)`.
+Creating what needs a Localizer may run nothing else of the application, so at the top of a file it is a function; a class that extends only a name imported or declared before it and has no static block, computed key, or decorator; or a `const` that binds one name to a function, an arrow function that does not read `arguments`, an `mf2` tag, a literal, a name imported or declared before it, an `intent()` without parameters, one of these that `noIntent()` keeps, or an object or array of them, which a static field of the class may hold too. `labels` above is therefore formatted once for each Localizer. Anything else there that needs a Localizer stops the build at its place: a statement that formats or reads what needs one, which would run once for no Localizer, a `let` or `var`, and a `const` that holds another call or an `intent()` with parameters. Move such code into a function that another module calls through a Localizer, as the entry module calls `localizer.instantiate(page).render()`.
+
+A custom element extends `HTMLElement`, which its file neither imports nor declares, and is defined by a statement, so declare it in such a function, and call that from the entry module, as in `localizer.instantiate(card).defineCard()`:
+
+```ts
+import { intent } from 'intlify'
+
+export function defineCard(): void {
+  class Card extends HTMLElement {
+    connectedCallback(): void {
+      this.textContent = intent('Nothing here yet')
+    }
+  }
+  customElements.define('app-card', Card)
+}
+```
+
+A page defines a name once, so its elements stay in the locale of the Localizer that defined them until the page loads again.
 
 Files import each other by relative paths, such as `./inbox` or `../inbox.ts`; an alias or a path mapping, such as `@/inbox`, that names a source file stops the build, which follows only relative paths. A name that needs a Localizer, imported from another file by name, as its default, or through `export { … } from`, is that file's for the same Localizer. Everything else is imported as written, packages included.
 
-Import such a name by its name. The build stops where one is read from the namespace of an `import * as`, as with `page.render`, `page[name]`, or `const { render } = page`. It does not see one that `export * as` passes on, or that `import()` gives, and there the page fails when it calls it. So write an `export { … } from` for the first, and give what `import()` loads to the Localizer, which the function that loads it takes as a parameter:
+Import such a name by its name. The build stops where one is read from the namespace of an `import * as`, as with `page.render` or `page[name]`, where the namespace is taken apart, as with `const { render } = page` or `{ ...page }`, and where it is asked for its names, as with `'render' in page` or `for (const name in page)`. It does not see one that `export * as` passes on, that `import()` gives, or that is read once the namespace itself was given to a function or kept in a variable, an object, or an array, and there the page fails when it calls it. So write an `export { … } from` for the first, and give what `import()` loads to the Localizer, which the function that loads it takes as a parameter:
 
 ```ts
 import type { Localizer } from 'intlify/runtime'
