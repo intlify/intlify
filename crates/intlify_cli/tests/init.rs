@@ -361,6 +361,10 @@ fn init_that_cannot_put_a_file_back_names_it() {
             "agents": { "path": "AGENTS.md", "outcome": "updated" },
         })
     );
+    // The file that keeps its section is whole, not the older text cut short.
+    let left = fs::read_to_string(&agents).unwrap();
+    assert!(left.ends_with("<!--INTLIFY END-->\n"), "{left}");
+    assert!(!left.contains("An older line."), "{left}");
     // What it made is gone.
     let mut names: Vec<_> = fs::read_dir(dir.path())
         .unwrap()

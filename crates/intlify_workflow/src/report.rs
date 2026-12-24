@@ -1120,7 +1120,10 @@ pub(crate) fn scaffold_failure(
         )
         .with("path", context.path(path))
         .then(without_agents())
-        .noting("Or fix the markers, so that it holds one section."),
+        .noting(&format!(
+            "Or fix the markers in {}, so that it holds one section.",
+            context.path(path)
+        )),
         ScaffoldFailure::NotAFile(path) | ScaffoldFailure::HoldsPath(path) => Failure::new(
             &reason::AGENTS_NOT_A_FILE,
             &format!(
@@ -1137,33 +1140,40 @@ pub(crate) fn scaffold_failure(
         .then(without_agents())
         .noting("Then point coding agents at node_modules/intlify/AGENTS.md yourself."),
         ScaffoldFailure::Unread(path, kind) => {
+            let file = context.path(path);
             let (why, mended) = if *kind == io::ErrorKind::InvalidData {
-                ("it is not UTF-8 text", "Or save it as UTF-8 text.")
+                (
+                    "it is not UTF-8 text",
+                    format!("Or save {file} as UTF-8 text."),
+                )
             } else {
-                (refusal(*kind), "Or let this command read it.")
+                (
+                    refusal(*kind),
+                    format!("Or let this command read {file}."),
+                )
             };
             Failure::new(
                 &reason::IO_FAILED,
-                &format!("Couldn't read {}: {why}.", context.path(path)),
+                &format!("Couldn't read {file}: {why}."),
             )
-            .with("path", context.path(path))
+            .with("path", file)
             .then(without_agents())
-            .noting(mended)
+            .noting(&mended)
         }
-        ScaffoldFailure::Unwritten { path, kind, agents } => {
-            let why = format!("Couldn't write {}: {}.", context.path(path), refusal(*kind));
-            let failure = match agents {
-                None => Failure::new(&reason::IO_FAILED, &why),
-                Some(change) => Failure::new(
-                    &reason::IO_FAILED,
-                    &format!("{why} The Intlify section is still in {AGENTS_FILE}, which couldn't be put back as it was."),
-                )
-                .with("agents", section_json(AGENTS_FILE, *change)),
-            };
-            failure
-                .with("path", context.path(path))
-                .then(without_agents())
-                .noting("Or let this command write it.")
+        ScaffoldFailure::Unwritten(path, kind) => Failure::new(
+            &reason::IO_FAILED,
+            &format!("Couldn't write {}: {}.", context.path(path), refusal(*kind)),
+        )
+        .with("path", context.path(path))
+        .then(without_agents())
+        .noting(&format!("Or let this command write {}.", context.path(path))),
+        ScaffoldFailure::SectionLeft { why, agents } => {
+            let stopped = scaffold_failure(why, context, retry);
+            let message = format!(
+                "{} The Intlify section may still be in {AGENTS_FILE}, which couldn't be put back as it was.",
+                stopped.message
+            );
+            Failure { message, ..stopped }.with("agents", section_json(AGENTS_FILE, *agents))
         }
         ScaffoldFailure::SameFile(path) => Failure::new(
             &reason::CONFIG_IS_AGENTS_FILE,
@@ -2545,62 +2555,60 @@ mod tests {
                     ["intlify init --target-locale ja --project <PROJECT>"]
                 );
             }
-            for (failure, name, message, note) in [
-                (
-                    ScaffoldFailure::Markers(root().join("CLAUDE.md")),
-                    "agents_markers_broken",
-                    "Can't add the Intlify section to CLAUDE.md. It holds a marker without its pair, or more than one section.",
-                    "Or fix the markers, so that it holds one section.",
-                ),
-                (
-                    ScaffoldFailure::NotAFile(root().join("AGENTS.md")),
-                    "agents_not_a_file",
-                    "Can't add the Intlify section to AGENTS.md. It is not a regular file.",
-                    "Then point coding agents at node_modules/intlify/AGENTS.md yourself.",
-                ),
-                (
-                    ScaffoldFailure::HoldsPath(root().join("AGENTS.md")),
-                    "agents_not_a_file",
-                    "Can't add the Intlify section to AGENTS.md. It holds nothing but a path, as Git writes a link where links are off.",
-                    "Then point coding agents at node_modules/intlify/AGENTS.md yourself.",
-                ),
-                (
-                    ScaffoldFailure::Unread(root().join("CLAUDE.md"), io::ErrorKind::InvalidData),
-                    "io_failed",
-                    "Couldn't read CLAUDE.md: it is not UTF-8 text.",
-                    "Or save it as UTF-8 text.",
-                ),
-                (
-                    ScaffoldFailure::Unread(
-                        root().join("CLAUDE.md"),
-                        io::ErrorKind::PermissionDenied,
+            // Each names the file it is about, whichever of the two it is.
+            for file in ["AGENTS.md", "CLAUDE.md"] {
+                let path = || root().join(file);
+                let point = "Then point coding agents at node_modules/intlify/AGENTS.md yourself.";
+                for (failure, name, message, note) in [
+                    (
+                        ScaffoldFailure::Markers(path()),
+                        "agents_markers_broken",
+                        format!("Can't add the Intlify section to {file}. It holds a marker without its pair, or more than one section."),
+                        format!("Or fix the markers in {file}, so that it holds one section."),
                     ),
-                    "io_failed",
-                    "Couldn't read CLAUDE.md: permission was denied.",
-                    "Or let this command read it.",
-                ),
-                (
-                    ScaffoldFailure::Unwritten {
-                        path: root().join("AGENTS.md"),
-                        kind: io::ErrorKind::PermissionDenied,
-                        agents: None,
-                    },
-                    "io_failed",
-                    "Couldn't write AGENTS.md: permission was denied.",
-                    "Or let this command write it.",
-                ),
-            ] {
-                // Run again without the guides, the project keeps the ID it
-                // was given.
-                let failure = scaffold_failure(&failure, context, &retry);
-                assert_eq!(
-                    (failure.reason.name, failure.message.as_str(), failure.note.as_deref()),
-                    (name, message, Some(note))
-                );
-                assert_eq!(
-                    commands(&failure),
-                    ["intlify init --target-locale ja --project mail --no-agents"]
-                );
+                    (
+                        ScaffoldFailure::NotAFile(path()),
+                        "agents_not_a_file",
+                        format!("Can't add the Intlify section to {file}. It is not a regular file."),
+                        point.to_owned(),
+                    ),
+                    (
+                        ScaffoldFailure::HoldsPath(path()),
+                        "agents_not_a_file",
+                        format!("Can't add the Intlify section to {file}. It holds nothing but a path, as Git writes a link where links are off."),
+                        point.to_owned(),
+                    ),
+                    (
+                        ScaffoldFailure::Unread(path(), io::ErrorKind::InvalidData),
+                        "io_failed",
+                        format!("Couldn't read {file}: it is not UTF-8 text."),
+                        format!("Or save {file} as UTF-8 text."),
+                    ),
+                    (
+                        ScaffoldFailure::Unread(path(), io::ErrorKind::PermissionDenied),
+                        "io_failed",
+                        format!("Couldn't read {file}: permission was denied."),
+                        format!("Or let this command read {file}."),
+                    ),
+                    (
+                        ScaffoldFailure::Unwritten(path(), io::ErrorKind::PermissionDenied),
+                        "io_failed",
+                        format!("Couldn't write {file}: permission was denied."),
+                        format!("Or let this command write {file}."),
+                    ),
+                ] {
+                    let failure = scaffold_failure(&failure, context, &retry);
+                    // Run again without the guides, the project keeps the ID
+                    // it was given.
+                    assert_eq!(
+                        commands(&failure),
+                        ["intlify init --target-locale ja --project mail --no-agents"]
+                    );
+                    assert_eq!(
+                        (failure.reason.name, failure.message, failure.note),
+                        (name, message, Some(note))
+                    );
+                }
             }
             let config = scaffold_failure(
                 &ScaffoldFailure::Config(ConfigFailure::NotJson(path.clone())),
@@ -2623,36 +2631,56 @@ mod tests {
             words: vec!["intlify".to_owned(), "init".to_owned()],
             project: Vec::new(),
         };
+        let path = || root().join("CLAUDE.md");
         within("init", |context| {
-            let stopped = |agents| {
-                let failure = ScaffoldFailure::Unwritten {
-                    path: root().join("CLAUDE.md"),
-                    kind: io::ErrorKind::PermissionDenied,
-                    agents,
+            for (why, change, outcome) in [
+                (
+                    ScaffoldFailure::Markers(path()),
+                    SectionChange::Created,
+                    "created",
+                ),
+                (
+                    ScaffoldFailure::NotAFile(path()),
+                    SectionChange::Added,
+                    "added",
+                ),
+                (
+                    ScaffoldFailure::Unread(path(), io::ErrorKind::InvalidData),
+                    SectionChange::Updated,
+                    "updated",
+                ),
+                (
+                    ScaffoldFailure::Unwritten(path(), io::ErrorKind::PermissionDenied),
+                    SectionChange::Added,
+                    "added",
+                ),
+            ] {
+                let undone = scaffold_failure(&why, context, &retry);
+                assert_eq!(json!(undone.data), json!({ "path": "CLAUDE.md" }));
+                let left = ScaffoldFailure::SectionLeft {
+                    why: Box::new(why),
+                    agents: change,
                 };
-                scaffold_failure(&failure, context, &retry)
-            };
-            let undone = stopped(None);
-            assert_eq!(
-                undone.message,
-                "Couldn't write CLAUDE.md: permission was denied."
-            );
-            assert_eq!(json!(undone.data), json!({ "path": "CLAUDE.md" }));
-            let left = stopped(Some(SectionChange::Added));
-            assert_eq!(
-                left.message,
-                "Couldn't write CLAUDE.md: permission was denied. The Intlify section is still in AGENTS.md, which couldn't be put back as it was."
-            );
-            assert_eq!(
-                json!(left.data),
-                json!({
-                    "path": "CLAUDE.md",
-                    "agents": { "path": "AGENTS.md", "outcome": "added" },
-                })
-            );
-            // It can run again either way.
-            assert_eq!(commands(&left), commands(&undone));
-            assert_eq!(left.note, undone.note);
+                let left = scaffold_failure(&left, context, &retry);
+                assert_eq!(
+                    left.message,
+                    format!(
+                        "{} The Intlify section may still be in AGENTS.md, which couldn't be put back as it was.",
+                        undone.message
+                    )
+                );
+                assert_eq!(
+                    json!(left.data),
+                    json!({
+                        "path": "CLAUDE.md",
+                        "agents": { "path": "AGENTS.md", "outcome": outcome },
+                    })
+                );
+                // The rest is told as it is without that.
+                assert_eq!(left.reason.name, undone.reason.name);
+                assert_eq!(commands(&left), commands(&undone));
+                assert_eq!(left.note, undone.note);
+            }
         });
     }
 
