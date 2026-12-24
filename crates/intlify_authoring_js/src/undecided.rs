@@ -288,8 +288,16 @@ where
         .filter(|span| !decided.hold(*span))
         .collect();
     let family = ReasonFamily::AuthoringFormUnsupported;
+    // The strings take no more records than the unit has left, one of which
+    // says how many are not listed, where there are any.
     let listed = usize::try_from(listed).unwrap_or(usize::MAX);
-    let (each, rest) = undecided.split_at(undecided.len().min(listed));
+    let room = usize::try_from(reporter.room()).unwrap_or(usize::MAX);
+    let shown = if undecided.len() <= listed.min(room) {
+        undecided.len()
+    } else {
+        listed.min(room.saturating_sub(1))
+    };
+    let (each, rest) = undecided.split_at(shown);
     for span in each {
         reporter.warn(family, detail::text_undecided(), *span)?;
     }

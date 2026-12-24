@@ -117,9 +117,11 @@ pub fn analyze_linked_scope(
     let mut workspace = JsAnalysisWorkspace::new();
     let mut analyses = Vec::with_capacity(admitted.len());
     // The strings asked about take at most half of the records the scope may
-    // have, in unit order, so that they never fail it.
+    // have, in unit order, so that they never fail it. One of them is kept
+    // for each unit, which may say how many of its strings are not listed.
     let mut own = *limits;
-    let mut room = limits.authoring.diagnostics / 2;
+    let each = u64::try_from(admitted.len()).unwrap_or(u64::MAX);
+    let mut room = (limits.authoring.diagnostics / 2).saturating_sub(each);
     for unit in &admitted {
         own.undecided_strings = limits.undecided_strings.min(room);
         let linked = linked.get(unit.snapshot().unit().as_str()).unwrap_or(&none);
@@ -306,14 +308,28 @@ mod tests {
 
     #[test]
     fn the_strings_a_scope_is_asked_about_leave_room_for_its_other_records() {
-        // Each unit holds six strings nothing decides about. A unit lists
-        // four of them, and the scope six: half of its records.
+        // Each unit holds six strings nothing decides about, and lists four
+        // of them at most. The scope lists half of its records, but one for
+        // each unit, which says how many of its strings are not listed.
+        for (names, records, counts) in [
+            (&["a", "b", "c"][..], 12, &[(3, 1), (0, 1), (0, 1)][..]),
+            (&["a", "b", "c"], 20, &[(4, 1), (3, 1), (0, 1)]),
+            (&["a", "b", "c", "d", "e", "f", "g"], 12, &[(0, 1); 7]),
+        ] {
+            assert_eq!(listed(names, records), counts, "{names:?}");
+        }
+    }
+
+    /// How many strings each of the units `names`, each holding six that
+    /// nothing decides about, lists, and how many records say how many more
+    /// there are, where the scope may have `records`.
+    fn listed(names: &[&str], records: u64) -> Vec<(usize, usize)> {
         let words = "export const WORDS = ['a', 'b', 'c', 'd', 'e', 'f']\n";
-        let units = supplied(&[("a", words), ("b", words), ("c", words)]);
-        let membership = members(&["a", "b", "c"]);
+        let units = supplied(&names.iter().map(|name| (*name, words)).collect::<Vec<_>>());
+        let membership = members(names);
         let mut limits = generous();
         limits.undecided_strings = 4;
-        limits.authoring.diagnostics = 12;
+        limits.authoring.diagnostics = records;
         let assembled = analyze_scope(
             &context(),
             &profile()
@@ -341,8 +357,7 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
-        let counts: Vec<(usize, usize)> = listed.into_values().collect();
-        assert_eq!(counts, [(4, 1), (2, 1), (0, 1)]);
+        listed.into_values().collect()
     }
 
     #[test]

@@ -930,6 +930,51 @@ fn an_annotation_that_is_refused_keeps_nothing() {
 }
 
 #[test]
+fn a_unit_lists_no_more_strings_than_it_has_records_left() {
+    let text = source("export const labels = ['One', 'Two', 'Three']\n");
+    let listed = |room: u64| {
+        let mut limits = limits();
+        limits.authoring.diagnostics = room;
+        let profile = dom_profile().with_text_check(true);
+        let analysis =
+            try_analyze(Grammar::JsModule, &text, &profile, &limits).expect("strings fail no unit");
+        records(&analysis, &text, Severity::Warning)
+    };
+    let one = |detail: &str, asked: &str| (detail.to_owned(), asked.to_owned());
+    // Where not all fit, one record says how many are not listed.
+    assert_eq!(
+        listed(1),
+        [one("text-undecided-rest", "'One', 'Two', 'Three'")]
+    );
+    assert_eq!(
+        listed(2),
+        [
+            one("text-undecided", "'One'"),
+            one("text-undecided-rest", "'Two', 'Three'")
+        ]
+    );
+    assert_eq!(
+        listed(3),
+        ["'One'", "'Two'", "'Three'"].map(|asked| one("text-undecided", asked))
+    );
+
+    // The records of what stops come first.
+    let text = source("export const show = () => intent?.('Shown')\nexport const labels = ['One', 'Two', 'Three']\n");
+    let mut limits = limits();
+    limits.authoring.diagnostics = 3;
+    let profile = dom_profile().with_text_check(true);
+    let analysis =
+        try_analyze(Grammar::JsModule, &text, &profile, &limits).expect("strings fail no unit");
+    assert_eq!(
+        records(&analysis, &text, Severity::Warning),
+        [
+            one("text-undecided", "'One'"),
+            one("text-undecided-rest", "'Two', 'Three'")
+        ]
+    );
+}
+
+#[test]
 fn an_annotation_that_would_keep_text_the_statement_shows_is_reported() {
     let text = "const a = document.querySelector('#a')\n\
                 /* @intlify { \"noIntent\": \"The brand\" } */\n\
