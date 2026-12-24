@@ -31,7 +31,7 @@ use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
 use crate::release::{Problem, Unverifiable, Verification, MANIFEST_FILE};
-use crate::scaffold::ScaffoldFailure;
+use crate::scaffold::{ScaffoldFailure, SectionChange, AGENTS_FILE};
 use crate::sync::SyncError;
 use crate::sync::STORE_DIR;
 use crate::text::{count, sentence};
@@ -1008,6 +1008,20 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
         .noting("Otherwise, undo the edit.")
 }
 
+/// What happened to `file`, which has a section of `intlify init`.
+pub(crate) fn section_json(file: &str, change: SectionChange) -> serde_json::Value {
+    json!({
+        "path": file,
+        "outcome": match change {
+            SectionChange::Created => "created",
+            SectionChange::Added => "added",
+            SectionChange::Updated => "updated",
+            SectionChange::Unchanged => "unchanged",
+            SectionChange::Left => "left",
+        },
+    })
+}
+
 /// Why `intlify init` wrote nothing. `retry` is the command that runs it
 /// again as it was given, to which the project's ID is added when it
 /// needs one.
@@ -1131,13 +1145,21 @@ pub(crate) fn scaffold_failure(
             .then(without_agents())
             .noting(mended)
         }
-        ScaffoldFailure::Unwritten(path, kind) => Failure::new(
-            &reason::IO_FAILED,
-            &format!("Couldn't write {}: {}.", context.path(path), refusal(*kind)),
-        )
-        .with("path", context.path(path))
-        .then(without_agents())
-        .noting("Or let this command write it."),
+        ScaffoldFailure::Unwritten { path, kind, agents } => {
+            let why = format!("Couldn't write {}: {}.", context.path(path), refusal(*kind));
+            let failure = match agents {
+                None => Failure::new(&reason::IO_FAILED, &why),
+                Some(change) => Failure::new(
+                    &reason::IO_FAILED,
+                    &format!("{why} The Intlify section is still in {AGENTS_FILE}, which couldn't be put back as it was."),
+                )
+                .with("agents", section_json(AGENTS_FILE, *change)),
+            };
+            failure
+                .with("path", context.path(path))
+                .then(without_agents())
+                .noting("Or let this command write it.")
+        }
         ScaffoldFailure::SameFile(path) => Failure::new(
             &reason::CONFIG_IS_AGENTS_FILE,
             &format!(
@@ -2547,10 +2569,11 @@ mod tests {
                     "Or let this command read it.",
                 ),
                 (
-                    ScaffoldFailure::Unwritten(
-                        root().join("AGENTS.md"),
-                        io::ErrorKind::PermissionDenied,
-                    ),
+                    ScaffoldFailure::Unwritten {
+                        path: root().join("AGENTS.md"),
+                        kind: io::ErrorKind::PermissionDenied,
+                        agents: None,
+                    },
                     "io_failed",
                     "Couldn't write AGENTS.md: permission was denied.",
                     "Or let this command write it.",
@@ -2580,6 +2603,45 @@ mod tests {
                 &retry,
             );
             assert_eq!(identity.reason.name, "registry_exists");
+        });
+    }
+
+    #[test]
+    fn a_section_that_init_could_not_undo_is_named_after_why_it_stopped() {
+        let retry = InitAgain {
+            words: vec!["intlify".to_owned(), "init".to_owned()],
+            project: Vec::new(),
+        };
+        within("init", |context| {
+            let stopped = |agents| {
+                let failure = ScaffoldFailure::Unwritten {
+                    path: root().join("CLAUDE.md"),
+                    kind: io::ErrorKind::PermissionDenied,
+                    agents,
+                };
+                scaffold_failure(&failure, context, &retry)
+            };
+            let undone = stopped(None);
+            assert_eq!(
+                undone.message,
+                "Couldn't write CLAUDE.md: permission was denied."
+            );
+            assert_eq!(json!(undone.data), json!({ "path": "CLAUDE.md" }));
+            let left = stopped(Some(SectionChange::Added));
+            assert_eq!(
+                left.message,
+                "Couldn't write CLAUDE.md: permission was denied. The Intlify section is still in AGENTS.md, which couldn't be put back as it was."
+            );
+            assert_eq!(
+                json!(left.data),
+                json!({
+                    "path": "CLAUDE.md",
+                    "agents": { "path": "AGENTS.md", "outcome": "added" },
+                })
+            );
+            // It can run again either way.
+            assert_eq!(commands(&left), commands(&undone));
+            assert_eq!(left.note, undone.note);
         });
     }
 

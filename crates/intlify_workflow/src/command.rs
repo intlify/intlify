@@ -539,18 +539,7 @@ fn written_json(
 ) -> serde_json::Map<String, serde_json::Value> {
     let project = &written.config;
     let section = |file: &str, change: Option<SectionChange>| {
-        change.map(|change| {
-            json!({
-                "path": file,
-                "outcome": match change {
-                    SectionChange::Created => "created",
-                    SectionChange::Added => "added",
-                    SectionChange::Updated => "updated",
-                    SectionChange::Unchanged => "unchanged",
-                    SectionChange::Left => "left",
-                },
-            })
-        })
+        change.map(|change| report::section_json(file, change))
     };
     let mut members = serde_json::Map::new();
     for (name, value) in [

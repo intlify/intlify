@@ -11,14 +11,14 @@
 //! `CLAUDE.md` keeps Claude Code from reading `AGENTS.md`, so one that is
 //! there gets a section too, with the line that has it read. Everything is
 //! checked before anything is written, and a run that stops after that
-//! removes what it wrote, so the project is left as it was. The registry
-//! is made by the identity init alone, which makes its directory or
-//! writes nothing, so a run never removes a registry another run made; a
-//! configuration file written only in part goes at once. A file with a
-//! section is read again just before it is written, so an edit made in the
-//! meantime stays, and replaced in one step, so a write that fails leaves
-//! it as it was; one that is not a regular file, such as a symbolic link,
-//! is not written.
+//! removes what it wrote, so the project is left as it was; a section that
+//! it cannot take out of `AGENTS.md` again is named. The registry is made by
+//! the identity init alone, which makes its directory or writes nothing, so
+//! a run never removes a registry another run made; a configuration file
+//! written only in part goes at once. A file with a section is read again
+//! just before it is written, so an edit made in the meantime stays, and
+//! replaced in one step, so a write that fails leaves it as it was; one that
+//! is not a regular file, such as a symbolic link, is not written.
 //!
 //! The project's ID is the one named, or else the `name` of the
 //! `package.json` beside the configuration file without its scope, or else
@@ -169,7 +169,15 @@ pub enum ScaffoldFailure {
     /// is invalid data.
     Unread(PathBuf, io::ErrorKind),
     /// A file to have a section cannot be written.
-    Unwritten(PathBuf, io::ErrorKind),
+    Unwritten {
+        /// The file.
+        path: PathBuf,
+        /// Why it cannot be.
+        kind: io::ErrorKind,
+        /// What was done to [`AGENTS_FILE`] before that, if it cannot be
+        /// undone.
+        agents: Option<SectionChange>,
+    },
     /// The configuration file would be the agents file.
     SameFile(PathBuf),
     /// The configuration file could not be written.
@@ -222,10 +230,14 @@ impl fmt::Display for ScaffoldFailure {
                 "{} cannot be read, so nothing was written: {kind}; pass --no-agents to leave it alone",
                 path.display()
             ),
-            Self::Unwritten(path, kind) => write!(
+            Self::Unwritten { path, kind, agents } => write!(
                 f,
-                "{} cannot be written, so nothing was: {kind}; pass --no-agents to leave it alone",
-                path.display()
+                "{} cannot be written, so nothing was{}: {kind}; pass --no-agents to leave it alone",
+                path.display(),
+                match agents {
+                    None => "",
+                    Some(_) => " but the section of AGENTS.md, which could not be undone",
+                }
             ),
             Self::SameFile(path) => write!(
                 f,
@@ -334,34 +346,43 @@ fn guide_agents(
     agents: &Path,
     claude: Option<&Path>,
 ) -> Result<(SectionChange, Option<SectionChange>), ScaffoldFailure> {
-    let kept = keep_section(agents, &AGENTS)?;
     let Some(claude) = claude else {
-        return Ok((kept.change, None));
+        return Ok((keep_section(agents, &AGENTS)?.change, None));
     };
     if claude.is_symlink() {
-        // A link to the agents file has it read already, and so has one to a
-        // file that says so.
-        let leads = matches!(
-            (fs::canonicalize(claude), fs::canonicalize(agents)),
-            (Ok(target), Ok(agents)) if target == agents
-        );
-        let says = || {
-            let bytes = read_bounded(claude).ok()?;
-            Some(imports_agents(std::str::from_utf8(&bytes).ok()?))
-        };
-        let change = if leads || says().unwrap_or(false) {
-            SectionChange::Unchanged
-        } else {
-            SectionChange::Left
-        };
-        return Ok((kept.change, Some(change)));
+        let change = keep_section(agents, &AGENTS)?.change;
+        return Ok((change, Some(followed(claude, agents))));
     }
-    match keep_section(claude, &CLAUDE) {
-        Ok(claude) => Ok((kept.change, Some(claude.change))),
-        Err(failure) => {
-            put_back(agents, &kept);
-            Err(failure)
-        }
+    // The second is written beside its file before the first is replaced: a
+    // disk that has no room for it has none to put the first back either.
+    let (second, beside) = staged(claude, &CLAUDE)?;
+    let first = keep_section(agents, &AGENTS)?;
+    if let Err(error) = beside.map_or(Ok(()), Beside::place) {
+        return Err(ScaffoldFailure::Unwritten {
+            path: claude.to_owned(),
+            kind: error.kind(),
+            agents: put_back(agents, &first, &AGENTS).then_some(first.change),
+        });
+    }
+    Ok((first.change, Some(second.change)))
+}
+
+/// What there is to change for Claude Code, whose file is `link`, a symbolic
+/// link, which is not written: nothing where it leads to the agents file,
+/// `agents`, or to a file that has it read.
+fn followed(link: &Path, agents: &Path) -> SectionChange {
+    let leads = matches!(
+        (fs::canonicalize(link), fs::canonicalize(agents)),
+        (Ok(target), Ok(agents)) if target == agents
+    );
+    let says = || {
+        let bytes = read_bounded(link).ok()?;
+        Some(imports_agents(std::str::from_utf8(&bytes).ok()?))
+    };
+    if leads || says().unwrap_or(false) {
+        SectionChange::Unchanged
+    } else {
+        SectionChange::Left
     }
 }
 
@@ -408,7 +429,7 @@ fn sectioned(path: &Path, section: &Section) -> Result<Sectioned, ScaffoldFailur
         fs::OpenOptions::new()
             .append(true)
             .open(path)
-            .map_err(|error| ScaffoldFailure::Unwritten(path.to_owned(), error.kind()))?;
+            .map_err(|error| unwritten(path, &error))?;
     }
     Ok(Sectioned {
         before,
@@ -417,58 +438,104 @@ fn sectioned(path: &Path, section: &Section) -> Result<Sectioned, ScaffoldFailur
     })
 }
 
-/// Keep `section` in the file at `path`. The file is read again, so that an
-/// edit made since it was checked stays, and replaced in one step, so that a
-/// write that fails leaves it as it was.
-fn keep_section(path: &Path, section: &Section) -> Result<Sectioned, ScaffoldFailure> {
+/// The file at `path` with `section` in it, and that text written beside the
+/// file, unless the section changes nothing. The file is read again, so that
+/// an edit made since it was checked stays.
+fn staged<'p>(
+    path: &'p Path,
+    section: &Section,
+) -> Result<(Sectioned, Option<Beside<'p>>), ScaffoldFailure> {
     let kept = sectioned(path, section)?;
-    if kept.change != SectionChange::Unchanged {
-        let permissions = kept
-            .before
-            .as_ref()
-            .map(|(_, permissions)| permissions.clone());
-        replace_file(path, &kept.text, permissions)
-            .map_err(|error| ScaffoldFailure::Unwritten(path.to_owned(), error.kind()))?;
+    if kept.change == SectionChange::Unchanged {
+        return Ok((kept, None));
     }
+    let permissions = kept
+        .before
+        .as_ref()
+        .map(|(_, permissions)| permissions.clone());
+    let beside =
+        Beside::write(path, &kept.text, permissions).map_err(|error| unwritten(path, &error))?;
+    Ok((kept, Some(beside)))
+}
+
+/// Keep `section` in the file at `path`, which is replaced in one step, so
+/// that a write that fails leaves it as it was.
+fn keep_section(path: &Path, section: &Section) -> Result<Sectioned, ScaffoldFailure> {
+    let (kept, beside) = staged(path, section)?;
+    beside
+        .map_or(Ok(()), Beside::place)
+        .map_err(|error| unwritten(path, &error))?;
     Ok(kept)
 }
 
-/// Put the file at `path` back as it was before `kept` was written to it,
-/// unless something else was written to it since.
-fn put_back(path: &Path, kept: &Sectioned) {
-    if kept.change == SectionChange::Unchanged
-        || !fs::read_to_string(path).is_ok_and(|text| text == kept.text)
-    {
-        return;
+/// The failure of a file with a section that `error` kept from being written
+/// while nothing else was.
+fn unwritten(path: &Path, error: &io::Error) -> ScaffoldFailure {
+    ScaffoldFailure::Unwritten {
+        path: path.to_owned(),
+        kind: error.kind(),
+        agents: None,
     }
-    let _ = match &kept.before {
-        Some((text, permissions)) => replace_file(path, text, Some(permissions.clone())),
-        None => fs::remove_file(path),
-    };
 }
 
-/// Replace the file at `path` with `text`: written beside it, given
-/// `permissions` when there are any, and renamed over it.
-fn replace_file(path: &Path, text: &str, permissions: Option<fs::Permissions>) -> io::Result<()> {
-    use std::io::Write as _;
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let temporary = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
-    let written = file.write_all(text.as_bytes());
-    drop(file);
-    let written = written
-        .and_then(|()| match permissions {
-            Some(permissions) => fs::set_permissions(&temporary, permissions),
-            None => Ok(()),
-        })
-        .and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
+/// Put the file at `path` back as it was before `kept`, which has `section`,
+/// was written to it, unless something else was written to it since. Returns
+/// whether the section is still in it.
+fn put_back(path: &Path, kept: &Sectioned, section: &Section) -> bool {
+    if kept.change == SectionChange::Unchanged {
+        return false;
     }
-    written
+    let now = || fs::read_to_string(path).unwrap_or_default();
+    if now() == kept.text {
+        let _ = match &kept.before {
+            Some((text, permissions)) => {
+                Beside::write(path, text, Some(permissions.clone())).and_then(Beside::place)
+            }
+            None => fs::remove_file(path),
+        };
+    }
+    now().contains(section.text)
+}
+
+/// A file written beside the one at `path`, to replace it in one step. One
+/// that does not is removed.
+struct Beside<'p> {
+    path: &'p Path,
+    temporary: PathBuf,
+}
+
+impl<'p> Beside<'p> {
+    /// Write `text` beside the file at `path`, with `permissions` when there
+    /// are any.
+    fn write(path: &'p Path, text: &str, permissions: Option<fs::Permissions>) -> io::Result<Self> {
+        use std::io::Write as _;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let temporary = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        let beside = Self { path, temporary };
+        let written = file.write_all(text.as_bytes());
+        drop(file);
+        written?;
+        if let Some(permissions) = permissions {
+            fs::set_permissions(&beside.temporary, permissions)?;
+        }
+        Ok(beside)
+    }
+
+    /// Replace the file.
+    fn place(self) -> io::Result<()> {
+        fs::rename(&self.temporary, self.path)
+    }
+}
+
+impl Drop for Beside<'_> {
+    fn drop(&mut self) {
+        // Nothing is there once it has replaced the file.
+        let _ = fs::remove_file(&self.temporary);
+    }
 }
 
 /// The project ID made from the `name` of the `package.json` in `root`,
@@ -935,7 +1002,7 @@ mod tests {
         fs::set_permissions(&path, permissions.clone()).unwrap();
         let failure = scaffold(&request(dir.path())).unwrap_err();
         assert!(
-            matches!(&failure, ScaffoldFailure::Unwritten(at, io::ErrorKind::PermissionDenied) if at == &path),
+            matches!(&failure, ScaffoldFailure::Unwritten { path: at, kind: io::ErrorKind::PermissionDenied, agents: None } if at == &path),
             "{failure:?}"
         );
         assert!(!dir.path().join("intlify.config.json").exists());
@@ -974,7 +1041,7 @@ mod tests {
         let taken = blocked(dir.path());
         let failure = scaffold(&request(dir.path())).unwrap_err();
         assert!(
-            matches!(&failure, ScaffoldFailure::Unwritten(at, _) if at == &dir.path().join(AGENTS_FILE)),
+            matches!(&failure, ScaffoldFailure::Unwritten { path, agents: None, .. } if path == &dir.path().join(AGENTS_FILE)),
             "{failure:?}"
         );
         assert!(!dir.path().join("intlify.config.json").exists());
@@ -1049,7 +1116,9 @@ mod tests {
         let taken = dir.path().join("taken");
         fs::create_dir(&taken).unwrap();
         fs::write(taken.join("inside"), "").unwrap();
-        assert!(replace_file(&taken, "text", None).is_err());
+        let beside = Beside::write(&taken, "text", None).unwrap();
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+        assert!(beside.place().is_err());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
@@ -1377,14 +1446,14 @@ mod tests {
     }
 
     #[test]
-    fn a_run_that_stops_at_the_second_file_puts_the_first_back() {
-        // An agents file the run made goes.
+    fn a_run_that_stops_at_the_second_file_leaves_the_first_as_it_was() {
+        // No agents file is made.
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(CLAUDE_FILE), "# Rules\n").unwrap();
         no_replacement(dir.path(), CLAUDE_FILE);
         let failure = scaffold(&request(dir.path())).unwrap_err();
         assert!(
-            matches!(&failure, ScaffoldFailure::Unwritten(at, _) if at.ends_with(CLAUDE_FILE)),
+            matches!(&failure, ScaffoldFailure::Unwritten { path, agents: None, .. } if path.ends_with(CLAUDE_FILE)),
             "{failure:?}"
         );
         assert!(!dir.path().join(AGENTS_FILE).exists());
@@ -1394,27 +1463,123 @@ mod tests {
             fs::read_to_string(dir.path().join(CLAUDE_FILE)).unwrap(),
             "# Rules\n"
         );
-        // One that was there is what it was.
+        // One that was there is not even replaced.
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(CLAUDE_FILE), "# Rules\n").unwrap();
         let agents = dir.path().join(AGENTS_FILE);
         fs::write(&agents, "# Theirs\n").unwrap();
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            fs::set_permissions(&agents, fs::Permissions::from_mode(0o640)).unwrap();
-        }
+        let file = || std::os::unix::fs::MetadataExt::ino(&fs::metadata(&agents).unwrap());
+        #[cfg(unix)]
+        let before = file();
         no_replacement(dir.path(), CLAUDE_FILE);
         scaffold(&request(dir.path())).unwrap_err();
         assert_eq!(fs::read_to_string(&agents).unwrap(), "# Theirs\n");
         #[cfg(unix)]
+        assert_eq!(file(), before);
+    }
+
+    #[test]
+    fn a_run_that_stops_at_the_first_file_leaves_nothing_beside_the_second() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(CLAUDE_FILE), "# Rules\n").unwrap();
+        let taken = no_replacement(dir.path(), AGENTS_FILE);
+        let failure = scaffold(&request(dir.path())).unwrap_err();
+        assert!(
+            matches!(&failure, ScaffoldFailure::Unwritten { path, agents: None, .. } if path.ends_with(AGENTS_FILE)),
+            "{failure:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join(CLAUDE_FILE)).unwrap(),
+            "# Rules\n"
+        );
+        fs::remove_file(taken).unwrap();
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// What `scaffold` gives where `file`, which is there, can be written but
+    /// not replaced, as a flag of macOS has it.
+    #[cfg(target_os = "macos")]
+    fn scaffold_keeping(file: &Path) -> Result<Report, ScaffoldFailure> {
+        let flag = |flag: &str| {
+            let mut chflags = std::process::Command::new("/usr/bin/chflags");
+            assert!(chflags.arg(flag).arg(file).status().unwrap().success());
+        };
+        flag("uappnd");
+        let result = scaffold(&request(file.parent().unwrap()));
+        flag("nouappnd");
+        result
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_first_file_that_cannot_be_replaced_stops_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let agents = dir.path().join(AGENTS_FILE);
+        fs::write(&agents, "# Theirs\n").unwrap();
+        assert_eq!(
+            scaffold_keeping(&agents),
+            Err(ScaffoldFailure::Unwritten {
+                path: agents.clone(),
+                kind: io::ErrorKind::PermissionDenied,
+                agents: None,
+            })
+        );
+        assert_eq!(fs::read_to_string(&agents).unwrap(), "# Theirs\n");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_second_file_that_cannot_be_replaced_puts_the_first_back() {
+        for theirs in [None, Some("# Theirs\n")] {
+            let dir = tempfile::tempdir().unwrap();
+            let [agents, claude] = [AGENTS_FILE, CLAUDE_FILE].map(|name| dir.path().join(name));
+            fs::write(&claude, "# Rules\n").unwrap();
+            if let Some(text) = theirs {
+                fs::write(&agents, text).unwrap();
+            }
+            assert_eq!(
+                scaffold_keeping(&claude),
+                Err(ScaffoldFailure::Unwritten {
+                    path: claude.clone(),
+                    kind: io::ErrorKind::PermissionDenied,
+                    agents: None,
+                })
+            );
+            assert_eq!(fs::read_to_string(&agents).ok().as_deref(), theirs);
+            let files = 1 + usize::from(theirs.is_some());
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), files);
+        }
+    }
+
+    #[test]
+    fn a_file_is_put_back_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AGENTS_FILE);
+        // One that was not there goes.
+        let kept = keep_section(&path, &AGENTS).unwrap();
+        assert!(!put_back(&path, &kept, &AGENTS));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        // One that was is what it was.
+        fs::write(&path, "# Theirs\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        }
+        let kept = keep_section(&path, &AGENTS).unwrap();
+        assert!(!put_back(&path, &kept, &AGENTS));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# Theirs\n");
+        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
             assert_eq!(
-                fs::metadata(&agents).unwrap().permissions().mode() & 0o777,
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
                 0o640
             );
         }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
@@ -1423,7 +1588,7 @@ mod tests {
         let path = dir.path().join(AGENTS_FILE);
         let kept = keep_section(&path, &AGENTS).unwrap();
         fs::write(&path, "An edit since.\n").unwrap();
-        put_back(&path, &kept);
+        assert!(!put_back(&path, &kept, &AGENTS));
         assert_eq!(fs::read_to_string(&path).unwrap(), "An edit since.\n");
         // One that had the section was not written, and is not replaced.
         #[cfg(unix)]
@@ -1432,9 +1597,48 @@ mod tests {
             fs::write(&path, AGENTS.text).unwrap();
             let file = fs::metadata(&path).unwrap().ino();
             let kept = keep_section(&path, &AGENTS).unwrap();
-            put_back(&path, &kept);
+            assert!(!put_back(&path, &kept, &AGENTS));
             assert_eq!(fs::metadata(&path).unwrap().ino(), file);
         }
+    }
+
+    #[test]
+    fn a_file_that_is_not_put_back_still_has_its_section() {
+        // Something was added to it since.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AGENTS_FILE);
+        let kept = keep_section(&path, &AGENTS).unwrap();
+        let edited = format!("{}\nAn edit since.\n", kept.text);
+        fs::write(&path, &edited).unwrap();
+        assert!(put_back(&path, &kept, &AGENTS));
+        assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+        // Its old text cannot be written.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AGENTS_FILE);
+        fs::write(&path, "# Theirs\n").unwrap();
+        let kept = keep_section(&path, &AGENTS).unwrap();
+        no_replacement(dir.path(), AGENTS_FILE);
+        assert!(put_back(&path, &kept, &AGENTS));
+    }
+
+    #[test]
+    fn a_failure_to_write_says_whether_the_section_of_the_agents_file_is_left() {
+        let failure = |agents| {
+            ScaffoldFailure::Unwritten {
+                path: CLAUDE_FILE.into(),
+                kind: io::ErrorKind::StorageFull,
+                agents,
+            }
+            .to_string()
+        };
+        assert_eq!(
+            failure(None),
+            "CLAUDE.md cannot be written, so nothing was: no storage space; pass --no-agents to leave it alone"
+        );
+        assert_eq!(
+            failure(Some(SectionChange::Added)),
+            "CLAUDE.md cannot be written, so nothing was but the section of AGENTS.md, which could not be undone: no storage space; pass --no-agents to leave it alone"
+        );
     }
 
     #[test]

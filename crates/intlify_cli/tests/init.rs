@@ -6,6 +6,8 @@
 
 use std::fs;
 use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::process::Command;
 
 fn intlify(dir: &Path, args: &[&str]) -> intlify_cli::CliRunResult {
     intlify_cli::run(args.iter().copied(), dir)
@@ -320,6 +322,52 @@ fn init_writes_nothing_over_what_a_project_has() {
         fs::read(dir.path().join("intlify.config.json")).unwrap(),
         config
     );
+}
+
+/// The one file `init` cannot replace stops it, and the other, which it wrote
+/// before that, cannot be put back: no file may grow as large as it was, over
+/// 128 blocks of either 512 or 1,024 bytes.
+#[cfg(target_os = "macos")]
+#[test]
+fn init_that_cannot_put_a_file_back_names_it() {
+    let dir = plain_project();
+    let [agents, claude] = ["AGENTS.md", "CLAUDE.md"].map(|name| dir.path().join(name));
+    let older = "An older line.\n".repeat(10_000);
+    fs::write(
+        &agents,
+        format!("<!--INTLIFY START-->\n{older}<!--INTLIFY END-->\n"),
+    )
+    .unwrap();
+    fs::write(&claude, "# Rules\n").unwrap();
+    let flag = |flag: &str| {
+        let mut command = Command::new("/usr/bin/chflags");
+        assert!(command.arg(flag).arg(&claude).status().unwrap().success());
+    };
+    flag("uappnd");
+    let init = Command::new("/bin/sh")
+        .arg("-c")
+        .arg("trap '' XFSZ; ulimit -f 128; exec \"$0\" init --target-locale ja --json")
+        .arg(env!("CARGO_BIN_EXE_intlify"))
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    flag("nouappnd");
+    assert_eq!(init.status.code(), Some(1));
+    let error: serde_json::Value = serde_json::from_slice(&init.stderr).unwrap();
+    assert_eq!(
+        error["data"],
+        serde_json::json!({
+            "path": "CLAUDE.md",
+            "agents": { "path": "AGENTS.md", "outcome": "updated" },
+        })
+    );
+    // What it made is gone.
+    let mut names: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["AGENTS.md", "CLAUDE.md", "package.json", "src"]);
 }
 
 #[test]
