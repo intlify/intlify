@@ -37,11 +37,11 @@ use intlify_authoring::ReasonFamily;
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BinaryExpression,
-    CallExpression, Class, ComputedMemberExpression, Directive, ExportAllDeclaration,
-    ExportNamedDeclaration, Expression, Function, IdentifierReference, ImportDeclaration,
-    ImportExpression, NewExpression, Program, PropertyKey, Statement, StringLiteral, SwitchCase,
-    TSEnumMember, TSImportEqualsDeclaration, TSModuleDeclaration, TSType, TaggedTemplateExpression,
-    TemplateElement, TemplateLiteral, VariableDeclarator,
+    BindingIdentifier, BindingPattern, CallExpression, Class, ComputedMemberExpression, Directive,
+    ExportAllDeclaration, ExportNamedDeclaration, Expression, Function, IdentifierReference,
+    ImportDeclaration, ImportExpression, NewExpression, Program, PropertyKey, Statement,
+    StringLiteral, SwitchCase, TSEnumMember, TSImportEqualsDeclaration, TSModuleDeclaration,
+    TSType, TaggedTemplateExpression, TemplateElement, TemplateLiteral, VariableDeclarator,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
@@ -303,6 +303,27 @@ where
     Ok(())
 }
 
+/// The names `pattern` binds to the value it is given, or to a member of
+/// it, and not to a default, which may be bound in its place, nor to an item
+/// of a list, which a module is not.
+fn bound_to_value<'p, 'a>(
+    pattern: &'p BindingPattern<'a>,
+    found: &mut Vec<&'p BindingIdentifier<'a>>,
+) {
+    match pattern {
+        BindingPattern::BindingIdentifier(identifier) => found.push(identifier),
+        BindingPattern::ObjectPattern(object) => {
+            for property in &object.properties {
+                bound_to_value(&property.value, found);
+            }
+            if let Some(rest) = &object.rest {
+                bound_to_value(&rest.argument, found);
+            }
+        }
+        BindingPattern::ArrayPattern(_) | BindingPattern::AssignmentPattern(_) => {}
+    }
+}
+
 /// The bindings the unit imports from a module whose functions take no text.
 fn imported_silent(program: &Program<'_>, profile: &JsAuthoringProfile) -> BTreeSet<SymbolId> {
     program
@@ -397,9 +418,9 @@ impl Variables<'_> {
 impl<'a> Visit<'a> for Variables<'_> {
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
         if let Some(init) = &declarator.init {
-            let held = declarator
-                .id
-                .get_binding_identifiers()
+            let mut bound = Vec::new();
+            bound_to_value(&declarator.id, &mut bound);
+            let held = bound
                 .into_iter()
                 .filter_map(|identifier| identifier.symbol_id.get())
                 .filter(|&symbol| !self.names.0.symbol_is_mutated(symbol));

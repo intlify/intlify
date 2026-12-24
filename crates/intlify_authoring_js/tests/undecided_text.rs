@@ -812,6 +812,7 @@ fn a_module_that_takes_no_text_is_known_however_it_is_read() {
         "const { create: make } = (await import('fixture-runtime'))\nmake('en')\n",
         "const runtime = await import('fixture-runtime')\nruntime.create('en')\n",
         "const start = () => create('en')\nconst { create } = await import('fixture-runtime')\n",
+        "const { other, ...more } = await import('fixture-runtime')\nmore.create('en')\n",
     ] {
         assert_eq!(silent(text), Vec::<String>::new(), "{text}");
     }
@@ -819,6 +820,8 @@ fn a_module_that_takes_no_text_is_known_however_it_is_read() {
         "const { create } = await import('elsewhere')\ncreate('Shown')\n",
         "const { create } = import('fixture-runtime')\ncreate('Shown')\n",
         "let { create } = await import('fixture-runtime')\ncreate = x\ncreate('Shown')\n",
+        "const { create = alert } = await import('fixture-runtime')\ncreate('Shown')\n",
+        "const [create] = await import('fixture-runtime')\ncreate('Shown')\n",
         "const x = 1\ncreate('Shown')\n",
     ] {
         assert_eq!(silent(text), ["'Shown'"], "{text}");
