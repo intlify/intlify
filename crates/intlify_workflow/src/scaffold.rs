@@ -337,7 +337,7 @@ pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
         if let Some(dir) = holder.as_deref().filter(|_| !held) {
             let _ = fs::remove_dir(dir);
         }
-        let _ = fs::remove_file(&request.config);
+        remove_written(&request.config, &text);
     };
     let config = read_config(&request.config, None).map_err(|failure| {
         undo(false);
@@ -564,30 +564,56 @@ fn unwritten(path: &Path, error: &io::Error) -> ScaffoldFailure {
 }
 
 /// Put the file at `path` back as it was before `kept` was written to it,
-/// unless something else was written to it since. Returns whether the section
-/// may still be in it: one that was edited counts while its first marker is
-/// there, and so does one in a file that cannot be read.
+/// with the permissions it has by now, unless something else was written to
+/// it since, or took its place. A change saved between the last look at it
+/// and the replacement is lost, as when [`replace`] writes it. Returns whether
+/// the section may still be in it: one that was edited counts while its first
+/// marker is there, and so does one in a file that cannot be read.
 fn put_back(path: &Path, kept: &Sectioned) -> bool {
     if kept.change == SectionChange::Unchanged {
         return false;
     }
     let before = kept.before.as_ref().map(|(text, permissions)| {
         // Written before the file is read, so that an edit has the least time
-        // to be lost.
+        // to be lost, and with the permissions it had until those it has by
+        // now are known.
         Beside::write(path, text, Some(permissions.clone()))
     });
-    let now = || fs::read_to_string(path);
-    if now().is_ok_and(|now| now == kept.text) {
+    if let Some(now) = as_written(path, &kept.text) {
         let _ = match before {
-            Some(before) => before.and_then(Beside::place),
+            Some(before) => before.and_then(|before| {
+                fs::set_permissions(&before.temporary, now.permissions())?;
+                before.place()
+            }),
             None => fs::remove_file(path),
         };
     }
     let was = kept.before.as_ref().map(|(text, _)| text);
-    now().map_or_else(
+    fs::read_to_string(path).map_or_else(
         |error| error.kind() != io::ErrorKind::NotFound,
         |now| now.contains(START) && Some(&now) != was,
     )
+}
+
+/// Remove the file at `path`, which held `text` once this run had made it,
+/// unless something else was written to it since or took its place, or it
+/// cannot be read. A change saved between the last look at it and the removal
+/// is lost.
+fn remove_written(path: &Path, text: &str) {
+    if as_written(path, text).is_some() {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// What the file at `path` is, while it is as this run wrote it: a regular
+/// one that holds `text`, not a link to such a file.
+fn as_written(path: &Path, text: &str) -> Option<fs::Metadata> {
+    if fs::read_to_string(path).ok()? != text {
+        return None;
+    }
+    fs::symlink_metadata(path)
+        .ok()
+        .filter(fs::Metadata::is_file)
 }
 
 /// A file written beside the one at `path`, to replace it in one step. One
@@ -1131,7 +1157,7 @@ mod tests {
         assert!(!dir.path().join(STATE_DIR).exists());
         assert!(dir.path().join(".intlify").is_dir());
         assert!(!dir.path().join("intlify.config.json").exists());
-        // A configuration that cannot be read back is removed.
+        // A configuration that is refused when it is read back is removed.
         let dir = tempfile::tempdir().unwrap();
         let failure = scaffold(&Request {
             target_locales: vec![format!("x-{}", "a".repeat(1 << 20))],
@@ -1888,6 +1914,67 @@ mod tests {
             );
         }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_file_this_run_made_is_removed_only_while_it_is_as_it_was_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, "{}\n").unwrap();
+        remove_written(&path, "{}\n");
+        assert!(!path.exists());
+        // One that is gone already is no matter.
+        remove_written(&path, "{}\n");
+        fs::write(&path, "{ \"theirs\": true }\n").unwrap();
+        remove_written(&path, "{}\n");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ \"theirs\": true }\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_took_the_place_of_a_file_this_run_made_is_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("intlify.config.json");
+        fs::write(dir.path().join("shared.json"), "{}\n").unwrap();
+        std::os::unix::fs::symlink("shared.json", &path).unwrap();
+        remove_written(&path, "{}\n");
+        assert!(path.is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_put_back_keeps_the_permissions_it_was_given_since() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AGENTS_FILE);
+        fs::write(&path, "# Theirs\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let kept = keep_section(&path, &AGENTS).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(!put_back(&path, &kept));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# Theirs\n");
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_took_the_place_of_a_file_is_not_put_back() {
+        for before in [None, Some("# Theirs\n")] {
+            let dir = tempfile::tempdir().unwrap();
+            let [path, moved] = [AGENTS_FILE, "shared.md"].map(|name| dir.path().join(name));
+            if let Some(text) = before {
+                fs::write(&path, text).unwrap();
+            }
+            let kept = keep_section(&path, &AGENTS).unwrap();
+            fs::rename(&path, &moved).unwrap();
+            std::os::unix::fs::symlink("shared.md", &path).unwrap();
+            // What it leads to still has the section.
+            assert!(put_back(&path, &kept), "{before:?}");
+            assert!(path.is_symlink(), "{before:?}");
+            assert_eq!(fs::read_to_string(&moved).unwrap(), kept.text);
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+        }
     }
 
     #[test]
