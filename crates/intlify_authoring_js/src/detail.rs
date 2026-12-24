@@ -68,12 +68,19 @@ pub fn elements_written() -> Detail {
 }
 
 /// Code in the unit writes a property of a `const` object literal that holds
-/// values traced to explicit authoring, which a sink takes as localized, or
-/// of one the unit puts such values in, by assignment, `delete`, or an
-/// update.
+/// values traced to explicit authoring, which a sink takes as localized, by
+/// assignment, `delete`, or an update.
 #[must_use]
 pub fn table_written() -> Detail {
     Detail::literal("table-written")
+}
+
+/// Code in the unit puts such an object literal itself, not a copy of it, in
+/// another object, by assignment or with `Object.assign()`: a write through
+/// that object would change what a sink takes, and is not found.
+#[must_use]
+pub fn table_stored() -> Detail {
+    Detail::literal("table-stored")
 }
 
 /// The mapping of an `intentNodes()` call spreads another object.
@@ -461,6 +468,7 @@ mod tests {
             (elements_opaque(), "elements-opaque"),
             (elements_written(), "elements-written"),
             (table_written(), "table-written"),
+            (table_stored(), "table-stored"),
             (element_spread(), "element-spread"),
             (element_accessor(), "element-accessor"),
             (element_key(), "element-key"),

@@ -17,7 +17,7 @@ const SPLIT: &str = "Split the code into smaller functions or files.";
 
 /// Every detail this producer defines, the bounds of [`crate::JsLimitKind`]
 /// included.
-pub const DETAILS: [Explanation; 71] = [
+pub const DETAILS: [Explanation; 72] = [
     explained(
         "unit-not-text",
         "The file is not UTF-8 text.",
@@ -57,6 +57,11 @@ pub const DETAILS: [Explanation; 71] = [
         "table-written",
         "Code changes a property of a `const` object whose values are text written with `intent()` or `noIntent()`.",
         "Leave the object as it is declared; make another object for other text.",
+    ),
+    explained(
+        "table-stored",
+        "Code puts a `const` object whose values are text written with `intent()` or `noIntent()` in another object, where its text could be changed unseen.",
+        "Read the text from the object itself, such as `labels.title`, or put a copy in, such as `structuredClone(labels)`.",
     ),
     explained(
         "element-spread",
