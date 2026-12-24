@@ -18,7 +18,7 @@ use intlify_authoring::{
     SurfaceVocabulary,
 };
 use intlify_authoring_js::{
-    analyze_linked_scope, DomGlobal, Intrinsic, IntrinsicBinding, JsAuthoringProfile,
+    analyze_linked_scope, DomGlobal, Intrinsic, IntrinsicBinding, JsAuthoringProfile, KeptStrings,
     ProducerFailure, ScopeUnits, SourceUnit, UnitMember,
 };
 
@@ -51,6 +51,8 @@ pub struct Analysis {
     pub artifact: Vec<u8>,
     /// Diagnostics that did not block the analysis.
     pub diagnostics: Vec<Diagnostic>,
+    /// What each annotation keeps as written.
+    pub kept: Vec<KeptStrings>,
 }
 
 /// Why the units cannot be analyzed into an inventory.
@@ -171,6 +173,7 @@ pub fn analyze(
     )
     .map_err(AnalysisFailure::Producer)?;
     let diagnostics = assembled.diagnostics().to_vec();
+    let kept = assembled.kept().to_vec();
     let Some(checked) = assembled.checked_inventory() else {
         return Err(AnalysisFailure::Blocked(diagnostics));
     };
@@ -194,6 +197,7 @@ pub fn analyze(
         inventory,
         artifact,
         diagnostics,
+        kept,
     })
 }
 

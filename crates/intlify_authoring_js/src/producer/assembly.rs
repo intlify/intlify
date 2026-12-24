@@ -28,7 +28,7 @@ use intlify_authoring::{
 };
 
 use super::failure::ProducerFailure;
-use super::record::{Analyzed, UnitRecord};
+use super::record::{Analyzed, KeptStrings, UnitRecord};
 use super::unit::{
     bounded, check_invocation, is_member, missing_member, sorted_by_unit, sorted_members,
     UnitMember,
@@ -72,6 +72,7 @@ impl<'r> CheckedInventory<'r> {
 pub struct AssembledInventory {
     outcome: Outcome,
     artifact: InventoryArtifact,
+    kept: Box<[KeptStrings]>,
     diagnostics: Box<[Diagnostic]>,
 }
 
@@ -106,6 +107,13 @@ impl AssembledInventory {
     #[must_use]
     pub const fn inspection_inventory(&self) -> &InventoryArtifact {
         &self.artifact
+    }
+
+    /// Borrow what each annotation of every unit keeps as written, in unit
+    /// order.
+    #[must_use]
+    pub fn kept(&self) -> &[KeptStrings] {
+        &self.kept
     }
 
     /// Borrow every unit's diagnostics, in reporting order.
@@ -174,6 +182,7 @@ pub(crate) fn assemble<A: Analyzed>(
     )
     .map_err(|_| ProducerFailure::InvalidScope)?;
     let mut diagnostics = Vec::new();
+    let mut kept = Vec::new();
     for record in &read {
         builder.unit(UnitResult::new(record.source.clone(), record.outcome));
         let facts = &record.facts;
@@ -184,6 +193,7 @@ pub(crate) fn assemble<A: Analyzed>(
         for exclusion in facts.exclusions() {
             builder.exclusion(exclusion.clone());
         }
+        kept.extend(record.kept.iter().cloned());
         diagnostics.extend(record.diagnostics.iter().cloned());
     }
     let inventory = builder.finish().map_err(ProducerFailure::Inventory)?;
@@ -200,6 +210,7 @@ pub(crate) fn assemble<A: Analyzed>(
     Ok(AssembledInventory {
         outcome,
         artifact,
+        kept: kept.into_boxed_slice(),
         diagnostics: diagnostics.into_boxed_slice(),
     })
 }

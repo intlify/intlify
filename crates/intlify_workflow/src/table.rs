@@ -255,7 +255,17 @@ pub(crate) const AGENTS: Opt = Opt {
     takes: Takes::Switch,
     hint: "",
     default: Some("true"),
-    summary: "Leave AGENTS.md alone",
+    summary: "Leave AGENTS.md and CLAUDE.md alone",
+    shared: false,
+};
+
+pub(crate) const REGISTER: Opt = Opt {
+    name: "register",
+    short: None,
+    takes: Takes::Switch,
+    hint: "",
+    default: Some("true"),
+    summary: "Read no source, and turn off the check of every string",
     shared: false,
 };
 
@@ -359,6 +369,16 @@ pub(crate) const CHECK: Opt = Opt {
     shared: false,
 };
 
+pub(crate) const KEPT: Opt = Opt {
+    name: "kept",
+    short: None,
+    takes: Takes::Switch,
+    hint: "",
+    default: None,
+    summary: "List the text kept as written, and why, in place of the messages",
+    shared: false,
+};
+
 /// The directory of a build's output.
 pub(crate) const DIR: Operand = Operand {
     name: "dir",
@@ -370,23 +390,29 @@ pub(crate) const DIR: Operand = Operand {
 pub(crate) const COMMANDS: [Command; 10] = [
     Command {
         path: &["init"],
-        summary: "Create the configuration file and an empty identity registry",
+        summary: "Create the configuration file, and give each message an ID",
         usage: "[options]",
         operand: None,
-        options: &[&AGENTS, &PROJECT, &SOURCE_LOCALE, &TARGET_LOCALE],
+        options: &[&AGENTS, &REGISTER, &PROJECT, &SOURCE_LOCALE, &TARGET_LOCALE],
         without: &["profile"],
         examples: &[
             "intlify init --target-locale ja",
             "intlify init --source-locale en --target-locale ja,fr --no-agents",
         ],
         notes: &[
-            "Writes the configuration file, and beside it an empty identity registry in \
+            "Writes the configuration file, and beside it an identity registry in \
              .intlify/registry and a section for coding agents in AGENTS.md, which is made \
-             when there is none. Nothing is written over an existing configuration file or \
-             registry. --config names the file to create.",
-            "Then, after editing UI text, run intlify registry update. To translate, run \
-             intlify sync, fill each candidate in .intlify/work-set.json, and run intlify \
-             import; intlify status shows what is left to translate. Then build.",
+             when there is none; a CLAUDE.md that is there and is no link gets the line \
+             @AGENTS.md. Nothing is written over an existing configuration file or registry. \
+             --config names the file to create.",
+            "Then it reads the sources, as intlify registry update does: it gives each message \
+             an ID, and names each string to decide about. Where it finds UI text it cannot \
+             localize, it names each place, gives no ID, and exits 1; what it wrote stays, so \
+             fix each and run intlify registry update. With --no-register it reads no source, \
+             and the configuration it writes turns off the check of every string.",
+            "After editing UI text, run intlify registry update. To translate, run intlify \
+             sync, fill each candidate in .intlify/work-set.json, and run intlify import; \
+             intlify status shows what is left to translate. Then build.",
         ],
     },
     Command {
@@ -480,12 +506,13 @@ pub(crate) const COMMANDS: [Command; 10] = [
         summary: "Show each message and the state of its translations",
         usage: "[options]",
         operand: None,
-        options: &[&CHECK],
+        options: &[&CHECK, &KEPT],
         without: &[],
         examples: &[
             "intlify status",
             "intlify status --json",
             "intlify status --check",
+            "intlify status --kept",
         ],
         notes: &[
             "A translation is source, translated, fallback (another locale's is shown in \
@@ -495,6 +522,9 @@ pub(crate) const COMMANDS: [Command; 10] = [
              a warning remains, such as of text in index.html, and says so last; with --json, \
              it then writes the error, with each translation as an issue. Neither a fallback \
              nor a warning of the configuration fails it.",
+            "It counts the text kept as written on purpose, by noIntent(), by an annotation \
+             with noIntent, or by translate=\"no\" in index.html; --kept lists each with its \
+             place and the reason given for it, and --json always does.",
         ],
     },
     Command {

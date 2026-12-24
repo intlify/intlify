@@ -30,6 +30,7 @@ use std::path::Path;
 use intlify_authoring::explanation::Explanation;
 
 use crate::identity::{Explained, Warning};
+use crate::kept::{Kept, KeptBy};
 use crate::place::{on_one_line, Lines, Place};
 use crate::sources::MODULE_UNREAD;
 
@@ -218,19 +219,13 @@ pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
 pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
     let lines = Lines::of(Cow::Borrowed(source));
     let warned = |at: usize, text: String, explanation: &Explanation| {
-        let (line, column) = lines.line_and_column(at);
-        let place = Place {
-            path: path.to_owned(),
-            line,
-            column,
-            text: on_one_line(&text),
-        };
-        (at, warning(place, explanation))
+        (at, warning(place_of(&lines, path, at, &text), explanation))
     };
-    let Held { texts, modules } = held_in(source);
-    let mut found: Vec<(usize, Warning)> = texts
+    let Held { runs, modules } = held_in(source);
+    let mut found: Vec<(usize, Warning)> = runs
         .into_iter()
-        .map(|(at, text)| warned(at, format!("'{}'", shortened(&text)), &PAGE_TEXT))
+        .filter(|run| !run.kept)
+        .map(|run| warned(run.at, quoted(&run.text), &PAGE_TEXT))
         .chain(modules.into_iter().map(|(start, end)| {
             let tag = source[start..end].split_whitespace().collect::<Vec<_>>();
             warned(start, shortened(&tag.join(" ")), &MODULE_UNREAD)
@@ -238,6 +233,44 @@ pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
         .collect();
     found.sort_by_key(|(at, _)| *at);
     found.into_iter().map(|(_, warning)| warning).collect()
+}
+
+/// The text the page of the project at `root` keeps as written on purpose:
+/// each run of text and each attribute a reader is told of an element marked
+/// `translate="no"`, or in one. None without a page that is read.
+pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
+    let Ok(Some(source)) = read_page(root) else {
+        return Vec::new();
+    };
+    let lines = Lines::of(Cow::Borrowed(&source));
+    held_in(&source)
+        .runs
+        .into_iter()
+        .filter(|run| run.kept)
+        .map(|run| Kept {
+            by: KeptBy::Translate,
+            place: place_of(&lines, PAGE, run.at, &quoted(&run.text)),
+            others: Vec::new(),
+            reason: None,
+        })
+        .collect()
+}
+
+/// The place of `text`, written at the byte offset `at` of the page at
+/// `path`, whose lines are `lines`.
+fn place_of(lines: &Lines<'_>, path: &str, at: usize, text: &str) -> Place {
+    let (line, column) = lines.line_and_column(at);
+    Place {
+        path: path.to_owned(),
+        line,
+        column,
+        text: on_one_line(text),
+    }
+}
+
+/// `text` as a place shows it: in quotation marks, and shortened.
+fn quoted(text: &str) -> String {
+    format!("'{}'", shortened(text))
 }
 
 fn warning(place: Place, explanation: &Explanation) -> Warning {
@@ -293,14 +326,24 @@ fn read_page(root: &Path) -> Result<Option<String>, &'static str> {
 /// What a page holds that a build shows or runs as it is written.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Held {
-    /// Each run of text a reader sees, and each value of an attribute a
-    /// reader is told, outside an element marked `translate="no"`, in the
-    /// order they are written: the byte offset of its first character other
-    /// than white space, and the text with its white space collapsed.
-    texts: Vec<(usize, String)>,
+    /// Each run of text a reader sees that holds a letter, and each such
+    /// value of an attribute a reader is told, in the order they are written.
+    runs: Vec<Run>,
     /// Each module written in the page: where its `<script>` starts, and
     /// where what it holds does.
     modules: Vec<(usize, usize)>,
+}
+
+/// A run of text a reader sees, or the value of an attribute a reader is
+/// told.
+#[derive(Debug, PartialEq, Eq)]
+struct Run {
+    /// The byte offset of its first character other than white space.
+    at: usize,
+    /// The text, its white space collapsed.
+    text: String,
+    /// Whether its element, or one it is in, is marked `translate="no"`.
+    kept: bool,
 }
 
 /// What the page `source` holds that is shown or run as it is written.
@@ -316,7 +359,7 @@ fn held_in(source: &str) -> Held {
         let translated = open.translating();
         // Where the text after the markup starts, the text the markup holds
         // as text, with whether it is translated, and the values of its
-        // attributes a reader is told, when they are translated.
+        // attributes a reader is told, with whether they are.
         let markup = if rest.starts_with("<!--") {
             Some((after(source, tag + 4, "-->"), None, Vec::new()))
         } else if rest.starts_with("<!") || rest.starts_with("<?") {
@@ -337,15 +380,11 @@ fn held_in(source: &str) -> Held {
             end_implied(&mut open, &name);
             let own = translate.unwrap_or_else(|| open.translating());
             // An element's own `translate` says whether its attributes are.
-            let told: Vec<Attribute> = if own {
-                attributes
-                    .iter()
-                    .filter(|attribute| told(&name, attribute, &attributes))
-                    .cloned()
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let told: Vec<(Attribute, bool)> = attributes
+                .iter()
+                .filter(|attribute| told(&name, attribute, &attributes))
+                .map(|attribute| (attribute.clone(), own))
+                .collect();
             if RAW.contains(&name.as_str()) {
                 // What it holds runs to its end tag, after a `/>` too.
                 let (close, next) = end_tag(source, end, &name);
@@ -369,14 +408,12 @@ fn held_in(source: &str) -> Held {
         };
         match markup {
             Some((next, held, told)) => {
-                if translated {
-                    collect(source, start, tag, &mut found);
+                collect(source, start, tag, translated, &mut found);
+                for (attribute, translated) in told {
+                    collect_value(&attribute, translated, &mut found);
                 }
-                for attribute in told {
-                    collect_value(&attribute, &mut found);
-                }
-                if let Some((from, to, true)) = held {
-                    collect(source, from, to, &mut found);
+                if let Some((from, to, translated)) = held {
+                    collect(source, from, to, translated, &mut found);
                 }
                 start = next;
                 at = next;
@@ -385,11 +422,9 @@ fn held_in(source: &str) -> Held {
             None => at = tag + 1,
         }
     }
-    if open.translating() {
-        collect(source, start, source.len(), &mut found);
-    }
+    collect(source, start, source.len(), open.translating(), &mut found);
     Held {
-        texts: found,
+        runs: found,
         modules,
     }
 }
@@ -707,26 +742,34 @@ fn attribute_value(source: &str, from: usize) -> (String, usize, usize) {
 
 /// Add the value of `attribute`, when it holds a letter, its character
 /// references read as what they write and its white space collapsed.
-fn collect_value(attribute: &Attribute, found: &mut Vec<(usize, String)>) {
+fn collect_value(attribute: &Attribute, translated: bool, found: &mut Vec<Run>) {
     let text = decoded(&attribute.value);
     if !text.chars().any(char::is_alphabetic) {
         return;
     }
     let first = attribute.value.len() - attribute.value.trim_start().len();
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    found.push((attribute.at + first, collapsed));
+    found.push(Run {
+        at: attribute.at + first,
+        text: collapsed,
+        kept: !translated,
+    });
 }
 
 /// Add the text of `source[start..end]`, when it holds a letter, its
 /// character references read as what they write.
-fn collect(source: &str, start: usize, end: usize, found: &mut Vec<(usize, String)>) {
+fn collect(source: &str, start: usize, end: usize, translated: bool, found: &mut Vec<Run>) {
     let text = &source[start..end];
     if !decoded(text).chars().any(char::is_alphabetic) {
         return;
     }
     let first = text.len() - text.trim_start().len();
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    found.push((start + first, collapsed));
+    found.push(Run {
+        at: start + first,
+        text: collapsed,
+        kept: !translated,
+    });
 }
 
 /// `text` with each character reference, such as `&nbsp;`, `&#169;`, or
@@ -815,8 +858,14 @@ fn shortened(text: &str) -> String {
 mod tests {
     use super::*;
 
+    /// Each text of `source` that is not kept as written, with where it is.
     fn texts(source: &str) -> Vec<(usize, String)> {
-        held_in(source).texts
+        held_in(source)
+            .runs
+            .into_iter()
+            .filter(|run| !run.kept)
+            .map(|run| (run.at, run.text))
+            .collect()
     }
 
     fn shown(source: &str) -> Vec<String> {
@@ -980,6 +1029,59 @@ mod tests {
             warnings[199_999].place.to_string(),
             "licenses.html:200000:4  'a'"
         );
+    }
+
+    #[test]
+    fn what_a_page_keeps_is_what_its_translate_attributes_say() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(page_kept(dir.path()).is_empty());
+        fs::write(
+            dir.path().join(PAGE),
+            concat!(
+                "<title translate=\"no\">Acme</title>\n",
+                "<nav translate=\"no\"><button title=\"Nihongo\">日本語</button> × ",
+                "<b translate=\"yes\">Languages</b></nav>\n",
+                "<img translate=\"no\" alt=\"Acme logo\"><p>Shown</p>\n",
+                "<!-- none --><script translate=\"no\">const a = 'code'</script>\n",
+            ),
+        )
+        .unwrap();
+        let kept = page_kept(dir.path());
+        let places: Vec<String> = kept.iter().map(|kept| kept.place.to_string()).collect();
+        assert_eq!(
+            places,
+            [
+                "index.html:1:23  'Acme'",
+                "index.html:2:36  'Nihongo'",
+                "index.html:2:45  '日本語'",
+                "index.html:3:26  'Acme logo'",
+            ]
+        );
+        assert!(kept
+            .iter()
+            .all(|kept| kept.by == KeptBy::Translate && kept.reason.is_none()));
+        // The rest is warned of, and nothing is both.
+        let warned: Vec<String> = page_warnings(dir.path())
+            .iter()
+            .map(|warning| warning.place.text.clone())
+            .collect();
+        assert_eq!(warned, ["'Languages'", "'Shown'"]);
+    }
+
+    #[test]
+    fn text_after_the_last_tag_is_kept_by_an_element_that_never_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(PAGE),
+            "<p translate=\"no\"><b>Acme</b> Mail",
+        )
+        .unwrap();
+        let kept: Vec<String> = page_kept(dir.path())
+            .iter()
+            .map(|kept| kept.place.to_string())
+            .collect();
+        assert_eq!(kept, ["index.html:1:22  'Acme'", "index.html:1:31  'Mail'"]);
+        assert!(page_warnings(dir.path()).is_empty());
     }
 
     #[test]

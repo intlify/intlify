@@ -6,6 +6,8 @@
 
 use std::fs;
 use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::process::Command;
 
 fn intlify(dir: &Path, args: &[&str]) -> intlify_cli::CliRunResult {
     intlify_cli::run(args.iter().copied(), dir)
@@ -30,7 +32,7 @@ fn plain_project() -> tempfile::TempDir {
 }
 
 #[test]
-fn a_project_is_ready_for_its_first_update_after_init() {
+fn a_project_is_ready_to_be_translated_after_init() {
     let dir = plain_project();
     let init = intlify(dir.path(), &["init", "--target-locale", "ja"]);
     assert_eq!(
@@ -41,18 +43,14 @@ fn a_project_is_ready_for_its_first_update_after_init() {
         .stderr
         .starts_with("Created intlify.config.json with the profile app\n"));
     assert!(init.stderr.contains("  projectId               mail\n"));
+    assert!(init.stderr.contains(
+        "\nCreated an identity registry in .intlify/registry, with an ID for 1 message\n"
+    ));
     assert!(init.stderr.contains("\nNext steps:\n"));
     assert!(fs::read_to_string(dir.path().join("AGENTS.md"))
         .unwrap()
         .contains("read `node_modules/intlify/AGENTS.md`"));
 
-    let update = intlify(dir.path(), &["registry", "update"]);
-    assert_eq!(update.exit_code, 0, "{}", update.stderr);
-    assert!(
-        update.stderr.contains("allocated  1\n"),
-        "{}",
-        update.stderr
-    );
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
     assert!(
@@ -61,6 +59,161 @@ fn a_project_is_ready_for_its_first_update_after_init() {
         sync.stderr
     );
     assert_eq!(sync.stdout, ".intlify/work-set.json\n");
+}
+
+/// The page as a template writes it: text where Intlify knows it is shown
+/// and cannot follow it, and strings only their author can decide about.
+fn templated_project() -> tempfile::TempDir {
+    let dir = plain_project();
+    fs::write(
+        dir.path().join("src/main.ts"),
+        "document.querySelector<HTMLDivElement>('#app')!.innerHTML = `\n  <h1>Get started</h1>\n`\n\nexport const TABS = ['Primary', 'Social']\n",
+    )
+    .unwrap();
+    dir
+}
+
+/// `init` hands over what is left to do: each place it stops at and each
+/// string to decide about. It exits 1, and what it wrote stays, so that the
+/// update goes on from there.
+#[test]
+fn init_that_finds_text_it_cannot_localize_lists_it_and_keeps_what_it_wrote() {
+    let dir = templated_project();
+    let init = intlify(dir.path(), &["init", "--target-locale", "ja"]);
+    assert_eq!(
+        (init.exit_code, init.stdout.as_str()),
+        (1, "intlify.config.json\n")
+    );
+    let kept = init
+        .stderr
+        .find("\nAll of this stays, so do not run intlify init again\n")
+        .unwrap_or_else(|| panic!("{}", init.stderr));
+    let error = init.stderr.find("\nError: ").unwrap();
+    assert!(kept < error, "{}", init.stderr);
+    let listed = &init.stderr[error..];
+    for (what, place) in [
+        ("text-unfollowed: ", "    src/main.ts:1:61  "),
+        ("text-undecided: ", "    src/main.ts:5:22  'Primary'\n"),
+        ("text-undecided: ", "    src/main.ts:5:33  'Social'\n"),
+    ] {
+        assert!(listed.contains(what), "{what}: {listed}");
+        assert!(listed.contains(place), "{place}: {listed}");
+    }
+    for file in ["intlify.config.json", ".intlify/registry", "AGENTS.md"] {
+        assert!(dir.path().join(file).exists(), "{file}");
+    }
+    // Run again, it writes nothing, and names the update to run instead.
+    let again = intlify(dir.path(), &["init", "--target-locale", "ja", "--json"]);
+    let error: serde_json::Value = serde_json::from_str(&again.stderr).unwrap();
+    assert_eq!(error["reason"], "config_exists");
+    assert_eq!(
+        error["next"][0]["argv"],
+        serde_json::json!(["intlify", "registry", "update"])
+    );
+    // Once each is decided, the update gives every message its ID.
+    fs::write(
+        dir.path().join("src/main.ts"),
+        "const heading = document.createElement('h1')\nheading.textContent = 'Get started'\ndocument.querySelector('#app')!.append(heading)\n",
+    )
+    .unwrap();
+    let update = intlify(dir.path(), &["registry", "update"]);
+    assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    assert!(
+        update.stderr.contains("  allocated  2\n") && !update.stderr.contains("Warning: "),
+        "{}",
+        update.stderr
+    );
+}
+
+/// The same as one JSON document, for a coding agent: every issue and every
+/// warning, what was written, and the update to run after fixing them.
+#[test]
+fn init_that_stops_hands_over_every_place_in_one_document() {
+    let dir = templated_project();
+    let init = intlify(dir.path(), &["init", "--target-locale", "ja", "--json"]);
+    assert_eq!((init.exit_code, init.stdout.as_str()), (1, ""));
+    let error: serde_json::Value = serde_json::from_str(&init.stderr).unwrap();
+    assert_eq!(error["reason"], "blocking_diagnostics");
+    let places = |key: &str| -> Vec<String> {
+        error[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                format!(
+                    "{} {}",
+                    item["reason"].as_str().unwrap(),
+                    item["field"].as_str().unwrap()
+                )
+            })
+            .collect()
+    };
+    assert_eq!(places("issues"), ["text-unfollowed src/main.ts:1:61"]);
+    assert_eq!(
+        places("warnings"),
+        [
+            "text-undecided src/main.ts:5:22",
+            "text-undecided src/main.ts:5:33"
+        ]
+    );
+    assert_eq!(error["data"]["config"]["path"], "intlify.config.json");
+    assert_eq!(error["data"]["agents"]["outcome"], "created");
+    assert_eq!(error["next"][0]["command"], "intlify registry update");
+}
+
+/// `--no-register` leaves the sources unread and has the configuration ask
+/// about no string; text where Intlify knows it is shown stops the update
+/// all the same.
+#[test]
+fn init_without_an_update_leaves_the_sources_to_a_later_one() {
+    let dir = templated_project();
+    let init = intlify(dir.path(), &["init", "--no-register"]);
+    assert_eq!(init.exit_code, 0, "{}", init.stderr);
+    assert!(
+        init.stderr
+            .contains("\nCreated an empty identity registry in .intlify/registry\n")
+            && !init.stderr.contains("src/main.ts"),
+        "{}",
+        init.stderr
+    );
+    let written = fs::read_to_string(dir.path().join("intlify.config.json")).unwrap();
+    assert!(written.contains(r#""textCheck": "off""#), "{written}");
+    let update = intlify(dir.path(), &["registry", "update", "--json"]);
+    assert_eq!(update.exit_code, 1);
+    let error: serde_json::Value = serde_json::from_str(&update.stderr).unwrap();
+    assert_eq!(error["issues"][0]["reason"], "text-unfollowed");
+    assert!(error.get("warnings").is_none(), "{error}");
+}
+
+/// Claude Code reads `CLAUDE.md` in place of `AGENTS.md`, so where a project
+/// has one, `init` has it read the other too.
+#[test]
+fn the_guide_reaches_a_project_with_instructions_for_claude_code() {
+    let dir = plain_project();
+    fs::write(dir.path().join("CLAUDE.md"), "# Mail\n\nUse pnpm.\n").unwrap();
+    let init = intlify(dir.path(), &["init"]);
+    assert_eq!(init.exit_code, 0, "{}", init.stderr);
+    assert!(
+        init.stderr.contains("\nCreated AGENTS.md with the Intlify section for coding agents\nAdded the line @AGENTS.md to CLAUDE.md\n"),
+        "{}",
+        init.stderr
+    );
+    let claude = fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap();
+    assert!(claude.contains("\n\n@AGENTS.md\n\n"), "{claude}");
+    assert!(claude.ends_with("\n\n# Mail\n\nUse pnpm.\n"), "{claude}");
+
+    // Neither is touched when the project says so, and none is made where
+    // there is none.
+    let dir = plain_project();
+    fs::write(dir.path().join("CLAUDE.md"), "# Mail\n").unwrap();
+    assert_eq!(intlify(dir.path(), &["init", "--no-agents"]).exit_code, 0);
+    assert_eq!(
+        fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap(),
+        "# Mail\n"
+    );
+    let dir = plain_project();
+    assert_eq!(intlify(dir.path(), &["init"]).exit_code, 0);
+    assert!(!dir.path().join("CLAUDE.md").exists());
 }
 
 #[test]
@@ -85,13 +238,12 @@ fn a_test_beside_the_code_is_no_source_and_an_excluded_file_retires_its_ids() {
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let document: serde_json::Value = serde_json::from_str(&update.stdout).unwrap();
     let changes = document["registry"]["changes"].as_array().unwrap();
-    let mut texts: Vec<&str> = changes
+    let texts: Vec<&str> = changes
         .iter()
         .map(|change| change["place"]["text"].as_str().unwrap())
         .collect();
-    texts.sort_unstable();
     // The tests' text is not read, so it has no ID.
-    assert_eq!(texts, ["'Sale today'", "'Team inbox'"]);
+    assert_eq!(texts, ["'Sale today'"]);
     let banner_id = changes
         .iter()
         .find(|change| change["place"]["text"] == "'Sale today'")
@@ -172,6 +324,56 @@ fn init_writes_nothing_over_what_a_project_has() {
     );
 }
 
+/// The one file `init` cannot replace stops it, and the other, which it wrote
+/// before that, cannot be put back: no file may grow as large as it was, over
+/// 128 blocks of either 512 or 1,024 bytes.
+#[cfg(target_os = "macos")]
+#[test]
+fn init_that_cannot_put_a_file_back_names_it() {
+    let dir = plain_project();
+    let [agents, claude] = ["AGENTS.md", "CLAUDE.md"].map(|name| dir.path().join(name));
+    let older = "An older line.\n".repeat(10_000);
+    fs::write(
+        &agents,
+        format!("<!--INTLIFY START-->\n{older}<!--INTLIFY END-->\n"),
+    )
+    .unwrap();
+    fs::write(&claude, "# Rules\n").unwrap();
+    let flag = |flag: &str| {
+        let mut command = Command::new("/usr/bin/chflags");
+        assert!(command.arg(flag).arg(&claude).status().unwrap().success());
+    };
+    flag("uappnd");
+    let init = Command::new("/bin/sh")
+        .arg("-c")
+        .arg("trap '' XFSZ; ulimit -f 128; exec \"$0\" init --target-locale ja --json")
+        .arg(env!("CARGO_BIN_EXE_intlify"))
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    flag("nouappnd");
+    assert_eq!(init.status.code(), Some(1));
+    let error: serde_json::Value = serde_json::from_slice(&init.stderr).unwrap();
+    assert_eq!(
+        error["data"],
+        serde_json::json!({
+            "path": "CLAUDE.md",
+            "agents": { "path": "AGENTS.md", "outcome": "updated" },
+        })
+    );
+    // The file that keeps its section is whole, not the older text cut short.
+    let left = fs::read_to_string(&agents).unwrap();
+    assert!(left.ends_with("<!--INTLIFY END-->\n"), "{left}");
+    assert!(!left.contains("An older line."), "{left}");
+    // What it made is gone.
+    let mut names: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["AGENTS.md", "CLAUDE.md", "package.json", "src"]);
+}
+
 #[test]
 fn every_configuration_problem_is_reported_in_one_run() {
     let dir = plain_project();
@@ -226,7 +428,7 @@ fn the_help_shows_init_and_the_order_of_the_commands() {
     assert!(init.stdout.starts_with("Usage: intlify init [options]"));
     // The order of the commands is in the notes of its help.
     assert!(
-        init.stdout.contains("\n  Then, after editing UI text, run intlify registry update. To translate, run\n  intlify sync, fill each candidate in .intlify/work-set.json, and run intlify\n  import;"),
+        init.stdout.contains("\n  After editing UI text, run intlify registry update. To translate, run intlify\n  sync, fill each candidate in .intlify/work-set.json, and run intlify import;"),
         "{}",
         init.stdout
     );
@@ -245,11 +447,12 @@ fn a_json_document_names_what_was_made_and_what_to_run_next() {
         report["next"][0]["argv"],
         serde_json::json!(["intlify", "registry", "update"])
     );
+    assert_eq!(report["registry"]["counts"]["allocated"], 1);
     // The document names no version: the command line's own says it.
     assert!(report.get("version").is_none());
     let update = intlify(dir.path(), &["registry", "update", "--json=true"]);
     let report: serde_json::Value = serde_json::from_str(&update.stdout).unwrap();
-    assert_eq!(report["registry"]["counts"]["allocated"], 1);
+    assert_eq!(report["outcome"], "unchanged");
     // A failure writes its document on standard error, on one line.
     let again = intlify(dir.path(), &["init", "--json"]);
     assert_eq!((again.exit_code, again.stdout.as_str()), (1, ""));

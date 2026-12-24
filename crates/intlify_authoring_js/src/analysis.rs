@@ -12,7 +12,7 @@
 //! carries one diagnostic saying why, and it establishes nothing: a unit that
 //! could not be read is not evidence that it contains no declarations.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::{
     AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, Detail, Diagnostic,
@@ -30,7 +30,7 @@ use crate::parse::{self, Reading};
 use crate::producer::candidate::{overlapping, Recognized, Target};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::hand_over::{hand_over, warn_unassembled, HandedOver, Outputs, Settling};
-use crate::producer::record::{Analyzed, UnitFacts, UnitRecord};
+use crate::producer::record::{Analyzed, KeptStrings, UnitFacts, UnitRecord};
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
 use crate::profile::JsAuthoringProfile;
@@ -109,6 +109,13 @@ impl UnitAnalysis {
     #[must_use]
     pub const fn outside_profile(&self) -> u64 {
         self.outside_profile
+    }
+
+    /// Borrow what each annotation of the unit keeps as written, in source
+    /// order.
+    #[must_use]
+    pub fn kept(&self) -> &[KeptStrings] {
+        &self.record.kept
     }
 
     /// Warn of the strings nothing decides about, with `room` more records
@@ -222,6 +229,7 @@ where
     let Classified {
         recognized,
         undecided,
+        kept,
         mut reporter,
         work,
         outside_profile,
@@ -252,6 +260,7 @@ where
             source: reporter.source().clone(),
             outcome,
             facts,
+            kept,
             diagnostics: reporter.into_diagnostics(),
             basis: context.basis().clone(),
             profile: profile.clone(),
@@ -285,6 +294,7 @@ pub(crate) enum Classification {
 pub(crate) struct Classified {
     pub(crate) recognized: Recognized,
     pub(crate) undecided: Undecided,
+    pub(crate) kept: Box<[KeptStrings]>,
     pub(crate) reporter: Reporter,
     pub(crate) work: UnitWork,
     pub(crate) outside_profile: u64,
@@ -425,7 +435,7 @@ where
     // An annotation describes what the recognizers declared, so it is read
     // after them. A profile that can declare nothing has nothing to describe,
     // unless it asks about strings, which an annotation may keep as written.
-    let mut kept = BTreeSet::new();
+    let mut kept = BTreeMap::new();
     if !bindings.is_empty() || profile.admits_document() || profile.asks() {
         kept = metadata::attach(
             &parsed,
@@ -436,9 +446,11 @@ where
             cancelled,
         )?;
     }
-    // What is declared, or reported already, needs no asking about.
+    // What is declared, or reported already, needs no asking about, and is
+    // not kept.
     let mut undecided = Undecided::default();
-    if profile.asks() {
+    let mut strings = Vec::new();
+    if profile.asks() || !kept.is_empty() {
         let mut decided = reporter.ranges();
         decided.extend(recognized.declarations.iter().map(|declared| {
             let range = declared.occurrence.range();
@@ -450,13 +462,20 @@ where
             decided,
             kept,
         };
-        undecided = undecided::ask(&parsed, known, limits.undecided_strings, cancelled)?;
+        (undecided, strings) = undecided::ask(
+            &parsed,
+            known,
+            limits.undecided_strings,
+            &reporter,
+            cancelled,
+        )?;
     }
     // The tree is not needed past this point, and nothing returned borrows it.
     drop(parsed);
     Ok(Classification::Read(Classified {
         recognized,
         undecided,
+        kept: strings.into_boxed_slice(),
         reporter,
         work,
         outside_profile,
@@ -517,6 +536,7 @@ fn failed(
             source: reporter.source().clone(),
             outcome: UnitOutcome::Failed,
             facts: UnitFacts::default(),
+            kept: Box::default(),
             diagnostics: reporter.into_diagnostics(),
             basis,
             profile,

@@ -31,7 +31,7 @@ use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
 use crate::release::{Problem, Unverifiable, Verification, MANIFEST_FILE};
-use crate::scaffold::ScaffoldFailure;
+use crate::scaffold::{ScaffoldFailure, SectionChange, AGENTS_FILE};
 use crate::sync::SyncError;
 use crate::sync::STORE_DIR;
 use crate::text::{count, sentence};
@@ -82,6 +82,15 @@ pub(crate) fn slashed(path: &Path) -> String {
     } else {
         shown
     }
+}
+
+/// `intlify init` as it was run, for running it again.
+#[derive(Debug)]
+pub(crate) struct InitAgain {
+    /// Its words, without the project's ID.
+    pub(crate) words: Vec<String>,
+    /// The option that names the project's ID, when it was given.
+    pub(crate) project: Vec<String>,
 }
 
 /// A command to run next: its words, and when to run it.
@@ -214,7 +223,7 @@ impl Failure {
     }
 
     /// The failure with `key` in its data.
-    fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
+    pub(crate) fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
         self.data.insert(key.to_owned(), value.into());
         self
     }
@@ -657,7 +666,7 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
         .then(Next::of(
             "init",
             context.located,
-            "To create the configuration file and an empty identity registry",
+            "To create the configuration file and the identity registry",
         )),
         ConfigFailure::Read(path, kind) => Failure::new(
             &reason::IO_FAILED,
@@ -882,6 +891,18 @@ pub(crate) fn identity_failure(
     }
 }
 
+/// Why the update that `intlify init` runs last stopped, in the context of
+/// `intlify registry update`. What it wrote before that stays, so the update
+/// is the command to run again, whatever stopped it.
+pub(crate) fn unregistered(failure: &IdentityFailure, update: &Context<'_>) -> Failure {
+    let failure = identity_failure(failure, update, &[]);
+    if failure.next.is_empty() {
+        failure.then(update.again(update.options, "After fixing that"))
+    } else {
+        failure
+    }
+}
+
 /// What a stopped update did not establish, and the commands that settle
 /// it, each run when what it says applies.
 fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -> Failure {
@@ -987,45 +1008,84 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
         .noting("Otherwise, undo the edit.")
 }
 
+/// What happened to `file`, which has a section of `intlify init`.
+pub(crate) fn section_json(file: &str, change: SectionChange) -> serde_json::Value {
+    json!({
+        "path": file,
+        "outcome": match change {
+            SectionChange::Created => "created",
+            SectionChange::Added => "added",
+            SectionChange::Updated => "updated",
+            SectionChange::Unchanged => "unchanged",
+            SectionChange::Left | SectionChange::LeftPath => "left",
+        },
+    })
+}
+
 /// Why `intlify init` wrote nothing. `retry` is the command that runs it
 /// again as it was given, to which the project's ID is added when it
 /// needs one.
 pub(crate) fn scaffold_failure(
     failure: &ScaffoldFailure,
     context: &Context<'_>,
-    retry: &[String],
+    retry: &InitAgain,
 ) -> Failure {
     let with_project = || {
-        Next::words(retry.to_vec(), "To name the project's ID")
+        Next::words(retry.words.clone(), "To name the project's ID")
             .word("--project")
             .placeholder("<PROJECT>")
+    };
+    let without_agents = || {
+        Next::words(
+            retry.words.clone(),
+            "To leave AGENTS.md and CLAUDE.md as they are",
+        )
+        .options(&retry.project)
+        .word("--no-agents")
     };
     match failure {
         ScaffoldFailure::Config(config) => config_failure(config, context),
         ScaffoldFailure::Identity(identity) => identity_failure(identity, context, &[]),
-        ScaffoldFailure::ConfigExists(path) => Failure::new(
-            &reason::CONFIG_EXISTS,
-            &format!(
-                "Can't create the configuration file {}. It is already there.",
-                context.path(path)
-            ),
-        )
-        .with("path", context.path(path))
-        .noting(&format!(
-            "Edit it, or remove it and the {STATE_DIR} directory beside it to start over."
-        )),
-        ScaffoldFailure::RegistryExists(path) => Failure::new(
+        ScaffoldFailure::ConfigExists { config, registry } => {
+            let exists = Failure::new(
+                &reason::CONFIG_EXISTS,
+                &format!(
+                    "Can't create the configuration file {}. It is already there.",
+                    context.path(config)
+                ),
+            )
+            .with("path", context.path(config));
+            if *registry {
+                exists
+                    .then(Next::of(
+                        "registry update",
+                        context.located,
+                        "To give each message in the sources an ID",
+                    ))
+                    .noting(&format!(
+                        "To start over, remove it and the {STATE_DIR} directory beside it."
+                    ))
+            } else {
+                exists
+                    .then(Next::of(
+                        "registry init",
+                        context.located,
+                        "To create the identity registry it goes with",
+                    ))
+                    .noting("To start over, remove it.")
+            }
+        }
+        ScaffoldFailure::RegistryExists { registry, config } => Failure::new(
             &reason::REGISTRY_EXISTS,
             &format!(
-                "Can't create the identity registry in {}. It is already there.",
-                context.path(path)
+                "Can't create the identity registry in {}. It is already there, without its configuration file {}.",
+                context.path(registry),
+                context.path(config)
             ),
         )
-        .with("path", context.path(path))
-        .then(Next::of(
-            "registry update",
-            context.located,
-            "To update the registry that is there",
+        .with("path", context.path(registry))
+        .noting(&format!(
+            "Put the configuration file back, such as from version control, or name it with --config. To start over, remove the {STATE_DIR} directory."
         )),
         ScaffoldFailure::Project(value) => Failure::new(
             &reason::INVALID_PROJECT,
@@ -1059,16 +1119,62 @@ pub(crate) fn scaffold_failure(
             ),
         )
         .with("path", context.path(path))
-        .noting("Fix the markers, or pass --no-agents."),
-        ScaffoldFailure::NotAFile(path) => Failure::new(
+        .then(without_agents())
+        .noting(&format!(
+            "Or fix the markers in {}, so that it holds one section.",
+            context.path(path)
+        )),
+        ScaffoldFailure::NotAFile(path) | ScaffoldFailure::HoldsPath(path) => Failure::new(
             &reason::AGENTS_NOT_A_FILE,
             &format!(
-                "Can't add the Intlify section to {}. It is not a regular file.",
-                context.path(path)
+                "Can't add the Intlify section to {}. It {}.",
+                context.path(path),
+                if matches!(failure, ScaffoldFailure::HoldsPath(_)) {
+                    "holds nothing but a path, as Git writes a link where links are off"
+                } else {
+                    "is not a regular file"
+                }
             ),
         )
         .with("path", context.path(path))
-        .noting("Pass --no-agents, and point coding agents at node_modules/intlify/AGENTS.md yourself."),
+        .then(without_agents())
+        .noting("Then point coding agents at node_modules/intlify/AGENTS.md yourself."),
+        ScaffoldFailure::Unread(path, kind) => {
+            let file = context.path(path);
+            let (why, mended) = if *kind == io::ErrorKind::InvalidData {
+                (
+                    "it is not UTF-8 text",
+                    format!("Or save {file} as UTF-8 text."),
+                )
+            } else {
+                (
+                    refusal(*kind),
+                    format!("Or let this command read {file}."),
+                )
+            };
+            Failure::new(
+                &reason::IO_FAILED,
+                &format!("Couldn't read {file}: {why}."),
+            )
+            .with("path", file)
+            .then(without_agents())
+            .noting(&mended)
+        }
+        ScaffoldFailure::Unwritten(path, kind) => Failure::new(
+            &reason::IO_FAILED,
+            &format!("Couldn't write {}: {}.", context.path(path), refusal(*kind)),
+        )
+        .with("path", context.path(path))
+        .then(without_agents())
+        .noting(&format!("Or let this command write {}.", context.path(path))),
+        ScaffoldFailure::SectionLeft { why, agents } => {
+            let stopped = scaffold_failure(why, context, retry);
+            let message = format!(
+                "{} The Intlify section may still be in {AGENTS_FILE}, which couldn't be put back as it was.",
+                stopped.message
+            );
+            Failure { message, ..stopped }.with("agents", section_json(AGENTS_FILE, *agents))
+        }
         ScaffoldFailure::SameFile(path) => Failure::new(
             &reason::CONFIG_IS_AGENTS_FILE,
             &format!(
@@ -2373,16 +2479,38 @@ mod tests {
     #[test]
     fn a_scaffold_failure_names_its_reason_and_how_to_recover() {
         let path = root().join("intlify.config.json");
-        let retry = ["intlify", "init", "--target-locale", "ja"].map(str::to_owned);
+        let retry = InitAgain {
+            words: ["intlify", "init", "--target-locale", "ja"]
+                .map(str::to_owned)
+                .to_vec(),
+            project: vec!["--project".to_owned(), "mail".to_owned()],
+        };
         within("init", |context| {
-            for (failure, name) in [
-                (ScaffoldFailure::ConfigExists(path.clone()), "config_exists"),
-                (ScaffoldFailure::Locale("x_y".to_owned()), "invalid_locale"),
+            // What is left to do beside a configuration that is there is
+            // what a registry beside it says.
+            for (registry, command, note) in [
                 (
-                    ScaffoldFailure::Markers(path.clone()),
-                    "agents_markers_broken",
+                    true,
+                    "intlify registry update --cwd app --config web.json",
+                    "To start over, remove it and the .intlify/registry directory beside it.",
                 ),
-                (ScaffoldFailure::NotAFile(path.clone()), "agents_not_a_file"),
+                (
+                    false,
+                    "intlify registry init --cwd app --config web.json",
+                    "To start over, remove it.",
+                ),
+            ] {
+                let failure = ScaffoldFailure::ConfigExists {
+                    config: path.clone(),
+                    registry,
+                };
+                let exists = scaffold_failure(&failure, context, &retry);
+                assert_eq!(exists.reason.name, "config_exists");
+                assert_eq!(commands(&exists), [command]);
+                assert_eq!(exists.note.as_deref(), Some(note));
+            }
+            for (failure, name) in [
+                (ScaffoldFailure::Locale("x_y".to_owned()), "invalid_locale"),
                 (
                     ScaffoldFailure::SameFile(path.clone()),
                     "config_is_agents_file",
@@ -2395,20 +2523,22 @@ mod tests {
                 let failure = scaffold_failure(&failure, context, &retry);
                 assert_eq!((failure.reason.name, failure.next.len()), (name, 0));
             }
-            assert_eq!(
-                scaffold_failure(&ScaffoldFailure::Markers(path.clone()), context, &retry)
-                    .note
-                    .as_deref(),
-                Some("Fix the markers, or pass --no-agents.")
-            );
+            // No command mends a configuration that is lost.
             let registry = scaffold_failure(
-                &ScaffoldFailure::RegistryExists(path.clone()),
+                &ScaffoldFailure::RegistryExists {
+                    registry: root().join(STATE_DIR),
+                    config: path.clone(),
+                },
                 context,
                 &retry,
             );
             assert_eq!(
-                commands(&registry),
-                ["intlify registry update --cwd app --config web.json"]
+                (registry.reason.name, registry.next.len()),
+                ("registry_exists", 0)
+            );
+            assert_eq!(
+                registry.message,
+                "Can't create the identity registry in .intlify/registry. It is already there, without its configuration file intlify.config.json."
             );
             for (failure, name) in [
                 (
@@ -2425,6 +2555,61 @@ mod tests {
                     ["intlify init --target-locale ja --project <PROJECT>"]
                 );
             }
+            // Each names the file it is about, whichever of the two it is.
+            for file in ["AGENTS.md", "CLAUDE.md"] {
+                let path = || root().join(file);
+                let point = "Then point coding agents at node_modules/intlify/AGENTS.md yourself.";
+                for (failure, name, message, note) in [
+                    (
+                        ScaffoldFailure::Markers(path()),
+                        "agents_markers_broken",
+                        format!("Can't add the Intlify section to {file}. It holds a marker without its pair, or more than one section."),
+                        format!("Or fix the markers in {file}, so that it holds one section."),
+                    ),
+                    (
+                        ScaffoldFailure::NotAFile(path()),
+                        "agents_not_a_file",
+                        format!("Can't add the Intlify section to {file}. It is not a regular file."),
+                        point.to_owned(),
+                    ),
+                    (
+                        ScaffoldFailure::HoldsPath(path()),
+                        "agents_not_a_file",
+                        format!("Can't add the Intlify section to {file}. It holds nothing but a path, as Git writes a link where links are off."),
+                        point.to_owned(),
+                    ),
+                    (
+                        ScaffoldFailure::Unread(path(), io::ErrorKind::InvalidData),
+                        "io_failed",
+                        format!("Couldn't read {file}: it is not UTF-8 text."),
+                        format!("Or save {file} as UTF-8 text."),
+                    ),
+                    (
+                        ScaffoldFailure::Unread(path(), io::ErrorKind::PermissionDenied),
+                        "io_failed",
+                        format!("Couldn't read {file}: permission was denied."),
+                        format!("Or let this command read {file}."),
+                    ),
+                    (
+                        ScaffoldFailure::Unwritten(path(), io::ErrorKind::PermissionDenied),
+                        "io_failed",
+                        format!("Couldn't write {file}: permission was denied."),
+                        format!("Or let this command write {file}."),
+                    ),
+                ] {
+                    let failure = scaffold_failure(&failure, context, &retry);
+                    // Run again without the guides, the project keeps the ID
+                    // it was given.
+                    assert_eq!(
+                        commands(&failure),
+                        ["intlify init --target-locale ja --project mail --no-agents"]
+                    );
+                    assert_eq!(
+                        (failure.reason.name, failure.message, failure.note),
+                        (name, message, Some(note))
+                    );
+                }
+            }
             let config = scaffold_failure(
                 &ScaffoldFailure::Config(ConfigFailure::NotJson(path.clone())),
                 context,
@@ -2437,6 +2622,65 @@ mod tests {
                 &retry,
             );
             assert_eq!(identity.reason.name, "registry_exists");
+        });
+    }
+
+    #[test]
+    fn a_section_that_init_could_not_undo_is_named_after_why_it_stopped() {
+        let retry = InitAgain {
+            words: vec!["intlify".to_owned(), "init".to_owned()],
+            project: Vec::new(),
+        };
+        let path = || root().join("CLAUDE.md");
+        within("init", |context| {
+            for (why, change, outcome) in [
+                (
+                    ScaffoldFailure::Markers(path()),
+                    SectionChange::Created,
+                    "created",
+                ),
+                (
+                    ScaffoldFailure::NotAFile(path()),
+                    SectionChange::Added,
+                    "added",
+                ),
+                (
+                    ScaffoldFailure::Unread(path(), io::ErrorKind::InvalidData),
+                    SectionChange::Updated,
+                    "updated",
+                ),
+                (
+                    ScaffoldFailure::Unwritten(path(), io::ErrorKind::PermissionDenied),
+                    SectionChange::Added,
+                    "added",
+                ),
+            ] {
+                let undone = scaffold_failure(&why, context, &retry);
+                assert_eq!(json!(undone.data), json!({ "path": "CLAUDE.md" }));
+                let left = ScaffoldFailure::SectionLeft {
+                    why: Box::new(why),
+                    agents: change,
+                };
+                let left = scaffold_failure(&left, context, &retry);
+                assert_eq!(
+                    left.message,
+                    format!(
+                        "{} The Intlify section may still be in AGENTS.md, which couldn't be put back as it was.",
+                        undone.message
+                    )
+                );
+                assert_eq!(
+                    json!(left.data),
+                    json!({
+                        "path": "CLAUDE.md",
+                        "agents": { "path": "AGENTS.md", "outcome": outcome },
+                    })
+                );
+                // The rest is told as it is without that.
+                assert_eq!(left.reason.name, undone.reason.name);
+                assert_eq!(commands(&left), commands(&undone));
+                assert_eq!(left.note, undone.note);
+            }
         });
     }
 

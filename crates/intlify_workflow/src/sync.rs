@@ -26,9 +26,9 @@ use intlify_sync::{
     SourceMessage, SyncFailure, WorkItem,
 };
 
-use crate::build::{listed, source_messages, BuildFailure};
+use crate::build::{listed, source_messages, BuildFailure, Listing};
 use crate::config::ProjectConfig;
-use crate::identity::Warning;
+use crate::place::Place;
 use crate::report::refused_locales;
 use crate::translations::{translation_mends, usable, Judged, TranslationProblem};
 
@@ -416,13 +416,26 @@ pub struct Listed {
 }
 
 /// Each message the sources declare, in the order they have them, with the
-/// state of its translations, and the warnings of the analysis. Nothing is
-/// written.
-pub fn list(config: &ProjectConfig) -> Result<(Vec<Listed>, Vec<Warning>), SyncError> {
-    let (mut messages, warnings) = listed(config).map_err(SyncError::Build)?;
+/// state of its translations, the warnings of the analysis, and the text the
+/// project keeps as written, in the same order. Nothing is written.
+pub fn list(config: &ProjectConfig) -> Result<Listing<Listed>, SyncError> {
+    let Listing {
+        mut messages,
+        warnings,
+        mut kept,
+    } = listed(config).map_err(SyncError::Build)?;
     messages.sort_by(|left, right| place_key(&left.place).cmp(&place_key(&right.place)));
+    kept.sort_by(|left, right| {
+        let key = |place: &Place| (place.line, place.column);
+        (left.place.path.as_str(), key(&left.place))
+            .cmp(&(right.place.path.as_str(), key(&right.place)))
+    });
     let store = read_store(config).map_err(SyncError::Store)?;
-    Ok((states(config, &store, messages), warnings))
+    Ok(Listing {
+        messages: states(config, &store, messages),
+        warnings,
+        kept,
+    })
 }
 
 /// Each of `messages`, with the state of its translations in `store`.

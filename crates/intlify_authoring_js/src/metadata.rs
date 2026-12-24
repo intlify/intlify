@@ -109,7 +109,7 @@ fn read<'t>(comment: &Comment, text: &'t str) -> Reading<'t> {
 
 /// Read the unit's annotations and attach each to the declaration it
 /// describes, and return the statements whose own strings one keeps as
-/// written.
+/// written, each with the reason.
 ///
 /// It runs after every recognizer, since an annotation describes what they
 /// declared. When the statement after an annotation declares nothing because
@@ -121,11 +121,11 @@ pub(crate) fn attach<C>(
     limits: &JsAuthoringLimits,
     reporter: &mut Reporter,
     cancelled: &C,
-) -> Result<BTreeSet<Key>, ProducerFailure>
+) -> Result<BTreeMap<Key, String>, ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
-    let mut kept = BTreeSet::new();
+    let mut kept = BTreeMap::new();
     let reported = reporter.ranges();
     let annotations = find(parsed, text, reporter)?;
     if annotations.is_empty() {
@@ -147,7 +147,7 @@ where
             reject(candidates, recognized);
             continue;
         };
-        if values.no_intent.is_some() {
+        if let Some(reason) = values.no_intent.clone() {
             let shown = candidates.iter().any(|&candidate| {
                 recognized.declarations[candidate].occurrence.role() == OccurrenceRole::UiLiteral
             });
@@ -169,7 +169,7 @@ where
             }
             // What it keeps does not hang on what it describes, which may
             // still be refused below.
-            kept.insert(statement);
+            kept.insert(statement, reason);
         }
         if values.only_keeps() {
             continue;
@@ -684,7 +684,7 @@ mod tests {
                 &mut reporter(&quiet),
                 &|| true,
             ),
-            Ok(BTreeSet::new())
+            Ok(BTreeMap::new())
         );
     }
 

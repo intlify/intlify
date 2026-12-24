@@ -11,7 +11,9 @@
 mod support;
 
 use intlify_authoring::{Location, OccurrenceRole, Severity, UnitOutcome};
-use intlify_authoring_js::{Grammar, JsAuthoringLimits, JsAuthoringProfile, UnitAnalysis};
+use intlify_authoring_js::{
+    Grammar, JsAuthoringLimits, JsAuthoringProfile, KeptStrings, UnitAnalysis,
+};
 use support::{declared, dom_profile, limits, source, try_analyze};
 
 /// Analyze `text` with each string asked about.
@@ -866,6 +868,65 @@ fn an_annotation_keeps_the_strings_of_its_statement_alone() {
             "'Asked too'"
         ]
     );
+}
+
+/// Each string of `text` that `kept` holds, in source order.
+fn strings_of<'t>(kept: &KeptStrings, text: &'t str) -> Vec<&'t str> {
+    let at = |offset| usize::try_from(offset).expect("a small unit");
+    std::iter::once(kept.first())
+        .chain(kept.others().iter().copied())
+        .map(|range| &text[at(range.start())..at(range.end())])
+        .collect()
+}
+
+#[test]
+fn what_each_annotation_keeps_is_said_with_its_reason() {
+    let text = source(
+        "/* @intlify { \"noIntent\": \"Names of modes\" } */\n\
+         const MODES = { a: 'dark', b: '#', c: 'light', d: () => 'In a function' }\n\
+         /* @intlify { \"noIntent\": \"An icon\" } */\n\
+         const save = { icon: 'disk', label: intent('Save') }\n\
+         /* @intlify { \"noIntent\": \"Nothing here\" } */\n\
+         const none = document.querySelector('main')\n",
+    );
+    // It is said whether the other strings are asked about or not.
+    for asks in [true, false] {
+        let profile = dom_profile().with_text_check(asks);
+        let analysis = try_analyze(Grammar::JsModule, &text, &profile, &limits()).unwrap();
+        let kept: Vec<(Vec<&str>, &str)> = analysis
+            .kept()
+            .iter()
+            .map(|kept| (strings_of(kept, &text), kept.reason()))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (vec!["'dark'", "'light'"], "Names of modes"),
+                (vec!["'disk'"], "An icon"),
+            ]
+        );
+        assert_eq!(analysis.diagnostics().len(), usize::from(asks));
+    }
+}
+
+#[test]
+fn a_string_that_stops_the_analysis_is_not_kept_with_the_others() {
+    let text = source(
+        "/* @intlify { \"noIntent\": \"Names of modes\" } */\n\
+         const MODES = [alert('Dark mode'), 'dark', 'light', alert('Light mode')]\n",
+    );
+    let analysis = ask_as(Grammar::JsModule, &text);
+    assert_eq!(
+        records(&analysis, &text, Severity::Error),
+        [
+            ("text-unfollowed".to_owned(), "'Dark mode'".to_owned()),
+            ("text-unfollowed".to_owned(), "'Light mode'".to_owned()),
+        ]
+    );
+    let [kept] = analysis.kept() else {
+        panic!("one annotation keeps strings: {:?}", analysis.kept());
+    };
+    assert_eq!(strings_of(kept, &text), ["'dark'", "'light'"]);
 }
 
 #[test]

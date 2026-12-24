@@ -4,8 +4,8 @@
 //! What one unit established, whatever host syntax it was read from.
 
 use intlify_authoring::{
-    AuthoringBasis, DeclarationFacts, Diagnostic, Exclusion, ReferenceFacts, SourceSnapshot,
-    UnitOutcome,
+    AuthoringBasis, ByteRange, DeclarationFacts, Diagnostic, Exclusion, ReferenceFacts,
+    SourceSnapshot, UnitOutcome,
 };
 
 use super::failure::ProducerFailure;
@@ -21,6 +21,7 @@ pub(crate) struct UnitRecord {
     pub(crate) source: SourceSnapshot,
     pub(crate) outcome: UnitOutcome,
     pub(crate) facts: UnitFacts,
+    pub(crate) kept: Box<[KeptStrings]>,
     pub(crate) diagnostics: Box<[Diagnostic]>,
     /// What the unit was read under, so that an inventory is never assembled
     /// from units read under different contexts or profiles.
@@ -59,6 +60,45 @@ pub(crate) trait Analyzed {
 impl Analyzed for UnitRecord {
     fn record(&self) -> &UnitRecord {
         self
+    }
+}
+
+/// The strings an annotation keeps as written: those of one statement's own.
+///
+/// They are no part of an inventory, which holds what is localized and what
+/// `noIntent()` keeps where it is shown. They are for a reader who checks
+/// what is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptStrings {
+    pub(crate) source: SourceSnapshot,
+    pub(crate) first: ByteRange,
+    pub(crate) others: Box<[ByteRange]>,
+    pub(crate) reason: Box<str>,
+}
+
+impl KeptStrings {
+    /// Borrow the unit they are written in.
+    #[must_use]
+    pub const fn source(&self) -> &SourceSnapshot {
+        &self.source
+    }
+
+    /// Return where the first of them is.
+    #[must_use]
+    pub const fn first(&self) -> ByteRange {
+        self.first
+    }
+
+    /// Borrow where each of the others is, in source order.
+    #[must_use]
+    pub const fn others(&self) -> &[ByteRange] {
+        &self.others
+    }
+
+    /// Borrow the author's reason.
+    #[must_use]
+    pub const fn reason(&self) -> &str {
+        &self.reason
     }
 }
 
@@ -114,6 +154,7 @@ mod tests {
             source: snapshot(UNIT, Grammar::JsModule, b"intent('Pay')\n"),
             outcome: UnitOutcome::Checked,
             facts: UnitFacts::default(),
+            kept: Box::default(),
             diagnostics: Box::default(),
             basis: context().basis().clone(),
             profile: profile(),
