@@ -55,7 +55,7 @@ Run them from the directory of `intlify.config.json`, or name that directory wit
 
 - `intlify status --check` exits `0`, and a production build passes.
 - Open the page in each requested locale and read its text. Every placeholder's value is wrapped in U+2068 and U+2069, so compare displayed text with them removed.
-- `intlify status --kept` lists no text a reader would want in their own language, and each reason holds.
+- `intlify status --kept` lists no text a reader would want in their own language, and each reason holds. The table shows only the first strings of an annotation that keeps many (`and 3 more`); with `--json`, `kept` holds each.
 - `intlify registry update` reports no warning you have not acted on. A warning names something left as written, such as text in `index.html`, which is warned of until it is written from code or marked `translate="no"`, or a string nothing decides about; text in a `data-` attribute or a field's `value` is not read at all, and that of another page than `index.html` is named only by a build or a dev server that serves it.
 
 ## Do not
