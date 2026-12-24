@@ -53,6 +53,24 @@ fn an_exclusion_keeps_its_reason_and_makes_no_intent() {
 }
 
 #[test]
+fn a_reason_of_whitespace_alone_is_reported() {
+    // It tells whoever reads the code next no more than an empty one.
+    for blank in ["'   '", r"'\t\n'", "'\u{3000}'", "` `"] {
+        let text = source(&format!("noIntent(tag, {blank})\n"));
+        let analysis = analyze(&text);
+        assert_eq!(
+            diagnostics(&analysis),
+            [expect(
+                ReasonFamily::AuthoringFormUnsupported,
+                detail::exclusion_reason_empty(),
+                at(&text, blank)
+            )],
+            "{blank}"
+        );
+    }
+}
+
+#[test]
 fn a_reason_that_is_missing_empty_or_computed_is_reported() {
     let text = source(
         "noIntent(first)\n\

@@ -155,6 +155,11 @@ fn an_invalid_annotation_is_reported_and_withholds_its_declaration() {
             detail::metadata_value_empty(),
             "an empty value",
         ),
+        (
+            r#"/* @intlify { "description": "  " } */"#,
+            detail::metadata_value_empty(),
+            "a blank value",
+        ),
     ] {
         let text = format!("{PRELUDE}{annotation}\nintent('Pay now')\nintent('Other')\n");
         let analysis = analyze(&text);

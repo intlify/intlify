@@ -165,7 +165,7 @@ pub const DETAILS: [Explanation; 72] = [
     ),
     explained(
         "exclusion-reason-empty",
-        "`noIntent()` gives an empty reason.",
+        "`noIntent()` gives a blank reason.",
         "Say why the text stays as written, such as `'Brand name'`.",
     ),
     explained(
@@ -340,7 +340,7 @@ pub const DETAILS: [Explanation; 72] = [
     ),
     explained(
         "metadata-value-empty",
-        "An annotation member's value is empty.",
+        "An annotation member's value is blank.",
         "Give the member some text, or remove it.",
     ),
     explained(

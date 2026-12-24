@@ -49,7 +49,7 @@ A place a diagnostic about one parameter is at names the parameter before its te
 | `elements-written` | Code changes a property of an object that `intentNodes()` takes as its mapping. | Leave the mapping as it is declared; make another object for other elements. |
 | `exclusion-arguments` | `noIntent()` has a spread argument or more than two arguments. | Call it as `noIntent(text, reason)`. |
 | `exclusion-reason-dynamic` | `noIntent()` gives a reason computed at run time. | Write the reason as a string literal. |
-| `exclusion-reason-empty` | `noIntent()` gives an empty reason. | Say why the text stays as written, such as `'Brand name'`. |
+| `exclusion-reason-empty` | `noIntent()` gives a blank reason. | Say why the text stays as written, such as `'Brand name'`. |
 | `exclusion-reason-missing` | `noIntent()` gives no reason. | Say why the text stays as written, such as `noIntent('Acme Mail', 'Brand name')`. |
 | `exclusions` | A source file has more `noIntent()` calls than the analysis reads. | Split the code into smaller functions or files. |
 | `explicit-forms-nested` | `intent()` and `noIntent()` are nested, so one text is both translated and kept as written. | Use only one of them for the text. |
@@ -76,7 +76,7 @@ A place a diagnostic about one parameter is at names the parameter before its te
 | `metadata-target-absent` | The statement after the annotation declares no message of its own. | Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that. |
 | `metadata-target-ambiguous` | The statement after the annotation declares more than one message, so which one it describes is not known. | Put each message in its own statement, each with its own annotation. |
 | `metadata-target-reference` | The statement after the annotation only uses a shared declaration, whose metadata a use cannot change. | Put the annotation before the `mf2` declaration instead. |
-| `metadata-value-empty` | An annotation member's value is empty. | Give the member some text, or remove it. |
+| `metadata-value-empty` | An annotation member's value is blank. | Give the member some text, or remove it. |
 | `metadata-value-invalid` | An annotation's value is empty or longer than allowed. | Give the value some text, or shorten it. |
 | `metadata-value-not-string` | An annotation member's value is not a string. | Write the value as a string. |
 | `module-reference` | `intent()` names an import that is not an `mf2` declaration of a source file Intlify follows. | Import the declaration by a relative path from the file under `src` that exports it. |

@@ -741,7 +741,7 @@ where
         let Some(cooked) = settle(cooked, literal.span(), self.reporter)? else {
             return Ok(());
         };
-        if cooked.text.is_empty() {
+        if cooked.text.trim().is_empty() {
             return self.report(unsupported, detail::exclusion_reason_empty(), reason.span());
         }
         if self.found.exclusions.len() as u64 >= self.limits.exclusions {

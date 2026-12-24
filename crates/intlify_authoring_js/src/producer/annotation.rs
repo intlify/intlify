@@ -7,8 +7,8 @@
 //! The text starts with the marker as a word, followed by one JSON object. It
 //! has to decode as one object naming no member twice, name only
 //! `sourceLocale`, `surfaceClass`, `description` and `noIntent`, and give
-//! each a nonempty string. What a value means, such as whether a locale
-//! canonicalizes or a class is in the vocabulary, is decided by
+//! each a string that is not blank. What a value means, such as whether a
+//! locale canonicalizes or a class is in the vocabulary, is decided by
 //! `intlify_authoring`, as it is for a value from anywhere else.
 
 use std::collections::BTreeMap;
@@ -93,7 +93,7 @@ pub(crate) fn values(json: &str) -> Result<Values, Detail> {
         let Value::String(value) = value else {
             return Err(detail::metadata_value_not_string());
         };
-        if value.is_empty() {
+        if value.trim().is_empty() {
             return Err(detail::metadata_value_empty());
         }
         *slot = Some(value.clone());
@@ -118,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn an_annotation_is_one_object_of_nonempty_strings_under_four_names() {
+    fn an_annotation_is_one_object_of_strings_that_are_not_blank_under_four_names() {
         assert_eq!(
             values(r#" { "sourceLocale": "en", "surfaceClass": "nav", "description": "Pay" } "#),
             Ok(Values {
@@ -181,5 +181,29 @@ mod tests {
         ] {
             assert_eq!(values(json), Err(detail::metadata_value_empty()), "{json}");
         }
+    }
+
+    #[test]
+    fn a_value_of_whitespace_alone_says_no_more_than_an_empty_one() {
+        for name in ["sourceLocale", "surfaceClass", "description", "noIntent"] {
+            for blank in [" ", r"\t\n", "\u{3000}"] {
+                assert_eq!(
+                    values(&format!(r#"{{ "{name}": "{blank}" }}"#)),
+                    Err(detail::metadata_value_empty()),
+                    "{name}: {blank:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_is_taken_with_the_whitespace_around_it() {
+        assert_eq!(
+            values(r#"{ "noIntent": " Locale tags " }"#),
+            Ok(Values {
+                no_intent: Some(" Locale tags ".to_owned()),
+                ..Values::default()
+            })
+        );
     }
 }

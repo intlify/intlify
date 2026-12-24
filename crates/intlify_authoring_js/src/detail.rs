@@ -213,7 +213,7 @@ pub fn exclusion_reason_dynamic() -> Detail {
     Detail::literal("exclusion-reason-dynamic")
 }
 
-/// `noIntent()` gives an empty reason.
+/// `noIntent()` gives a reason that is empty or whitespace alone.
 #[must_use]
 pub fn exclusion_reason_empty() -> Detail {
     Detail::literal("exclusion-reason-empty")
@@ -394,7 +394,7 @@ pub fn metadata_value_not_string() -> Detail {
     Detail::literal("metadata-value-not-string")
 }
 
-/// An annotation member's value is the empty string.
+/// An annotation member's value is empty or whitespace alone.
 #[must_use]
 pub fn metadata_value_empty() -> Detail {
     Detail::literal("metadata-value-empty")

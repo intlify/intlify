@@ -172,7 +172,7 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | Requirement | Checked by |
 | --- | --- |
 | Literal and dynamic values keep their reason and make no Intent or reference | `an_exclusion_keeps_its_reason_and_makes_no_intent`, `an_exclusion_keeps_its_decoded_reason` |
-| A missing, empty or dynamic reason, and extra arguments, are reported | `a_reason_that_is_missing_empty_or_computed_is_reported` |
+| A missing, blank or dynamic reason, and extra arguments, are reported | `a_reason_that_is_missing_empty_or_computed_is_reported`, `a_reason_of_whitespace_alone_is_reported` |
 | Nested markers that contradict are reported once, and neither side is read | `localizing_and_excluding_one_value_is_a_contradiction`, `a_contradiction_is_reported_once_at_the_outer_call_and_neither_side_is_read` |
 | A message inside an excluded expression is no contradiction | `a_message_inside_an_excluded_expression_is_not_a_contradiction` |
 | An exclusion at a known sink | `explicit_authoring_at_a_known_sink_is_read_once_as_explicit` |
@@ -184,7 +184,7 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | Requirement | Checked by |
 | --- | --- |
 | One annotation means the same above each declaration form | `one_annotation_means_the_same_above_every_declaration_form` |
-| Malformed JSON, invalid encoding, a non-object, duplicate and unknown members, and empty or non-string values are reported and withhold their declaration | `an_invalid_annotation_is_reported_and_withholds_its_declaration`, `an_annotation_is_one_object_of_nonempty_strings_under_four_names` |
+| Malformed JSON, invalid encoding, a non-object, duplicate and unknown members, and blank or non-string values are reported and withhold their declaration | `an_invalid_annotation_is_reported_and_withholds_its_declaration`, `an_annotation_is_one_object_of_strings_that_are_not_blank_under_four_names`, `a_value_of_whitespace_alone_says_no_more_than_an_empty_one` |
 | Omitted members | `every_member_is_optional` |
 | A line comment and a misspelled block are reported; other comments are not annotations | `only_a_block_comment_starting_with_intlify_is_an_annotation`, `only_a_block_comment_starting_with_the_marker_is_an_annotation` |
 | Exactly one declaration of the next statement; no search past it; no function, block or class-wide application; a misplaced annotation, one at the end of another statement's line, and a `;` that starts a line | `an_annotation_describes_exactly_one_declaration_of_the_next_statement`, `an_annotation_on_the_line_another_statement_ends_is_misplaced`, `a_semicolon_that_starts_a_line_is_no_statement_and_ends_none` |
