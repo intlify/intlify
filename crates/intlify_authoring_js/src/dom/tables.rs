@@ -121,8 +121,8 @@ impl<'t> Given<'t> {
     /// An object gives the members of its prototype like its own. No name
     /// gives both the prototype and what is in it, which would double the work
     /// with each object in another: one that is known only when the code runs
-    /// is not taken for `__proto__`, and `__proto__` is not looked for in the
-    /// prototype.
+    /// is not taken for that of the prototype, and `__proto__` is not looked
+    /// for in the prototype.
     fn member(&self, name: Option<&str>) -> Self {
         let mut given = Self::default();
         for (table, place) in &self.tables {
@@ -142,21 +142,16 @@ impl<'t> Given<'t> {
         if let Some(made) = &self.made {
             match name {
                 Some(name) => given.add(made.named.get(name).cloned().unwrap_or_default()),
-                None => made
-                    .named
-                    .iter()
-                    .filter(|(name, _)| *name != "__proto__")
-                    .for_each(|(_, held)| given.add(held.clone())),
+                None => made.named.values().for_each(|held| given.add(held.clone())),
             }
             given.add(made.unnamed.clone());
             if name.is_none_or(is_index) {
                 given.add(made.elements.clone());
             }
-            if name != Some("__proto__") {
-                if let Some(prototype) = made.named.get("__proto__") {
-                    given.add(prototype.member(name));
-                }
-            }
+            given.add(match name {
+                Some("__proto__") => made.prototype.clone(),
+                name => made.prototype.member(name),
+            });
         }
         given
     }
@@ -167,24 +162,27 @@ impl<'t> Given<'t> {
             found(*place);
         }
         if let Some(made) = &self.made {
-            let unnamed = [&made.unnamed, &made.elements];
-            for held in made.named.values().chain(unnamed) {
+            let others = [&made.unnamed, &made.elements, &made.prototype];
+            for held in made.named.values().chain(others) {
                 held.each(found);
             }
         }
     }
 }
 
-/// What the members of an object may give, for those that may give a table.
+/// What the members of an object and its prototype may give, for those that
+/// may give a table.
 #[derive(Debug, Clone, Default)]
 struct Members<'t> {
-    /// Those of a known name. `__proto__` also has what the object may have for
-    /// its prototype.
+    /// Those of a known name.
     named: BTreeMap<String, Given<'t>>,
     /// Those whose name is known only when the code runs.
     unnamed: Given<'t>,
     /// The elements of an array whose index is known only when the code runs.
     elements: Given<'t>,
+    /// The prototype. A member of the object's own that is named `__proto__`, as
+    /// in `{ ['__proto__']: value }`, is one of `named`.
+    prototype: Given<'t>,
 }
 
 impl<'t> Members<'t> {
@@ -192,8 +190,6 @@ impl<'t> Members<'t> {
     /// name had before.
     fn set(&mut self, name: Option<&str>, given: Given<'t>) {
         match name {
-            // A member of this name does not take the place of the prototype.
-            Some(name @ "__proto__") => self.add_to(name, given),
             Some(name) if given.is_empty() => {
                 self.named.remove(name);
             }
@@ -204,15 +200,8 @@ impl<'t> Members<'t> {
         }
     }
 
-    /// Let the member `name` give what `given` says, too.
-    fn add_to(&mut self, name: &str, given: Given<'t>) {
-        if !given.is_empty() {
-            self.named.entry(name.to_owned()).or_default().add(given);
-        }
-    }
-
     /// Add the members of what `given` says, each of which may be there or
-    /// not.
+    /// not. The prototype of an object is not copied with its members.
     ///
     /// None takes the place of an earlier one, although a table declares what
     /// it has: the table may have lost it by then in a way that is not
@@ -226,24 +215,30 @@ impl<'t> Members<'t> {
             }
         }
         if let Some(made) = &given.made {
-            self.add(made);
+            self.add_own(made);
         }
     }
 
-    fn add(&mut self, other: &Self) {
+    fn add_own(&mut self, other: &Self) {
         for (name, given) in &other.named {
-            self.add_to(name, given.clone());
+            let member = self.named.entry(name.clone()).or_default();
+            member.add(given.clone());
         }
         self.unnamed.add(other.unnamed.clone());
         self.elements.add(other.elements.clone());
+    }
+
+    fn add(&mut self, other: &Self) {
+        self.add_own(other);
+        self.prototype.add(other.prototype.clone());
     }
 }
 
 /// An object with `members`, given where it is made.
 impl<'t> From<Members<'t>> for Given<'t> {
     fn from(members: Members<'t>) -> Self {
-        let holds_none =
-            members.named.is_empty() && members.unnamed.is_empty() && members.elements.is_empty();
+        let others = [&members.unnamed, &members.elements, &members.prototype];
+        let holds_none = members.named.is_empty() && others.iter().all(|held| held.is_empty());
         Self {
             tables: Vec::new(),
             made: (!holds_none).then(|| Rc::new(members)),
@@ -340,7 +335,7 @@ impl<'t> Values<'t> {
         let mut members = Members::default();
         self.write_members(&mut members, object);
         if let Some(prototype) = prototype_of(object) {
-            members.set(Some("__proto__"), self.given(prototype));
+            members.prototype = self.given(prototype);
         }
         self.keep(object.span, members.into());
     }
@@ -399,6 +394,7 @@ impl<'t> Values<'t> {
     /// gives, as `Object.assign()` does.
     fn copy_each(&self, members: &mut Members<'t>, sources: &[Argument<'_>]) {
         for source in sources {
+            let own = members.named.remove("__proto__");
             match source {
                 Argument::SpreadElement(spread) => {
                     members.copy(&self.given(&spread.argument).member(None));
@@ -409,6 +405,14 @@ impl<'t> Values<'t> {
                     }
                 }
             }
+            // It sets each member, and to set one of this name sets the
+            // prototype, but only to an object. That an object with such a
+            // member, or without a prototype, gets a member instead is not
+            // followed: it keeps what it had.
+            if let Some(prototype) = members.named.remove("__proto__") {
+                members.prototype.add(prototype);
+            }
+            members.set(Some("__proto__"), own.unwrap_or_default());
         }
     }
 
@@ -538,8 +542,8 @@ impl<'t> Uses<'t> {
                     }
                 }
                 if let Some(rest) = &array.rest {
-                    let mut left = Members::default();
-                    left.copy(&given);
+                    let made = given.made;
+                    let mut left = made.map_or_else(Members::default, Rc::unwrap_or_clone);
                     for index in 0..array.elements.len() {
                         left.set(Some(&index.to_string()), Given::default());
                     }
@@ -1162,10 +1166,12 @@ mod tests {
 
     #[test]
     fn each_object_that_a_value_may_be_is_looked_in() {
-        assert_eq!(
-            stored("cache.form = flag ? { form: t } : { form: t.form }\n"),
-            ["t", "t.form"]
-        );
+        for text in [
+            "cache.form = flag ? { form: t } : { form: t.form }\n",
+            "cache.form = flag ? { __proto__: t } : { __proto__: t.form }\n",
+        ] {
+            assert_eq!(stored(text), ["t", "t.form"], "{text}");
+        }
     }
 
     #[test]
@@ -1288,12 +1294,21 @@ mod tests {
             "cache.form = { ['__proto__']: 1, __proto__: t }\n",
             // To set one sets the prototype, but only to an object.
             "cache.form = Object.assign({}, { ['__proto__']: t }).form\n",
+            "cache.form = Object.assign({}, ...[{ ['__proto__']: t }]).form\n",
             "cache.form = Object.assign({ __proto__: t }, { ['__proto__']: 1 })\n",
+            "cache.form = Object.assign({}, { ['__proto__']: t }, { ['__proto__']: 1 })\n",
             // Nothing is kept of the object's own member, as it gives no table.
             "cache.form = { __proto__: t, form: 1 }.form\n",
         ] {
             assert_eq!(stored(text), ["t"], "{text}");
         }
+    }
+
+    #[test]
+    fn a_prototype_that_a_call_may_replace_is_either() {
+        let text =
+            "cache.form = Object.assign({ __proto__: t }, { ['__proto__']: flag ? t.form : 1 })\n";
+        assert_eq!(stored(text), ["t", "t.form"]);
     }
 
     #[test]
@@ -1313,7 +1328,7 @@ mod tests {
             ("cache.title = { a: flat }[key]\n", &["flat"][..]),
             ("cache.title = { __proto__: { a: flat } }[key]\n", &["flat"]),
             ("cache.title = { __proto__: flat }[key]\n", &[]),
-            ("cache.title = { ['__proto__']: flat }[key]\n", &[]),
+            ("cache.title = { ['__proto__']: flat }[key]\n", &["flat"]),
         ] {
             assert_eq!(stored(&format!("{flat};{text}")), wanted, "{text}");
         }
@@ -1323,17 +1338,56 @@ mod tests {
     fn a_copy_of_an_object_does_not_have_its_prototype() {
         for text in [
             "cache.form = { ...{ __proto__: t } }\n",
+            "cache.form = { ...(flag ? { __proto__: t } : other) }\n",
             "Object.assign(cache, { __proto__: t })\n",
+            "Object.assign(cache, flag ? { __proto__: t } : other)\n",
+            "({ ...cache.form } = { __proto__: t })\n",
+            "cache.form = { ...Object.assign({}, { ['__proto__']: t }) }\n",
         ] {
             assert_eq!(stored(text), NONE, "{text}");
         }
         // Each of these is a member of the object's own.
         for text in [
             "cache.form = { ...{ ['__proto__']: t } }\n",
+            "cache.form = { ...(flag ? { ['__proto__']: t } : other) }\n",
             "Object.assign(cache, { ['__proto__']: t })\n",
+            "({ ...cache.form } = { ['__proto__']: t })\n",
+            "cache.form = { ...Object.assign({ ['__proto__']: t }, { a: 1 }) }\n",
         ] {
             assert_eq!(stored(text), ["t"], "{text}");
         }
+    }
+
+    #[test]
+    fn a_member_with_the_name_of_the_prototype_is_like_any_other() {
+        for text in [
+            "cache.form = { ['__proto__']: t }.form\n",
+            "cache.form = { [`__proto__`]: t }.form\n",
+            "cache.form = Object.assign({ ['__proto__']: t }, { a: 1 }).form\n",
+            "({ form: cache.form } = { ['__proto__']: t })\n",
+            "cache.form = { ['__proto__']: t, ['__proto__']: 1 }\n",
+            "cache.form = { ['__proto__']: t, ...{ ['__proto__']: 1 } }\n",
+            "({ ['__proto__']: other, ...cache.form } = { ['__proto__']: t })\n",
+        ] {
+            assert_eq!(stored(text), NONE, "{text}");
+        }
+        for text in [
+            "cache.form = { ['__proto__']: t }.__proto__\n",
+            "cache.form = { ['__proto__']: { a: t } }.__proto__.a\n",
+            "({ __proto__: cache.form } = { ['__proto__']: t })\n",
+            "cache.form = Object.assign({ ['__proto__']: t }, other).__proto__\n",
+        ] {
+            assert_eq!(stored(text), ["t"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_variable_with_the_name_of_the_prototype_is_put_in_a_member() {
+        let own = "const __proto__ = { form: { title: intent('Title') } }\n";
+        let text = format!("{own};cache.form = {{ __proto__ }}.form\n");
+        assert_eq!(stored(&text), NONE);
+        let text = format!("{own};cache.form = {{ __proto__ }}\n");
+        assert_eq!(stored(&text), ["__proto__"]);
     }
 
     #[test]
@@ -1362,6 +1416,9 @@ mod tests {
             ("{ __proto__: { a: @ } }", ".a"),
             ("{ __proto__: { a: @ } }", "[key]"),
             ("{ ['__proto__']: { a: @ } }", "[key]"),
+            ("{ ['__proto__']: @ }", "[key]"),
+            ("Object.assign({}, { ['__proto__']: @ })", ".__proto__"),
+            ("Object.assign({}, { ['__proto__']: { a: @ } })", "[key]"),
             ("{ __proto__: { __proto__: @ } }", ".__proto__"),
             ("{ __proto__: { __proto__: { a: @ } } }", ".__proto__"),
             ("{ ...{ ['__proto__']: { __proto__: @ } } }", ".__proto__"),
