@@ -15,11 +15,11 @@
 //! out of `AGENTS.md` again is named. The registry is made by the identity
 //! init alone, which makes its directory or writes nothing, so a run never
 //! removes a registry another run made; a configuration file written only in
-//! part goes at once. A file with a section is read again just before it is
-//! replaced, so an edit made in the meantime stays, and replaced in one
-//! step, so a write that fails leaves it as it was; one that is not a
-//! regular file, such as a symbolic link, is not written, nor is one that
-//! Git wrote in place of a link.
+//! part goes at once. A file with a section is replaced in one step, so a
+//! write that fails leaves it as it was, and read again just before that, so
+//! an edit saved up to then stays; one saved between the two is lost. One
+//! that is not a regular file, such as a symbolic link, is not written, nor
+//! is one that Git wrote in place of a link.
 //!
 //! The project's ID is the one named, or else the `name` of the
 //! `package.json` beside the configuration file without its scope, or else
@@ -535,7 +535,9 @@ fn staged<'p>(path: &'p Path, section: &Section) -> Result<Staged<'p>, ScaffoldF
 
 /// Replace the file at `path` with what was `staged` for `section`, in one
 /// step, so that a write that fails leaves it as it was. One that is no
-/// longer as it was then is started over from, so that an edit stays.
+/// longer as it was then is started over from, so that an edit stays that was
+/// saved before the file is read here; one saved between that and the
+/// replacement is lost.
 fn replace(
     path: &Path,
     section: &Section,
@@ -570,8 +572,8 @@ fn put_back(path: &Path, kept: &Sectioned) -> bool {
         return false;
     }
     let before = kept.before.as_ref().map(|(text, permissions)| {
-        // Written before the file is read, so that an edit has no time to be
-        // lost.
+        // Written before the file is read, so that an edit has the least time
+        // to be lost.
         Beside::write(path, text, Some(permissions.clone()))
     });
     let now = || fs::read_to_string(path);
