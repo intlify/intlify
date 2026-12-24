@@ -17,26 +17,16 @@
 //! changes, so the order of the declarations does not matter. Anything else,
 //! a parameter, a `let` or `var`, a method call, a computed property, an
 //! array element, is not followed.
-//!
-//! Code that writes a property of a table that holds text, by assignment,
-//! `delete`, or an update, could put any text there, so it is found and
-//! reported. So is code that puts such a table in another object, by
-//! assignment or with `Object.assign()`: a write through that object would
-//! change the table where nothing here sees it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use oxc_ast::ast::{
-    Argument, ArrayExpressionElement, ArrowFunctionExpression, AssignmentExpression,
-    AssignmentTarget, AssignmentTargetMaybeDefault, AssignmentTargetProperty, BindingPattern,
-    CallExpression, Class, Expression, ForInStatement, ForOfStatement, Function, FunctionBody,
-    IdentifierReference, MemberExpression, ObjectPropertyKind, Program, PropertyKind,
-    ReturnStatement, Statement, UnaryExpression, UnaryOperator, UpdateExpression,
+    ArrowFunctionExpression, BindingPattern, Class, Expression, Function, FunctionBody,
+    IdentifierReference, ObjectPropertyKind, Program, PropertyKind, ReturnStatement, Statement,
     VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_ast_visit::{walk, Visit};
-use oxc_semantic::{IsGlobalReference, ScopeFlags, Scoping, SymbolId};
-use oxc_span::{GetSpan, Span};
+use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 
 use crate::binding::{Intrinsic, IntrinsicSymbols};
 use crate::syntax::transparent;
@@ -56,32 +46,30 @@ pub enum Traced {
 impl Traced {
     /// What a table holds at the property `name`, if it holds anything
     /// there.
-    fn member(&self, name: &str) -> Option<&Self> {
+    pub(super) fn member(&self, name: &str) -> Option<&Self> {
         match self {
             Self::Table(entries) => entries.get(name),
             _ => None,
         }
     }
 
+    /// What a table holds, by property name. Nothing else has members.
+    pub(super) fn members(&self) -> impl Iterator<Item = (&str, &Self)> {
+        let entries = match self {
+            Self::Table(entries) => Some(entries),
+            _ => None,
+        };
+        entries
+            .into_iter()
+            .flatten()
+            .map(|(name, held)| (name.as_str(), held))
+    }
+
     /// Whether this is a table that holds text, itself or in a table in it.
-    fn holds_text(&self) -> bool {
-        self.any_member(&|held| matches!(held, Self::Value) || held.holds_text())
+    pub(super) fn holds_text(&self) -> bool {
+        self.members()
+            .any(|(_, held)| matches!(held, Self::Value) || held.holds_text())
     }
-
-    /// Whether this is a table with a member that `test` holds for.
-    fn any_member(&self, test: &dyn Fn(&Self) -> bool) -> bool {
-        matches!(self, Self::Table(entries) if entries.values().any(test))
-    }
-}
-
-/// What a unit does with a table that holds text that may change the text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum TableUse {
-    /// It writes a member of the table.
-    Written,
-    /// It puts the table in another object, through which a write is not
-    /// found.
-    Stored,
 }
 
 /// What each binding of a unit holds, for the ones that hold something
@@ -138,31 +126,33 @@ impl Traces {
             == Some(Traced::Value)
     }
 
+    /// Whether some binding holds a table that holds text.
+    pub(super) fn any_table_holds_text(&self) -> bool {
+        self.by_symbol.values().any(Traced::holds_text)
+    }
+
     /// What the binding `symbol` holds, if anything traced.
     pub(crate) fn get(&self, symbol: SymbolId) -> Option<&Traced> {
         self.by_symbol.get(&symbol)
     }
 
-    /// What `program` does with the tables that hold text that may change
-    /// the text, in source order: where a member it writes is, and where a
-    /// table it puts in another object is given.
-    pub(crate) fn table_uses(
+    /// What the name `identifier` reads holds, if anything traced.
+    pub(super) fn named(
         &self,
-        program: &Program<'_>,
+        identifier: &IdentifierReference<'_>,
         scoping: &Scoping,
-        intrinsics: &IntrinsicSymbols,
-    ) -> BTreeSet<(Span, TableUse)> {
-        let mut uses = Uses {
-            reader: Reader {
-                scoping,
-                intrinsics,
-            },
-            traces: self,
-            found: BTreeSet::new(),
-        };
-        uses.visit_program(program);
-        uses.found
+    ) -> Option<&Traced> {
+        self.get(value_symbol(identifier, scoping)?)
     }
+}
+
+/// The binding whose value `identifier` reads, if it reads one.
+fn value_symbol(identifier: &IdentifierReference<'_>, scoping: &Scoping) -> Option<SymbolId> {
+    let reference = scoping.get_reference(identifier.reference_id.get()?);
+    if !reference.is_value() {
+        return None;
+    }
+    reference.symbol_id()
 }
 
 /// Reads expressions against what the bindings hold.
@@ -172,14 +162,6 @@ struct Reader<'r> {
 }
 
 impl Reader<'_> {
-    fn symbol(&self, identifier: &IdentifierReference<'_>) -> Option<SymbolId> {
-        let reference = self.scoping.get_reference(identifier.reference_id.get()?);
-        if !reference.is_value() {
-            return None;
-        }
-        reference.symbol_id()
-    }
-
     /// What `expression` gives, if it is traced.
     fn held(&self, expression: &Expression<'_>, traces: &Traces) -> Option<Traced> {
         match transparent(expression) {
@@ -187,7 +169,7 @@ impl Reader<'_> {
                 let Expression::Identifier(callee) = transparent(&call.callee) else {
                     return None;
                 };
-                let symbol = self.symbol(callee)?;
+                let symbol = value_symbol(callee, self.scoping)?;
                 match self.intrinsics.get(symbol) {
                     Some(Intrinsic::Intent | Intrinsic::NoIntent) => Some(Traced::Value),
                     Some(_) => None,
@@ -196,7 +178,7 @@ impl Reader<'_> {
                     }
                 }
             }
-            Expression::Identifier(identifier) => match traces.get(self.symbol(identifier)?)? {
+            Expression::Identifier(identifier) => match traces.named(identifier, self.scoping)? {
                 Traced::Function => None,
                 held => Some(held.clone()),
             },
@@ -354,239 +336,6 @@ impl<'a> Visit<'a> for ReturnCheck<'_, '_> {
     fn visit_class(&mut self, _class: &Class<'a>) {}
 }
 
-/// Finds what a unit does with the tables that hold text that may change the
-/// text.
-///
-/// A table that holds no text has none to lose, so a write to it is left
-/// alone. What would bring text within its reach, a table that holds text put
-/// in it, is found instead.
-struct Uses<'w> {
-    reader: Reader<'w>,
-    traces: &'w Traces,
-    found: BTreeSet<(Span, TableUse)>,
-}
-
-impl Uses<'_> {
-    /// Whether `test` holds for what `expression` reads: what a name holds,
-    /// or a member of it, as it is declared. A member read by a name that is
-    /// known only when the code runs may be any of them.
-    fn reads(&self, expression: &Expression<'_>, test: &dyn Fn(&Traced) -> bool) -> bool {
-        if let Expression::Identifier(identifier) = transparent(expression) {
-            return self
-                .reader
-                .symbol(identifier)
-                .and_then(|symbol| self.traces.get(symbol))
-                .is_some_and(test);
-        }
-        let Some(member) = member_of(expression) else {
-            return false;
-        };
-        match member.static_property_name() {
-            Some(name) => self.reads(member.object(), &|held| held.member(name).is_some_and(test)),
-            None => self.reads(member.object(), &|held| held.any_member(test)),
-        }
-    }
-
-    /// Note the write of `member` if it is one of a table that holds text,
-    /// and return whether it is.
-    fn wrote(&mut self, member: &MemberExpression<'_>) -> bool {
-        let written = self.reads(member.object(), &Traced::holds_text);
-        if written {
-            self.found.insert((member.span(), TableUse::Written));
-        }
-        written
-    }
-
-    /// Note each table that holds text and that is put where `value` goes,
-    /// or, for `members`, where the members of `value` go.
-    fn stored(&mut self, value: &Expression<'_>, members: bool) {
-        match transparent(value) {
-            Expression::ConditionalExpression(conditional) => {
-                self.stored(&conditional.consequent, members);
-                self.stored(&conditional.alternate, members);
-            }
-            Expression::LogicalExpression(logical) => {
-                self.stored(&logical.left, members);
-                self.stored(&logical.right, members);
-            }
-            Expression::AssignmentExpression(assignment) => {
-                self.stored(&assignment.right, members);
-            }
-            // The object, or the array, is made here, so what it is written
-            // with is what it holds.
-            Expression::ObjectExpression(object) => {
-                for property in &object.properties {
-                    match property {
-                        ObjectPropertyKind::ObjectProperty(property) => {
-                            self.stored(&property.value, false);
-                        }
-                        ObjectPropertyKind::SpreadProperty(spread) => {
-                            self.stored(&spread.argument, true);
-                        }
-                    }
-                }
-            }
-            Expression::ArrayExpression(array) => {
-                for element in &array.elements {
-                    match element {
-                        ArrayExpressionElement::SpreadElement(spread) => {
-                            self.stored(&spread.argument, true);
-                        }
-                        element => {
-                            if let Some(element) = element.as_expression() {
-                                self.stored(element, false);
-                            }
-                        }
-                    }
-                }
-            }
-            read => {
-                let stored = if members {
-                    self.reads(read, &|held| held.any_member(&Traced::holds_text))
-                } else {
-                    self.reads(read, &Traced::holds_text)
-                };
-                if stored {
-                    self.found.insert((read.span(), TableUse::Stored));
-                }
-            }
-        }
-    }
-
-    /// Note what giving `value` to `target` writes and stores, and return
-    /// whether `target` puts it in an object, as `target()` does.
-    fn given(&mut self, target: &AssignmentTarget<'_>, value: &Expression<'_>) -> bool {
-        let puts = self.target(target);
-        if puts {
-            // A pattern takes the members of what it is given.
-            self.stored(value, target.as_member_expression().is_none());
-        }
-        puts
-    }
-
-    /// Note each member of a table that holds text that `target` writes, and
-    /// return whether it writes a member of anything else, which puts what it
-    /// is given in another object.
-    fn target(&mut self, target: &AssignmentTarget<'_>) -> bool {
-        match target {
-            AssignmentTarget::ArrayAssignmentTarget(array) => {
-                let mut puts = false;
-                for element in array.elements.iter().flatten() {
-                    puts |= self.maybe_default(element);
-                }
-                if let Some(rest) = &array.rest {
-                    puts |= self.target(&rest.target);
-                }
-                puts
-            }
-            AssignmentTarget::ObjectAssignmentTarget(object) => {
-                let mut puts = false;
-                for property in &object.properties {
-                    match property {
-                        AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(_) => {}
-                        AssignmentTargetProperty::AssignmentTargetPropertyProperty(property) => {
-                            puts |= self.maybe_default(&property.binding);
-                        }
-                    }
-                }
-                if let Some(rest) = &object.rest {
-                    puts |= self.target(&rest.target);
-                }
-                puts
-            }
-            other => other
-                .as_member_expression()
-                .is_some_and(|member| !self.wrote(member)),
-        }
-    }
-
-    fn maybe_default(&mut self, target: &AssignmentTargetMaybeDefault<'_>) -> bool {
-        match target {
-            AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(with) => {
-                self.given(&with.binding, &with.init)
-            }
-            other => other
-                .as_assignment_target()
-                .is_some_and(|target| self.target(target)),
-        }
-    }
-
-    /// Whether `callee` is the global `Object.assign()`.
-    fn is_object_assign(&self, callee: &Expression<'_>) -> bool {
-        let Expression::StaticMemberExpression(member) = transparent(callee) else {
-            return false;
-        };
-        let Expression::Identifier(object) = transparent(&member.object) else {
-            return false;
-        };
-        member.property.name == "assign"
-            && object.name == "Object"
-            && object.is_global_reference(self.reader.scoping)
-    }
-}
-
-/// The member that `expression` reads, also in an optional chain.
-fn member_of<'x, 'a>(expression: &'x Expression<'a>) -> Option<&'x MemberExpression<'a>> {
-    match transparent(expression) {
-        Expression::ChainExpression(chain) => chain.expression.as_member_expression(),
-        other => other.as_member_expression(),
-    }
-}
-
-impl<'a> Visit<'a> for Uses<'_> {
-    fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
-        self.given(&assignment.left, &assignment.right);
-        walk::walk_assignment_expression(self, assignment);
-    }
-
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        if self.is_object_assign(&call.callee) {
-            let mut arguments = call.arguments.iter().filter_map(Argument::as_expression);
-            // An object made here is only what the call gives, as one with
-            // spreads would be.
-            if !matches!(
-                arguments.next().map(transparent),
-                Some(Expression::ObjectExpression(_))
-            ) {
-                for source in arguments {
-                    self.stored(source, true);
-                }
-            }
-        }
-        walk::walk_call_expression(self, call);
-    }
-
-    fn visit_update_expression(&mut self, update: &UpdateExpression<'a>) {
-        if let Some(member) = update.argument.as_member_expression() {
-            self.wrote(member);
-        }
-        walk::walk_update_expression(self, update);
-    }
-
-    fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
-        if unary.operator == UnaryOperator::Delete {
-            if let Some(member) = member_of(&unary.argument) {
-                self.wrote(member);
-            }
-        }
-        walk::walk_unary_expression(self, unary);
-    }
-
-    fn visit_for_in_statement(&mut self, statement: &ForInStatement<'a>) {
-        if let Some(target) = statement.left.as_assignment_target() {
-            self.target(target);
-        }
-        walk::walk_for_in_statement(self, statement);
-    }
-
-    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
-        if let Some(target) = statement.left.as_assignment_target() {
-            self.target(target);
-        }
-        walk::walk_for_of_statement(self, statement);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use oxc_allocator::Allocator;
@@ -613,48 +362,6 @@ mod tests {
             panic!("the text ends with `sink = value`");
         };
         traces.traced(&assignment.right, scoping, &intrinsics)
-    }
-
-    /// What `text`, after the intrinsics' import, does with its tables that
-    /// may change their text: the text of each place, and what is done there.
-    fn uses(text: &str) -> Vec<(String, TableUse)> {
-        let text = format!("{PRELUDE}{text}");
-        let allocator = Allocator::default();
-        let parsed = parse(&allocator, &text, Grammar::JsModule);
-        let mut reporter = reporter(&text);
-        let intrinsics = binding::scan(parsed.program, &bindings(), &mut reporter).unwrap();
-        let scoping = parsed.semantic.scoping();
-        let traces = Traces::of(parsed.program, scoping, &intrinsics, &BTreeMap::new());
-        traces
-            .table_uses(parsed.program, scoping, &intrinsics)
-            .into_iter()
-            .map(|(span, table_use)| {
-                let place = &text[span.start as usize..span.end as usize];
-                (place.to_owned(), table_use)
-            })
-            .collect()
-    }
-
-    /// The text of each place where `text` does `wanted` with a table.
-    fn places(text: &str, wanted: TableUse) -> Vec<String> {
-        uses(text)
-            .into_iter()
-            .filter_map(|(place, table_use)| (table_use == wanted).then_some(place))
-            .collect()
-    }
-
-    /// The text of each member of a table that `text` writes.
-    fn written(text: &str) -> Vec<String> {
-        places(text, TableUse::Written)
-    }
-
-    /// The text of each table that `text`, after `TABLE` and an object that
-    /// holds no text, puts in another object.
-    fn stored(text: &str) -> Vec<String> {
-        places(
-            &format!("{TABLE}const cache = {{}}\n{text}"),
-            TableUse::Stored,
-        )
     }
 
     /// What the first binding named `name` in `text`, after the intrinsics'
@@ -832,284 +539,5 @@ mod tests {
         assert!(traced(
             "function label() {\n  function inner() { return 1 }\n  const arrow = () => { return 2 }\n  class Inner { method() { return 3 } }\n  return intent('Save')\n}\nsink = label()\n"
         ));
-    }
-
-    #[test]
-    fn a_write_to_a_value_or_a_function_is_no_table_write() {
-        assert_eq!(
-            written("const save = intent('Save')\nfunction label() { return intent('Hi') }\nsave.x = 1\nlabel.y = 2\n"),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn a_write_to_an_object_that_holds_no_text_is_no_table_write() {
-        // Such as one that is filled later, and shown nowhere.
-        assert_eq!(
-            written("const cache = {}\ncache[key] = value\ncache.a.b = value\ndelete cache[key]\n"),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn a_write_to_a_table_that_holds_no_text_in_another_is_no_table_write() {
-        assert_eq!(
-            written(
-                "const cache = {}\nconst wrapper = { cache }\nwrapper.cache.item = 1\nwrapper['cache'].item = 1\n\
-                 const t = { save: intent('Save'), options: {} }\nt.options.wide = true\n"
-            ),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn a_write_to_a_member_a_table_lacks_changes_no_text() {
-        // There is no such object, so the write throws.
-        assert_eq!(
-            written(&format!("{TABLE}t.other.title = 'x'\n")),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn a_write_through_a_name_known_at_run_time_is_found_where_it_may_reach_text() {
-        let tables =
-            "const t = { empty: {}, deep: { empty: {}, form: { title: intent('Title') } } }\n";
-        assert_eq!(
-            written(&format!(
-                "{tables}t[a][b].title = 'x'\nt.empty[a] = 'x'\nt.deep.empty[a] = 'x'\n"
-            )),
-            ["t[a][b].title"]
-        );
-    }
-
-    #[test]
-    fn a_write_to_a_table_in_parentheses_is_found() {
-        assert_eq!(
-            written(&format!("{TABLE};(t).save = 'x'\n;(t.form).title = 'x'\n")),
-            ["(t).save", "(t.form).title"]
-        );
-    }
-
-    #[test]
-    fn a_table_whose_text_is_all_in_a_table_in_it_holds_text() {
-        assert_eq!(
-            uses("const outer = { form: { title: intent('Title') } }\ndelete outer.form\nother.outer = outer\n"),
-            [
-                ("outer.form".to_owned(), TableUse::Written),
-                ("outer".to_owned(), TableUse::Stored),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_table_put_in_another_object_is_found_whatever_the_object_is() {
-        for text in [
-            "cache.form = t\n",
-            "cache[key] = t\n",
-            "cache.a.b = t\n",
-            "let state = { count: 1 }\nstate.form = t\n",
-            "function fill(target) { target.form = t }\n",
-            "class Page { #own; constructor() { this.#own = t } }\n",
-        ] {
-            assert_eq!(stored(text), ["t"], "{text}");
-        }
-    }
-
-    #[test]
-    fn a_table_put_in_another_object_is_found_whatever_puts_it_there() {
-        for text in [
-            "cache.form ??= t\n",
-            "cache.form ||= t\n",
-            "cache.form &&= t\n",
-            "use(cache.form = t)\n",
-            "[cache.form] = [t]\n",
-            "[...cache.forms] = [t]\n",
-            "[cache.form = t] = []\n",
-            "[[cache.form]] = [[t]]\n",
-            "({ form: cache.form } = { form: t })\n",
-            "({ form: cache.form = t } = {})\n",
-            "({ form: cache.form } = t)\n",
-            "({ save: value, ...cache.rest } = t)\n",
-            "Object.assign(cache, { form: t })\n",
-            "Object.assign(cache, other, t)\n",
-        ] {
-            assert_eq!(stored(&format!(";{text}")), ["t"], "{text}");
-        }
-    }
-
-    #[test]
-    fn a_table_is_found_in_whatever_gives_it() {
-        for (value, found) in [
-            ("t.form", "t.form"),
-            ("t['form']", "t['form']"),
-            ("t?.form", "t?.form"),
-            ("t[key]", "t[key]"),
-            ("(t)", "t"),
-            ("flag ? t : other", "t"),
-            ("flag ? other : t", "t"),
-            ("t ?? other", "t"),
-            ("other || t", "t"),
-            ("value = t", "t"),
-            ("{ count: 1, form: t.form }", "t.form"),
-            ("{ ...t }", "t"),
-            ("{ ...{ form: t } }", "t"),
-            ("[1, t.form]", "t.form"),
-            ("[...[t]]", "t"),
-        ] {
-            assert_eq!(
-                stored(&format!("cache.form = {value}\n")),
-                [found],
-                "{value}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_table_put_in_two_objects_at_once_is_found_once() {
-        assert_eq!(stored("cache.a = cache.b = t\n"), ["t"]);
-    }
-
-    #[test]
-    fn a_text_put_in_another_object_is_no_table() {
-        for text in [
-            "cache.title = intent('Title')\n",
-            "cache.title = t.save\n",
-            "cache.title = t.form[key]\n",
-            "cache.title = t.other\n",
-            "cache.labels = { title: intent('Title') }\n",
-            "cache.labels = { save: t.save }\n",
-        ] {
-            assert_eq!(stored(text), Vec::<String>::new(), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_copy_of_a_table_put_in_another_object_is_not_the_table() {
-        for text in [
-            "cache.form = { ...t.form }\n",
-            "cache.form = structuredClone(t)\n",
-            "Object.assign(cache, t.form)\n",
-            ";({ title: cache.title } = t.form)\n",
-            "cache.form = [...t.form]\n",
-        ] {
-            assert_eq!(stored(text), Vec::<String>::new(), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_table_that_holds_no_text_may_be_put_anywhere() {
-        assert_eq!(
-            stored("const form = { options: {} }\ncache.form = form\nObject.assign(cache, form)\n"),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn a_table_given_to_a_name_is_put_in_no_object() {
-        assert_eq!(
-            stored("let current = t\ncurrent = t\n;[current] = [t]\n;({ current } = { current: t })\n;({ form: current = t } = {})\n"),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn a_table_put_in_a_table_that_holds_text_is_found_as_a_write() {
-        assert_eq!(
-            uses(&format!(
-                "{TABLE}const other = {{ a: intent('A') }}\nt.form = other\n"
-            )),
-            [("t.form".to_owned(), TableUse::Written)]
-        );
-        // What else the same code puts the table in is found too.
-        assert_eq!(
-            uses(&format!(
-                "{TABLE}const other = {{ a: intent('A') }}\n;[t.form, rest.form] = [other]\n"
-            )),
-            [
-                ("t.form".to_owned(), TableUse::Written),
-                ("other".to_owned(), TableUse::Stored),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_call_that_only_looks_like_object_assign_puts_nothing_in_an_object() {
-        for text in [
-            "Object.create(cache, { form: t })\n",
-            "Reflect.assign(cache, { form: t })\n",
-            "{ const Object = own; Object.assign(cache, { form: t }) }\n",
-            "Object.assign()\n",
-            "Object.assign(cache)\n",
-        ] {
-            assert_eq!(stored(text), Vec::<String>::new(), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_table_copied_into_an_object_made_there_is_put_in_none_yet() {
-        assert_eq!(
-            stored("const copy = Object.assign({}, t)\nconst other = { ...t }\n"),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn a_write_through_a_computed_member_of_a_table_is_found() {
-        assert_eq!(
-            written(&format!("{TABLE}t['form'].title = 'x'\n")),
-            ["t['form'].title"]
-        );
-    }
-
-    #[test]
-    fn a_destructuring_write_to_a_table_is_found() {
-        assert_eq!(
-            written(&format!(
-                "{TABLE};[...t.rest] = []\n;({{ a: t.save }} = source)\n;({{ ...t.more }} = source)\n;[t.form = 'd'] = []\n"
-            )),
-            ["t.rest", "t.save", "t.more", "t.form"]
-        );
-    }
-
-    #[test]
-    fn a_delete_through_a_computed_or_an_optional_member_is_found() {
-        assert_eq!(
-            written(&format!(
-                "{TABLE}delete t['save']\ndelete t?.save\ndelete t?.['form']\n"
-            )),
-            ["t['save']", "t?.save", "t?.['form']"]
-        );
-    }
-
-    #[test]
-    fn a_delete_of_a_member_in_parentheses_is_found() {
-        assert_eq!(written(&format!("{TABLE}delete (t.save)\n")), ["t.save"]);
-    }
-
-    #[test]
-    fn a_write_inside_another_expression_is_found() {
-        assert_eq!(
-            written(&format!("{TABLE}x = t.save = 'y'\n!(t.form = 'z')\n")),
-            ["t.save", "t.form"]
-        );
-    }
-
-    #[test]
-    fn a_read_through_another_operator_is_no_write() {
-        assert_eq!(
-            written(&format!("{TABLE}typeof t.save\n!t.save\nvoid t.save\n")),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn a_loop_that_writes_a_table_is_found() {
-        assert_eq!(
-            written(&format!(
-                "{TABLE}for (t.save in source) {{}}\nfor (t.form of list) {{}}\n"
-            )),
-            ["t.save", "t.form"]
-        );
     }
 }

@@ -60,8 +60,8 @@ pub const DETAILS: [Explanation; 72] = [
     ),
     explained(
         "table-stored",
-        "Code puts a `const` object whose values are text written with `intent()` or `noIntent()` in another object, where its text could be changed unseen.",
-        "Read the text from the object itself, such as `labels.title`, or put a copy in, such as `structuredClone(labels)`.",
+        "Code puts a `const` object whose values are text written with `intent()` or `noIntent()`, or an object in it, in another object, where its text could be changed unseen.",
+        "Put a text of it there, such as `labels.title`, or `String(labels[key])` where a key chooses one, or a whole copy, such as `structuredClone(labels)`. `{ ...labels }` shares the objects in it.",
     ),
     explained(
         "element-spread",
