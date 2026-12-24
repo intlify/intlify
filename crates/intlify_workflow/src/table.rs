@@ -408,7 +408,7 @@ pub(crate) const COMMANDS: [Command; 10] = [
             "Then it reads the sources, as intlify registry update does: it gives each message \
              an ID, and names each string to decide about. Where it finds UI text it cannot \
              localize, it names each place, gives no ID, and exits 1; what it wrote stays, so \
-             fix each and run intlify registry update. With --no-register it reads nothing, \
+             fix each and run intlify registry update. With --no-register it reads no source, \
              and the configuration it writes turns off the check of every string.",
             "After editing UI text, run intlify registry update. To translate, run intlify \
              sync, fill each candidate in .intlify/work-set.json, and run intlify import; \

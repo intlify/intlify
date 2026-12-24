@@ -11,15 +11,15 @@
 //! `CLAUDE.md` keeps Claude Code from reading `AGENTS.md`, so one that is
 //! there gets a section too, with the line that has it read. Everything is
 //! checked before anything is written, and a run that stops after that
-//! removes what it wrote, so the project is left as it was; a section that
-//! it cannot take out of `AGENTS.md` again is named. The registry is made by
-//! the identity init alone, which makes its directory or writes nothing, so
-//! a run never removes a registry another run made; a configuration file
-//! written only in part goes at once. A file with a section is read again
-//! just before it is replaced, so an edit made in the meantime stays, and
-//! replaced in one step, so a write that fails leaves it as it was; one that
-//! is not a regular file, such as a symbolic link, is not written, nor is
-//! one that Git wrote in place of a link.
+//! removes what it wrote, as far as it can; a section that it cannot take
+//! out of `AGENTS.md` again is named. The registry is made by the identity
+//! init alone, which makes its directory or writes nothing, so a run never
+//! removes a registry another run made; a configuration file written only in
+//! part goes at once. A file with a section is read again just before it is
+//! replaced, so an edit made in the meantime stays, and replaced in one
+//! step, so a write that fails leaves it as it was; one that is not a
+//! regular file, such as a symbolic link, is not written, nor is one that
+//! Git wrote in place of a link.
 //!
 //! The project's ID is the one named, or else the `name` of the
 //! `package.json` beside the configuration file without its scope, or else
