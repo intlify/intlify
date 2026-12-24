@@ -69,7 +69,7 @@ use crate::producer::candidate::{overlapping, Declared, Recognized, Source, Targ
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::span::SpanReporter;
-use crate::syntax::{static_literal, static_string, transparent};
+use crate::syntax::{is_blank, static_literal, static_string, transparent};
 
 /// How many nodes the walk enters between two cancellation probes.
 ///
@@ -741,7 +741,7 @@ where
         let Some(cooked) = settle(cooked, literal.span(), self.reporter)? else {
             return Ok(());
         };
-        if cooked.text.is_empty() {
+        if is_blank(&cooked.text) {
             return self.report(unsupported, detail::exclusion_reason_empty(), reason.span());
         }
         if self.found.exclusions.len() as u64 >= self.limits.exclusions {

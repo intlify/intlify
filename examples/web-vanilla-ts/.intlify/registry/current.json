@@ -37,13 +37,13 @@
         "identity": "web-vanilla-ts"
       },
       "unit": "src.billing.ts",
-      "revision": "b9bb62b91c609f5f",
+      "revision": "4ea9d70c9e54c77b",
       "grammar": {
         "identity": "intlify-grammar-ts-module",
         "revision": "0"
       },
-      "byteLength": "1316",
-      "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+      "byteLength": "1351",
+      "utf8Digest": "sha256:4ea9d70c9e54c77b48e8767fd02de330088819181bd425a014c8b83fadbb5a28"
     },
     {
       "owner": {
@@ -107,13 +107,13 @@
         "identity": "web-vanilla-ts"
       },
       "unit": "src.main.ts",
-      "revision": "752647cc1d0e4d86",
+      "revision": "2a990086bc6c72be",
       "grammar": {
         "identity": "intlify-grammar-ts-module",
         "revision": "0"
       },
-      "byteLength": "4204",
-      "utf8Digest": "sha256:752647cc1d0e4d86d233f1bf1401ba76b18dd21e125353aaefbc80c8e5493d59"
+      "byteLength": "4364",
+      "utf8Digest": "sha256:2a990086bc6c72bee5eddbe3de21e8109ed4e16cdb932d274e092783d8f054d8"
     },
     {
       "owner": {
@@ -149,13 +149,13 @@
         "identity": "web-vanilla-ts"
       },
       "unit": "src.page.ts",
-      "revision": "1f49ec56026684d7",
+      "revision": "207da37fd8110026",
       "grammar": {
         "identity": "intlify-grammar-ts-module",
         "revision": "0"
       },
-      "byteLength": "2211",
-      "utf8Digest": "sha256:1f49ec56026684d7701247ebcbd680897944f4f90457a531a23312bb86e34b4b"
+      "byteLength": "2256",
+      "utf8Digest": "sha256:207da37fd8110026225084dd40b810d427784f24daa4c5831587aa99f0eb757a"
     },
     {
       "owner": {

@@ -4,9 +4,12 @@
 //! `intlify status --check` on a copy of the example project: it passes as
 //! the example is, and fails on what is left, as text and as JSON.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use intlify_workflow::build::prepare;
+use intlify_workflow::config::read_config;
 use serde_json::{json, Value};
 
 mod common;
@@ -57,6 +60,75 @@ fn the_check_passes_on_the_example_and_fails_on_a_missing_translation() {
     assert_eq!(error["next"][0]["argv"], json!(["intlify", "sync"]));
     // Without --check, status lists the same and succeeds.
     assert_eq!(intlify(dir.path(), &["status"]).exit_code, 0);
+}
+
+/// A string nothing decides about is asked about, which fails the check and
+/// stops a production build, until it is a message, is kept as written, or
+/// the project says not to ask. A string that stops where it is shown does so
+/// either way.
+#[test]
+fn the_check_fails_on_a_string_nothing_decides_about_until_it_is_decided() {
+    let dir = example_project();
+    let unit = dir.path().join("src/status.ts");
+    let source = fs::read_to_string(&unit).unwrap();
+    let modes = "const MODES = ['system', 'dark']\n";
+    fs::write(&unit, format!("{source}\n{modes}")).unwrap();
+    let update = intlify(dir.path(), &["registry", "update"]);
+    assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    let line = source.lines().count() + 2;
+    assert!(
+        update.stderr.contains(&format!(
+            "\n    src/status.ts:{line}:16  'system'\n    src/status.ts:{line}:26  'dark'\n"
+        )),
+        "{}",
+        update.stderr
+    );
+    let failed = intlify(dir.path(), &["status", "--check", "--json"]);
+    assert_eq!(failed.exit_code, 1);
+    let error = error_of(&failed);
+    assert_eq!(error["message"], "The check failed: 2 warnings remain.");
+    assert_eq!(error["warnings"][0]["reason"], "text-undecided");
+    assert_eq!(error["warnings"][1]["place"]["text"], "'dark'");
+    let path = dir.path().join("intlify.config.json");
+    let stopping = || {
+        let config = read_config(&path, None).unwrap();
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        build.stopping().count()
+    };
+    assert_eq!(stopping(), 2);
+
+    // An annotation decides about every string of its statement.
+    let kept = "/* @intlify { \"noIntent\": \"The names of the modes\" } */\n";
+    fs::write(&unit, format!("{source}\n{kept}{modes}")).unwrap();
+    assert_eq!(intlify(dir.path(), &["registry", "update"]).exit_code, 0);
+    let passed = intlify(dir.path(), &["status", "--check"]);
+    assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
+    assert_eq!(stopping(), 0);
+
+    // So does the project, for all of them, but not for what stops.
+    fs::write(&unit, format!("{source}\n{modes}")).unwrap();
+    let config = fs::read_to_string(&path).unwrap();
+    let member = "\"defaultSourceLocale\": \"en\"";
+    assert_eq!(config.matches(member).count(), 1);
+    fs::write(
+        &path,
+        config.replace(
+            member,
+            &format!("{member},\n      \"sources\": {{ \"textCheck\": \"off\" }}"),
+        ),
+    )
+    .unwrap();
+    assert_eq!(intlify(dir.path(), &["registry", "update"]).exit_code, 0);
+    let passed = intlify(dir.path(), &["status", "--check"]);
+    assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
+    fs::write(&unit, format!("{source}\nalert('Shown')\n")).unwrap();
+    let stopped = intlify(dir.path(), &["registry", "update"]);
+    assert_eq!(stopped.exit_code, 1);
+    assert!(
+        stopped.stderr.contains("\n  text-unfollowed: "),
+        "{}",
+        stopped.stderr
+    );
 }
 
 #[test]

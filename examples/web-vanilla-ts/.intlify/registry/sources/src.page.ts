@@ -19,6 +19,7 @@ import { render as renderStatus } from './status'
 import type { Amount, DateTime } from 'intlify'
 
 /** Who is signed in. */
+/* @intlify { "noIntent": "A user name" } */
 const USER = 'Ada'
 
 /** What the page's controls and data give it to show. */

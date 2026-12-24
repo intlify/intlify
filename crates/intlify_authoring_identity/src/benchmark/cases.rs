@@ -362,6 +362,7 @@ fn js_limits() -> Result<JsAuthoringLimits, PreparationFailure> {
         tracked_origins: 1024,
         proof_steps: 1 << 20,
         annotation_bytes: 4096,
+        undecided_strings: 64,
         authoring: authoring_limits()?,
     }
     .validate()

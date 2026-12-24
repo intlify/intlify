@@ -37,6 +37,7 @@
 
 mod flow;
 mod survey;
+mod tables;
 mod traced;
 
 pub use traced::Traced;
@@ -55,6 +56,7 @@ use self::survey::{
     key, Branch, Candidate, Key, Receiver, Shown, Survey, Tracking, Unestablished, Unfollowed,
     Value,
 };
+use self::tables::{table_uses, TableUse};
 pub(crate) use self::traced::Traces;
 use crate::binding::IntrinsicSymbols;
 use crate::cooked::{settle, CookFailure, Cooked};
@@ -157,13 +159,16 @@ where
         let evidence = evidence(&survey, candidate, &crowded, &verdicts);
         classify(candidate, evidence, declaration_reads, reporter, &mut found)?;
     }
-    // A table a sink may read could be given any text by such a write.
-    for written in traces.table_writes(parsed.program, scoping) {
-        reporter.at(
-            ReasonFamily::AuthoringFormUnsupported,
-            detail::table_written(),
-            written,
-        )?;
+    let candidates = survey.candidates.iter().map(|candidate| candidate.written);
+    let unfollowed = survey.unfollowed.iter().map(|unfollowed| unfollowed.inner);
+    let shown = candidates.chain(unfollowed).map(key).collect();
+    // A table a sink may read could be given any text there.
+    for (span, table_use) in table_uses(parsed.program, scoping, &traces, &shown) {
+        let reason = match table_use {
+            TableUse::Written => detail::table_written(),
+            TableUse::Stored => detail::table_stored(),
+        };
+        reporter.at(ReasonFamily::AuthoringFormUnsupported, reason, span)?;
     }
     for Unfollowed { span, inner, shown } in &survey.unfollowed {
         // A declaration gives no text of its own, which its read says.
@@ -765,6 +770,81 @@ mod tests {
                 ),
                 ("table-written", at(text, "labels['save']")),
             ]
+        );
+    }
+
+    #[test]
+    fn a_table_put_in_another_object_is_reported_where_it_is_given() {
+        let text = "import { intent } from 'fixture-authoring'\n\
+                    const labels = { save: intent('Save'), form: { title: intent('Title') } }\n\
+                    export function open(page) {\n  \
+                    page.labels = labels\n  \
+                    page.title = labels.form.title\n  \
+                    page.copy = { ...labels.form }\n\
+                    }\n";
+        let (_, records) = found(text, &generous());
+        let (start, end) = at(text, "page.labels = labels");
+        assert_eq!(
+            records,
+            [("table-stored", (start + "page.labels = ".len() as u64, end))]
+        );
+    }
+
+    #[test]
+    fn a_table_that_is_shown_is_reported_as_a_shown_value_only() {
+        // What is shown is made text, so no object holds the table.
+        let text = "import { intent } from 'fixture-authoring'\n\
+                    const labels = { save: intent('Save'), form: { title: intent('Title') } }\n\
+                    const status = document.querySelector('#status')\n\
+                    status.textContent = labels\n\
+                    status.innerHTML = labels.form\n";
+        let (_, records) = found(text, &generous());
+        let value = |write: &str, value: &str| {
+            let (_, end) = at(text, &format!("{write}{value}"));
+            (end - value.len() as u64, end)
+        };
+        assert_eq!(
+            records,
+            [
+                ("sink-value-dynamic", value("textContent = ", "labels")),
+                ("text-unfollowed", value("innerHTML = ", "labels.form")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_table_that_is_shown_in_another_way_is_put_in_no_object() {
+        for (write, detail) in [
+            ("textContent = (labels)", "sink-value-dynamic"),
+            ("innerHTML = (labels)", "text-unfollowed"),
+            ("textContent ??= labels", "sink-compound-assignment"),
+            ("innerHTML ??= labels", "sink-compound-assignment"),
+            ("innerHTML ||= (labels)", "sink-compound-assignment"),
+        ] {
+            let text = format!(
+                "import {{ intent }} from 'fixture-authoring'\n\
+                 const labels = {{ save: intent('Save') }}\n\
+                 const status = document.querySelector('#status')\n\
+                 status.{write}\n"
+            );
+            let (_, records) = found(&text, &generous());
+            let details: Vec<_> = records.iter().map(|(detail, _)| *detail).collect();
+            assert_eq!(details, [detail], "{write}");
+        }
+    }
+
+    #[test]
+    fn a_table_that_is_shown_and_put_in_an_object_at_once_is_reported_as_both() {
+        let text = "import { intent } from 'fixture-authoring'\n\
+                    const labels = { save: intent('Save') }\n\
+                    const status = document.querySelector('#status')\n\
+                    cache.labels = status.textContent = labels\n";
+        let (_, records) = found(text, &generous());
+        let (_, end) = at(text, "textContent = labels");
+        let value = (end - "labels".len() as u64, end);
+        assert_eq!(
+            records,
+            [("sink-value-dynamic", value), ("table-stored", value)]
         );
     }
 

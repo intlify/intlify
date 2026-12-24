@@ -368,6 +368,7 @@ pub fn basis_of(
         "defaultSourceLocale": config.default_source_locale,
         "coverage": coverage,
         "sourcesExclude": exclude,
+        "sourcesTextCheck": config.text_check,
     });
     let store: Vec<Value> = store
         .iter()
@@ -858,6 +859,25 @@ mod tests {
         assert_eq!(one, excluding(r#""**/__mocks__/**", "**/*.test.*""#));
         assert_ne!(one, excluding(r#""**/*.test.*""#));
         assert_eq!(excluding(""), pinned);
+        // Whether each string is asked about, which it is unless it is off.
+        let checking = |mode: &str| {
+            let path = dir.path().join("checking.config.json");
+            fs::write(
+                &path,
+                base.replace(
+                    r#""defaultSourceLocale": "en""#,
+                    &format!(
+                        r#""defaultSourceLocale": "en", "sources": {{ "textCheck": "{mode}" }}"#
+                    ),
+                ),
+            )
+            .unwrap();
+            basis(&read_config(&path, None).unwrap())
+                .unwrap()
+                .configuration
+        };
+        assert_eq!(checking("warn"), pinned);
+        assert_ne!(checking("off"), pinned);
     }
 
     #[test]

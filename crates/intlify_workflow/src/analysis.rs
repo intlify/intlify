@@ -35,6 +35,10 @@ pub const INTRINSICS_MODULE: &str = "intlify";
 /// DOM nodes.
 pub const DOM_INTRINSICS_MODULE: &str = "intlify/dom";
 
+/// The module an application makes its Localizer with. What its functions
+/// take, such as a locale and a time zone, is no text a reader sees.
+pub const RUNTIME_MODULE: &str = "intlify/runtime";
+
 /// The one surface class every declaration falls under.
 pub const SURFACE_CLASS: &str = "ui";
 
@@ -111,6 +115,7 @@ pub fn profile() -> JsAuthoringProfile {
         ])
         .expect("four intrinsics from two modules are a consistent set")
         .with_dom_globals([DomGlobal::Document])
+        .with_silent_modules([RUNTIME_MODULE])
 }
 
 /// Analyze every unit of the complete scope into one admitted inventory.
@@ -119,7 +124,7 @@ pub fn analyze(
     context: &TestContext,
     units: &[CapturedUnit],
 ) -> Result<Analysis, AnalysisFailure> {
-    let profile = profile();
+    let profile = profile().with_text_check(config.text_check);
     let limits = analysis_limits();
     let membership: Vec<UnitMember> = units
         .iter()
@@ -226,6 +231,7 @@ mod tests {
             default_source_locale: "en".to_owned(),
             coverage: vec![intlify_planning::Coverage::DirectRequired],
             exclude: crate::exclude::Exclude::default(),
+            text_check: true,
             warnings: Vec::new(),
         }
     }

@@ -1838,6 +1838,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_table_put_in_an_object_of_another_unit_stops_where_it_is_put() {
+        let (dir, config) = project(APP);
+        let write = |name: &str, text: &str| {
+            fs::write(dir.path().join("src").join(name), text).unwrap();
+        };
+        write(
+            "labels.ts",
+            "import { intent } from 'intlify'\nexport const labels = { save: intent('Save') }\n",
+        );
+        write(
+            "cache.ts",
+            "export const cache: Record<string, any> = {}\nexport function rename(value: string): void {\n  \
+             cache.labels.save = value\n}\n",
+        );
+        let fill = "import { cache } from './cache'\nimport { labels } from './labels'\n\
+                    export function fill(): void {\n  cache.labels ??= labels\n}\n";
+        write("fill.ts", fill);
+        let failure = update(&config).unwrap_err().to_string();
+        assert!(failure.contains("table-stored"), "{failure}");
+        assert!(failure.contains("src/fill.ts:4:20"), "{failure}");
+        // No code can change the text through a copy.
+        write(
+            "fill.ts",
+            &fill.replace("??= labels", "??= structuredClone(labels)"),
+        );
+        update(&config).unwrap();
+    }
+
     /// A unit of `source` whose `mf2` tags are declarations at the handles
     /// they are listed with.
     fn declaring(source: &str, tags: &[(&str, usize)]) -> UnitBuild {

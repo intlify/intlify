@@ -47,6 +47,7 @@ pub(crate) fn analysis_limits() -> JsAuthoringLimits {
         tracked_origins: 1024,
         proof_steps: 1 << 22,
         annotation_bytes: 16 * 1024,
+        undecided_strings: 1000,
         authoring: authoring_limits(),
     }
     .validate()
@@ -66,7 +67,9 @@ pub(crate) fn authoring_limits() -> AuthoringLimits {
         vocabulary_members: 256,
         projection_nodes: 1 << 16,
         projection_depth: 64,
-        diagnostics: 1 << 12,
+        // A project that begins to use Intlify may have each of its strings
+        // to decide about.
+        diagnostics: 1 << 16,
     }
 }
 

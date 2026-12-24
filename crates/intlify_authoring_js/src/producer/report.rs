@@ -65,6 +65,17 @@ impl Reporter {
         self.at_location(family, detail, Location::Region(region))
     }
 
+    /// Record one host warning, which stops nothing, at a range of the unit.
+    pub(crate) fn warn_at_range(
+        &mut self,
+        family: ReasonFamily,
+        detail: Detail,
+        range: ByteRange,
+    ) -> Result<(), ProducerFailure> {
+        let region = Region::new(self.source.clone(), range).map_err(|_| self.invariant())?;
+        self.record(Severity::Warning, family, detail, Location::Region(region))
+    }
+
     /// Record one host diagnostic at a location.
     pub(crate) fn at_location(
         &mut self,
@@ -93,9 +104,14 @@ impl Reporter {
         )
     }
 
+    /// How many more records the budget takes.
+    pub(crate) fn room(&self) -> u64 {
+        self.budget.saturating_sub(self.diagnostics.len() as u64)
+    }
+
     /// Retain one record, whoever made it.
     pub(crate) fn push(&mut self, diagnostic: Diagnostic) -> Result<(), ProducerFailure> {
-        if self.diagnostics.len() as u64 >= self.budget {
+        if self.room() == 0 {
             return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
                 AuthoringLimitKind::Diagnostics,
             )));

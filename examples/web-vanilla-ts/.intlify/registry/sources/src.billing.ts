@@ -3,7 +3,7 @@
  * @author kazuya kawaguchi (a.k.a. kazupon)
  */
 
-import { intent, mf2 } from 'intlify'
+import { intent, mf2, noIntent } from 'intlify'
 
 import type { Amount } from 'intlify'
 
@@ -31,5 +31,5 @@ export function render(price: Amount, discount: number, count: number): void {
 
   total.textContent = intent('Price: {$price :currency}', { price })
   off.textContent = intent('{$discount :percent} off', { discount })
-  watching.textContent = intent(viewers, { count, name: 'Ada' })
+  watching.textContent = intent(viewers, { count, name: noIntent('Ada', 'A user name') })
 }

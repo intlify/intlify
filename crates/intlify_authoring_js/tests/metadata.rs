@@ -155,6 +155,11 @@ fn an_invalid_annotation_is_reported_and_withholds_its_declaration() {
             detail::metadata_value_empty(),
             "an empty value",
         ),
+        (
+            r#"/* @intlify { "description": "  " } */"#,
+            detail::metadata_value_empty(),
+            "a blank value",
+        ),
     ] {
         let text = format!("{PRELUDE}{annotation}\nintent('Pay now')\nintent('Other')\n");
         let analysis = analyze(&text);
@@ -343,6 +348,208 @@ fn an_annotation_describes_exactly_one_declaration_of_the_next_statement() {
         assert_eq!(diagnostics(&analysis), expected, "{why}");
         // A reported annotation describes nothing; a placed one, one.
         assert_eq!(described, usize::from(expected.is_empty()), "{why}");
+    }
+}
+
+#[test]
+fn an_annotation_that_was_refused_says_nothing_of_what_follows_it() {
+    let refused = r#"/* @intlify { "description": "" } */"#;
+    let messages = "const pay = mf2`Pay`\n";
+    for (statement, why) in [
+        ("render(1)", "no declaration"),
+        ("render(intent('Save'), intent('Cancel'))", "two"),
+        ("intent(pay)", "a use of a shared one"),
+    ] {
+        let text = format!("{PRELUDE}{messages}{refused}\n{statement}\n");
+        let analysis = analyze(&text);
+        assert_eq!(
+            diagnostics(&analysis),
+            [invalid(&text, refused, detail::metadata_value_empty())],
+            "{why}"
+        );
+    }
+}
+
+#[test]
+fn a_semicolon_that_starts_a_line_is_no_statement_and_ends_none() {
+    // As code without semicolons is written, before `[` and `(`.
+    for (before, why) in [
+        ("const count = 1", "a declaration"),
+        ("render(1)", "an expression"),
+        ("render(1) // done", "a comment on its line"),
+        ("render(1)\n// done\n/* as said */", "comments below it"),
+        ("if (ready) { render(1) }", "a block, which needs none"),
+        ("export default 1", "an export"),
+        ("function first() {}", "a function"),
+    ] {
+        for (line, body) in [
+            ("\n", "[intent('Pay now')].forEach(render)"),
+            ("\r\n", "(intent('Pay now'))"),
+        ] {
+            let text = format!("{PRELUDE}{before}{line}{NOTE}{line};{body}{line}");
+            let analysis = analyze(&text);
+            assert_eq!(diagnostics(&analysis), [], "{why}: {text}");
+            assert_eq!(
+                descriptions(&analysis),
+                [Some("Pay".to_owned())],
+                "{why}: {text}"
+            );
+        }
+    }
+    // A directive is ended by it as a statement is.
+    let text = format!(
+        "{PRELUDE}function first() {{\n  'use strict'\n  {NOTE}\n  ;[intent('Pay now')].map(render)\n}}\n"
+    );
+    let analysis = analyze(&text);
+    assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(descriptions(&analysis), [Some("Pay".to_owned())]);
+}
+
+#[test]
+fn an_annotation_on_the_line_another_statement_ends_is_misplaced() {
+    let misplaced = detail::metadata_misplaced;
+    for (body, failure, why) in [
+        (
+            "render(1) {A}\nintent('Pay now')",
+            Some(misplaced()),
+            "at the end of its line",
+        ),
+        (
+            "render(1); {A}\nintent('Pay now')",
+            Some(misplaced()),
+            "after its semicolon",
+        ),
+        (
+            "if (ready) {\n  render(1)\n} {A}\nintent('Pay now')",
+            Some(misplaced()),
+            "after its last line",
+        ),
+        (
+            "render(1) {A}\n;[intent('Pay now')].map(render)",
+            Some(misplaced()),
+            "before the semicolon of the next",
+        ),
+        (
+            "render(1) {A};\nintent('Pay now')",
+            Some(misplaced()),
+            "before its own semicolon",
+        ),
+        (
+            "render(1) {A}; intent('Pay now')",
+            Some(misplaced()),
+            "before its own semicolon, on the line of the next",
+        ),
+        (
+            "function f() {\n  'use strict' {A}\n  intent('Pay now')\n}",
+            Some(misplaced()),
+            "at the end of a directive's line",
+        ),
+        (
+            "render(1); {A} intent('Pay now')",
+            None,
+            "where the next statement starts too",
+        ),
+        (
+            "render(1) /* one\n line */ {A}\nintent('Pay now')",
+            None,
+            "on the line after it, behind a comment",
+        ),
+        (
+            "function f() { {A}\n  intent('Pay now')\n}",
+            None,
+            "at the end of the line that opens the block",
+        ),
+        (
+            "{A}\n\n// about it\nintent('Pay now')",
+            None,
+            "with a line and a comment between",
+        ),
+    ] {
+        let text = format!("{PRELUDE}{}\n", body.replace("{A}", NOTE));
+        let analysis = analyze(&text);
+        let expected: Vec<Reported> = failure
+            .into_iter()
+            .map(|failure| invalid(&text, NOTE, failure))
+            .collect();
+        assert_eq!(diagnostics(&analysis), expected, "{why}");
+        let described = expected.is_empty().then(|| "Pay".to_owned());
+        assert_eq!(descriptions(&analysis), [described], "{why}");
+    }
+}
+
+#[test]
+fn a_line_ends_at_each_character_the_language_ends_one_at() {
+    for line in ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"] {
+        let text = format!("{PRELUDE}render(1) {NOTE}{line}intent('Pay now')\n");
+        assert_eq!(
+            diagnostics(&analyze(&text)),
+            [invalid(&text, NOTE, detail::metadata_misplaced())],
+            "{line:?}"
+        );
+    }
+}
+
+#[test]
+fn an_annotation_that_has_no_string_to_keep_is_reported() {
+    let keeping = r#"/* @intlify { "noIntent": "Not for a reader" } */"#;
+    for (statement, why) in [
+        ("export const count = 1", "no string"),
+        ("export class Card { size = 'small' }", "a class field"),
+        ("export const size = () => 'small'", "an arrow"),
+        (
+            "export function grown(size = 'small') {}",
+            "a default value",
+        ),
+        ("if (ready) {\n  show('small')\n}", "a block"),
+        ("import './small.js'", "the name of a module"),
+        ("const save = intent('Save')", "a message"),
+        ("const save = mf2`Save`", "a declared message"),
+        ("'use strict'", "a directive"),
+    ] {
+        let text = format!("{keeping}\n{statement}\n{PRELUDE}");
+        let analysis = analyze(&text);
+        assert_eq!(
+            diagnostics(&analysis),
+            [invalid(&text, keeping, detail::metadata_keeps_nothing())],
+            "{why}"
+        );
+    }
+    for statement in [
+        "const sizes = ['small', 'large']",
+        "const size = `small`",
+        "if (given === 'small') return",
+        "const sign = '#'",
+        "const save = { icon: 'disk', label: intent('Save') }",
+        "const name = noIntent('small', 'Its name')",
+    ] {
+        let text = format!("{PRELUDE}function f(given) {{\n  {keeping}\n  {statement}\n}}\n");
+        assert_eq!(diagnostics(&analyze(&text)), [], "{statement}");
+    }
+    // Neither does one that also describes a message.
+    let both = r#"/* @intlify { "noIntent": "An icon", "description": "Pay" } */"#;
+    let text = format!("{PRELUDE}{both}\nconst pay = intent('Pay now')\n");
+    let analysis = analyze(&text);
+    assert_eq!(
+        diagnostics(&analysis),
+        [invalid(&text, both, detail::metadata_keeps_nothing())]
+    );
+    assert_eq!(descriptions(&analysis), []);
+}
+
+#[test]
+fn a_type_and_the_name_of_a_module_are_no_string_to_keep() {
+    let keeping = r#"/* @intlify { "noIntent": "Names of sizes" } */"#;
+    for statement in [
+        "export type Size = 'small' | 'large'",
+        "declare module './small.js' { const size: number }",
+    ] {
+        let text = format!("{keeping}\n{statement}\n");
+        let analysis = try_analyze(Grammar::TsModule, &text, &profile(), &limits()).unwrap();
+        assert_eq!(
+            diagnostics(&analysis),
+            [invalid(&text, keeping, detail::metadata_keeps_nothing())],
+            "{statement}"
+        );
     }
 }
 

@@ -49,7 +49,7 @@ A place a diagnostic about one parameter is at names the parameter before its te
 | `elements-written` | Code changes a property of an object that `intentNodes()` takes as its mapping. | Leave the mapping as it is declared; make another object for other elements. |
 | `exclusion-arguments` | `noIntent()` has a spread argument or more than two arguments. | Call it as `noIntent(text, reason)`. |
 | `exclusion-reason-dynamic` | `noIntent()` gives a reason computed at run time. | Write the reason as a string literal. |
-| `exclusion-reason-empty` | `noIntent()` gives an empty reason. | Say why the text stays as written, such as `'Brand name'`. |
+| `exclusion-reason-empty` | `noIntent()` gives a blank reason. | Say why the text stays as written, such as `'Brand name'`. |
 | `exclusion-reason-missing` | `noIntent()` gives no reason. | Say why the text stays as written, such as `noIntent('Acme Mail', 'Brand name')`. |
 | `exclusions` | A source file has more `noIntent()` calls than the analysis reads. | Split the code into smaller functions or files. |
 | `explicit-forms-nested` | `intent()` and `noIntent()` are nested, so one text is both translated and kept as written. | Use only one of them for the text. |
@@ -66,15 +66,17 @@ A place a diagnostic about one parameter is at names the parameter before its te
 | `message-dynamic` | The message is computed at run time, so it cannot be translated. | Write the message as a literal, or declare it with `mf2` and pass the declaration. |
 | `metadata-comment-form` | A comment names `@intlify` but is not a block comment that starts with it, so it is not read. | Write the annotation as a block comment that starts with `@intlify`, such as `/* @intlify {"description": "Save button"} */`. |
 | `metadata-json-malformed` | What follows `@intlify` is not one JSON value. | Write one JSON object after `@intlify`. |
+| `metadata-keeps-message` | The annotation keeps the strings of the statement after it as written, but the statement shows text, which is localized. | Keep the text that is shown with `noIntent(text, reason)` where it is written, or remove `noIntent` from the annotation. |
+| `metadata-keeps-nothing` | The annotation keeps the strings of the statement after it as written, but the statement has none of its own: those inside a function, a class or a block it holds are not its own. | Put the annotation on the line before the innermost statement that holds the string, inside the function or block that holds it. A class field, a default value, and an arrow function without braces have none: keep the string with `noIntent(text, reason)`. Remove an annotation that has nothing to keep. |
 | `metadata-member-duplicate` | The annotation names a member twice. | Name each member once. |
-| `metadata-member-unknown` | The annotation has a member other than `sourceLocale`, `surfaceClass` and `description`. | Remove the member, or correct its spelling. |
-| `metadata-misplaced` | An annotation is not directly before a statement. | Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that. |
+| `metadata-member-unknown` | The annotation has a member other than `sourceLocale`, `surfaceClass`, `description` and `noIntent`. | Remove the member, or correct its spelling. |
+| `metadata-misplaced` | An annotation is not directly before a statement: it is inside one, after the last, or on the line where another ends. | Put the annotation on the line before the innermost statement that declares the message or holds the string, inside the function or block that holds it. A class field, a default value, and an arrow function without braces have none: declare the message with `mf2` and annotate that, or keep the string with `noIntent(text, reason)`. |
 | `metadata-not-object` | The annotation's JSON value is not an object. | Write a JSON object, such as `{"description": "Save button"}`. |
 | `metadata-repeated` | More than one annotation comes before the same statement, so none of them applies. | Merge them into one annotation. |
 | `metadata-target-absent` | The statement after the annotation declares no message of its own. | Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that. |
 | `metadata-target-ambiguous` | The statement after the annotation declares more than one message, so which one it describes is not known. | Put each message in its own statement, each with its own annotation. |
 | `metadata-target-reference` | The statement after the annotation only uses a shared declaration, whose metadata a use cannot change. | Put the annotation before the `mf2` declaration instead. |
-| `metadata-value-empty` | An annotation member's value is empty. | Give the member some text, or remove it. |
+| `metadata-value-empty` | An annotation member's value is blank. | Give the member some text, or remove it. |
 | `metadata-value-invalid` | An annotation's value is empty or longer than allowed. | Give the value some text, or shorten it. |
 | `metadata-value-not-string` | An annotation member's value is not a string. | Write the value as a string. |
 | `module-reference` | `intent()` names an import that is not an `mf2` declaration of a source file Intlify follows. | Import the declaration by a relative path from the file under `src` that exports it. |
@@ -108,9 +110,12 @@ A place a diagnostic about one parameter is at names the parameter before its te
 | `surface-class-absent` | No surface class applies to this message. | Remove the `surfaceClass` annotation, so that the default applies. |
 | `surface-class-unknown` | The surface class an annotation names is not one Intlify knows. | Remove the `surfaceClass` annotation, so that the default applies. |
 | `surrogate-escape` | A string spells half of a surrogate pair, which message text cannot hold. | Write the whole character, or one `\u{...}` escape for it. |
+| `table-stored` | Code puts a `const` object whose values are text written with `intent()` or `noIntent()`, or an object in it, in another object, where its text could be changed unseen. | Put a text of it there, such as `labels.title`, or `String(labels[key])` where a key chooses one, or a whole copy, such as `structuredClone(labels)`. `{ ...labels }` shares the objects in it. |
 | `table-written` | Code changes a property of a `const` object whose values are text written with `intent()` or `noIntent()`. | Leave the object as it is declared; make another object for other text. |
 | `template-escape-invalid` | A tagged template has an escape with no value. | Correct the escape, or write the character itself. |
 | `template-substitution` | The message is a template literal with substitutions, so its text is not known before run time. | Write each value as a placeholder and pass it as a parameter, such as `intent('Hello, {$name}!', { name })`. |
+| `text-undecided-rest` | From here on, the file holds more strings nothing decides about than are listed one by one. | Decide about a statement that holds many at once: `/* @intlify { "noIntent": "<reason>" } */` before it keeps all of its own as written. |
+| `text-undecided` | Nothing says whether a reader sees this string, so it would be shown as written if one does. | If a reader sees it, write it with `intent()`, where the whole text is one message. If none does, or it must stay as written, say so: with `noIntent(text, reason)` around it, or, where no reader sees it, with `/* @intlify { "noIntent": "<reason>" } */` on the line before the innermost statement that holds it. |
 | `text-unfollowed` | Text is shown through something Intlify does not localize, such as `innerHTML`, `append()`, `alert()` or `document.title`, so it would be shown as it is. | Write UI text with `intent()`, such as `document.title = intent('Inbox')`, or with `intentNodes()` from `intlify/dom` when it holds markup, put into the element with `replaceChildren()`. Keep text that must not be translated with `noIntent(text, reason)`. |
 | `total-bytes` | The source files together are larger than the analysis reads at once. | Split the code into smaller functions or files. |
 | `tracked-origins` | One function finds more elements than the analysis follows. | Split the code into smaller functions or files. |

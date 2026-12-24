@@ -10,12 +10,12 @@
 //! class whose `extends` names a binding declared before it and that has no
 //! static block, computed key, or decorator, and only such values as static
 //! fields; or a `const` whose value is a function expression, an arrow
-//! function that does not read `arguments`, an `mf2` tag, a
-//! literal, a name imported or declared before it, an `intent()` without a
-//! parameter object, or an object or array literal of these. Everything else
-//! stays where it is written and is evaluated once, with the module; a
-//! statement that runs then and reads a name that needs a Localizer is
-//! refused.
+//! function that does not read `arguments`, an `mf2` tag, a literal, a name
+//! imported or declared before it, an `intent()` without a parameter object,
+//! one of these that a `noIntent()` keeps, or an object or array literal of
+//! them. Everything else stays where it is written and is evaluated once,
+//! with the module; a statement that runs then and reads a name that needs a
+//! Localizer is refused.
 //!
 //! An import of a name that needs a Localizer becomes a namespace import of
 //! its module, and each read of the name, a read from the instance of that
@@ -29,9 +29,9 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use oxc_ast::ast::{
-    ArrayExpressionElement, BindingPattern, Class, ClassElement, Declaration,
+    ArrayExpressionElement, BindingPattern, CallExpression, Class, ClassElement, Declaration,
     ExportDefaultDeclarationKind, Expression, ImportDeclaration, ImportDeclarationSpecifier,
-    ObjectPropertyKind, Program, PropertyKind, Statement, VariableDeclaration,
+    ObjectPropertyKind, Program, PropertyKind, Statement, UnaryOperator, VariableDeclaration,
     VariableDeclarationKind,
 };
 use oxc_ast::AstKind;
@@ -469,7 +469,7 @@ impl Splitter<'_, '_, '_> {
         let refused = || {
             failure(
                 value.span().start,
-                "a top-level declaration that needs a Localizer may hold only functions, arrow functions that do not read `arguments`, `mf2` tags, literals, names imported or declared before it, `intent()` without a parameter object, and objects and arrays of these: move anything else into a function, and receive the function from `localizer.instantiate(module)`",
+                "a top-level declaration that needs a Localizer may hold only functions, arrow functions that do not read `arguments`, `mf2` tags, literals, names imported or declared before it, `intent()` without a parameter object, `noIntent()` of one of these, and objects and arrays of them: move anything else into a function, and receive the function from `localizer.instantiate(module)`",
             )
         };
         match unwrapped(value) {
@@ -480,6 +480,16 @@ impl Splitter<'_, '_, '_> {
             | Expression::BooleanLiteral(_)
             | Expression::NullLiteral(_)
             | Expression::RegExpLiteral(_) => Ok(()),
+            // `-1` is a number to whoever reads it.
+            Expression::UnaryExpression(signed)
+                if signed.operator == UnaryOperator::UnaryNegation
+                    && matches!(
+                        unwrapped(&signed.argument),
+                        Expression::NumericLiteral(_) | Expression::BigIntLiteral(_)
+                    ) =>
+            {
+                Ok(())
+            }
             Expression::TemplateLiteral(template) if template.expressions.is_empty() => Ok(()),
             Expression::ArrowFunctionExpression(arrow) if !reads_arguments(arrow) => Ok(()),
             Expression::TaggedTemplateExpression(tag)
@@ -490,7 +500,10 @@ impl Splitter<'_, '_, '_> {
             Expression::Identifier(identifier) if before.contains(identifier.name.as_str()) => {
                 Ok(())
             }
-            Expression::CallExpression(call) => self.admit_call(call.span, value),
+            Expression::CallExpression(call) => match self.kept(call) {
+                Some(kept) => self.admit_value(kept, before),
+                None => self.admit_call(call.span, value),
+            },
             Expression::ObjectExpression(object) => {
                 for property in &object.properties {
                     match property {
@@ -522,6 +535,18 @@ impl Splitter<'_, '_, '_> {
         }
     }
 
+    /// The value `call` keeps as written, when it is a `noIntent()`, which
+    /// gives that value and runs nothing.
+    fn kept<'x, 'n>(&self, call: &'x CallExpression<'n>) -> Option<&'x Expression<'n>> {
+        let range = span_range(call.span);
+        self.unit
+            .sites
+            .iter()
+            .any(|site| matches!(site, Site::Exclusion { call } if *call == range))
+            .then(|| call.arguments.first()?.as_expression())
+            .flatten()
+    }
+
     /// Check a call held by a declaration that moves: only an `intent()`
     /// without a parameter object, which formats once for each instance.
     fn admit_call(&self, span: Span, value: &Expression<'_>) -> Result<(), LoweringFailure> {
@@ -548,7 +573,7 @@ impl Splitter<'_, '_, '_> {
             )),
             None => Err(failure(
                 value.span().start,
-                "a top-level declaration that needs a Localizer may not call anything but `intent()` without a parameter object: move the call into a function, and receive the function from `localizer.instantiate(module)`",
+                "a top-level declaration that needs a Localizer may not call anything but `noIntent()` and an `intent()` without a parameter object: move the call into a function, and receive the function from `localizer.instantiate(module)`",
             )),
         }
     }

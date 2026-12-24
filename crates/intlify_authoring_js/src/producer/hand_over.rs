@@ -320,13 +320,11 @@ pub(crate) fn warn_unassembled(
     if warnings.is_empty() {
         return Ok(());
     }
-    let diagnostics = std::mem::take(&mut record.diagnostics).into_vec();
-    let mut reporter = Reporter::resume(record.source.clone(), budget, diagnostics);
-    for warning in warnings {
-        reporter.push(warning)?;
-    }
-    record.diagnostics = reporter.into_diagnostics();
-    Ok(())
+    record.report(budget, |reporter| {
+        warnings
+            .into_iter()
+            .try_for_each(|warning| reporter.push(warning))
+    })
 }
 
 /// Whether a declaration shown as `shown` has markup that no use assembles
@@ -451,6 +449,7 @@ mod tests {
             source_locale: Some("en".to_owned()),
             surface_class: Some("button".to_owned()),
             description: Some("Pays the order".to_owned()),
+            no_intent: None,
         };
         let declarations = [declared(Source::Authored, Annotation::Valid(values))];
         let [input] = &declaration_inputs(&declarations)[..] else {

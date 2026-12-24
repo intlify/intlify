@@ -28,6 +28,15 @@ pub(crate) trait SpanReporter {
         detail: Detail,
         span: Span,
     ) -> Result<(), ProducerFailure>;
+
+    /// Record one host warning, which stops nothing, at the source a span
+    /// addresses.
+    fn warn(
+        &mut self,
+        family: ReasonFamily,
+        detail: Detail,
+        span: Span,
+    ) -> Result<(), ProducerFailure>;
 }
 
 impl SpanReporter for Reporter {
@@ -48,6 +57,41 @@ impl SpanReporter for Reporter {
     ) -> Result<(), ProducerFailure> {
         let range = self.range(span)?;
         self.at_range(family, detail, range)
+    }
+
+    fn warn(
+        &mut self,
+        family: ReasonFamily,
+        detail: Detail,
+        span: Span,
+    ) -> Result<(), ProducerFailure> {
+        let range = self.range(span)?;
+        self.warn_at_range(family, detail, range)
+    }
+}
+
+/// Ranges of a unit, those that touch or overlap joined into one, in order.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Ranges(Vec<(u64, u64)>);
+
+impl Ranges {
+    pub(crate) fn new(mut ranges: Vec<(u64, u64)>) -> Self {
+        ranges.sort_unstable();
+        let mut joined: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+        for (start, end) in ranges {
+            match joined.last_mut() {
+                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                _ => joined.push((start, end)),
+            }
+        }
+        Self(joined)
+    }
+
+    /// Whether one of them holds the whole of `span`.
+    pub(crate) fn hold(&self, span: Span) -> bool {
+        let (start, end) = (u64::from(span.start), u64::from(span.end));
+        let after = self.0.partition_point(|range| range.0 <= start);
+        after > 0 && end <= self.0[after - 1].1
     }
 }
 
@@ -129,5 +173,29 @@ mod tests {
             )
             .unwrap();
         assert_eq!(by_span.into_diagnostics(), by_range.into_diagnostics());
+    }
+
+    #[test]
+    fn ranges_that_touch_or_overlap_are_one() {
+        let ranges = Ranges::new(vec![(8, 9), (0, 2), (2, 4), (3, 6), (12, 20), (13, 14)]);
+        assert_eq!(ranges, Ranges(vec![(0, 6), (8, 9), (12, 20)]));
+        assert_eq!(Ranges::new(Vec::new()), Ranges(Vec::new()));
+    }
+
+    #[test]
+    fn a_range_holds_a_span_only_whole() {
+        let ranges = Ranges::new(vec![(2, 6), (8, 10)]);
+        for (start, end, held) in [
+            (2, 6, true),
+            (3, 5, true),
+            (8, 10, true),
+            (1, 3, false),
+            (5, 7, false),
+            (5, 9, false),
+            (6, 8, false),
+            (10, 11, false),
+        ] {
+            assert_eq!(ranges.hold(Span::new(start, end)), held, "{start}..{end}");
+        }
     }
 }

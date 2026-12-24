@@ -81,17 +81,64 @@ Every command takes `--help`, which shows what it takes, with examples, and `--j
 | A string literal written to `textContent` or `innerText` of any other element, such as a parameter or one in an array, to `ariaLabel`, `title`, `placeholder`, or `alt` of an element found through the document another way, or set as one of those attributes with `setAttribute()` on anything. An element found another way is one of the document's, such as its `body`; one an element is related to, such as its `parentElement`; one a query such as `querySelector()` or `closest()` finds; an item of what a query such as `querySelectorAll()` finds, or of `document.images` or an element's `children`; or a `const` that holds one, or a loop's variable over such a list | Stops the update and the build (`receiver-unproven`) |
 | Anything else shown through `innerHTML`, `outerHTML`, `outerText`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `new Text()`, `document.write()`, `document.writeln()`, `document.title`, `alert()`, `confirm()`, or `prompt()`, its question or the answer it offers, of the global or of a `const` that holds the document, or named through `window`, `globalThis`, `self`, `parent`, or `top`, such as `window.alert()`; set as `aria-description`, `aria-placeholder`, `aria-roledescription`, or `aria-valuetext`, by its property or with `setAttribute()`; or set as an attribute in a way Intlify does not localize: with an optional call (`?.`), spelled in another case, with more arguments than two, or with `setAttributeNS()` | Stops the update and the build (`text-unfollowed`) |
 | A string literal, a template literal or one tagged with `String.raw`, a string another value is added to, or a condition that may give one, inserted with `append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, or `replaceChildren()` | Stops the update and the build (`text-unfollowed`) |
-| A name or a call inserted with them, which may give an element; `append()` with two or three arguments of something that is no node found through the document, as `FormData` and `URLSearchParams` have; and a function of these names of an import, such as a library's `A.prepend()` | Not read |
+| A name or a call inserted with them, which may give an element; `append()` with two or three arguments of something that is no node found through the document, as `FormData` and `URLSearchParams` have; and a function of these names of an import, such as a library's `A.prepend()` | Not read as text shown there; a string literal or a template in one is asked about, as the last row says |
 | Anything written to `ariaLabel`, `title`, `placeholder`, or `alt` of something with no known origin, such as a parameter or `this.el`, or of what is no element, such as a `dataset` or the document | Not read: objects that are no elements have these names too, such as a book's `title` |
 | Text in an HTML page, and the value of an attribute of it a reader is told: one HTML lists as translatable, such as `alt`, `placeholder`, `title`, the `label` of an `option`, the `value` of a button, or the `content` of a `meta` description, and an `aria-` attribute that holds text, such as `aria-label` | Not read; each one with a letter in it, in `index.html` and in each other page a build serves, is warned of (`page-text`), and a production build stops at it. None is where `translate="no"` is set, on its element or on one it is in, unless `translate="yes"` is set closer to it |
 | A module of the project a build bundles that Intlify does not read: one outside `src`, in a hidden directory, written in a page between the tags of a `<script type="module">`, or a `.tsx`, `.jsx`, `.cts`, or `.cjs` file | Not read; warned of (`module-unread`), and a production build stops at it |
 | A `data-` attribute, `srcdoc`, `style`, or a field's `value`; a script in a page that is no module; a file in `public/`, and one imported with `?raw` or `?url`; a module of a dependency, in `node_modules`, and one outside the directory of the project | Not read, and not warned of |
+| Any other string literal or template that holds a letter, in a source file | Asked about (`text-undecided`), as [the next section](#strings-nothing-decides-about) says, and a production build stops while one is undecided |
 
 So no text Intlify knows the destination of is left as written without a word: write UI text with `intent()`, and keep text that must not be translated, such as a brand name or what the user typed, with `noIntent(value, reason)`. A parameter is a value computed at run time too, so a function that writes text it is given, such as `setText(element, text)`, stops where it writes it: write the message in the function, with the values it takes as parameters, or keep text its callers have localized with `noIntent(text, reason)`. A warning, such as `page-text`, does not stop the update; a production build stops at it.
 
+### Strings nothing decides about
+
+Whether a reader sees a string kept in an array, returned from a function, or given to a library or to a message as a value, only its author knows. So Intlify asks: `intlify registry update`, `intlify status`, the dev server, and a build name each string literal and each template that holds a letter and that nothing decides about (`text-undecided`), and `intlify status --check` and a production build stop while one remains. Decide about each:
+
+- A reader sees it: write it with `intent()`, as one message.
+- A reader sees it, and it stays as written: write it with `noIntent(text, reason)` where it is shown.
+- No reader sees it: say so with an annotation on the line before the statement that holds it. A class field, a default value, and an arrow function without braces have no statement of their own: write it with `noIntent(value, reason)` there.
+
+```ts
+/* @intlify { "noIntent": "Locale tags" } */
+const LOCALES = ['en', 'ja']
+
+export class Card {
+  size: 'small' | 'large' = noIntent('small', 'The name of a size')
+}
+
+export function statusLabel(state: 'saving' | 'saved'): string {
+  return state === 'saving' ? intent('Saving…') : intent('Saved')
+}
+```
+
+A string given to a message as a value, such as `'Date'` in `intent('Sort by {$field}', { field: 'Date' })`, stays as written while the text around it is translated. Write a message for each, or one that [chooses its text by the value](#text-chosen-by-a-value), since a translation may word the whole differently; `intent('Date')` as the value translates it on its own.
+
+An annotation with `noIntent` keeps every string of the statement's own, and none inside a function, a class, or a block that the statement holds; one with no string to keep is reported (`metadata-keeps-nothing`). Its value is the reason, for whoever reads the code next. It does not keep text the statement itself shows, such as one written to `textContent`: use `noIntent()` there (`metadata-keeps-message`).
+
+A string is not asked about where it is never text a reader sees:
+
+| Where | Which |
+| --- | --- |
+| The name of a module, a directive, a type | `import page from './page'`, `import()`, `require()`, a call under `import.meta`, such as `import.meta.glob('./pages/*.ts')`, and `type State = 'idle' \| 'busy'` |
+| What a value is compared with, searched for, or split at | `===`, `!==`, `<`, `>=` and their kin, `case`, `in`, `includes()`, `startsWith()`, `endsWith()`, `indexOf()`, `lastIndexOf()`, `search()`, `localeCompare()`, `match()`, `matchAll()`, `test()`, `split()`, and the first argument of `replace()` and `replaceAll()` |
+| What is only searched | What the first seven of these methods are called on, such as `['admin', 'owner'].includes(role)` |
+| A key | `{ 'some-key': 1 }`, `map['some-key']`, and the first argument of `get()`, `has()`, `delete()`, `set()`, `getItem()`, `setItem()`, `removeItem()`, and of the `append()` of a `new FormData()`, a `new URLSearchParams()`, or a `new Headers()`, of a variable declared with one, or of `searchParams` or `headers` |
+| A selector, a tag, the name of an event or an element, a place in one | `querySelector()`, `querySelectorAll()`, `closest()`, `matches()`, `getElementById()`, `getElementsByClassName()` and its kin, `createElement()`, `createElementNS()`, `attachShadow()`, and the first argument of `addEventListener()`, `removeEventListener()`, `new Event()`, `new KeyboardEvent()` and its kin, `customElements.define()`, `customElements.whenDefined()`, and `insertAdjacentElement()` and its kin |
+| A class, an attribute's name, and the value of one that holds no text | `classList.add()` and its kin, `getAttribute()`, `hasAttribute()`, `removeAttribute()`, `toggleAttribute()`, and `setAttribute()` of `action`, `class`, `dir`, `for`, `href`, `id`, `lang`, `method`, `name`, `rel`, `role`, `src`, `style`, `target`, `type`, a `data-` attribute, or an `aria-` attribute that is no text, such as `aria-expanded` |
+| A property that holds no text | The properties of those names, `className` and `htmlFor`, and each of a `style` and a `dataset`, with `setProperty()`, `getPropertyValue()`, and `removeProperty()` |
+| A URL | `fetch()`, `open()`, `location.assign()`, `new URL()`, `new URLSearchParams()`, `new Request()`, `new Headers()`, `new WebSocket()`, `new EventSource()` |
+| A locale or a format | `Intl`, `toLocaleString()`, `toLocaleUpperCase()` and their kin, `new RegExp()`, `new Date()`, and a function of `intlify/runtime`, such as `createLocalizer()` |
+| What only a developer reads | `console.log()` and its kin, `new Error()` and its kin, `new DOMException()`, and `super()` in a class that extends one of them |
+
+Such a place takes no text in anything the value written there is made of, such as an object, an array, the branches of a condition, or the parts of a template. What only leads to that value is asked about like any other string: what another call is given there, such as `'Delete it?'` in `await ask('Delete it?') === 'yes'`, and the code of a function.
+
+These are all of them. A string anywhere else is asked about, even one you can tell no reader sees, such as the `'done'` of `{ type: 'done' }`, the path given to `history.pushState()`, or the `'true'` of `setAttribute('disabled', 'true')`.
+
+A project that decides about its strings another way turns this off with [`textCheck`](./docs/configuration.md#asking-about-every-string). What stops where it is shown still stops.
+
 ### Saying what a message is for
 
-Where the text alone does not tell a translator enough, say the rest in an annotation: a block comment that starts with `@intlify` and holds one JSON object, directly before the statement that declares the message.
+Where the text alone does not tell a translator enough, say the rest in an annotation: a block comment that starts with `@intlify` and holds one JSON object, on the line before the statement that declares the message.
 
 ```ts
 /* @intlify { "description": "How many messages the inbox holds" } */
@@ -107,7 +154,7 @@ export function render(count: number): string {
 }
 ```
 
-The message's item in the work set shows it as its `description`. The statement has to declare exactly one message: an `mf2` declaration, one text written to an element, or one `intent()` with its text in it. A message inside a function or a block that the statement holds is not its own, so annotate the innermost statement, such as the `return` inside a function. An arrow function without braces, such as `() => intent('Inbox')`, has none: declare its text with `mf2`, and annotate that. An annotation anywhere else, one that is not a JSON object, and `@intlify` in a line comment or in a documentation comment (`/** … */`) stop the update and the build, each with a code that starts with `metadata-` ([the diagnostics](./docs/diagnostics.md#diagnostics) list them). A description is a part of its message: once one is added or changed, the message's translations are stale, and `intlify sync` asks for them again, each with the `previous` one.
+The message's item in the work set shows it as its `description`. The statement has to declare exactly one message: an `mf2` declaration, one text written to an element, or one `intent()` with its text in it. A message inside a function or a block that the statement holds is not its own, so annotate the innermost statement, such as the `return` inside a function. An arrow function without braces, such as `() => intent('Inbox')`, has none: declare its text with `mf2`, and annotate that. An annotation anywhere else, such as at the end of another statement's line, one that is not a JSON object, and `@intlify` in a line comment or in a documentation comment (`/** … */`) stop the update and the build, each with a code that starts with `metadata-` ([the diagnostics](./docs/diagnostics.md#diagnostics) list them). A description is a part of its message: once one is added or changed, the message's translations are stale, and `intlify sync` asks for them again, each with the `previous` one.
 
 ### What a project keeps
 
@@ -429,7 +476,7 @@ export function countLabel(count: number): string {
 export const labels = { save: intent('Save'), cancel: intent('Cancel') }
 ```
 
-Creating what needs a Localizer may run nothing else of the application, so at the top of a file it is a function; a class that extends only a name imported or declared before it and has no static block, computed key, or decorator; or a `const` that binds one name to a function, an arrow function that does not read `arguments`, an `mf2` tag, a literal, a name imported or declared before it, an `intent()` without parameters, or an object or array of these, which a static field of the class may hold too. `labels` above is therefore formatted once for each Localizer. Anything else there that needs a Localizer stops the build at its place: a statement that formats or reads what needs one, which would run once for no Localizer, a `let` or `var`, and a `const` that holds a call or an `intent()` with parameters. Move such code into a function, and receive the function from `localizer.instantiate(module)`.
+Creating what needs a Localizer may run nothing else of the application, so at the top of a file it is a function; a class that extends only a name imported or declared before it and has no static block, computed key, or decorator; or a `const` that binds one name to a function, an arrow function that does not read `arguments`, an `mf2` tag, a literal, a name imported or declared before it, an `intent()` without parameters, one of these that `noIntent()` keeps, or an object or array of them, which a static field of the class may hold too. `labels` above is therefore formatted once for each Localizer. Anything else there that needs a Localizer stops the build at its place: a statement that formats or reads what needs one, which would run once for no Localizer, a `let` or `var`, and a `const` that holds another call or an `intent()` with parameters. Move such code into a function, and receive the function from `localizer.instantiate(module)`.
 
 Files import each other by relative paths, such as `./inbox` or `../inbox.ts`; an alias or a path mapping, such as `@/inbox`, that names a source file stops the build, which follows only relative paths. A name that needs a Localizer, imported from another file by name, as its default, or through `export ... from`, is that file's for the same Localizer. Such a name is imported by name rather than read from a namespace, and a namespace of such a file is read by a member's name, not a computed one. Everything else is imported as written, packages included.
 
@@ -495,7 +542,7 @@ note.textContent = pending ? noIntent(detail, 'Server-provided text') : 'Done'
 
 Assigned to an element the build can follow from `document.querySelector()` or `document.createElement()`, each branch may be a string, `intent()`, `noIntent()`, a value that comes from one of these, or another such conditional. A branch holding any other value, such as `error.message`, stops the build there until it is excluded with `noIntent()`. `intent()` may choose among `mf2` messages declared in the module or imported from another file, which have to take the same parameters. The build never evaluates the condition: it stays in the application and chooses at run time. An empty string clears the text and is not a message.
 
-A value comes from `intent()` or `noIntent()` when the build can follow it there: a `const` that one initializes, a property of a `const` object literal each property of which comes from one, objects nested in it included, and a call, by its name, of a function each `return` of which gives such a value, declared with `function` or held by a `const`, and neither `async` nor a generator. The value may be declared in another file and imported. The build does not follow a parameter, a `let` or `var`, a method, a computed key, an array, or a function that calls itself, directly or through another. Code that writes a property of such an object through its `const`, in its file or in one that imports it, by assignment, `delete`, or `++` and `--`, stops the build, since the values the build checked might no longer be the object's; a write through anything else, such as a `let` that holds the object, is not followed:
+A value comes from `intent()` or `noIntent()` when the build can follow it there: a `const` that one initializes, a property of a `const` object literal each property of which comes from one, objects nested in it included, and a call, by its name, of a function each `return` of which gives such a value, declared with `function` or held by a `const`, and neither `async` nor a generator. The value may be declared in another file and imported. The build does not follow a parameter, a `let` or `var`, a method, a computed key, an array, or a function that calls itself, directly or through another. Code that writes a property of such an object through its `const`, in its file or in one that imports it, by assignment, `delete`, or `++` and `--`, stops the build, since the values the build checked might no longer be the object's. So does code that puts such an object, or one in it, in another object, by assignment, as in `state.said = said` or `state = { ...state, said }`, or with `Object.assign()`, since a write through the other object would go unseen; a whole copy, `structuredClone(said)`, may be put there. A write through anything else, such as a `let` that holds the object, an array, or an object with other values, that is declared with it, a namespace it is imported in, or a function it is passed to, is not followed:
 
 ```ts
 const said = { saving: intent(syncing), saved: intent(synced) }

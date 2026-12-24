@@ -146,6 +146,8 @@ pub struct JsAuthoringProfile {
     identity: VersionedIdentity,
     bindings: Bindings,
     dom: Box<[DomGlobal]>,
+    asks: bool,
+    silent: Box<[Box<str>]>,
 }
 
 impl JsAuthoringProfile {
@@ -160,6 +162,8 @@ impl JsAuthoringProfile {
             ),
             bindings: Bindings::default(),
             dom: Box::default(),
+            asks: false,
+            silent: Box::default(),
         }
     }
 
@@ -188,6 +192,37 @@ impl JsAuthoringProfile {
         globals.dedup();
         self.dom = globals.into_boxed_slice();
         self
+    }
+
+    /// Ask about each string of a unit that nothing decides about, with a
+    /// warning at it, or, as at first, about none.
+    ///
+    /// What the units declare is the same either way.
+    #[must_use]
+    pub const fn with_text_check(mut self, asks: bool) -> Self {
+        self.asks = asks;
+        self
+    }
+
+    /// Whether each string that nothing decides about is asked about.
+    #[must_use]
+    pub const fn asks(&self) -> bool {
+        self.asks
+    }
+
+    /// Register the modules whose functions take no text a reader sees, such
+    /// as one that takes a locale, so that no string given to one is asked
+    /// about.
+    ///
+    /// The set replaces any registered before.
+    #[must_use]
+    pub fn with_silent_modules<'m>(mut self, modules: impl IntoIterator<Item = &'m str>) -> Self {
+        self.silent = modules.into_iter().map(Box::from).collect();
+        self
+    }
+
+    pub(crate) fn is_silent(&self, module: &str) -> bool {
+        self.silent.iter().any(|silent| &**silent == module)
     }
 
     /// Borrow the admitted DOM globals, in order.
