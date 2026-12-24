@@ -409,21 +409,16 @@ fn stopped_after(agents: &Path, first: &Sectioned, why: ScaffoldFailure) -> Scaf
 
 /// Whether the file at `path` is a symbolic link, or stands for one.
 fn is_link(path: &Path) -> bool {
-    path.is_symlink() || holds_a_path(path)
+    path.is_symlink()
+        || matches!(read_regular(path), Ok(Some((text, _))) if holds_a_path(path, &text))
 }
 
-/// Whether the file at `path` holds nothing but the path of another, with no
-/// line end. Git writes a symbolic link as such a file where links are off,
-/// as they may be on Windows, and takes what is written to it for the path
-/// of the link.
-fn holds_a_path(path: &Path) -> bool {
-    let Some(text) = read_bounded(path)
-        .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-    else {
-        return false;
-    };
-    let target = Path::new(&text);
+/// Whether `text`, which the file at `path` holds, is nothing but the path of
+/// another, with no line end. Git writes a symbolic link as such a file where
+/// links are off, as they may be on Windows, and takes what is written to it
+/// for the path of the link.
+fn holds_a_path(path: &Path, text: &str) -> bool {
+    let target = Path::new(text);
     // The other file need not be there: this run may be what makes it.
     let named = target
         .extension()
@@ -484,20 +479,11 @@ struct Sectioned {
 /// regular one of UTF-8 text, when its markers are not one pair, and when it
 /// has to change but cannot be written.
 fn sectioned(path: &Path, section: &Section) -> Result<Sectioned, ScaffoldFailure> {
-    let unread = |error: io::Error| ScaffoldFailure::Unread(path.to_owned(), error.kind());
-    let before = match fs::symlink_metadata(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(unread(error)),
-        Ok(metadata) if !metadata.is_file() => {
-            return Err(ScaffoldFailure::NotAFile(path.to_owned()))
-        }
-        Ok(_) if holds_a_path(path) => return Err(ScaffoldFailure::HoldsPath(path.to_owned())),
-        Ok(metadata) => Some((
-            fs::read_to_string(path).map_err(unread)?,
-            metadata.permissions(),
-        )),
-    };
+    let before = read_regular(path)?;
     let current = before.as_ref().map(|(text, _)| text.as_str());
+    if current.is_some_and(|text| holds_a_path(path, text)) {
+        return Err(ScaffoldFailure::HoldsPath(path.to_owned()));
+    }
     let (text, change) =
         with_section(current, section).ok_or_else(|| ScaffoldFailure::Markers(path.to_owned()))?;
     if before.is_some() && change != SectionChange::Unchanged {
@@ -512,6 +498,23 @@ fn sectioned(path: &Path, section: &Section) -> Result<Sectioned, ScaffoldFailur
         text,
         change,
     })
+}
+
+/// The text of the file at `path`, and its permissions, when there is one.
+/// Refused when it is not a regular one of UTF-8 text. Its kind is asked for
+/// first, so that a link is followed, or a pipe waited on, only when it takes
+/// the place of the file right after that.
+fn read_regular(path: &Path) -> Result<Option<(String, fs::Permissions)>, ScaffoldFailure> {
+    let unread = |error: io::Error| ScaffoldFailure::Unread(path.to_owned(), error.kind());
+    let metadata = match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        metadata => metadata.map_err(unread)?,
+    };
+    if !metadata.is_file() {
+        return Err(ScaffoldFailure::NotAFile(path.to_owned()));
+    }
+    let text = fs::read_to_string(path).map_err(unread)?;
+    Ok(Some((text, metadata.permissions())))
 }
 
 /// A file with a section in it, and that text written beside the file, unless
@@ -568,7 +571,8 @@ fn unwritten(path: &Path, error: &io::Error) -> ScaffoldFailure {
 /// it since, or took its place. A change saved between the last look at it
 /// and the replacement is lost, as when [`replace`] writes it. Returns whether
 /// the section may still be in it: one that was edited counts while its first
-/// marker is there, and so does one in a file that cannot be read.
+/// marker is there, and so does whatever is there and cannot be read, or is no
+/// regular file.
 fn put_back(path: &Path, kept: &Sectioned) -> bool {
     if kept.change == SectionChange::Unchanged {
         return false;
@@ -579,20 +583,20 @@ fn put_back(path: &Path, kept: &Sectioned) -> bool {
         // now are known.
         Beside::write(path, text, Some(permissions.clone()))
     });
-    if let Some(now) = as_written(path, &kept.text) {
+    if let Some(permissions) = as_written(path, &kept.text) {
         let _ = match before {
             Some(before) => before.and_then(|before| {
-                fs::set_permissions(&before.temporary, now.permissions())?;
+                fs::set_permissions(&before.temporary, permissions)?;
                 before.place()
             }),
             None => fs::remove_file(path),
         };
     }
     let was = kept.before.as_ref().map(|(text, _)| text);
-    fs::read_to_string(path).map_or_else(
-        |error| error.kind() != io::ErrorKind::NotFound,
-        |now| now.contains(START) && Some(&now) != was,
-    )
+    match read_regular(path) {
+        Ok(now) => now.is_some_and(|(now, _)| now.contains(START) && Some(&now) != was),
+        Err(_) => true,
+    }
 }
 
 /// Remove the file at `path`, which held `text` once this run had made it,
@@ -605,15 +609,11 @@ fn remove_written(path: &Path, text: &str) {
     }
 }
 
-/// What the file at `path` is, while it is as this run wrote it: a regular
-/// one that holds `text`, not a link to such a file.
-fn as_written(path: &Path, text: &str) -> Option<fs::Metadata> {
-    if fs::read_to_string(path).ok()? != text {
-        return None;
-    }
-    fs::symlink_metadata(path)
-        .ok()
-        .filter(fs::Metadata::is_file)
+/// The permissions of the file at `path`, while it is as this run wrote it: a
+/// regular one that holds `text`, not a link to such a file.
+fn as_written(path: &Path, text: &str) -> Option<fs::Permissions> {
+    let (now, permissions) = read_regular(path).ok()??;
+    (now == text).then_some(permissions)
 }
 
 /// A file written beside the one at `path`, to replace it in one step. One
@@ -1742,8 +1742,7 @@ mod tests {
             ("AGENTS.md\n", false),
             (".rules\n", false),
         ] {
-            fs::write(&path, text).unwrap();
-            assert_eq!(holds_a_path(&path), holds, "{text:?}");
+            assert_eq!(holds_a_path(&path, text), holds, "{text:?}");
         }
     }
 
@@ -1928,6 +1927,52 @@ mod tests {
         fs::write(&path, "{ \"theirs\": true }\n").unwrap();
         remove_written(&path, "{}\n");
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ \"theirs\": true }\n");
+    }
+
+    /// What `run` gives, once a named pipe is at `path`. Reading a pipe waits
+    /// for its writer, and there is none.
+    #[cfg(unix)]
+    fn beside_a_pipe<T: Send + 'static>(
+        path: &Path,
+        run: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        use std::os::unix::fs::FileTypeExt as _;
+        let made = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(run());
+        });
+        let given = receive
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("it waits on the pipe");
+        assert!(fs::symlink_metadata(path).unwrap().file_type().is_fifo());
+        given
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_that_took_the_place_of_a_file_is_not_waited_on_to_put_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AGENTS_FILE);
+        fs::write(&path, "# Theirs\n").unwrap();
+        let kept = keep_section(&path, &AGENTS).unwrap();
+        fs::remove_file(&path).unwrap();
+        let at = path.clone();
+        assert!(beside_a_pipe(&path, move || put_back(&at, &kept)));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_that_took_the_place_of_a_file_this_run_made_is_not_waited_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("intlify.config.json");
+        let at = path.clone();
+        beside_a_pipe(&path, move || remove_written(&at, "{}\n"));
     }
 
     #[cfg(unix)]
