@@ -1017,7 +1017,7 @@ pub(crate) fn section_json(file: &str, change: SectionChange) -> serde_json::Val
             SectionChange::Added => "added",
             SectionChange::Updated => "updated",
             SectionChange::Unchanged => "unchanged",
-            SectionChange::Left => "left",
+            SectionChange::Left | SectionChange::LeftPath => "left",
         },
     })
 }
@@ -1121,11 +1121,16 @@ pub(crate) fn scaffold_failure(
         .with("path", context.path(path))
         .then(without_agents())
         .noting("Or fix the markers, so that it holds one section."),
-        ScaffoldFailure::NotAFile(path) => Failure::new(
+        ScaffoldFailure::NotAFile(path) | ScaffoldFailure::HoldsPath(path) => Failure::new(
             &reason::AGENTS_NOT_A_FILE,
             &format!(
-                "Can't add the Intlify section to {}. It is not a regular file.",
-                context.path(path)
+                "Can't add the Intlify section to {}. It {}.",
+                context.path(path),
+                if matches!(failure, ScaffoldFailure::HoldsPath(_)) {
+                    "holds nothing but a path, as Git writes a link where links are off"
+                } else {
+                    "is not a regular file"
+                }
             ),
         )
         .with("path", context.path(path))
@@ -2551,6 +2556,12 @@ mod tests {
                     ScaffoldFailure::NotAFile(root().join("AGENTS.md")),
                     "agents_not_a_file",
                     "Can't add the Intlify section to AGENTS.md. It is not a regular file.",
+                    "Then point coding agents at node_modules/intlify/AGENTS.md yourself.",
+                ),
+                (
+                    ScaffoldFailure::HoldsPath(root().join("AGENTS.md")),
+                    "agents_not_a_file",
+                    "Can't add the Intlify section to AGENTS.md. It holds nothing but a path, as Git writes a link where links are off.",
                     "Then point coding agents at node_modules/intlify/AGENTS.md yourself.",
                 ),
                 (

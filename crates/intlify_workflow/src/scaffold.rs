@@ -18,7 +18,8 @@
 //! written only in part goes at once. A file with a section is read again
 //! just before it is written, so an edit made in the meantime stays, and
 //! replaced in one step, so a write that fails leaves it as it was; one that
-//! is not a regular file, such as a symbolic link, is not written.
+//! is not a regular file, such as a symbolic link, is not written, nor is
+//! one that Git wrote in place of a link.
 //!
 //! The project's ID is the one named, or else the `name` of the
 //! `package.json` beside the configuration file without its scope, or else
@@ -127,6 +128,9 @@ pub enum SectionChange {
     Unchanged,
     /// The file is a symbolic link to another one, and was left as it is.
     Left,
+    /// The file holds nothing but a path, as one that Git wrote in place of a
+    /// symbolic link, and was left as it is.
+    LeftPath,
 }
 
 /// What `intlify init` wrote.
@@ -170,6 +174,9 @@ pub enum ScaffoldFailure {
     /// A file to have a section is not a regular file; a symbolic link in
     /// place of the agents file is one.
     NotAFile(PathBuf),
+    /// A file to have a section holds nothing but a path, as one that Git
+    /// wrote in place of a symbolic link.
+    HoldsPath(PathBuf),
     /// A file to have a section cannot be read; one whose text is not UTF-8
     /// is invalid data.
     Unread(PathBuf, io::ErrorKind),
@@ -228,6 +235,11 @@ impl fmt::Display for ScaffoldFailure {
             Self::NotAFile(path) => write!(
                 f,
                 "{} is not a regular file, such as a symbolic link, so nothing was written; pass --no-agents, and point coding agents at node_modules/intlify/AGENTS.md yourself",
+                path.display()
+            ),
+            Self::HoldsPath(path) => write!(
+                f,
+                "{} holds nothing but a path, as Git writes a symbolic link where links are off, so nothing was written; pass --no-agents, and point coding agents at node_modules/intlify/AGENTS.md yourself",
                 path.display()
             ),
             Self::Unread(path, kind) => write!(
@@ -292,7 +304,7 @@ pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
         // written under its name.
         let claude = Some(root.join(CLAUDE_FILE));
         let claude = claude.filter(|path| fs::symlink_metadata(path).is_ok());
-        if let Some(path) = claude.as_deref().filter(|path| !path.is_symlink()) {
+        if let Some(path) = claude.as_deref().filter(|path| !is_link(path)) {
             sectioned(path, &CLAUDE)?;
         }
         Some((agents, claude))
@@ -354,7 +366,7 @@ fn guide_agents(
     let Some(claude) = claude else {
         return Ok((keep_section(agents, &AGENTS)?.change, None));
     };
-    if claude.is_symlink() {
+    if is_link(claude) {
         let change = keep_section(agents, &AGENTS)?.change;
         return Ok((change, Some(followed(claude, agents))));
     }
@@ -372,11 +384,43 @@ fn guide_agents(
     Ok((first.change, Some(second.change)))
 }
 
-/// What there is to change for Claude Code, whose file is `link`, a symbolic
-/// link, which is not written: nothing where it leads to the agents file,
-/// `agents`, or to a file beside that one that has it read. An import is
-/// resolved from the file it is in, so one elsewhere names another file.
+/// Whether the file at `path` is a symbolic link, or stands for one.
+fn is_link(path: &Path) -> bool {
+    path.is_symlink() || holds_a_path(path)
+}
+
+/// Whether the file at `path` holds nothing but the path of another, with no
+/// line end. Git writes a symbolic link as such a file where links are off,
+/// as they may be on Windows, and takes what is written to it for the path
+/// of the link.
+fn holds_a_path(path: &Path) -> bool {
+    let Some(text) = read_bounded(path)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+    else {
+        return false;
+    };
+    let target = Path::new(&text);
+    // The other file need not be there: this run may be what makes it.
+    let named = target
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
+        && !text.starts_with(['@', '\u{feff}'])
+        && !text.contains(char::is_whitespace);
+    // Asking for an absolute path may reach another host on Windows.
+    let there =
+        || target.is_relative() && path.parent().is_some_and(|dir| dir.join(target).is_file());
+    named || there()
+}
+
+/// What there is to change for Claude Code, whose file is `link`, which is
+/// not written: nothing where it is a symbolic link that leads to the agents
+/// file, `agents`, or to a file beside that one that has it read. An import
+/// is resolved from the file it is in, so one elsewhere names another file.
 fn followed(link: &Path, agents: &Path) -> SectionChange {
+    if !link.is_symlink() {
+        return SectionChange::LeftPath;
+    }
     let reads = || {
         let target = fs::canonicalize(link).ok()?;
         let agents = fs::canonicalize(agents).ok()?;
@@ -423,6 +467,7 @@ fn sectioned(path: &Path, section: &Section) -> Result<Sectioned, ScaffoldFailur
         Ok(metadata) if !metadata.is_file() => {
             return Err(ScaffoldFailure::NotAFile(path.to_owned()))
         }
+        Ok(_) if holds_a_path(path) => return Err(ScaffoldFailure::HoldsPath(path.to_owned())),
         Ok(metadata) => Some((
             fs::read_to_string(path).map_err(unread)?,
             metadata.permissions(),
@@ -1497,6 +1542,69 @@ mod tests {
             let report = scaffold(&request(dir.path())).unwrap();
             assert_eq!(report.claude, Some(change), "{target}: {text}");
             assert_eq!(fs::read_to_string(dir.path().join(target)).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn a_link_that_git_wrote_as_a_file_is_never_written() {
+        // It may lead to the file that this run makes, or to none.
+        for target in [AGENTS_FILE, "../shared/rules.md"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(CLAUDE_FILE);
+            fs::write(&path, target).unwrap();
+            let report = scaffold(&request(dir.path())).unwrap();
+            assert_eq!(
+                (report.agents, report.claude),
+                (Some(SectionChange::Created), Some(SectionChange::LeftPath)),
+                "{target}"
+            );
+            assert_eq!(fs::read_to_string(&path).unwrap(), target);
+        }
+        // In place of the agents file it stops the run, as a link does.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AGENTS_FILE);
+        fs::write(&path, CLAUDE_FILE).unwrap();
+        assert_eq!(
+            scaffold(&request(dir.path())),
+            Err(ScaffoldFailure::HoldsPath(path.clone()))
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), CLAUDE_FILE);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_file_that_holds_nothing_but_a_path_is_told_by_its_text() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("docs")).unwrap();
+        let rules = dir.path().join(".rules");
+        fs::write(&rules, "").unwrap();
+        fs::write(dir.path().join("docs/my rules.md"), "").unwrap();
+        let path = dir.path().join(CLAUDE_FILE);
+        for (text, holds) in [
+            ("AGENTS.md", true),
+            ("AGENTS.MD", true),
+            ("../shared/rules.md", true),
+            ("/home/a/rules.md", true),
+            ("node_modules/@acme/rules/CLAUDE.md", true),
+            // One of any other name has to be there.
+            (".rules", true),
+            ("docs/my rules.md", true),
+            ("Rules", false),
+            ("Node.js", false),
+            ("docs", false),
+            ("", false),
+            (rules.to_str().unwrap(), false),
+            ("See AGENTS.md", false),
+            ("参照\u{3000}AGENTS.md", false),
+            ("Rules\nAGENTS.md", false),
+            ("@AGENTS.md", false),
+            ("\u{feff}@AGENTS.md", false),
+            // No link holds a line end.
+            ("AGENTS.md\n", false),
+            (".rules\n", false),
+        ] {
+            fs::write(&path, text).unwrap();
+            assert_eq!(holds_a_path(&path), holds, "{text:?}");
         }
     }
 

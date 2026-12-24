@@ -720,6 +720,9 @@ fn created(config: &Path, written: &scaffold::Report) -> String {
             SectionChange::Added => format!("Added {section} to {file}"),
             SectionChange::Updated => format!("Updated {section} in {file}"),
             SectionChange::Unchanged => format!("{file} already {had}"),
+            SectionChange::LeftPath => {
+                format!("Left {file} alone, which holds nothing but a path, as Git writes a link where links are off; if it is no link, write {section} in its place, and if it is one to another file than the {AGENTS_FILE} beside it, add the line to that file yourself, with the path from its directory, unless it has the line already")
+            }
             SectionChange::Left => {
                 format!("Left {file} alone, a link to another file than the {AGENTS_FILE} beside it; add {section} to that file yourself, with the path from its directory, unless it has the line already")
             }
@@ -2426,6 +2429,11 @@ mod tests {
                 Some(SectionChange::Left),
                 "Left CLAUDE.md alone, a link to another file than the AGENTS.md beside it; add the line @AGENTS.md to that file yourself, with the path from its directory, unless it has the line already\n",
             ),
+            (
+                Some(SectionChange::Created),
+                Some(SectionChange::LeftPath),
+                "Left CLAUDE.md alone, which holds nothing but a path, as Git writes a link where links are off; if it is no link, write the line @AGENTS.md in its place, and if it is one to another file than the AGENTS.md beside it, add the line to that file yourself, with the path from its directory, unless it has the line already\n",
+            ),
         ] {
             let text = created(
                 Path::new(DEFAULT_CONFIG),
@@ -3022,6 +3030,7 @@ mod tests {
             (SectionChange::Updated, "updated"),
             (SectionChange::Unchanged, "unchanged"),
             (SectionChange::Left, "left"),
+            (SectionChange::LeftPath, "left"),
         ] {
             let result = written_json(
                 Path::new(DEFAULT_CONFIG),
