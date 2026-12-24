@@ -158,7 +158,7 @@ where
         classify(candidate, evidence, declaration_reads, reporter, &mut found)?;
     }
     // A table a sink may read could be given any text by such a write.
-    for written in traces.table_writes(parsed.program, scoping) {
+    for written in traces.table_writes(parsed.program, scoping, known.intrinsics) {
         reporter.at(
             ReasonFamily::AuthoringFormUnsupported,
             detail::table_written(),

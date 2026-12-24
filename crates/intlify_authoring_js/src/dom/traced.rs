@@ -21,14 +21,15 @@
 //! Code that writes a property of a table, by assignment, `delete`, or an
 //! update, could put any text there, so it is found and reported.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oxc_ast::ast::{
-    ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, AssignmentTargetMaybeDefault,
-    AssignmentTargetProperty, BindingPattern, ChainElement, Class, Expression, ForInStatement,
-    ForOfStatement, Function, FunctionBody, IdentifierReference, ObjectPropertyKind, Program,
-    PropertyKind, ReturnStatement, SimpleAssignmentTarget, Statement, UnaryExpression,
-    UnaryOperator, UpdateExpression, VariableDeclaration, VariableDeclarationKind,
+    Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentTarget,
+    AssignmentTargetMaybeDefault, AssignmentTargetProperty, BindingPattern, CallExpression,
+    ChainElement, Class, Expression, ForInStatement, ForOfStatement, Function, FunctionBody,
+    IdentifierReference, ObjectPropertyKind, Program, PropertyKind, ReturnStatement,
+    SimpleAssignmentTarget, Statement, UnaryExpression, UnaryOperator, UpdateExpression,
+    VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
@@ -108,15 +109,32 @@ impl Traces {
         self.by_symbol.get(&symbol)
     }
 
-    /// Each member of a table that `program` writes, in source order.
-    pub(crate) fn table_writes(&self, program: &Program<'_>, scoping: &Scoping) -> Vec<Span> {
+    /// Each member of a table that `program` writes, in source order, with
+    /// what the names it imports from `intrinsics` are.
+    pub(crate) fn table_writes(
+        &self,
+        program: &Program<'_>,
+        scoping: &Scoping,
+        intrinsics: &IntrinsicSymbols,
+    ) -> Vec<Span> {
         let mut writes = Writes {
-            scoping,
+            reader: Reader {
+                scoping,
+                intrinsics,
+            },
             traces: self,
             found: Vec::new(),
+            given_text: BTreeSet::new(),
         };
         writes.visit_program(program);
-        writes.found
+        let Writes {
+            found, given_text, ..
+        } = writes;
+        found
+            .into_iter()
+            .filter(|(_, table, holds)| *holds || given_text.contains(table))
+            .map(|(span, ..)| span)
+            .collect()
     }
 }
 
@@ -314,28 +332,82 @@ impl<'a> Visit<'a> for ReturnCheck<'_, '_> {
 }
 
 /// Finds the members of tables that a unit writes.
+///
+/// A table that holds no text is as good as an object of anything else: no
+/// text is read out of it. So is a write to it, until the unit puts in it
+/// something that holds text, which a write through it may then change.
 struct Writes<'w> {
-    scoping: &'w Scoping,
+    reader: Reader<'w>,
     traces: &'w Traces,
-    found: Vec<Span>,
+    /// Each member written: where, the binding of the table it is read
+    /// from, and whether the table written holds text.
+    found: Vec<(Span, SymbolId, bool)>,
+    /// The bindings of the tables the unit puts something that holds text
+    /// in.
+    given_text: BTreeSet<SymbolId>,
 }
 
-impl Writes<'_> {
-    /// Whether `object`, through member reads, is the binding of a table
-    /// that holds text. An object that holds nothing is as good as one of
-    /// anything else: no text is read out of it.
-    fn of_table(&self, object: &Expression<'_>) -> bool {
+impl<'w> Writes<'w> {
+    /// The binding of the table that `object`, through member reads, is
+    /// read from, and the table it is as far as that binding tells: the
+    /// table held at a member, or else the one the member is read from.
+    fn table(&self, object: &Expression<'_>) -> Option<(SymbolId, &'w Traced)> {
         match transparent(object) {
-            Expression::Identifier(identifier) => identifier
-                .reference_id
-                .get()
-                .and_then(|reference| self.scoping.get_reference(reference).symbol_id())
-                .and_then(|symbol| self.traces.get(symbol))
-                .is_some_and(|held| matches!(held, Traced::Table(entries) if !entries.is_empty())),
-            Expression::StaticMemberExpression(member) => self.of_table(&member.object),
-            Expression::ComputedMemberExpression(member) => self.of_table(&member.object),
-            _ => false,
+            Expression::Identifier(identifier) => {
+                let symbol = self.reader.symbol(identifier)?;
+                let held = self.traces.get(symbol)?;
+                matches!(held, Traced::Table(_)).then_some((symbol, held))
+            }
+            Expression::StaticMemberExpression(member) => {
+                let (symbol, held) = self.table(&member.object)?;
+                let inner = match held {
+                    Traced::Table(entries) => entries.get(member.property.name.as_str()),
+                    _ => None,
+                };
+                Some((symbol, inner.unwrap_or(held)))
+            }
+            Expression::ComputedMemberExpression(member) => self.table(&member.object),
+            _ => None,
         }
+    }
+
+    /// Note the write of the member at `span` of `object`.
+    fn wrote(&mut self, object: &Expression<'_>, span: Span) {
+        if let Some((table, held)) = self.table(object) {
+            self.found.push((span, table, holds_text(held)));
+        }
+    }
+
+    /// Note that the table `object` is read from is given `value`.
+    fn given(&mut self, object: &Expression<'_>, value: &Expression<'_>) {
+        if let Some((table, _)) = self.table(object) {
+            if self
+                .reader
+                .held(value, self.traces)
+                .is_some_and(|held| holds_text(&held))
+            {
+                self.given_text.insert(table);
+            }
+        }
+    }
+
+    /// Whether `callee` is the global `Object.assign()`.
+    fn is_object_assign(&self, callee: &Expression<'_>) -> bool {
+        let Expression::StaticMemberExpression(member) = transparent(callee) else {
+            return false;
+        };
+        let Expression::Identifier(object) = transparent(&member.object) else {
+            return false;
+        };
+        member.property.name == "assign"
+            && object.name == "Object"
+            && object.reference_id.get().is_some_and(|reference| {
+                self.reader
+                    .scoping
+                    .get_reference(reference)
+                    .symbol_id()
+                    .is_none()
+            })
     }
 
     fn simple(&mut self, target: &SimpleAssignmentTarget<'_>) {
@@ -347,9 +419,7 @@ impl Writes<'_> {
             SimpleAssignmentTarget::PrivateFieldExpression(member) => (&member.object, member.span),
             _ => return,
         };
-        if self.of_table(object) {
-            self.found.push(span);
-        }
+        self.wrote(object, span);
     }
 
     fn target(&mut self, target: &AssignmentTarget<'_>) {
@@ -407,16 +477,45 @@ impl Writes<'_> {
             },
             _ => return,
         };
-        if self.of_table(object) {
-            self.found.push(span);
-        }
+        self.wrote(object, span);
+    }
+}
+
+/// Whether `held` holds text: it is a traced value, or a table that holds
+/// one.
+fn holds_text(held: &Traced) -> bool {
+    match held {
+        Traced::Table(entries) => entries.values().any(holds_text),
+        _ => true,
     }
 }
 
 impl<'a> Visit<'a> for Writes<'_> {
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
         self.target(&assignment.left);
+        if assignment.operator == AssignmentOperator::Assign {
+            let object = match &assignment.left {
+                AssignmentTarget::StaticMemberExpression(member) => Some(&member.object),
+                AssignmentTarget::ComputedMemberExpression(member) => Some(&member.object),
+                _ => None,
+            };
+            if let Some(object) = object {
+                self.given(object, &assignment.right);
+            }
+        }
         walk::walk_assignment_expression(self, assignment);
+    }
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if self.is_object_assign(&call.callee) {
+            let mut arguments = call.arguments.iter().filter_map(Argument::as_expression);
+            if let Some(target) = arguments.next() {
+                for source in arguments {
+                    self.given(target, source);
+                }
+            }
+        }
+        walk::walk_call_expression(self, call);
     }
 
     fn visit_update_expression(&mut self, update: &UpdateExpression<'a>) {
@@ -485,7 +584,7 @@ mod tests {
         let scoping = parsed.semantic.scoping();
         let traces = Traces::of(parsed.program, scoping, &intrinsics, &BTreeMap::new());
         traces
-            .table_writes(parsed.program, scoping)
+            .table_writes(parsed.program, scoping, &intrinsics)
             .into_iter()
             .map(|span| text[span.start as usize..span.end as usize].to_owned())
             .collect()
@@ -683,6 +782,59 @@ mod tests {
             written("const cache = {}\ncache[key] = value\ncache.a.b = value\ndelete cache[key]\n"),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn a_write_to_a_table_that_holds_no_text_in_another_is_no_table_write() {
+        assert_eq!(
+            written(
+                "const cache = {}\nconst wrapper = { cache }\nwrapper.cache.item = 1\nwrapper['cache'].item = 1\n\
+                 const t = { save: intent('Save'), options: {} }\nt.options.wide = true\n"
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_table_put_in_an_object_that_held_no_text_is_written_through_it() {
+        // A write through the object may change what the table shows.
+        let labels = "const cache = {}\nconst labels = { title: intent('Title') }\n";
+        for (text, found) in [
+            (
+                "cache.labels = labels\nuse(cache.labels.title = value)\n",
+                &["cache.labels", "cache.labels.title"][..],
+            ),
+            (
+                "cache[key] = labels\ndelete cache[key].title\n",
+                &["cache[key]", "cache[key].title"],
+            ),
+            (
+                "Object.assign(cache, { labels })\ncache.labels.title = value\n",
+                &["cache.labels.title"],
+            ),
+            (
+                "const wrapper = { cache }\nwrapper.cache.title = intent('Title')\n",
+                &["wrapper.cache.title"],
+            ),
+        ] {
+            assert_eq!(written(&format!("{labels}{text}")), found, "{text}");
+        }
+    }
+
+    #[test]
+    fn what_puts_no_text_in_an_object_that_held_none_writes_no_table() {
+        let cache = "const cache = {}\n";
+        for text in [
+            "cache.count += intent('Title')\ncache.count = 1\n",
+            "Object.assign(cache, { count: 1 })\ncache.count = 2\n",
+            "const other = {}\ncache.other = other\ncache.other.count = 1\n",
+            "Object.create(cache, { title: intent('Title') })\ncache.title = value\n",
+            "const Object = { assign: (a) => a }\nObject.assign(cache, { title: intent('Title') })\ncache.title = value\n",
+            "Reflect.assign(cache, { title: intent('Title') })\ncache.title = value\n",
+            "Object.assign()\n",
+        ] {
+            assert_eq!(written(&format!("{cache}{text}")), Vec::<String>::new(), "{text}");
+        }
     }
 
     #[test]
