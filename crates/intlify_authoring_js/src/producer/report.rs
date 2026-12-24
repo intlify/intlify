@@ -104,14 +104,14 @@ impl Reporter {
         )
     }
 
-    /// Retain one record, whoever made it.
     /// How many more records the budget takes.
     pub(crate) fn room(&self) -> u64 {
         self.budget.saturating_sub(self.diagnostics.len() as u64)
     }
 
+    /// Retain one record, whoever made it.
     pub(crate) fn push(&mut self, diagnostic: Diagnostic) -> Result<(), ProducerFailure> {
-        if self.diagnostics.len() as u64 >= self.budget {
+        if self.room() == 0 {
             return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
                 AuthoringLimitKind::Diagnostics,
             )));

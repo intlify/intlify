@@ -116,12 +116,12 @@ pub fn analyze_linked_scope(
     let none = Linked::default();
     let mut workspace = JsAnalysisWorkspace::new();
     let mut analyses = Vec::with_capacity(admitted.len());
-    // The strings asked about take at most half of the records the scope may
-    // have, in unit order, so that they never fail it. One of them is kept
-    // for each unit, which may say how many of its strings are not listed.
+    // The strings asked about share half of the records the scope may have, in
+    // unit order, and leave the others to what else is reported. One record
+    // is kept for each unit, to stand for those of its strings that are not
+    // listed.
     let mut own = *limits;
-    let each = u64::try_from(admitted.len()).unwrap_or(u64::MAX);
-    let mut room = (limits.authoring.diagnostics / 2).saturating_sub(each);
+    let mut room = (limits.authoring.diagnostics / 2).saturating_sub(admitted.len() as u64);
     for unit in &admitted {
         own.undecided_strings = limits.undecided_strings.min(room);
         let linked = linked.get(unit.snapshot().unit().as_str()).unwrap_or(&none);
@@ -309,8 +309,9 @@ mod tests {
     #[test]
     fn the_strings_a_scope_is_asked_about_leave_room_for_its_other_records() {
         // Each unit holds six strings nothing decides about, and lists four
-        // of them at most. The scope lists half of its records, but one for
-        // each unit, which says how many of its strings are not listed.
+        // of them at most. The scope lists as many as half of its records,
+        // less one for each unit, which stands for its strings that are not
+        // listed.
         for (names, records, counts) in [
             (&["a", "b", "c"][..], 12, &[(3, 1), (0, 1), (0, 1)][..]),
             (&["a", "b", "c"], 20, &[(4, 1), (3, 1), (0, 1)]),
@@ -320,9 +321,9 @@ mod tests {
         }
     }
 
-    /// How many strings each of the units `names`, each holding six that
-    /// nothing decides about, lists, and how many records say how many more
-    /// there are, where the scope may have `records`.
+    /// For each of the units `names`, each holding six strings nothing
+    /// decides about, how many of them it lists and how many records stand
+    /// for the others, where the scope may have `records`.
     fn listed(names: &[&str], records: u64) -> Vec<(usize, usize)> {
         let words = "export const WORDS = ['a', 'b', 'c', 'd', 'e', 'f']\n";
         let units = supplied(&names.iter().map(|name| (*name, words)).collect::<Vec<_>>());
@@ -344,17 +345,12 @@ mod tests {
         .expect("no scope fails for what it is asked about");
         assert_eq!(assembled.outcome(), Outcome::Checked);
         let mut listed = std::collections::BTreeMap::<String, (usize, usize)>::new();
-        for diagnostic in assembled.diagnostics() {
-            let Location::Region(region) = diagnostic.location() else {
-                panic!("a string is a region of its unit");
-            };
-            let unit = listed
-                .entry(region.source().unit().as_str().to_owned())
-                .or_default();
-            match diagnostic.detail().map(intlify_authoring::Detail::as_str) {
-                Some("text-undecided") => unit.0 += 1,
-                Some("text-undecided-rest") => unit.1 += 1,
-                other => panic!("{other:?}"),
+        for (unit, detail) in reported(&assembled) {
+            let unit = listed.entry(unit).or_default();
+            match detail.as_str() {
+                "text-undecided" => unit.0 += 1,
+                "text-undecided-rest" => unit.1 += 1,
+                other => panic!("{other}"),
             }
         }
         listed.into_values().collect()

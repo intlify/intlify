@@ -16,8 +16,13 @@ use support::{declared, dom_profile, limits, source, try_analyze};
 
 /// Analyze `text` with each string asked about.
 fn ask_as(grammar: Grammar, text: &str) -> UnitAnalysis {
+    ask_within(grammar, text, &limits())
+}
+
+/// Analyze `text` with each string asked about, within `limits`.
+fn ask_within(grammar: Grammar, text: &str, limits: &JsAuthoringLimits) -> UnitAnalysis {
     let profile = dom_profile().with_text_check(true);
-    try_analyze(grammar, text, &profile, &limits()).expect("the analysis runs")
+    try_analyze(grammar, text, &profile, limits).expect("no unit fails for what it is asked about")
 }
 
 /// The records `analysis` gives of `severity`: the detail, and the source it
@@ -929,47 +934,49 @@ fn an_annotation_that_is_refused_keeps_nothing() {
     );
 }
 
+/// What a unit that lists the strings `'One'`, `'Two'` and `'Three'` after
+/// `before` is warned of, where it may have `most` records.
+fn warned_within(before: &str, most: u64) -> Vec<(String, String)> {
+    let text = source(&format!(
+        "{before}export const labels = ['One', 'Two', 'Three']\n"
+    ));
+    let mut limits = limits();
+    limits.authoring.diagnostics = most;
+    let analysis = ask_within(Grammar::JsModule, &text, &limits);
+    records(&analysis, &text, Severity::Warning)
+}
+
 #[test]
 fn a_unit_lists_no_more_strings_than_it_has_records_left() {
-    let text = source("export const labels = ['One', 'Two', 'Three']\n");
-    let listed = |room: u64| {
-        let mut limits = limits();
-        limits.authoring.diagnostics = room;
-        let profile = dom_profile().with_text_check(true);
-        let analysis =
-            try_analyze(Grammar::JsModule, &text, &profile, &limits).expect("strings fail no unit");
-        records(&analysis, &text, Severity::Warning)
-    };
     let one = |detail: &str, asked: &str| (detail.to_owned(), asked.to_owned());
-    // Where not all fit, one record says how many are not listed.
+    // Where not all fit, one record stands for those not listed.
     assert_eq!(
-        listed(1),
+        warned_within("", 1),
         [one("text-undecided-rest", "'One', 'Two', 'Three'")]
     );
     assert_eq!(
-        listed(2),
+        warned_within("", 2),
         [
             one("text-undecided", "'One'"),
             one("text-undecided-rest", "'Two', 'Three'")
         ]
     );
     assert_eq!(
-        listed(3),
+        warned_within("", 3),
         ["'One'", "'Two'", "'Three'"].map(|asked| one("text-undecided", asked))
     );
+}
 
-    // The records of what stops come first.
-    let text = source("export const show = () => intent?.('Shown')\nexport const labels = ['One', 'Two', 'Three']\n");
-    let mut limits = limits();
-    limits.authoring.diagnostics = 3;
-    let profile = dom_profile().with_text_check(true);
-    let analysis =
-        try_analyze(Grammar::JsModule, &text, &profile, &limits).expect("strings fail no unit");
+#[test]
+fn what_stops_a_unit_takes_its_records_before_the_strings_do() {
     assert_eq!(
-        records(&analysis, &text, Severity::Warning),
+        warned_within("export const show = () => intent?.('Shown')\n", 3),
         [
-            one("text-undecided", "'One'"),
-            one("text-undecided-rest", "'Two', 'Three'")
+            ("text-undecided".to_owned(), "'One'".to_owned()),
+            (
+                "text-undecided-rest".to_owned(),
+                "'Two', 'Three'".to_owned()
+            )
         ]
     );
 }
@@ -1032,11 +1039,9 @@ fn a_unit_of_many_strings_is_asked_about_some_and_the_rest_at_once() {
             .map(|index| format!("  'word {index}',\n"))
             .collect();
         let text = format!("export const WORDS = [\n{}]\n", words.concat());
-        let mut bounds: JsAuthoringLimits = limits();
+        let mut bounds = limits();
         bounds.undecided_strings = 4;
-        let profile = dom_profile().with_text_check(true);
-        let analysis = try_analyze(Grammar::JsModule, &text, &profile, &bounds)
-            .expect("no unit fails for what it is asked about");
+        let analysis = ask_within(Grammar::JsModule, &text, &bounds);
         assert_eq!(analysis.outcome(), UnitOutcome::Checked);
         records(&analysis, &text, Severity::Warning)
     };

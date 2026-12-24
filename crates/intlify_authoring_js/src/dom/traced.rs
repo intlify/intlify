@@ -19,21 +19,22 @@
 //! array element, is not followed.
 //!
 //! Code that writes a property of a table, by assignment, `delete`, or an
-//! update, could put any text there, so it is found and reported.
+//! update, could put any text there, so it is found and reported: a write to
+//! a table that holds text, or to one the unit puts something that holds
+//! text in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentTarget,
-    AssignmentTargetMaybeDefault, AssignmentTargetProperty, BindingPattern, CallExpression,
-    ChainElement, Class, Expression, ForInStatement, ForOfStatement, Function, FunctionBody,
-    IdentifierReference, ObjectPropertyKind, Program, PropertyKind, ReturnStatement,
-    SimpleAssignmentTarget, Statement, UnaryExpression, UnaryOperator, UpdateExpression,
-    VariableDeclaration, VariableDeclarationKind,
+    AssignmentTargetMaybeDefault, AssignmentTargetProperty, BindingPattern, CallExpression, Class,
+    Expression, ForInStatement, ForOfStatement, Function, FunctionBody, IdentifierReference,
+    MemberExpression, ObjectPropertyKind, Program, PropertyKind, ReturnStatement, Statement,
+    UnaryExpression, UnaryOperator, UpdateExpression, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_ast_visit::{walk, Visit};
-use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
-use oxc_span::Span;
+use oxc_semantic::{IsGlobalReference, ScopeFlags, Scoping, SymbolId};
+use oxc_span::{GetSpan, Span};
 
 use crate::binding::{Intrinsic, IntrinsicSymbols};
 use crate::syntax::transparent;
@@ -48,6 +49,17 @@ pub enum Traced {
     /// An object literal of such values and further such objects, by
     /// property name.
     Table(BTreeMap<String, Traced>),
+}
+
+impl Traced {
+    /// What a table holds at the property `name`, if it holds anything
+    /// there.
+    fn member(&self, name: &str) -> Option<&Self> {
+        match self {
+            Self::Table(entries) => entries.get(name),
+            _ => None,
+        }
+    }
 }
 
 /// What each binding of a unit holds, for the ones that hold something
@@ -109,8 +121,7 @@ impl Traces {
         self.by_symbol.get(&symbol)
     }
 
-    /// Each member of a table that `program` writes, in source order, with
-    /// what the names it imports from `intrinsics` are.
+    /// Each member of a table that `program` writes, in source order.
     pub(crate) fn table_writes(
         &self,
         program: &Program<'_>,
@@ -127,12 +138,10 @@ impl Traces {
             given_text: BTreeSet::new(),
         };
         writes.visit_program(program);
-        let Writes {
-            found, given_text, ..
-        } = writes;
-        found
+        writes
+            .found
             .into_iter()
-            .filter(|(_, table, holds)| *holds || given_text.contains(table))
+            .filter(|(_, table, holds)| *holds || writes.given_text.contains(table))
             .map(|(span, ..)| span)
             .collect()
     }
@@ -173,14 +182,10 @@ impl Reader<'_> {
                 Traced::Function => None,
                 held => Some(held.clone()),
             },
-            Expression::StaticMemberExpression(member) if !member.optional => {
-                match self.held(&member.object, traces)? {
-                    Traced::Table(properties) => {
-                        properties.get(member.property.name.as_str()).cloned()
-                    }
-                    _ => None,
-                }
-            }
+            Expression::StaticMemberExpression(member) if !member.optional => self
+                .held(&member.object, traces)?
+                .member(member.property.name.as_str())
+                .cloned(),
             Expression::ConditionalExpression(conditional) => {
                 (self.held(&conditional.consequent, traces) == Some(Traced::Value)
                     && self.held(&conditional.alternate, traces) == Some(Traced::Value))
@@ -360,34 +365,39 @@ impl<'w> Writes<'w> {
             }
             Expression::StaticMemberExpression(member) => {
                 let (symbol, held) = self.table(&member.object)?;
-                let inner = match held {
-                    Traced::Table(entries) => entries.get(member.property.name.as_str()),
-                    _ => None,
-                };
-                Some((symbol, inner.unwrap_or(held)))
+                Some((
+                    symbol,
+                    held.member(member.property.name.as_str()).unwrap_or(held),
+                ))
             }
             Expression::ComputedMemberExpression(member) => self.table(&member.object),
             _ => None,
         }
     }
 
-    /// Note the write of the member at `span` of `object`.
-    fn wrote(&mut self, object: &Expression<'_>, span: Span) {
-        if let Some((table, held)) = self.table(object) {
-            self.found.push((span, table, holds_text(held)));
+    /// Note the write of `member`, where there is one, if it is a member of
+    /// a table.
+    fn wrote(&mut self, member: Option<&MemberExpression<'_>>) {
+        let Some(member) = member else {
+            return;
+        };
+        if let Some((table, held)) = self.table(member.object()) {
+            self.found.push((member.span(), table, holds_text(held)));
         }
     }
 
     /// Note that the table `object` is read from is given `value`.
     fn given(&mut self, object: &Expression<'_>, value: &Expression<'_>) {
-        if let Some((table, _)) = self.table(object) {
-            if self
-                .reader
-                .held(value, self.traces)
-                .is_some_and(|held| holds_text(&held))
-            {
-                self.given_text.insert(table);
-            }
+        let Some((table, _)) = self.table(object) else {
+            return;
+        };
+        if self
+            .reader
+            .held(value, self.traces)
+            .as_ref()
+            .is_some_and(holds_text)
+        {
+            self.given_text.insert(table);
         }
     }
 
@@ -401,25 +411,7 @@ impl<'w> Writes<'w> {
         };
         member.property.name == "assign"
             && object.name == "Object"
-            && object.reference_id.get().is_some_and(|reference| {
-                self.reader
-                    .scoping
-                    .get_reference(reference)
-                    .symbol_id()
-                    .is_none()
-            })
-    }
-
-    fn simple(&mut self, target: &SimpleAssignmentTarget<'_>) {
-        let (object, span) = match target {
-            SimpleAssignmentTarget::StaticMemberExpression(member) => (&member.object, member.span),
-            SimpleAssignmentTarget::ComputedMemberExpression(member) => {
-                (&member.object, member.span)
-            }
-            SimpleAssignmentTarget::PrivateFieldExpression(member) => (&member.object, member.span),
-            _ => return,
-        };
-        self.wrote(object, span);
+            && object.is_global_reference(self.reader.scoping)
     }
 
     fn target(&mut self, target: &AssignmentTarget<'_>) {
@@ -445,11 +437,7 @@ impl<'w> Writes<'w> {
                     self.target(&rest.target);
                 }
             }
-            other => {
-                if let Some(simple) = other.as_simple_assignment_target() {
-                    self.simple(simple);
-                }
-            }
+            other => self.wrote(other.as_member_expression()),
         }
     }
 
@@ -464,20 +452,6 @@ impl<'w> Writes<'w> {
                 }
             }
         }
-    }
-
-    fn deleted(&mut self, expression: &Expression<'_>) {
-        let (object, span) = match transparent(expression) {
-            Expression::StaticMemberExpression(member) => (&member.object, member.span),
-            Expression::ComputedMemberExpression(member) => (&member.object, member.span),
-            Expression::ChainExpression(chain) => match &chain.expression {
-                ChainElement::StaticMemberExpression(member) => (&member.object, member.span),
-                ChainElement::ComputedMemberExpression(member) => (&member.object, member.span),
-                _ => return,
-            },
-            _ => return,
-        };
-        self.wrote(object, span);
     }
 }
 
@@ -494,13 +468,8 @@ impl<'a> Visit<'a> for Writes<'_> {
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
         self.target(&assignment.left);
         if assignment.operator == AssignmentOperator::Assign {
-            let object = match &assignment.left {
-                AssignmentTarget::StaticMemberExpression(member) => Some(&member.object),
-                AssignmentTarget::ComputedMemberExpression(member) => Some(&member.object),
-                _ => None,
-            };
-            if let Some(object) = object {
-                self.given(object, &assignment.right);
+            if let Some(member) = assignment.left.as_member_expression() {
+                self.given(member.object(), &assignment.right);
             }
         }
         walk::walk_assignment_expression(self, assignment);
@@ -519,13 +488,16 @@ impl<'a> Visit<'a> for Writes<'_> {
     }
 
     fn visit_update_expression(&mut self, update: &UpdateExpression<'a>) {
-        self.simple(&update.argument);
+        self.wrote(update.argument.as_member_expression());
         walk::walk_update_expression(self, update);
     }
 
     fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
         if unary.operator == UnaryOperator::Delete {
-            self.deleted(&unary.argument);
+            self.wrote(match transparent(&unary.argument) {
+                Expression::ChainExpression(chain) => chain.expression.as_member_expression(),
+                other => other.as_member_expression(),
+            });
         }
         walk::walk_unary_expression(self, unary);
     }
@@ -863,6 +835,11 @@ mod tests {
             )),
             ["t['save']", "t?.save", "t?.['form']"]
         );
+    }
+
+    #[test]
+    fn a_delete_of_a_member_in_parentheses_is_found() {
+        assert_eq!(written(&format!("{TABLE}delete (t.save)\n")), ["t.save"]);
     }
 
     #[test]

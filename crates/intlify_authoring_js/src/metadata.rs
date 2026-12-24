@@ -63,9 +63,9 @@ use crate::span::{Ranges, SpanReporter};
 /// How many nodes the walk enters between two cancellation probes.
 const PROBE_INTERVAL: u32 = 1024;
 
-type Key = (u32, u32);
+pub(crate) type Key = (u32, u32);
 
-const fn key(span: Span) -> Key {
+pub(crate) const fn key(span: Span) -> Key {
     (span.start, span.end)
 }
 
@@ -167,6 +167,8 @@ where
                 reject(candidates, recognized);
                 continue;
             }
+            // What it keeps does not hang on what it describes, which may
+            // still be refused below.
             kept.insert(statement);
         }
         if values.only_keeps() {
@@ -597,19 +599,14 @@ where
             return;
         };
         // An annotation may follow what opens the list on its line.
-        let mut previous = opening.start;
-        let mut free = |placer: &mut Self, at: Key, first: bool| {
-            let from = if first {
-                previous
-            } else {
-                free_from(placer.text, previous, at.0)
-            };
+        let mut previous = None;
+        let mut free = |placer: &mut Self, at: Key| {
+            let from = previous.map_or(opening.start, |end| free_from(placer.text, end, at.0));
             placer.gaps.push((from, at.0, at));
-            previous = code_end(placer.text, placer.comments, at);
+            previous = Some(code_end(placer.text, placer.comments, at));
         };
-        let mut first = true;
         for directive in opening.directives {
-            free(self, directive, std::mem::replace(&mut first, false));
+            free(self, directive);
         }
         for statement in statements {
             if self.failure.is_some() {
@@ -618,7 +615,7 @@ where
             let at = key(statement.span());
             // A `;` alone is no statement an annotation can describe.
             if !matches!(statement, Statement::EmptyStatement(_)) {
-                free(self, at, std::mem::replace(&mut first, false));
+                free(self, at);
             }
             self.frames.push(Frame::Member(at));
             self.visit_statement(statement);

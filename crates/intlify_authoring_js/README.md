@@ -148,7 +148,7 @@ A declaration belongs to a statement when that statement is the innermost member
 | `noIntent` before a statement that shows text, which is localized | `metadata-keeps-message` |
 | `noIntent` before a statement with no string of its own | `metadata-keeps-nothing` |
 
-A reported annotation that belongs to one declaration keeps that declaration from being established, since what the author wrote about it is not known. An annotation longer than the `annotation_bytes` bound is reported as `authoring-resource-limit`. When the statement after an annotation holds only something already reported, such as a sink whose receiver could not be proven, no second record is made, nor is one for what follows an annotation whose value was refused. A profile that registers no intrinsic and admits no DOM global can declare nothing, so it reads no annotation.
+A reported annotation that belongs to one declaration keeps that declaration from being established, since what the author wrote about it is not known. An annotation longer than the `annotation_bytes` bound is reported as `authoring-resource-limit`. When the statement after an annotation holds only something already reported, such as a sink whose receiver could not be proven, no second record is made, nor is one for what follows an annotation whose value was refused. A profile that registers no intrinsic and admits no DOM global can declare nothing, so it reads no annotation, unless it asks about strings, which an annotation may keep as written.
 
 ## Assembling an inventory
 

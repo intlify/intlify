@@ -28,8 +28,9 @@
 //! what is assigned, and the code of a function.
 //!
 //! A unit of data may hold more strings than are any use to list. Past a
-//! bound, one record at the end stands for the rest, so that no unit fails
-//! for what it is asked about, and nothing is left out without a word.
+//! bound, or the records the unit has left, one record at the end stands for
+//! the rest, so that no unit that has a record left fails for what it is
+//! asked about, and nothing is left out without a word.
 
 use std::collections::BTreeSet;
 
@@ -37,34 +38,27 @@ use intlify_authoring::ReasonFamily;
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BinaryExpression,
-    BindingIdentifier, BindingPattern, CallExpression, Class, ComputedMemberExpression, Directive,
-    ExportAllDeclaration, ExportNamedDeclaration, Expression, Function, IdentifierReference,
-    ImportDeclaration, ImportExpression, NewExpression, Program, PropertyKey, Statement,
-    StringLiteral, SwitchCase, TSEnumMember, TSImportEqualsDeclaration, TSModuleDeclaration,
-    TSType, TaggedTemplateExpression, TemplateElement, TemplateLiteral, VariableDeclarator,
+    BindingPattern, CallExpression, Class, ComputedMemberExpression, Directive,
+    ExportAllDeclaration, ExportNamedDeclaration, Expression, Function, ImportDeclaration,
+    ImportExpression, NewExpression, Program, PropertyKey, Statement, StringLiteral, SwitchCase,
+    TSEnumMember, TSImportEqualsDeclaration, TSModuleDeclaration, TSType, TaggedTemplateExpression,
+    TemplateElement, TemplateLiteral, VariableDeclarator,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
-use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
+use oxc_semantic::{IsGlobalReference, ScopeFlags, Scoping, SymbolId};
 use oxc_span::{GetSpan, Span};
 
 use crate::binding::{Intrinsic, IntrinsicSymbols};
 use crate::detail;
+use crate::explicit::PROBE_INTERVAL;
+use crate::metadata::{key, Key};
 use crate::parse::Parsed;
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::profile::{shown_attribute, sink_attribute, JsAuthoringProfile};
 use crate::span::{Ranges, SpanReporter};
 use crate::syntax::{static_string, transparent};
-
-/// How many nodes the walk enters between two cancellation probes.
-const PROBE_INTERVAL: u32 = 1024;
-
-type Key = (u32, u32);
-
-const fn key(span: Span) -> Key {
-    (span.start, span.end)
-}
 
 /// The methods each argument of which holds no text, whatever they are
 /// called on: what a string is searched for or compared with, a selector, a
@@ -289,15 +283,14 @@ where
         .collect();
     let family = ReasonFamily::AuthoringFormUnsupported;
     // The strings take no more records than the unit has left, one of which
-    // says how many are not listed, where there are any.
-    let listed = usize::try_from(listed).unwrap_or(usize::MAX);
-    let room = usize::try_from(reporter.room()).unwrap_or(usize::MAX);
-    let shown = if undecided.len() <= listed.min(room) {
-        undecided.len()
+    // stands for those not listed, where there are any.
+    let (all, room) = (undecided.len() as u64, reporter.room());
+    let shown = if all <= listed.min(room) {
+        all
     } else {
         listed.min(room.saturating_sub(1))
     };
-    let (each, rest) = undecided.split_at(shown);
+    let (each, rest) = undecided.split_at(shown as usize);
     for span in each {
         reporter.warn(family, detail::text_undecided(), *span)?;
     }
@@ -311,21 +304,21 @@ where
     Ok(())
 }
 
-/// The names `pattern` binds to the value it is given, or to a member of
-/// it, and not to a default, which may be bound in its place, nor to an item
-/// of a list, which a module is not.
-fn bound_to_value<'p, 'a>(
-    pattern: &'p BindingPattern<'a>,
-    found: &mut Vec<&'p BindingIdentifier<'a>>,
-) {
+/// Put in `held` the variables `pattern` binds, for good, to the value it is
+/// given, or to a member of it, and not to a default, which may be bound in
+/// its place, nor to an item of a list, which a module is not.
+fn bound_to_value(pattern: &BindingPattern<'_>, scoping: &Scoping, held: &mut BTreeSet<SymbolId>) {
     match pattern {
-        BindingPattern::BindingIdentifier(identifier) => found.push(identifier),
+        BindingPattern::BindingIdentifier(identifier) => {
+            let symbol = identifier.symbol_id.get();
+            held.extend(symbol.filter(|&symbol| !scoping.symbol_is_mutated(symbol)));
+        }
         BindingPattern::ObjectPattern(object) => {
             for property in &object.properties {
-                bound_to_value(&property.value, found);
+                bound_to_value(&property.value, scoping, held);
             }
             if let Some(rest) = &object.rest {
-                bound_to_value(&rest.argument, found);
+                bound_to_value(&rest.argument, scoping, held);
             }
         }
         BindingPattern::ArrayPattern(_) | BindingPattern::AssignmentPattern(_) => {}
@@ -363,20 +356,12 @@ impl Names<'_> {
             .symbol_id()
     }
 
-    /// Whether `identifier` names a global, no binding of the unit.
-    fn is_unbound(self, identifier: &IdentifierReference<'_>) -> bool {
-        identifier
-            .reference_id
-            .get()
-            .is_some_and(|reference| self.0.get_reference(reference).symbol_id().is_none())
-    }
-
     /// The global `expression` names, by its name or as a property of the
     /// global object.
     fn global<'x>(self, expression: &'x Expression<'_>) -> Option<&'x str> {
         if let Expression::Identifier(identifier) = transparent(expression) {
-            return self
-                .is_unbound(identifier)
+            return identifier
+                .is_global_reference(self.0)
                 .then_some(identifier.name.as_str());
         }
         let (object, name) = property(expression)?;
@@ -426,16 +411,10 @@ impl Variables<'_> {
 impl<'a> Visit<'a> for Variables<'_> {
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
         if let Some(init) = &declarator.init {
-            let mut bound = Vec::new();
-            bound_to_value(&declarator.id, &mut bound);
-            let held = bound
-                .into_iter()
-                .filter_map(|identifier| identifier.symbol_id.get())
-                .filter(|&symbol| !self.names.0.symbol_is_mutated(symbol));
             if self.imports_silent(init) {
-                self.silent.extend(held);
+                bound_to_value(&declarator.id, self.names.0, &mut self.silent);
             } else if declarator.id.is_binding_identifier() && self.names.makes_entries(init) {
-                self.entries.extend(held);
+                bound_to_value(&declarator.id, self.names.0, &mut self.entries);
             }
         }
         walk::walk_variable_declarator(self, declarator);

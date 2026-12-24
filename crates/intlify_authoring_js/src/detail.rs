@@ -67,9 +67,10 @@ pub fn elements_written() -> Detail {
     Detail::literal("elements-written")
 }
 
-/// Code in the unit writes a property of a `const` object literal every
-/// property of which is a value traced to explicit authoring, which a sink
-/// takes as localized, by assignment, `delete`, or an update.
+/// Code in the unit writes a property of a `const` object literal that holds
+/// values traced to explicit authoring, which a sink takes as localized, or
+/// of one the unit puts such values in, by assignment, `delete`, or an
+/// update.
 #[must_use]
 pub fn table_written() -> Detail {
     Detail::literal("table-written")
