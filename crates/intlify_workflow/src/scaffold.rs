@@ -59,8 +59,10 @@ const END: &str = "<!--INTLIFY END-->";
 struct Section {
     /// The section, markers included.
     text: &'static str,
-    /// Whether a file without the section says what it says already.
-    said: fn(&str) -> bool,
+    /// Whether a file says what the section does, for sure: in it, or in
+    /// words of its own. `None` where the section is all that says it, and
+    /// says it wherever in the file it is.
+    said: Option<fn(&str) -> bool>,
     /// Where in a file without the section it goes.
     place: fn(&str) -> usize,
 }
@@ -76,7 +78,7 @@ This project localizes its UI text with Intlify. Write UI text directly in the s
 Before changing UI text, the Intlify configuration, or anything under `.intlify/`, read `node_modules/intlify/AGENTS.md`.
 
 <!--INTLIFY END-->",
-    said: |_| false,
+    said: None,
     place: str::len,
 };
 
@@ -89,7 +91,7 @@ const CLAUDE: Section = Section {
 @AGENTS.md
 
 <!--INTLIFY END-->",
-    said: imports_agents,
+    said: Some(imports_agents),
     place: after_front_matter,
 };
 
@@ -757,14 +759,17 @@ fn write_new(path: &Path, text: &str) -> Result<(), ScaffoldFailure> {
 
 /// `current`, the text of a file if it exists, with `section` in it:
 /// between the markers it already has, or else in the section's place,
-/// unless it says the same already. `None` when the markers are not one pair
+/// unless it says the same already. A section whose markers are where it may
+/// not be read moves to its place. `None` when the markers are not one pair
 /// in order.
 fn with_section(current: Option<&str>, section: &Section) -> Option<(String, SectionChange)> {
     let Some(text) = current else {
         return Some((format!("{}\n", section.text), SectionChange::Created));
     };
     match (text.matches(START).count(), text.matches(END).count()) {
-        (0, 0) if (section.said)(text) => Some((text.to_owned(), SectionChange::Unchanged)),
+        (0, 0) if section.said.is_some_and(|said| said(text)) => {
+            Some((text.to_owned(), SectionChange::Unchanged))
+        }
         (0, 0) => {
             // A blank line sets it apart from what is above and below.
             let (above, below) = text.split_at((section.place)(text));
@@ -789,13 +794,18 @@ fn with_section(current: Option<&str>, section: &Section) -> Option<(String, Sec
             if end < start + START.len() {
                 return None;
             }
-            if &text[start..end] == section.text {
-                return Some((text.to_owned(), SectionChange::Unchanged));
+            let (above, below) = (&text[..start], &text[end..]);
+            let kept = format!("{above}{}{below}", section.text);
+            if section.said.is_none_or(|said| said(&kept)) {
+                let change = if kept == text {
+                    SectionChange::Unchanged
+                } else {
+                    SectionChange::Updated
+                };
+                return Some((kept, change));
             }
-            Some((
-                format!("{}{}{}", &text[..start], section.text, &text[end..]),
-                SectionChange::Updated,
-            ))
+            let (moved, _) = with_section(Some(&format!("{above}{below}")), section)?;
+            Some((moved, SectionChange::Updated))
         }
         _ => None,
     }
@@ -808,6 +818,12 @@ fn with_section(current: Option<&str>, section: &Section) -> Option<(String, Sec
 fn after_front_matter(text: &str) -> usize {
     let start = text.len() - text.trim_start_matches('\u{feff}').len();
     let dashes = |line: &str| line.trim_ascii_end() == "---";
+    let opens = |line: &str| {
+        let line = line.trim_ascii_start();
+        ["<", "```", "~~~"]
+            .iter()
+            .any(|mark| line.starts_with(mark))
+    };
     let mut lines = text[start..].split_inclusive('\n');
     let Some(first) = lines.next().filter(|line| dashes(line)) else {
         return start;
@@ -818,11 +834,7 @@ fn after_front_matter(text: &str) -> usize {
         if dashes(line) {
             return at;
         }
-        let line = line.trim_ascii_start();
-        if ["<", "```", "~~~"]
-            .iter()
-            .any(|mark| line.starts_with(mark))
-        {
+        if line.split('\r').any(opens) {
             break;
         }
     }
@@ -837,14 +849,19 @@ fn after_front_matter(text: &str) -> usize {
 fn imports_agents(text: &str) -> bool {
     let text = &text[after_front_matter(text)..];
     let opens = ["``", "~~~", "<", "]:", "\\`"];
+    // One comment and nothing after it, such as one for a linter, holds
+    // nothing below its line.
+    let comment = |line: &str| {
+        line.strip_prefix("<!--")
+            .and_then(|line| line.split_once("-->"))
+            .is_some_and(|(_, after)| after.trim_ascii().is_empty())
+    };
     // Dashes that open a file may open front matter that no line of its own
     // ends.
     !text.starts_with("---")
         && text
             .split(['\n', '\r'])
-            // A comment that ends on its line, such as one for a linter, holds
-            // nothing below it.
-            .filter(|line| !(line.starts_with("<!--") && line.contains("-->")))
+            .filter(|line| !comment(line))
             .take_while(|line| {
                 line.matches('`').count().is_multiple_of(2)
                     && !opens.iter().any(|mark| line.contains(mark))
@@ -1371,7 +1388,8 @@ mod tests {
             // Below code and a comment that end on their line.
             "    ls\n@AGENTS.md\n",
             "Run `ls` and `pwd`, then read @AGENTS.md there.\n",
-            "<!-- a <b> -->\n@AGENTS.md\n",
+            "<!-- a <b> --> \n@AGENTS.md\n",
+            "<!-- a <!-- b -->\n@AGENTS.md\n",
             // A block below it holds nothing above.
             "@AGENTS.md\n\n```\ncode\n",
         ] {
@@ -1418,13 +1436,17 @@ mod tests {
             "- ~~~\n  @AGENTS.md\n  ~~~\n",
             "<example>\n@AGENTS.md\n</example>\n",
             "<!-- a\n@AGENTS.md\n-->\n",
-            "<!-- a -->\r~~~\n@AGENTS.md\n~~~\n",
             "a <!-- b --> <!-- c\n@AGENTS.md\n-->\n",
+            "<!-- a --> <!-- b\n@AGENTS.md\n-->\n",
+            "<!-->\n@AGENTS.md\n-->\n",
+            "<!-- a --> <!--->\n@AGENTS.md\n-->\n",
+            "<!-- a --> ~~~ -->\n@AGENTS.md\n",
             "[a]:\n@AGENTS.md\n",
             // The code within a line may end below it, or not be where its
             // marks say.
             "It's 5` long.\n@AGENTS.md\n",
             "\\` or ` @AGENTS.md ` or `\n",
+            "# `a\r` @AGENTS.md ` `b\n",
             "---\n@AGENTS.md\na --- b\n",
             // The block may be over.
             "```\ncode\n```\n@AGENTS.md\n",
@@ -1484,6 +1506,57 @@ mod tests {
     }
 
     #[test]
+    fn a_section_for_claude_code_that_a_block_may_hold_moves_to_its_place() {
+        let section = CLAUDE.text;
+        for (above, below) in [
+            ("# Rules\n\n```\nls\n\n", "\n"),
+            ("```\r\nls\r\n\r\n", "\r\n\r\nMore.\r\n"),
+            ("- `a ", " b`\n"),
+        ] {
+            // The rest of the file is as it was.
+            let moved = format!("{section}\n\n{above}{below}");
+            assert_eq!(
+                with_section(Some(&format!("{above}{section}{below}")), &CLAUDE),
+                Some((moved.clone(), SectionChange::Updated)),
+                "{above}"
+            );
+            // There it stays.
+            assert_eq!(
+                with_section(Some(&moved), &CLAUDE),
+                Some((moved.clone(), SectionChange::Unchanged)),
+                "{above}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_older_section_for_claude_code_is_updated_where_it_is_read() {
+        let old = format!("{START}\n\n@docs/AGENTS.md\n\n{END}");
+        let text = format!("# Rules\n\n{}\n\n```\n", CLAUDE.text);
+        assert_eq!(
+            with_section(Some(&text.replace(CLAUDE.text, &old)), &CLAUDE),
+            Some((text.clone(), SectionChange::Updated))
+        );
+        // One that a block may hold is moved.
+        assert_eq!(
+            with_section(Some(&format!("```\n\n{old}\n")), &CLAUDE),
+            Some((
+                format!("{}\n\n```\n\n\n", CLAUDE.text),
+                SectionChange::Updated
+            ))
+        );
+    }
+
+    #[test]
+    fn a_section_of_the_agents_file_stays_in_a_block() {
+        let text = format!("```\n{}\n", AGENTS.text);
+        assert_eq!(
+            with_section(Some(&text), &AGENTS),
+            Some((text.clone(), SectionChange::Unchanged))
+        );
+    }
+
+    #[test]
     fn dashes_that_a_block_may_hold_end_no_front_matter() {
         for text in [
             // Nothing closes it.
@@ -1494,6 +1567,7 @@ mod tests {
             // The dashes below may be in a block.
             "---\n```\n---\n```\n",
             "---\n~~~\n---\n~~~\n",
+            "---\na: b\r~~~\rc\n---\n~~~\n",
             "---\n  <!--\n---\n-->\n",
         ] {
             assert_eq!(after_front_matter(text), 0, "{text}");
