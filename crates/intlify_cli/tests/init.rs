@@ -199,8 +199,8 @@ fn the_guide_reaches_a_project_with_instructions_for_claude_code() {
         init.stderr
     );
     let claude = fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap();
-    assert!(claude.starts_with("# Mail\n\nUse pnpm.\n"), "{claude}");
     assert!(claude.contains("\n\n@AGENTS.md\n\n"), "{claude}");
+    assert!(claude.ends_with("\n\n# Mail\n\nUse pnpm.\n"), "{claude}");
 
     // Neither is touched when the project says so, and none is made where
     // there is none.

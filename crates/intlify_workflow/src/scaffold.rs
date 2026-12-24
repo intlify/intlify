@@ -60,6 +60,8 @@ struct Section {
     text: &'static str,
     /// Whether a file without the section says what it says already.
     said: fn(&str) -> bool,
+    /// Where in a file without the section it goes.
+    place: fn(&str) -> usize,
 }
 
 /// The section of [`AGENTS_FILE`].
@@ -74,10 +76,12 @@ Before changing UI text, the Intlify configuration, or anything under `.intlify/
 
 <!--INTLIFY END-->",
     said: |_| false,
+    place: str::len,
 };
 
 /// The section of [`CLAUDE_FILE`]. Its markers are comments, which Claude
-/// Code leaves out of what it reads.
+/// Code leaves out of what it reads. It goes first, where no block of code
+/// or of HTML that the file opens can hold it.
 const CLAUDE: Section = Section {
     text: "<!--INTLIFY START-->
 
@@ -85,6 +89,7 @@ const CLAUDE: Section = Section {
 
 <!--INTLIFY END-->",
     said: imports_agents,
+    place: after_front_matter,
 };
 
 /// The ID of the one profile the configuration declares. Nothing but the
@@ -114,7 +119,7 @@ pub struct Request {
 pub enum SectionChange {
     /// The file did not exist and was created with the section.
     Created,
-    /// The section was added at the end of the file.
+    /// The section was added to the file.
     Added,
     /// The section between the markers was replaced.
     Updated,
@@ -369,17 +374,19 @@ fn guide_agents(
 
 /// What there is to change for Claude Code, whose file is `link`, a symbolic
 /// link, which is not written: nothing where it leads to the agents file,
-/// `agents`, or to a file that has it read.
+/// `agents`, or to a file beside that one that has it read. An import is
+/// resolved from the file it is in, so one elsewhere names another file.
 fn followed(link: &Path, agents: &Path) -> SectionChange {
-    let leads = matches!(
-        (fs::canonicalize(link), fs::canonicalize(agents)),
-        (Ok(target), Ok(agents)) if target == agents
-    );
-    let says = || {
-        let bytes = read_bounded(link).ok()?;
-        Some(imports_agents(std::str::from_utf8(&bytes).ok()?))
+    let reads = || {
+        let target = fs::canonicalize(link).ok()?;
+        let agents = fs::canonicalize(agents).ok()?;
+        if target == agents {
+            return Some(true);
+        }
+        let text = String::from_utf8(read_bounded(&target).ok()?).ok()?;
+        Some(target.parent() == agents.parent() && imports_agents(&text))
     };
-    if leads || says().unwrap_or(false) {
+    if reads().unwrap_or(false) {
         SectionChange::Unchanged
     } else {
         SectionChange::Left
@@ -657,8 +664,9 @@ fn write_new(path: &Path, text: &str) -> Result<(), ScaffoldFailure> {
 }
 
 /// `current`, the text of a file if it exists, with `section` in it:
-/// between the markers it already has, or else at its end, unless it says
-/// the same already. `None` when the markers are not one pair in order.
+/// between the markers it already has, or else in the section's place,
+/// unless it says the same already. `None` when the markers are not one pair
+/// in order.
 fn with_section(current: Option<&str>, section: &Section) -> Option<(String, SectionChange)> {
     let Some(text) = current else {
         return Some((format!("{}\n", section.text), SectionChange::Created));
@@ -666,16 +674,22 @@ fn with_section(current: Option<&str>, section: &Section) -> Option<(String, Sec
     match (text.matches(START).count(), text.matches(END).count()) {
         (0, 0) if (section.said)(text) => Some((text.to_owned(), SectionChange::Unchanged)),
         (0, 0) => {
-            let mut out = text.to_owned();
-            if !out.is_empty() {
-                if !out.ends_with('\n') {
-                    out.push('\n');
-                }
-                out.push('\n');
-            }
-            out.push_str(section.text);
-            out.push('\n');
-            Some((out, SectionChange::Added))
+            // A blank line sets it apart from what is above and below.
+            let (above, below) = text.split_at((section.place)(text));
+            let before = match above.trim_start_matches('\u{feff}').chars().next_back() {
+                None => "",
+                Some('\n') => "\n",
+                Some(_) => "\n\n",
+            };
+            let after = if below.is_empty() || below.starts_with(['\n', '\r']) {
+                "\n"
+            } else {
+                "\n\n"
+            };
+            Some((
+                format!("{above}{before}{}{after}{below}", section.text),
+                SectionChange::Added,
+            ))
         }
         (1, 1) => {
             let start = text.find(START)?;
@@ -695,103 +709,60 @@ fn with_section(current: Option<&str>, section: &Section) -> Option<(String, Sec
     }
 }
 
-/// Whether `text`, of [`CLAUDE_FILE`], has [`AGENTS_FILE`] beside it read
-/// already: by a word of its own, which says nothing in a comment or in
-/// code.
-fn imports_agents(text: &str) -> bool {
-    without_code(text)
-        .split_whitespace()
-        .any(|word| word == CLAUDE_IMPORT || word == "@./AGENTS.md")
-}
-
-/// `text`, which is Markdown, without its comments, its fenced blocks and its
-/// code spans.
-fn without_code(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    let mut starts_line = true;
-    while let Some(ch) = rest.chars().next() {
-        let fence = if starts_line { fence_of(rest) } else { None };
-        if let Some(fence) = fence {
-            rest = after_fence(rest, fence);
-            continue;
-        }
-        starts_line = ch == '\n';
-        if let Some(comment) = rest.strip_prefix("<!--") {
-            rest = comment.split_once("-->").map_or("", |(_, after)| after);
-            continue;
-        }
-        let ticks = run_of('`', rest);
-        if let Some(after) = after_span(rest, ticks) {
-            // What it leaves keeps the text on its two sides one word.
-            out.push('`');
-            rest = after;
-            continue;
-        }
-        let taken = ticks.max(ch.len_utf8());
-        out.push_str(&rest[..taken]);
-        rest = &rest[taken..];
-    }
-    out
-}
-
-/// How many times `mark` is written where `text` starts.
-fn run_of(mark: char, text: &str) -> usize {
-    text.chars().take_while(|ch| *ch == mark).count()
-}
-
-/// The fence of a block of code that the line `text` starts with opens, if
-/// it opens one: its mark, and how many times that is written.
-fn fence_of(text: &str) -> Option<(char, usize)> {
-    let line = text.lines().next()?.trim_start();
-    let mark = line.chars().next().filter(|ch| matches!(ch, '`' | '~'))?;
-    let length = run_of(mark, line);
-    // A line with more backticks after the first is one with a code span.
-    let spans = mark == '`' && line[length..].contains('`');
-    (length >= 3 && !spans).then_some((mark, length))
-}
-
-/// `text`, which starts with the line of an opening `fence`, after the line
-/// that closes it: as many of its mark or more, and nothing else.
-fn after_fence(text: &str, (mark, length): (char, usize)) -> &str {
-    let mut at = 0;
-    for (index, line) in text.split_inclusive('\n').enumerate() {
+/// Where `text`, which is Markdown, goes on after what is read only at the
+/// top of a file: a byte order mark, and front matter, the lines from one of
+/// three dashes to the next. A line between them that may open a block makes
+/// them no front matter, as the block may hold the second.
+fn after_front_matter(text: &str) -> usize {
+    let start = text.len() - text.trim_start_matches('\u{feff}').len();
+    let dashes = |line: &str| line.trim_ascii_end() == "---";
+    let mut lines = text[start..].split_inclusive('\n');
+    let Some(first) = lines.next().filter(|line| dashes(line)) else {
+        return start;
+    };
+    let mut at = start + first.len();
+    for line in lines {
         at += line.len();
-        let line = line.trim();
-        let marks = run_of(mark, line);
-        if index > 0 && marks >= length && marks == line.len() {
-            return &text[at..];
+        if dashes(line) {
+            return at;
+        }
+        let line = line.trim_ascii_start();
+        if ["<", "```", "~~~"]
+            .iter()
+            .any(|mark| line.starts_with(mark))
+        {
+            break;
         }
     }
-    ""
+    start
 }
 
-/// `text` after the code span it starts with: `ticks` backticks, up to the
-/// next that are as many, before its paragraph ends.
-fn after_span(text: &str, ticks: usize) -> Option<&str> {
-    if ticks == 0 {
-        return None;
-    }
-    let mut rest = &text[ticks..];
-    loop {
-        rest = &rest[rest.find(['`', '\n'])?..];
-        let run = run_of('`', rest);
-        if run == ticks {
-            return Some(&rest[run..]);
-        }
-        if run > 0 {
-            rest = &rest[run..];
-            continue;
-        }
-        rest = &rest[1..];
-        let ends = rest
-            .lines()
-            .next()
-            .is_none_or(|line| line.trim().is_empty());
-        if ends || fence_of(rest).is_some() {
-            return None;
-        }
-    }
+/// Whether `text`, of [`CLAUDE_FILE`], has [`AGENTS_FILE`] beside it read
+/// already, for sure: by a word of its own, above the first line that may
+/// leave code or HTML open. One below that may be in a block of these, where
+/// Claude Code follows none, and is not counted: a second does no harm, and
+/// without one the file is not read.
+fn imports_agents(text: &str) -> bool {
+    let text = &text[after_front_matter(text)..];
+    let opens = ["``", "~~~", "<", "]:", "\\`"];
+    // Dashes that open a file may open front matter that no line of its own
+    // ends.
+    !text.starts_with("---")
+        && text
+            .split(['\n', '\r'])
+            // A comment that ends on its line, such as one for a linter, holds
+            // nothing below it.
+            .filter(|line| !(line.starts_with("<!--") && line.contains("-->")))
+            .take_while(|line| {
+                line.matches('`').count().is_multiple_of(2)
+                    && !opens.iter().any(|mark| line.contains(mark))
+            })
+            // Four columns of space may make what is after them code.
+            .filter(|line| !line.contains("    ") && !line.contains('\t'))
+            // Every second part of a line is code.
+            .flat_map(|line| line.split('`').step_by(2))
+            .flat_map(str::split_whitespace)
+            .any(|word| word == CLAUDE_IMPORT || word == "@./AGENTS.md")
 }
 
 #[cfg(test)]
@@ -1190,7 +1161,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "# Rules\n\n<!--INTLIFY START-->\n\n@AGENTS.md\n\n<!--INTLIFY END-->\n"
+            "<!--INTLIFY START-->\n\n@AGENTS.md\n\n<!--INTLIFY END-->\n\n# Rules\n"
         );
         assert_eq!(CLAUDE.text.lines().nth(2), Some(CLAUDE_IMPORT));
     }
@@ -1297,57 +1268,163 @@ mod tests {
 
     #[test]
     fn a_file_that_has_the_agents_file_read_already_gets_no_section() {
-        for (text, imports) in [
-            ("@AGENTS.md", true),
-            ("# Rules\n\nFollow @AGENTS.md too.\n", true),
-            ("  @./AGENTS.md\n", true),
-            ("```\ncode\n```\n@AGENTS.md\n", true),
-            ("<!-- none --> @AGENTS.md\n", true),
-            ("# Rules <!-- none -->\n@AGENTS.md\n", true),
-            ("```js\na `b` c\n`````\n@AGENTS.md\n", true),
-            ("Run `ls`, then read @AGENTS.md there.\n", true),
-            ("`` a ` b `` @AGENTS.md\n", true),
-            // A backtick that nothing closes in its paragraph opens no code.
-            ("It's 5` long.\n@AGENTS.md\n\nAnd 6` wide.\n", true),
-            ("It's 5` long.\n@AGENTS.md\n```\n`\n```\n", true),
-            ("It's 5` or 6`` long. @AGENTS.md\n", true),
-            ("```a``` @AGENTS.md\n", true),
-            ("Write ``` to open one.\n@AGENTS.md\n", true),
-            ("``\n@AGENTS.md\n", true),
-            ("~~~md\n```\n~~~\n@AGENTS.md\n", true),
-            ("", false),
-            ("Read AGENTS.md.\n", false),
-            ("@docs/AGENTS.md\n", false),
-            // Claude Code follows none that is code or in a comment.
-            ("Written as `@AGENTS.md` here.\n", false),
-            ("Run `cat @AGENTS.md | less` first.\n", false),
-            ("Run `cat\n@AGENTS.md | less` first.\n", false),
-            ("Run ``echo ` @AGENTS.md `` first.\n", false),
-            ("It is not `a`@AGENTS.md either.\n", false),
-            ("It's 6`` or ` @AGENTS.md ` long.\n", false),
-            ("````md\n```\ncode\n```\n@AGENTS.md\n````\n", false),
-            ("```\ncode\n``` js\n@AGENTS.md\n```\n", false),
-            ("```\n<!--\n@AGENTS.md\n-->\n@AGENTS.md\n", false),
-            ("````md\n```\n@AGENTS.md\n```\n````\n", false),
-            ("```\n@AGENTS.md\n```\n", false),
-            ("~~~\n@AGENTS.md\n~~~\n", false),
-            ("~~~md\n```\n@AGENTS.md\n~~~\n", false),
-            ("- Run:\n  ```\n  ls\n\n  @AGENTS.md\n  ```\n", false),
-            ("<!-- @AGENTS.md -->\n", false),
-            ("<!-- a\n@AGENTS.md\n", false),
+        for text in [
+            "@AGENTS.md",
+            "# Rules\n\nFollow @AGENTS.md too.\n",
+            "   @./AGENTS.md\n",
+            "- @AGENTS.md\n",
+            "> @AGENTS.md\r\n",
+            "---\nname: a\n---\n@AGENTS.md\n",
+            "\u{feff}---\nname: a\n---\n@AGENTS.md\n",
+            // Below code and a comment that end on their line.
+            "    ls\n@AGENTS.md\n",
+            "Run `ls` and `pwd`, then read @AGENTS.md there.\n",
+            "<!-- a <b> -->\n@AGENTS.md\n",
+            // A block below it holds nothing above.
+            "@AGENTS.md\n\n```\ncode\n",
         ] {
-            assert_eq!(imports_agents(text), imports, "{text}");
+            assert!(imports_agents(text), "{text}");
             let (written, change) = with_section(Some(text), &CLAUDE).unwrap();
-            if imports {
-                assert_eq!((written.as_str(), change), (text, SectionChange::Unchanged));
-            } else {
-                assert_eq!(change, SectionChange::Added, "{text}");
-                assert!(written.ends_with(&format!("{}\n", CLAUDE.text)), "{text}");
-            }
+            assert_eq!((written.as_str(), change), (text, SectionChange::Unchanged));
         }
         // The section is what an earlier run wrote, and says nothing twice.
         let (_, change) = with_section(Some(CLAUDE.text), &CLAUDE).unwrap();
         assert_eq!(change, SectionChange::Unchanged);
+    }
+
+    #[test]
+    fn a_file_that_does_not_name_the_agents_file_beside_it_has_it_unread() {
+        for text in [
+            "Read AGENTS.md.\n",
+            "@docs/AGENTS.md\n",
+            "@AGENTS.md.\n",
+            "---\nagents: @AGENTS.md\n---\n",
+        ] {
+            assert!(!imports_agents(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_agents_file_named_in_code_or_in_a_comment_is_unread() {
+        for text in [
+            "Written as `@AGENTS.md` here.\n",
+            "Run `cat @AGENTS.md | less` first.\n",
+            "Run `` @AGENTS.md `` first.\n",
+            "    @AGENTS.md\n",
+            "-     @AGENTS.md\n",
+            "-\t\t@AGENTS.md\n",
+            "<!-- @AGENTS.md -->\n",
+        ] {
+            assert!(!imports_agents(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_agents_file_named_where_a_block_may_hold_it_is_taken_for_unread() {
+        for text in [
+            "```\n@AGENTS.md\n```\n",
+            "- ~~~\n  @AGENTS.md\n  ~~~\n",
+            "<example>\n@AGENTS.md\n</example>\n",
+            "<!-- a\n@AGENTS.md\n-->\n",
+            "<!-- a -->\r~~~\n@AGENTS.md\n~~~\n",
+            "a <!-- b --> <!-- c\n@AGENTS.md\n-->\n",
+            "[a]:\n@AGENTS.md\n",
+            // The code within a line may end below it, or not be where its
+            // marks say.
+            "It's 5` long.\n@AGENTS.md\n",
+            "\\` or ` @AGENTS.md ` or `\n",
+            "---\n@AGENTS.md\na --- b\n",
+            // The block may be over.
+            "```\ncode\n```\n@AGENTS.md\n",
+        ] {
+            assert!(!imports_agents(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_section_for_claude_code_goes_where_no_block_can_hold_it() {
+        let section = CLAUDE.text;
+        for (text, above, below) in [
+            ("", "", "\n"),
+            ("# Rules", "", "\n\n# Rules"),
+            ("```\ncode\n", "", "\n\n```\ncode\n"),
+            ("\n# Rules\n", "", "\n\n# Rules\n"),
+            ("\r\n# Rules\r\n", "", "\n\r\n# Rules\r\n"),
+            // A byte order mark stays the first of the file.
+            ("\u{feff}# Rules\n", "\u{feff}", "\n\n# Rules\n"),
+            ("\u{feff}---\na: b\n", "\u{feff}", "\n\n---\na: b\n"),
+        ] {
+            assert_eq!(
+                with_section(Some(text), &CLAUDE),
+                Some((format!("{above}{section}{below}"), SectionChange::Added)),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_section_for_claude_code_goes_below_front_matter() {
+        let section = CLAUDE.text;
+        for (matter, below) in [
+            ("---\nname: a\n---\n", "# Rules\n"),
+            ("---  \r\nname: a\r\n--- \r\n", "# Rules\r\n"),
+            ("\u{feff}---\n---\n", "---\n"),
+            // What it says is not read as Markdown.
+            ("---\nname: |\n  a `b\n  - <c>\n---\n", "# Rules\n"),
+        ] {
+            assert_eq!(
+                with_section(Some(&format!("{matter}{below}")), &CLAUDE),
+                Some((
+                    format!("{matter}\n{section}\n\n{below}"),
+                    SectionChange::Added
+                )),
+                "{matter}"
+            );
+        }
+        // Nothing is below it.
+        assert_eq!(
+            with_section(Some("---\nname: a\n---"), &CLAUDE),
+            Some((
+                format!("---\nname: a\n---\n\n{section}\n"),
+                SectionChange::Added
+            ))
+        );
+    }
+
+    #[test]
+    fn dashes_that_a_block_may_hold_end_no_front_matter() {
+        for text in [
+            // Nothing closes it.
+            "---\nname: a\n",
+            "---\nname: a\n ---\n",
+            "--- a\n---\n",
+            "# Rules\n---\n",
+            // The dashes below may be in a block.
+            "---\n```\n---\n```\n",
+            "---\n~~~\n---\n~~~\n",
+            "---\n  <!--\n---\n-->\n",
+        ] {
+            assert_eq!(after_front_matter(text), 0, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_section_of_the_agents_file_goes_last() {
+        let section = AGENTS.text;
+        for (text, above) in [
+            ("", ""),
+            ("# Rules", "# Rules\n\n"),
+            ("# Rules\n", "# Rules\n\n"),
+            ("---\nname: a\n---\n", "---\nname: a\n---\n\n"),
+            ("\u{feff}", "\u{feff}"),
+            ("# Rules\n\u{feff}", "# Rules\n\u{feff}\n\n"),
+        ] {
+            assert_eq!(
+                with_section(Some(text), &AGENTS),
+                Some((format!("{above}{section}\n"), SectionChange::Added)),
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -1395,19 +1472,31 @@ mod tests {
     #[test]
     fn a_link_to_a_file_that_has_the_agents_file_read_needs_nothing() {
         use std::os::unix::fs::symlink;
-        for (text, change) in [
-            ("# Rules\n\n@AGENTS.md\n", SectionChange::Unchanged),
-            ("# Rules for `@AGENTS.md`\n", SectionChange::Left),
+        for (target, text, change) in [
+            (
+                "rules.md",
+                "# Rules\n\n@AGENTS.md\n",
+                SectionChange::Unchanged,
+            ),
+            (
+                "rules.md",
+                "# Rules for `@AGENTS.md`\n",
+                SectionChange::Left,
+            ),
+            // The one beside it is another file.
+            (
+                "docs/rules.md",
+                "# Rules\n\n@AGENTS.md\n",
+                SectionChange::Left,
+            ),
         ] {
             let dir = tempfile::tempdir().unwrap();
-            fs::write(dir.path().join("rules.md"), text).unwrap();
-            symlink("rules.md", dir.path().join(CLAUDE_FILE)).unwrap();
+            fs::create_dir(dir.path().join("docs")).unwrap();
+            fs::write(dir.path().join(target), text).unwrap();
+            symlink(target, dir.path().join(CLAUDE_FILE)).unwrap();
             let report = scaffold(&request(dir.path())).unwrap();
-            assert_eq!(report.claude, Some(change), "{text}");
-            assert_eq!(
-                fs::read_to_string(dir.path().join("rules.md")).unwrap(),
-                text
-            );
+            assert_eq!(report.claude, Some(change), "{target}: {text}");
+            assert_eq!(fs::read_to_string(dir.path().join(target)).unwrap(), text);
         }
     }
 

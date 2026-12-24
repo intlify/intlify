@@ -402,9 +402,9 @@ pub(crate) const COMMANDS: [Command; 10] = [
         notes: &[
             "Writes the configuration file, and beside it an identity registry in \
              .intlify/registry and a section for coding agents in AGENTS.md, which is made \
-             when there is none; a CLAUDE.md that is there gets the line @AGENTS.md. Nothing \
-             is written over an existing configuration file or registry. --config names the \
-             file to create.",
+             when there is none; a CLAUDE.md that is there and is no link gets the line \
+             @AGENTS.md. Nothing is written over an existing configuration file or registry. \
+             --config names the file to create.",
             "Then it reads the sources, as intlify registry update does: it gives each message \
              an ID, and names each string to decide about. Where it finds UI text it cannot \
              localize, it names each place, gives no ID, and exits 1; what it wrote stays, so \

@@ -721,7 +721,7 @@ fn created(config: &Path, written: &scaffold::Report) -> String {
             SectionChange::Updated => format!("Updated {section} in {file}"),
             SectionChange::Unchanged => format!("{file} already {had}"),
             SectionChange::Left => {
-                format!("Left {file} alone, a link to another file; add {section} to that yourself")
+                format!("Left {file} alone, a link to another file than the {AGENTS_FILE} beside it; add {section} to that file yourself, with the path from its directory, unless it has the line already")
             }
         };
         let _ = writeln!(out, "{said}");
@@ -2424,7 +2424,7 @@ mod tests {
             (
                 Some(SectionChange::Created),
                 Some(SectionChange::Left),
-                "Left CLAUDE.md alone, a link to another file; add the line @AGENTS.md to that yourself\n",
+                "Left CLAUDE.md alone, a link to another file than the AGENTS.md beside it; add the line @AGENTS.md to that file yourself, with the path from its directory, unless it has the line already\n",
             ),
         ] {
             let text = created(
