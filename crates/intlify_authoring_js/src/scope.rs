@@ -5,17 +5,15 @@
 //! in one call by a caller with nothing to do between the steps.
 
 use intlify_authoring::{
-    AuthoringContext, Completeness, DeclarationFacts, Occurrence, UnitOutcome,
+    AuthoringContext, Completeness, DeclarationFacts, Diagnostic, Occurrence, UnitOutcome,
 };
 
 use crate::analysis::{analyze_linked_unit, UnitAnalysis};
-use crate::detail;
 use crate::limits::JsAuthoringLimits;
 use crate::linked::{linked, Linked, Resolve};
 use crate::producer::assembly::{assemble, AssembledInventory};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::hand_over::{established_facts, settle_uses, warn_unassembled, Outputs};
-use crate::producer::report::Reporter;
 use crate::producer::unit::{admit_units, SourceUnit, UnitMember};
 use crate::profile::JsAuthoringProfile;
 use crate::workspace::JsAnalysisWorkspace;
@@ -116,28 +114,20 @@ pub fn analyze_linked_scope(
     let none = Linked::default();
     let mut workspace = JsAnalysisWorkspace::new();
     let mut analyses = Vec::with_capacity(admitted.len());
-    // The strings asked about share half of the records the scope may have, in
-    // unit order, and leave the others to what else is reported. One record
-    // is kept for each unit, to stand for those of its strings that are not
-    // listed.
-    let mut own = *limits;
-    let mut room = (limits.authoring.diagnostics / 2).saturating_sub(admitted.len() as u64);
     for unit in &admitted {
-        own.undecided_strings = limits.undecided_strings.min(room);
         let linked = linked.get(unit.snapshot().unit().as_str()).unwrap_or(&none);
-        let analysis = analyze_linked_unit(
+        analyses.push(analyze_linked_unit(
             context,
             profile,
             unit,
             linked,
-            &own,
+            limits,
             &mut workspace,
             &|| false,
-        )?;
-        room = room.saturating_sub(asked(&analysis));
-        analyses.push(analysis);
+        )?);
     }
     settle_across(&mut analyses, limits)?;
+    warn_undecided(&mut analyses, limits)?;
     assemble_inventory(
         context,
         profile,
@@ -147,16 +137,6 @@ pub fn analyze_linked_scope(
         &analyses,
         limits,
     )
-}
-
-/// How many strings of a unit are asked about one by one.
-fn asked(analysis: &UnitAnalysis) -> u64 {
-    let undecided = Some(detail::text_undecided());
-    analysis
-        .diagnostics()
-        .iter()
-        .filter(|diagnostic| diagnostic.detail() == undecided)
-        .count() as u64
 }
 
 /// Settle the uses each unit left to the scope, now that every unit's
@@ -189,13 +169,13 @@ fn settle_across(
                 continue;
             }
             let record = &mut analysis.record;
-            let diagnostics = std::mem::take(&mut record.diagnostics).into_vec();
-            let mut reporter = Reporter::resume(record.source.clone(), budget, diagnostics);
-            let (references, outputs) = settle_uses(deferred, facts_of, &mut reporter, &|| false)?;
-            if reporter.blocks() && record.outcome == UnitOutcome::Checked {
+            let (references, outputs) = record.report(budget, |reporter| {
+                settle_uses(deferred, facts_of, reporter, &|| false)
+            })?;
+            let blocks = record.diagnostics.iter().any(Diagnostic::is_blocking);
+            if blocks && record.outcome == UnitOutcome::Checked {
                 record.outcome = UnitOutcome::Blocked;
             }
-            record.diagnostics = reporter.into_diagnostics();
             record.facts.add_references(references);
             for (declaration, shown) in outputs {
                 let all = across.entry(declaration).or_default();
@@ -207,6 +187,33 @@ fn settle_across(
     // Only now is every use of each declaration known, in whichever unit.
     for analysis in analyses.iter_mut() {
         warn_unassembled(&mut analysis.record, &analysis.outputs, &across, budget)?;
+    }
+    Ok(())
+}
+
+/// Warn of the strings nothing decides about, in unit order, with the
+/// records that all else reported leaves of those the scope may have. One
+/// is kept for each unit that has such strings, to stand for those of them
+/// that are not listed.
+fn warn_undecided(
+    analyses: &mut [UnitAnalysis],
+    limits: &JsAuthoringLimits,
+) -> Result<(), ProducerFailure> {
+    let reported = |analysis: &UnitAnalysis| analysis.diagnostics().len() as u64;
+    let mut room = limits
+        .authoring
+        .diagnostics
+        .saturating_sub(analyses.iter().map(reported).sum());
+    let mut asking: Vec<_> = analyses
+        .iter_mut()
+        .filter(|analysis| !analysis.undecided.is_empty())
+        .collect();
+    let mut later = asking.len() as u64;
+    for analysis in &mut asking {
+        later -= 1;
+        let before = reported(analysis);
+        analysis.warn_undecided(room.saturating_sub(later))?;
+        room -= reported(analysis) - before;
     }
     Ok(())
 }
@@ -307,17 +314,17 @@ mod tests {
     }
 
     #[test]
-    fn the_strings_a_scope_is_asked_about_leave_room_for_its_other_records() {
+    fn the_strings_a_unit_lists_leave_a_record_for_each_unit_after_it() {
         // Each unit holds six strings nothing decides about, and lists four
-        // of them at most. The scope lists as many as half of its records,
-        // less one for each unit, which stands for its strings that are not
-        // listed.
-        for (names, records, counts) in [
-            (&["a", "b", "c"][..], 12, &[(3, 1), (0, 1), (0, 1)][..]),
-            (&["a", "b", "c"], 20, &[(4, 1), (3, 1), (0, 1)]),
-            (&["a", "b", "c", "d", "e", "f", "g"], 12, &[(0, 1); 7]),
+        // of them at most. One record is kept for each unit after it, to
+        // stand for its strings that are not listed.
+        for (records, counts) in [
+            (15, [(4, 1), (4, 1), (4, 1)]),
+            (12, [(4, 1), (4, 1), (1, 1)]),
+            (6, [(3, 1), (0, 1), (0, 1)]),
+            (3, [(0, 1), (0, 1), (0, 1)]),
         ] {
-            assert_eq!(listed(names, records), counts, "{names:?}");
+            assert_eq!(listed(&["a", "b", "c"], records), counts, "{records}");
         }
     }
 
@@ -354,6 +361,64 @@ mod tests {
             }
         }
         listed.into_values().collect()
+    }
+
+    #[test]
+    fn the_strings_a_scope_is_asked_about_come_after_what_its_units_report_together() {
+        // The use of another unit's message is settled once each unit is
+        // read, and reports eight parameters the message lacks.
+        let app = text(
+            "import { greeting } from './messages'\n\
+             intent(greeting, { name, a, b, c, d, e, f, g, h })",
+        );
+        let words = "export const WORDS = ['a', 'b', 'c', 'd', 'e', 'f']\n";
+        let units = [
+            ("app", app.as_str()),
+            ("messages", MESSAGES),
+            ("a-words", words),
+        ];
+        let membership = members(&["a-words", "app", "messages"]);
+        let asked = |records: u64| {
+            let mut limits = generous();
+            limits.authoring.diagnostics = records;
+            let assembled = analyze_linked_scope(
+                &context(),
+                &profile().with_text_check(true),
+                &ScopeUnits {
+                    scope: SCOPE,
+                    completeness: Completeness::Complete,
+                    membership: &membership,
+                    units: &supplied(&units),
+                },
+                &limits,
+                &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+            )?;
+            let mut asked: Vec<String> = Vec::new();
+            for (unit, detail) in reported(&assembled) {
+                if unit == "a-words" {
+                    asked.push(detail);
+                } else {
+                    assert_eq!(detail, "parameter-extra");
+                }
+            }
+            assert_eq!(assembled.diagnostics().len(), 8 + asked.len());
+            Ok(asked)
+        };
+        assert_eq!(asked(14), Ok(vec!["text-undecided".to_owned(); 6]));
+        assert_eq!(
+            asked(10),
+            Ok(vec![
+                "text-undecided".to_owned(),
+                "text-undecided-rest".to_owned()
+            ])
+        );
+        assert_eq!(asked(9), Ok(vec!["text-undecided-rest".to_owned()]));
+        assert_eq!(
+            asked(8),
+            Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
+                AuthoringLimitKind::Diagnostics
+            )))
+        );
     }
 
     #[test]

@@ -34,7 +34,7 @@ use crate::producer::record::{Analyzed, UnitFacts, UnitRecord};
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
 use crate::profile::JsAuthoringProfile;
-use crate::undecided;
+use crate::undecided::{self, Undecided};
 use crate::workspace::JsAnalysisWorkspace;
 
 /// What analyzing one unit established.
@@ -51,6 +51,9 @@ pub struct UnitAnalysis {
     pub(crate) deferred: Vec<Settling>,
     /// How the uses the unit settled itself showed each declaration.
     pub(crate) outputs: Outputs,
+    /// The strings nothing decides about, which are warned of once all else
+    /// is reported.
+    pub(crate) undecided: Undecided,
 }
 
 impl UnitAnalysis {
@@ -106,6 +109,15 @@ impl UnitAnalysis {
     #[must_use]
     pub const fn outside_profile(&self) -> u64 {
         self.outside_profile
+    }
+
+    /// Warn of the strings nothing decides about, with `room` more records
+    /// at most.
+    pub(crate) fn warn_undecided(&mut self, room: u64) -> Result<(), ProducerFailure> {
+        let undecided = std::mem::take(&mut self.undecided);
+        let budget = self.record.diagnostics.len() as u64 + room;
+        self.record
+            .report(budget, |reporter| undecided.warn(reporter))
     }
 }
 
@@ -180,17 +192,21 @@ where
         cancelled,
     )?;
     // Alone, the unit's own uses are every use of its declarations.
+    let budget = limits.authoring.diagnostics;
     warn_unassembled(
         &mut analysis.record,
         &analysis.outputs,
         &Outputs::new(),
-        limits.authoring.diagnostics,
+        budget,
     )?;
+    let reported = analysis.diagnostics().len() as u64;
+    analysis.warn_undecided(budget.saturating_sub(reported))?;
     Ok(analysis)
 }
 
 /// Analyze one admitted unit whose imports from other units hold what
-/// `linked` says.
+/// `linked` says. Its markup that no use assembles and its strings nothing
+/// decides about are not warned of yet: they wait for the other units.
 pub(crate) fn analyze_linked_unit<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
@@ -205,6 +221,7 @@ where
 {
     let Classified {
         recognized,
+        undecided,
         mut reporter,
         work,
         outside_profile,
@@ -243,6 +260,7 @@ where
         outside_profile,
         deferred,
         outputs,
+        undecided,
     })
 }
 
@@ -266,6 +284,7 @@ pub(crate) enum Classification {
 #[derive(Debug)]
 pub(crate) struct Classified {
     pub(crate) recognized: Recognized,
+    pub(crate) undecided: Undecided,
     pub(crate) reporter: Reporter,
     pub(crate) work: UnitWork,
     pub(crate) outside_profile: u64,
@@ -418,6 +437,7 @@ where
         )?;
     }
     // What is declared, or reported already, needs no asking about.
+    let mut undecided = Undecided::default();
     if profile.asks() {
         let mut decided = reporter.ranges();
         decided.extend(recognized.declarations.iter().map(|declared| {
@@ -430,18 +450,13 @@ where
             decided,
             kept,
         };
-        undecided::ask(
-            &parsed,
-            known,
-            limits.undecided_strings,
-            &mut reporter,
-            cancelled,
-        )?;
+        undecided = undecided::ask(&parsed, known, limits.undecided_strings, cancelled)?;
     }
     // The tree is not needed past this point, and nothing returned borrows it.
     drop(parsed);
     Ok(Classification::Read(Classified {
         recognized,
+        undecided,
         reporter,
         work,
         outside_profile,
@@ -510,6 +525,7 @@ fn failed(
         outside_profile: 0,
         deferred: Vec::new(),
         outputs: Outputs::new(),
+        undecided: Undecided::default(),
     }))
 }
 
@@ -867,6 +883,38 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn the_strings_a_unit_is_asked_about_leave_records_to_all_else() {
+        // The mismatch and the markup are found after the strings are.
+        let text = format!(
+            "{NODES_PRELUDE}export const WORDS = ['a', 'b', 'c']\n\
+             intent('Hi', {{ extra: 1 }})\nintent('{{#x}}y{{/x}}')\n"
+        );
+        let bounded = |diagnostics: u64| {
+            let mut limits = generous();
+            limits.authoring.diagnostics = diagnostics;
+            let profile = nodes_profile().with_text_check(true);
+            analyzed_with(&profile, text.as_bytes(), &limits)
+        };
+        for (diagnostics, strings) in [
+            (5, &["text-undecided"; 3][..]),
+            (4, &["text-undecided", "text-undecided-rest"]),
+            (3, &["text-undecided-rest"]),
+        ] {
+            let analysis = bounded(diagnostics).expect("each has a record");
+            let expected = [strings, &["parameter-extra", "markup-not-assembled"]].concat();
+            let mut found = details(&analysis);
+            found.sort_by_key(|detail| expected.iter().position(|other| other == detail));
+            assert_eq!(found, expected, "{diagnostics}");
+        }
+        assert_eq!(
+            bounded(2),
+            Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
+                AuthoringLimitKind::Diagnostics
+            )))
+        );
     }
 
     #[test]

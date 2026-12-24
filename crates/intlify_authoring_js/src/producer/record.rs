@@ -8,6 +8,8 @@ use intlify_authoring::{
     UnitOutcome,
 };
 
+use super::failure::ProducerFailure;
+use super::report::Reporter;
 use crate::profile::JsAuthoringProfile;
 
 /// What analyzing one unit established, apart from what reading its host
@@ -31,6 +33,20 @@ impl UnitRecord {
     /// profile.
     pub(crate) fn read_under(&self, basis: &AuthoringBasis, profile: &JsAuthoringProfile) -> bool {
         self.basis == *basis && self.profile == *profile
+    }
+
+    /// Go on reporting for the unit, under a `budget` of diagnostics that
+    /// those it has count against.
+    pub(crate) fn report<T>(
+        &mut self,
+        budget: u64,
+        report: impl FnOnce(&mut Reporter) -> Result<T, ProducerFailure>,
+    ) -> Result<T, ProducerFailure> {
+        let diagnostics = std::mem::take(&mut self.diagnostics).into_vec();
+        let mut reporter = Reporter::resume(self.source.clone(), budget, diagnostics);
+        let reported = report(&mut reporter)?;
+        self.diagnostics = reporter.into_diagnostics();
+        Ok(reported)
     }
 }
 

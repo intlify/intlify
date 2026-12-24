@@ -28,9 +28,11 @@
 //! what is assigned, and the code of a function.
 //!
 //! A unit of data may hold more strings than are any use to list. Past a
-//! bound, or the records the unit has left, one record at the end stands for
-//! the rest, so that no unit that has a record left fails for what it is
-//! asked about, and nothing is left out without a word.
+//! bound, or the records that all else reported leaves, one record at the
+//! end stands for the rest. So the strings are warned of last: what is
+//! reported besides never lacks a record for them, no unit that has a record
+//! left fails for what it is asked about, and nothing is left out without a
+//! word.
 
 use std::collections::BTreeSet;
 
@@ -237,15 +239,72 @@ pub(crate) struct Known<'k> {
     pub(crate) kept: BTreeSet<Key>,
 }
 
-/// Warn at each string of the unit that nothing decides about, at `listed`
-/// of them one by one.
+/// The strings of one unit that nothing decides about, in source order, not
+/// warned of yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Undecided {
+    /// Those listed one by one.
+    each: Vec<Span>,
+    /// From the first of the others to the last, where there are any.
+    others: Option<Span>,
+}
+
+impl Undecided {
+    /// The strings at `spans`, `listed` of them one by one at most.
+    fn new(mut spans: Vec<Span>, listed: u64) -> Self {
+        let listed = listed as usize;
+        let others = around(spans.iter().copied().skip(listed));
+        spans.truncate(listed);
+        Self {
+            each: spans,
+            others,
+        }
+    }
+
+    /// Whether there are none.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.each.is_empty() && self.others.is_none()
+    }
+
+    /// Warn of them with the records `reporter` has left, one of which
+    /// stands for those not listed, where there are any. With none left, it
+    /// fails rather than leave them out without a word.
+    pub(crate) fn warn(&self, reporter: &mut Reporter) -> Result<(), ProducerFailure> {
+        let room = reporter.room() as usize;
+        let records = self.each.len() + usize::from(self.others.is_some());
+        let listed = if records <= room {
+            self.each.len()
+        } else {
+            self.each.len().min(room.saturating_sub(1))
+        };
+        let family = ReasonFamily::AuthoringFormUnsupported;
+        let (each, left) = self.each.split_at(listed);
+        for span in each {
+            reporter.warn(family, detail::text_undecided(), *span)?;
+        }
+        if let Some(rest) = around(left.iter().copied().chain(self.others)) {
+            reporter.warn(family, detail::text_undecided_rest(), rest)?;
+        }
+        Ok(())
+    }
+}
+
+/// From the first of `spans`, which are in source order, to the last, if
+/// there are any.
+fn around(mut spans: impl Iterator<Item = Span>) -> Option<Span> {
+    let first = spans.next()?;
+    let last = spans.last().unwrap_or(first);
+    Some(Span::new(first.start, last.end))
+}
+
+/// Find the strings of the unit that nothing decides about, to warn of
+/// `listed` of them one by one at most.
 pub(crate) fn ask<C>(
     parsed: &Parsed<'_>,
     known: Known<'_>,
     listed: u64,
-    reporter: &mut Reporter,
     cancelled: &C,
-) -> Result<(), ProducerFailure>
+) -> Result<Undecided, ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -276,32 +335,12 @@ where
         return Err(failure);
     }
     let decided = Ranges::new(known.decided);
-    let undecided: Vec<Span> = asker
+    let undecided = asker
         .asked
         .into_iter()
         .filter(|span| !decided.hold(*span))
         .collect();
-    let family = ReasonFamily::AuthoringFormUnsupported;
-    // The strings take no more records than the unit has left, one of which
-    // stands for those not listed, where there are any.
-    let (all, room) = (undecided.len() as u64, reporter.room());
-    let shown = if all <= listed.min(room) {
-        all
-    } else {
-        listed.min(room.saturating_sub(1))
-    };
-    let (each, rest) = undecided.split_at(shown as usize);
-    for span in each {
-        reporter.warn(family, detail::text_undecided(), *span)?;
-    }
-    if let (Some(first), Some(last)) = (rest.first(), rest.last()) {
-        reporter.warn(
-            family,
-            detail::text_undecided_rest(),
-            Span::new(first.start, last.end),
-        )?;
-    }
-    Ok(())
+    Ok(Undecided::new(undecided, listed))
 }
 
 /// Put in `held` the variables `pattern` binds, for good, to the value it is
@@ -899,7 +938,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::Detail;
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, Detail};
     use oxc_allocator::Allocator;
 
     use super::*;
@@ -907,7 +946,7 @@ mod tests {
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
     use crate::test_support::{
-        admit, context, nodes_profile, parse, reporter, NODES_PRELUDE, UNIT,
+        admit, context, nodes_profile, parse, snapshot, NODES_PRELUDE, UNIT,
     };
     use crate::workspace::JsAnalysisWorkspace;
 
@@ -952,6 +991,68 @@ mod tests {
             .collect()
     }
 
+    /// Where each string is warned of, and where all the others are at once,
+    /// when a unit has `strings` of them, each of two bytes and right after
+    /// the one before, `listed` at most are listed one by one, and `room`
+    /// records are left.
+    fn warned(
+        strings: u32,
+        listed: u64,
+        room: u64,
+    ) -> Result<[Vec<(u64, u64)>; 2], ProducerFailure> {
+        let source = snapshot(UNIT, Grammar::JsModule, "''".repeat(8).as_bytes());
+        let mut reporter = Reporter::new(source, room);
+        let spans = (0..strings).map(|index| Span::new(index * 2, index * 2 + 2));
+        Undecided::new(spans.collect(), listed).warn(&mut reporter)?;
+        let (mut each, mut others) = (Vec::new(), Vec::new());
+        for diagnostic in reporter.into_diagnostics() {
+            let range = diagnostic.location().range().expect("a place in the unit");
+            let warned = match diagnostic.detail().map(Detail::as_str) {
+                Some("text-undecided") => &mut each,
+                Some("text-undecided-rest") => &mut others,
+                other => panic!("{other:?}"),
+            };
+            warned.push((range.start(), range.end()));
+        }
+        Ok([each, others])
+    }
+
+    #[test]
+    fn one_record_stands_for_the_strings_past_the_bound() {
+        assert_eq!(warned(2, 3, 9), Ok([vec![(0, 2), (2, 4)], vec![]]));
+        assert_eq!(warned(3, 3, 9), Ok([vec![(0, 2), (2, 4), (4, 6)], vec![]]));
+        assert_eq!(
+            warned(5, 3, 9),
+            Ok([vec![(0, 2), (2, 4), (4, 6)], vec![(6, 10)]])
+        );
+    }
+
+    #[test]
+    fn strings_none_of_which_is_listed_are_strings_still() {
+        assert_eq!(warned(2, 0, 9), Ok([vec![], vec![(0, 4)]]));
+        assert!(!Undecided::new(vec![Span::new(0, 2)], 0).is_empty());
+    }
+
+    #[test]
+    fn one_record_stands_for_the_strings_that_lack_their_own() {
+        assert_eq!(warned(3, 3, 3), Ok([vec![(0, 2), (2, 4), (4, 6)], vec![]]));
+        assert_eq!(warned(3, 3, 2), Ok([vec![(0, 2)], vec![(2, 6)]]));
+        // With those past the bound.
+        assert_eq!(warned(5, 3, 3), Ok([vec![(0, 2), (2, 4)], vec![(4, 10)]]));
+        assert_eq!(warned(5, 3, 1), Ok([vec![], vec![(0, 10)]]));
+    }
+
+    #[test]
+    fn strings_with_no_record_left_fail_rather_than_go_unsaid() {
+        assert_eq!(
+            warned(1, 3, 0),
+            Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
+                AuthoringLimitKind::Diagnostics
+            )))
+        );
+        assert_eq!(warned(0, 3, 0), Ok([vec![], vec![]]));
+    }
+
     #[test]
     fn a_probe_asking_to_stop_stops_the_walk() {
         // Each empty statement is a node the walk enters, so it reaches a
@@ -965,7 +1066,7 @@ mod tests {
             decided: Vec::new(),
             kept: BTreeSet::new(),
         };
-        let stopped = ask(&parsed, known, 1, &mut reporter(&text), &|| true);
+        let stopped = ask(&parsed, known, 1, &|| true);
         assert_eq!(stopped.err(), Some(ProducerFailure::Cancelled));
     }
 
