@@ -404,9 +404,10 @@ where
         merge(&mut recognized, found, limits, &reporter)?;
     }
     // An annotation describes what the recognizers declared, so it is read
-    // after them. A profile that can declare nothing has nothing to describe.
+    // after them. A profile that can declare nothing has nothing to describe,
+    // unless it asks about strings, which an annotation may keep as written.
     let mut kept = BTreeSet::new();
-    if !bindings.is_empty() || profile.admits_document() {
+    if !bindings.is_empty() || profile.admits_document() || profile.asks() {
         kept = metadata::attach(
             &parsed,
             text,

@@ -148,7 +148,6 @@ where
             continue;
         };
         if values.no_intent.is_some() {
-            kept.insert(statement);
             let shown = candidates.iter().any(|&candidate| {
                 recognized.declarations[candidate].occurrence.role() == OccurrenceRole::UiLiteral
             });
@@ -168,6 +167,7 @@ where
                 reject(candidates, recognized);
                 continue;
             }
+            kept.insert(statement);
         }
         if values.only_keeps() {
             continue;

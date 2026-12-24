@@ -11,7 +11,7 @@
 mod support;
 
 use intlify_authoring::{Location, OccurrenceRole, Severity, UnitOutcome};
-use intlify_authoring_js::{Grammar, JsAuthoringLimits, UnitAnalysis};
+use intlify_authoring_js::{Grammar, JsAuthoringLimits, JsAuthoringProfile, UnitAnalysis};
 use support::{declared, dom_profile, limits, source, try_analyze};
 
 /// Analyze `text` with each string asked about.
@@ -894,6 +894,38 @@ fn an_annotation_may_keep_strings_and_describe_the_message_beside_them() {
     assert_eq!(
         description.map(intlify_authoring::NonemptyText::as_str),
         Some("A button")
+    );
+}
+
+#[test]
+fn an_annotation_keeps_strings_where_a_profile_declares_nothing() {
+    let text = "/* @intlify { \"noIntent\": \"The name of a state\" } */\n\
+                export const state = 'idle'\n\
+                export const other = 'Busy'\n";
+    let profile = JsAuthoringProfile::new().with_text_check(true);
+    let analysis = try_analyze(Grammar::JsModule, text, &profile, &limits()).unwrap();
+    assert_eq!(
+        records(&analysis, text, Severity::Warning),
+        [("text-undecided".to_owned(), "'Busy'".to_owned())]
+    );
+}
+
+#[test]
+fn an_annotation_that_is_refused_keeps_nothing() {
+    let text = "const a = document.querySelector('#a')\n\
+                /* @intlify { \"noIntent\": \"The brand\" } */\n\
+                render(a.textContent = 'Acme', 'Other')\n";
+    let analysis = ask_as(Grammar::JsModule, text);
+    assert_eq!(
+        records(&analysis, text, Severity::Error),
+        [(
+            "metadata-keeps-message".to_owned(),
+            "/* @intlify { \"noIntent\": \"The brand\" } */".to_owned()
+        )]
+    );
+    assert_eq!(
+        records(&analysis, text, Severity::Warning),
+        [("text-undecided".to_owned(), "'Other'".to_owned())]
     );
 }
 
