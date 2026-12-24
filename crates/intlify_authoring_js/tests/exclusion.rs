@@ -55,7 +55,7 @@ fn an_exclusion_keeps_its_reason_and_makes_no_intent() {
 #[test]
 fn a_reason_of_whitespace_alone_is_reported() {
     // It tells whoever reads the code next no more than an empty one.
-    for blank in ["'   '", r"'\t\n'", "'\u{3000}'", "` `"] {
+    for blank in ["'   '", r"'\t\n'", "'\u{3000}'", "'\u{feff}'", "` `"] {
         let text = source(&format!("noIntent(tag, {blank})\n"));
         let analysis = analyze(&text);
         assert_eq!(

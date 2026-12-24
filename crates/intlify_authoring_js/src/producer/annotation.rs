@@ -18,6 +18,7 @@ use intlify_shared_json::json::{decode_unique_json, JsonDecodeErrorKind};
 use serde_json::Value;
 
 use crate::detail;
+use crate::syntax::is_blank;
 
 /// The word an annotation starts with.
 const MARKER: &str = "@intlify";
@@ -93,7 +94,7 @@ pub(crate) fn values(json: &str) -> Result<Values, Detail> {
         let Value::String(value) = value else {
             return Err(detail::metadata_value_not_string());
         };
-        if value.trim().is_empty() {
+        if is_blank(value) {
             return Err(detail::metadata_value_empty());
         }
         *slot = Some(value.clone());
@@ -186,7 +187,7 @@ mod tests {
     #[test]
     fn a_value_of_whitespace_alone_says_no_more_than_an_empty_one() {
         for name in ["sourceLocale", "surfaceClass", "description", "noIntent"] {
-            for blank in [" ", r"\t\n", "\u{3000}"] {
+            for blank in [" ", r"\t\n", "\u{3000}", "\u{feff}"] {
                 assert_eq!(
                     values(&format!(r#"{{ "{name}": "{blank}" }}"#)),
                     Err(detail::metadata_value_empty()),

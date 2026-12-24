@@ -88,6 +88,13 @@ pub(crate) fn sets_prototype(property: &ObjectProperty<'_>) -> bool {
         && property.key.static_name().as_deref() == Some("__proto__")
 }
 
+/// Whether `text` holds nothing but white space, if it holds anything.
+pub(crate) fn is_blank(text: &str) -> bool {
+    // JavaScript takes U+FEFF for white space, and Unicode does not.
+    text.chars()
+        .all(|character| character.is_whitespace() || character == '\u{feff}')
+}
+
 #[cfg(test)]
 mod tests {
     use oxc_allocator::Allocator;
@@ -165,6 +172,29 @@ mod tests {
                 };
                 assert_eq!(sets_prototype(property), sets, "{text}");
             });
+        }
+    }
+
+    #[test]
+    fn white_space_as_javascript_and_as_unicode_say_is_blank() {
+        for text in [
+            "",
+            " ",
+            "\t\r\n",
+            "\u{a0}",
+            "\u{2028}",
+            "\u{3000}",
+            "\u{feff}",
+            " \u{feff} ",
+        ] {
+            assert!(is_blank(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_text_with_one_other_character_is_not_blank() {
+        for text in ["a", " a ", "\u{feff}a", "-"] {
+            assert!(!is_blank(text), "{text:?}");
         }
     }
 
