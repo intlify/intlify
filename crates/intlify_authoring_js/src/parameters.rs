@@ -30,7 +30,7 @@ use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::span::SpanReporter;
-use crate::syntax::transparent;
+use crate::syntax::{sets_prototype, transparent};
 
 /// The details an object a use site supplies is refused with: a parameter
 /// object's, or a mapping's.
@@ -139,9 +139,7 @@ pub(crate) fn read_object(
             readable = false;
             continue;
         };
-        // `__proto__: value` sets the object's prototype rather than creating
-        // a property. The shorthand `{ __proto__ }` is an ordinary property.
-        if name == "__proto__" && !property.shorthand {
+        if sets_prototype(property) {
             reporter.at(unsupported, (details.prototype)(), property.span)?;
             readable = false;
             continue;

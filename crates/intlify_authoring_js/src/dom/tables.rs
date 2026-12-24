@@ -36,7 +36,7 @@ use oxc_span::{GetSpan, Span};
 
 use super::survey::{key, Key};
 use super::traced::{Traced, Traces};
-use crate::syntax::{static_string, transparent};
+use crate::syntax::{sets_prototype, static_string, transparent};
 
 /// What a unit does with a table that holds text that may change the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -117,6 +117,12 @@ impl<'t> Given<'t> {
 
     /// What its member `name` may give, or what any member of it may where
     /// the name is known only when the code runs.
+    ///
+    /// An object gives the members of its prototype like its own. No name
+    /// gives both the prototype and what is in it, which would double the work
+    /// with each object in another: one that is known only when the code runs
+    /// is not taken for `__proto__`, and `__proto__` is not looked for in the
+    /// prototype.
     fn member(&self, name: Option<&str>) -> Self {
         let mut given = Self::default();
         for (table, place) in &self.tables {
@@ -136,11 +142,20 @@ impl<'t> Given<'t> {
         if let Some(made) = &self.made {
             match name {
                 Some(name) => given.add(made.named.get(name).cloned().unwrap_or_default()),
-                None => made.named.values().for_each(|held| given.add(held.clone())),
+                None => made
+                    .named
+                    .iter()
+                    .filter(|(name, _)| *name != "__proto__")
+                    .for_each(|(_, held)| given.add(held.clone())),
             }
-            // An array's `length` is a number, whatever its elements are.
-            if name != Some("length") {
-                given.add(made.unnamed.clone());
+            given.add(made.unnamed.clone());
+            if name.is_none_or(is_index) {
+                given.add(made.elements.clone());
+            }
+            if name != Some("__proto__") {
+                if let Some(prototype) = made.named.get("__proto__") {
+                    given.add(prototype.member(name));
+                }
             }
         }
         given
@@ -152,7 +167,8 @@ impl<'t> Given<'t> {
             found(*place);
         }
         if let Some(made) = &self.made {
-            for held in made.named.values().chain([&made.unnamed]) {
+            let unnamed = [&made.unnamed, &made.elements];
+            for held in made.named.values().chain(unnamed) {
                 held.each(found);
             }
         }
@@ -162,9 +178,13 @@ impl<'t> Given<'t> {
 /// What the members of an object may give, for those that may give a table.
 #[derive(Debug, Clone, Default)]
 struct Members<'t> {
+    /// Those of a known name. `__proto__` also has what the object may have for
+    /// its prototype.
     named: BTreeMap<String, Given<'t>>,
     /// Those whose name is known only when the code runs.
     unnamed: Given<'t>,
+    /// The elements of an array whose index is known only when the code runs.
+    elements: Given<'t>,
 }
 
 impl<'t> Members<'t> {
@@ -172,6 +192,8 @@ impl<'t> Members<'t> {
     /// name had before.
     fn set(&mut self, name: Option<&str>, given: Given<'t>) {
         match name {
+            // A member of this name does not take the place of the prototype.
+            Some(name @ "__proto__") => self.add_to(name, given),
             Some(name) if given.is_empty() => {
                 self.named.remove(name);
             }
@@ -182,8 +204,20 @@ impl<'t> Members<'t> {
         }
     }
 
+    /// Let the member `name` give what `given` says, too.
+    fn add_to(&mut self, name: &str, given: Given<'t>) {
+        if !given.is_empty() {
+            self.named.entry(name.to_owned()).or_default().add(given);
+        }
+    }
+
     /// Add the members of what `given` says, each of which may be there or
     /// not.
+    ///
+    /// None takes the place of an earlier one, although a table declares what
+    /// it has: the table may have lost it by then in a way that is not
+    /// followed, and `Object.assign(own, table, own)` reads `own` once more
+    /// after it has written it.
     fn copy(&mut self, given: &Given<'t>) {
         for (table, place) in &given.tables {
             for (name, held) in table.members().filter(|(_, held)| held.holds_text()) {
@@ -198,17 +232,18 @@ impl<'t> Members<'t> {
 
     fn add(&mut self, other: &Self) {
         for (name, given) in &other.named {
-            let member = self.named.entry(name.clone()).or_default();
-            member.add(given.clone());
+            self.add_to(name, given.clone());
         }
         self.unnamed.add(other.unnamed.clone());
+        self.elements.add(other.elements.clone());
     }
 }
 
 /// An object with `members`, given where it is made.
 impl<'t> From<Members<'t>> for Given<'t> {
     fn from(members: Members<'t>) -> Self {
-        let holds_none = members.named.is_empty() && members.unnamed.is_empty();
+        let holds_none =
+            members.named.is_empty() && members.unnamed.is_empty() && members.elements.is_empty();
         Self {
             tables: Vec::new(),
             made: (!holds_none).then(|| Rc::new(members)),
@@ -304,6 +339,9 @@ impl<'t> Values<'t> {
     fn read_object(&mut self, object: &ObjectExpression<'_>) {
         let mut members = Members::default();
         self.write_members(&mut members, object);
+        if let Some(prototype) = prototype_of(object) {
+            members.set(Some("__proto__"), self.given(prototype));
+        }
         self.keep(object.span, members.into());
     }
 
@@ -315,12 +353,17 @@ impl<'t> Values<'t> {
             match element {
                 ArrayExpressionElement::SpreadElement(spread) => {
                     spread_yet = true;
-                    members.set(None, self.given(&spread.argument).member(None));
+                    let given = self.given(&spread.argument).member(None);
+                    members.elements.add(given);
                 }
                 element => {
                     let given = element.as_expression().map(|element| self.given(element));
-                    let name = (!spread_yet).then(|| index.to_string());
-                    members.set(name.as_deref(), given.unwrap_or_default());
+                    let given = given.unwrap_or_default();
+                    if spread_yet {
+                        members.elements.add(given);
+                    } else {
+                        members.set(Some(&index.to_string()), given);
+                    }
                 }
             }
         }
@@ -335,11 +378,12 @@ impl<'t> Values<'t> {
         }
     }
 
-    /// Give the object with `members` each that the literal `object` has, in the
-    /// place of one of the same name it had before.
+    /// Give the object with `members` each that the literal `object` has of its
+    /// own, in the place of one of the same name it had before.
     fn write_members(&self, members: &mut Members<'t>, object: &ObjectExpression<'_>) {
         for property in &object.properties {
             match property {
+                ObjectPropertyKind::ObjectProperty(property) if sets_prototype(property) => {}
                 ObjectPropertyKind::ObjectProperty(property) => members.set(
                     property.key.static_name().as_deref(),
                     self.given(&property.value),
@@ -419,6 +463,24 @@ fn name_of<'x>(member: &'x MemberExpression<'_>) -> Option<Cow<'x, str>> {
     }
 }
 
+/// Whether `name` is one that an element of an array may have.
+fn is_index(name: &str) -> bool {
+    name.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// What the literal `object` has for its prototype, if it says so.
+fn prototype_of<'x, 'a>(object: &'x ObjectExpression<'a>) -> Option<&'x Expression<'a>> {
+    object
+        .properties
+        .iter()
+        .find_map(|property| match property {
+            ObjectPropertyKind::ObjectProperty(property) if sets_prototype(property) => {
+                Some(&property.value)
+            }
+            _ => None,
+        })
+}
+
 /// The member that `target` writes, also in one of TypeScript's assertions,
 /// which change nothing at run time.
 fn written_member<'x, 'a>(
@@ -483,7 +545,7 @@ impl<'t> Uses<'t> {
                     }
                     // What is left counts from zero again.
                     let left = Members {
-                        unnamed: Given::from(left).member(None),
+                        elements: Given::from(left).member(None),
                         ..Members::default()
                     };
                     self.assign(&rest.target, left.into());
@@ -682,6 +744,34 @@ mod tests {
                 (place.to_owned(), table_use)
             })
             .collect()
+    }
+
+    /// How many ways lead to the tables that `value` gives, after `TABLE`.
+    fn ways(value: &str) -> usize {
+        let text = format!("{PRELUDE}{TABLE};{value}\n");
+        let allocator = Allocator::default();
+        let parsed = parse(&allocator, &text, Grammar::TsModule);
+        let mut reporter = reporter(&text);
+        let intrinsics = binding::scan(parsed.program, &bindings(), &mut reporter).unwrap();
+        let scoping = parsed.semantic.scoping();
+        let traces = Traces::of(parsed.program, scoping, &intrinsics, &BTreeMap::new());
+        let Some(Statement::ExpressionStatement(statement)) = parsed.program.body.last() else {
+            panic!("{value} is an expression");
+        };
+        let mut uses = Uses {
+            values: Values {
+                scoping,
+                traces: &traces,
+                kept: BTreeMap::new(),
+            },
+            shown: &BTreeSet::new(),
+            found: BTreeSet::new(),
+        };
+        uses.visit_expression(&statement.expression);
+        let mut ways = 0;
+        let given = uses.values.given(&statement.expression);
+        given.each(&mut |_| ways += 1);
+        ways
     }
 
     /// The text of each place where `text` does `wanted` with a table.
@@ -1046,6 +1136,20 @@ mod tests {
     }
 
     #[test]
+    fn a_table_copied_after_another_takes_the_place_of_none_of_its_members() {
+        for text in [
+            "cache.form = { ...t, ...r }\n",
+            "cache.form = Object.assign({}, t, r)\n",
+            // `r` has the table of `t` by the time it is copied to itself.
+            "Object.assign(r, t, r)\n",
+            "cache.form = Object.assign(r, t, r).form\n",
+        ] {
+            let text = format!("const r = {{ form: intent('New') }}\n;{text}");
+            assert_eq!(stored(&text), ["t"], "{text}");
+        }
+    }
+
+    #[test]
     fn a_member_that_a_later_one_may_replace_is_either() {
         for text in [
             "cache.form = { form: t.form, ...(flag ? { form: t } : other) }\n",
@@ -1131,13 +1235,104 @@ mod tests {
     }
 
     #[test]
-    fn the_length_of_an_array_is_no_table() {
+    fn an_element_of_an_array_has_an_index_for_a_name() {
         for text in [
             "cache.count = [t].length\n",
             "cache.count = [...other, t].length\n",
             "cache.count = [t, ...(flag ? [t] : [])].length\n",
+            "cache.count = { ...[...other, t] }.length\n",
+            "({ length: cache.count } = [...other, t])\n",
         ] {
             assert_eq!(stored(text), NONE, "{text}");
+        }
+        for text in [
+            "cache.form = [...other, t][1]\n",
+            "cache.form = [...other, t]['1']\n",
+            "cache.form = [...other, t][key]\n",
+            "cache.form = { ...[...other, t] }[1]\n",
+            "({ 1: cache.form } = [...other, t])\n",
+        ] {
+            assert_eq!(stored(text), ["t"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_member_of_a_name_known_at_run_time_may_have_any() {
+        for text in [
+            "cache.form = { [key]: t }.length\n",
+            "cache.form = { ...{ [key]: t } }.length\n",
+            "cache.form = Object.assign({}, { [key]: t }).length\n",
+            "cache.form = (flag ? [...other] : { [key]: t }).length\n",
+            "({ length: cache.form } = { [key]: t })\n",
+        ] {
+            assert_eq!(stored(text), ["t"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_table_is_found_through_the_object_whose_prototype_it_is() {
+        for text in [
+            "cache.form = { __proto__: t }\n",
+            "cache.form = { '__proto__': t }\n",
+            "cache.form = { __proto__: t }.__proto__\n",
+            "cache.form = { __proto__: t }.form\n",
+            "cache.form = { __proto__: t }[key]\n",
+            "cache.form = { __proto__: { a: t } }.a\n",
+            "cache.form = (flag ? { __proto__: t } : { a: 1 }).form\n",
+            "cache.form = (flag ? { a: t.form } : { __proto__: t }).form\n",
+            "cache.form = Object.assign({ __proto__: t }, other)\n",
+            "({ form: cache.form } = { __proto__: t })\n",
+            "[, ...cache.form] = { __proto__: [1, t] }\n",
+            // A member of that name leaves the prototype as it is.
+            "cache.form = { __proto__: t, ['__proto__']: 1 }\n",
+            "cache.form = { ['__proto__']: 1, __proto__: t }\n",
+            // To set one sets the prototype, but only to an object.
+            "cache.form = Object.assign({}, { ['__proto__']: t }).form\n",
+            "cache.form = Object.assign({ __proto__: t }, { ['__proto__']: 1 })\n",
+            // Nothing is kept of the object's own member, as it gives no table.
+            "cache.form = { __proto__: t, form: 1 }.form\n",
+        ] {
+            assert_eq!(stored(text), ["t"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_member_of_a_prototype_has_its_own_name() {
+        for text in [
+            "cache.title = { __proto__: t }.save\n",
+            "cache.title = { __proto__: { a: t } }.b\n",
+        ] {
+            assert_eq!(stored(text), NONE, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_name_known_at_run_time_is_not_that_of_a_prototype() {
+        let flat = "const flat = { title: intent('Title') }\n";
+        for (text, wanted) in [
+            ("cache.title = { a: flat }[key]\n", &["flat"][..]),
+            ("cache.title = { __proto__: { a: flat } }[key]\n", &["flat"]),
+            ("cache.title = { __proto__: flat }[key]\n", &[]),
+            ("cache.title = { ['__proto__']: flat }[key]\n", &[]),
+        ] {
+            assert_eq!(stored(&format!("{flat};{text}")), wanted, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_copy_of_an_object_does_not_have_its_prototype() {
+        for text in [
+            "cache.form = { ...{ __proto__: t } }\n",
+            "Object.assign(cache, { __proto__: t })\n",
+        ] {
+            assert_eq!(stored(text), NONE, "{text}");
+        }
+        // Each of these is a member of the object's own.
+        for text in [
+            "cache.form = { ...{ ['__proto__']: t } }\n",
+            "Object.assign(cache, { ['__proto__']: t })\n",
+        ] {
+            assert_eq!(stored(text), ["t"], "{text}");
         }
     }
 
@@ -1150,6 +1345,51 @@ mod tests {
             value = format!("Object.assign(flag ? {{}} : {{ a: 1 }}, {value})");
         }
         assert_eq!(stored(&format!("cache.form = {value}\n")), ["t"]);
+    }
+
+    #[test]
+    fn one_way_leads_to_a_table_in_objects_in_each_other() {
+        // With two, the work would double with each of them.
+        for (object, read) in [
+            ("{ a: @ }", ".a"),
+            ("{ a: @ }", "[key]"),
+            ("{ ...{ a: @ } }", "[key]"),
+            ("Object.assign(other, { a: @ })", "[key]"),
+            ("[...other, @]", "[0]"),
+            ("[...[@]]", "[key]"),
+            ("(flag ? { a: @ } : other)", ".a"),
+            ("{ __proto__: { a: @ } }", ""),
+            ("{ __proto__: { a: @ } }", ".a"),
+            ("{ __proto__: { a: @ } }", "[key]"),
+            ("{ ['__proto__']: { a: @ } }", "[key]"),
+            ("{ __proto__: { __proto__: @ } }", ".__proto__"),
+            ("{ __proto__: { __proto__: { a: @ } } }", ".__proto__"),
+            ("{ ...{ ['__proto__']: { __proto__: @ } } }", ".__proto__"),
+        ] {
+            let mut value = "t".to_owned();
+            for _ in 0..8 {
+                value = format!("({}){read}", object.replace('@', &value));
+            }
+            assert_eq!(ways(&value), 1, "{object}{read}");
+        }
+        let nest = |levels| "({ __proto__: ".repeat(levels) + "t" + &" })".repeat(levels);
+        assert_eq!(ways(&(nest(8) + &".__proto__".repeat(8))), 1);
+    }
+
+    #[test]
+    fn a_write_to_an_object_is_none_to_its_prototype() {
+        for text in [
+            "({ __proto__: t }).save = 'x'\n",
+            "({ __proto__: { __proto__: t } }).__proto__.save = 'x'\n",
+        ] {
+            assert_eq!(written(&format!("{TABLE};{text}")), NONE, "{text}");
+        }
+        assert_eq!(
+            written(&format!(
+                "{TABLE};({{ __proto__: t }}).__proto__.save = 'x'\n"
+            )),
+            ["({ __proto__: t }).__proto__.save"]
+        );
     }
 
     #[test]

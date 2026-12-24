@@ -3,7 +3,7 @@
 
 //! How the recognizers read an expression.
 
-use oxc_ast::ast::{Expression, StringLiteral, TemplateLiteral};
+use oxc_ast::ast::{Expression, ObjectProperty, PropertyKind, StringLiteral, TemplateLiteral};
 use oxc_span::Span;
 
 /// Return the expression transparent wrappers enclose.
@@ -77,9 +77,21 @@ pub(crate) fn static_string<'x>(expression: &'x Expression<'_>) -> Option<&'x st
     }
 }
 
+/// Whether `property`, of an object literal, sets the object's prototype
+/// rather than creating a property, as `__proto__: value` does. The shorthand
+/// `{ __proto__ }`, a method, an accessor and a computed key each create one.
+pub(crate) fn sets_prototype(property: &ObjectProperty<'_>) -> bool {
+    property.kind == PropertyKind::Init
+        && !property.method
+        && !property.shorthand
+        && !property.computed
+        && property.key.static_name().as_deref() == Some("__proto__")
+}
+
 #[cfg(test)]
 mod tests {
     use oxc_allocator::Allocator;
+    use oxc_ast::ast::ObjectPropertyKind;
     use oxc_parser::Parser;
     use oxc_span::GetSpan;
 
@@ -131,6 +143,29 @@ mod tests {
             spelled = static_string(expression).map(str::to_owned);
         });
         spelled
+    }
+
+    #[test]
+    fn only_a_plain_member_of_that_name_sets_the_prototype() {
+        for (text, sets) in [
+            ("({ __proto__: a })", true),
+            ("({ '__proto__': a })", true),
+            ("({ __proto__ })", false),
+            ("({ ['__proto__']: a })", false),
+            ("({ __proto__() {} })", false),
+            ("({ get __proto__() { return a } })", false),
+            ("({ prototype: a })", false),
+        ] {
+            with_expression(text, |expression| {
+                let Expression::ObjectExpression(object) = transparent(expression) else {
+                    panic!("{text} is an object literal");
+                };
+                let ObjectPropertyKind::ObjectProperty(property) = &object.properties[0] else {
+                    panic!("{text} has a property");
+                };
+                assert_eq!(sets_prototype(property), sets, "{text}");
+            });
+        }
     }
 
     #[test]
