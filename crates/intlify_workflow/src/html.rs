@@ -808,7 +808,7 @@ fn attribute_value(source: &str, from: usize) -> (String, usize, usize) {
 
 /// Add the value of `attribute`, when it holds a letter.
 fn collect_value(attribute: &Attribute, translated: bool, found: &mut Vec<Run>) {
-    let read = decoded(&attribute.value);
+    let read = decoded(&attribute.value, true);
     if !read.chars().any(char::is_alphabetic) {
         return;
     }
@@ -825,7 +825,7 @@ fn collect_value(attribute: &Attribute, translated: bool, found: &mut Vec<Run>) 
 /// The text of `source[start..end]`, when it holds a letter.
 fn run(source: &str, start: usize, end: usize, translated: bool) -> Option<Run> {
     let text = &source[start..end];
-    let read = decoded(text);
+    let read = decoded(text, false);
     if !read.chars().any(char::is_alphabetic) {
         return None;
     }
@@ -847,14 +847,14 @@ pub(crate) fn words(text: &str) -> String {
 
 /// `text` with each character reference, such as `&nbsp;`, `&#169;`, or
 /// `&#xA9;`, as the text it writes; one HTML does not name is shown as it
-/// is written.
-fn decoded(text: &str) -> String {
+/// is written. An `attribute` has its own rule of where one ends.
+fn decoded(text: &str, attribute: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(index) = rest.find('&') {
         out.push_str(&rest[..index]);
         let after = &rest[index + 1..];
-        if let Some((written, length)) = reference(after) {
+        if let Some((written, length)) = reference(after, attribute) {
             out.push_str(&written);
             rest = &after[length..];
         } else {
@@ -870,8 +870,10 @@ fn decoded(text: &str) -> String {
 /// and how long it is; `None` when `text` starts none, as HTML reads text.
 /// A number is read with or without its `;`. A name is one HTML names with
 /// its `;`, or else the longest name a page may write without its `;` that
-/// starts it, as `&copy` in `&copy2024`.
-fn reference(text: &str) -> Option<(String, usize)> {
+/// starts it, as `&copy` in `&copy2024`. In an `attribute`, such as an
+/// address with `&copy=1` in it, that is none before a letter, a digit, or
+/// `=`.
+fn reference(text: &str, attribute: bool) -> Option<(String, usize)> {
     if let Some(number) = text.strip_prefix('#') {
         let (digits, radix, mark) = match number.strip_prefix(['x', 'X']) {
             Some(hex) => (hex, 16, 2),
@@ -899,14 +901,19 @@ fn reference(text: &str) -> Option<(String, usize)> {
             return Some((written.to_owned(), length + 1));
         }
     }
-    (1..=length).rev().find_map(|end| {
+    let (written, end) = (1..=length).rev().find_map(|end| {
         let prefix = &name[..end];
         LEGACY
             .binary_search(&prefix)
             .ok()
             .and_then(|_| named(prefix))
             .map(|written| (written.to_owned(), end))
-    })
+    })?;
+    let goes_on = |next: char| next == '=' || next.is_ascii_alphanumeric();
+    if attribute && text[end..].starts_with(goes_on) {
+        return None;
+    }
+    Some((written, end))
 }
 
 /// The text the reference named `name`, with its `;`, writes.
@@ -1393,13 +1400,34 @@ mod tests {
             ]
         );
         assert_eq!(
-            decoded("a &amp b &lt;c&gt; &#169; &#xa9; &x;"),
+            decoded("a &amp b &lt;c&gt; &#169; &#xa9; &x;", false),
             "a & b <c> © © &x;"
         );
         assert_eq!(
-            decoded("&copy2024 &notit; &heartsuit; &fjlig; &AMP;"),
+            decoded("&copy2024 &notit; &heartsuit; &fjlig; &AMP;", false),
             "©2024 ¬it; ♥ fj &"
         );
+    }
+
+    #[test]
+    fn a_reference_in_an_attribute_ends_where_html_ends_it_there() {
+        // So the parameters of an address stay as they are written.
+        for (written, read) in [
+            ("a&copy=1", "a&copy=1"),
+            ("a&copy2024", "a&copy2024"),
+            ("a&copyx", "a&copyx"),
+            ("a&notit;", "a&notit;"),
+            ("a&copy", "a©"),
+            ("a&copy b", "a© b"),
+            ("a&copyé", "a©é"),
+            ("a&copy&reg.", "a©®."),
+            ("a&copy;=1", "a©=1"),
+            ("a&notin;b", "a∉b"),
+            ("a&#169=1", "a©=1"),
+        ] {
+            let page = format!("<img alt=\"{written}\">");
+            assert_eq!(shown(&page), [read], "{written}");
+        }
     }
 
     #[test]
