@@ -246,7 +246,7 @@ pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
         .map(|(run, place)| Kept {
             by: KeptBy::Translate,
             place: Place {
-                text: format!("'{}'", words(&run.read)),
+                text: format!("'{}'", collapsed(&run.read)),
                 ..place
             },
             others: Vec::new(),
@@ -827,10 +827,9 @@ fn collect_value(attribute: &Attribute, translated: bool, found: &mut Vec<Run>) 
     if !read.chars().any(char::is_alphabetic) {
         return;
     }
-    let first = attribute.value.len() - attribute.value.trim_start().len();
     found.push(Run {
-        at: attribute.at + first,
-        text: words(&read),
+        at: attribute.at + space_before(&attribute.value),
+        text: collapsed(&read),
         read,
         kept: !translated,
         whole: true,
@@ -844,10 +843,9 @@ fn run(source: &str, start: usize, end: usize, translated: bool) -> Option<Run> 
     if !read.chars().any(char::is_alphabetic) {
         return None;
     }
-    let first = text.len() - text.trim_start().len();
     Some(Run {
-        at: start + first,
-        text: words(text),
+        at: start + space_before(text),
+        text: collapsed(text),
         read,
         kept: !translated,
         whole: true,
@@ -858,6 +856,18 @@ fn run(source: &str, start: usize, end: usize, translated: bool) -> Option<Run> 
 /// text has there.
 pub(crate) fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `text` with each run of white space as one space, and none around it, as a
+/// page shows it. What a page takes for white space is ASCII: a wide space, or
+/// one that does not break, is a character of the text.
+pub(crate) fn collapsed(text: &str) -> String {
+    text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// How many bytes of white space `text` starts with.
+fn space_before(text: &str) -> usize {
+    text.len() - text.trim_ascii_start().len()
 }
 
 /// `text` with each character reference, such as `&nbsp;`, `&#169;`, or
@@ -1223,6 +1233,10 @@ mod tests {
             .map(|(text, _)| text)
             .collect();
         assert_eq!(read, [" &lt;b&gt;\n for bold", " &lt;b&gt;\n for bold"]);
+        // So it is where the text is listed, on one line.
+        let kept = page_kept(dir.path());
+        let listed: Vec<&str> = kept.iter().map(|kept| kept.place.text.as_str()).collect();
+        assert_eq!(listed, ["'&lt;b&gt; for bold'", "'&lt;b&gt; for bold'"]);
     }
 
     #[test]
@@ -1322,6 +1336,49 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].place.location(), "index.html:1:23");
         assert_eq!(kept[0].place.text, format!("'{long}Tom & Co'"));
+    }
+
+    /// The whole of each text the page `source` keeps.
+    fn kept_whole(source: &str) -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(PAGE), source).unwrap();
+        page_kept(dir.path())
+            .into_iter()
+            .map(|kept| kept.place.text)
+            .collect()
+    }
+
+    #[test]
+    fn a_space_that_is_a_character_of_a_kept_text_stays_in_it() {
+        assert_eq!(
+            kept_whole(concat!(
+                "<p translate=\"no\">\n  \u{3000}お問い合わせ\u{3000}窓口</p>",
+                "<img translate=\"no\" alt=\"\tNo.&nbsp;5\r\n  of\u{c}six\">",
+            )),
+            ["'\u{3000}お問い合わせ\u{3000}窓口'", "'No.\u{a0}5 of six'"]
+        );
+    }
+
+    #[test]
+    fn the_value_of_an_attribute_is_shown_as_a_reader_is_told_it() {
+        assert_eq!(
+            told_of("<img alt=\"Tom &amp; Co\"><p>Tom &amp; Co</p>"),
+            [
+                "page-text a.html:1:11  'Tom & Co'",
+                "page-text a.html:1:28  'Tom &amp; Co'",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_that_starts_with_a_wide_space_is_placed_at_it() {
+        assert_eq!(
+            told_of("<p> \u{3000}窓口</p><img alt=\" \u{3000}Desk\">"),
+            [
+                "page-text a.html:1:5  '\u{3000}窓口'",
+                "page-text a.html:1:23  '\u{3000}Desk'",
+            ]
+        );
     }
 
     #[test]

@@ -22,7 +22,7 @@ use intlify_authoring::{
 };
 
 use crate::analysis::Analysis;
-use crate::html::words;
+use crate::html::{collapsed, words};
 use crate::identity::{About, Warning};
 use crate::place::{Place, Places};
 use crate::sources::CapturedUnit;
@@ -166,13 +166,6 @@ fn as_shown(message: &MessageProjection) -> MessageProjection {
         }
     }
     message
-}
-
-/// `text` with each run of white space as one space, and none around it, as
-/// a page shows it. Any other space, such as a no-break or an ideographic
-/// one, is shown as it is.
-fn collapsed(text: &str) -> String {
-    text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
