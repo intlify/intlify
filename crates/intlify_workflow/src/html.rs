@@ -696,10 +696,14 @@ fn start_tag(source: &str, from: usize) -> StartTag {
                     attributes,
                 }
             }
-            byte if byte.is_ascii_alphabetic() => {
-                let name_end = source[index..]
-                    .find(|ch: char| ch.is_whitespace() || matches!(ch, '=' | '>' | '/'))
-                    .map_or(bytes.len(), |end| index + end);
+            byte if byte == b'/' || byte.is_ascii_whitespace() => index += 1,
+            // Whatever else is there is in a name, a `=` that starts one too:
+            // `:title` is another attribute than `title`.
+            _ => {
+                let name_end = bytes[index + 1..]
+                    .iter()
+                    .position(|byte| byte.is_ascii_whitespace() || b"=>/".contains(byte))
+                    .map_or(bytes.len(), |end| index + 1 + end);
                 let name = source[index..name_end].to_ascii_lowercase();
                 let mut at = index;
                 index = name_end;
@@ -722,7 +726,6 @@ fn start_tag(source: &str, from: usize) -> StartTag {
                 }
                 attributes.push(Attribute { name, value, at });
             }
-            _ => index += 1,
         }
     }
     StartTag {
@@ -816,7 +819,7 @@ fn attribute_value(source: &str, from: usize) -> (String, usize, usize) {
         }
     }
     let end = rest
-        .find(|ch: char| ch.is_whitespace() || ch == '>')
+        .find(|ch: char| ch.is_ascii_whitespace() || ch == '>')
         .unwrap_or(rest.len());
     (rest[..end].to_owned(), from, from + end)
 }
@@ -1072,6 +1075,30 @@ mod tests {
             let told: Vec<&str> = row["told"].as_str().into_iter().collect();
             assert_eq!(shown(page), told, "{page}");
         }
+    }
+
+    #[test]
+    fn only_ascii_white_space_ends_a_name_or_a_value() {
+        for (page, texts) in [
+            // A wide space, as a Japanese text has it.
+            (
+                "<p title=\u{691c}\u{7d22}\u{3000}\u{8a9e}>",
+                vec!["\u{691c}\u{7d22}\u{3000}\u{8a9e}"],
+            ),
+            ("<p title=Hint\u{a0}here>", vec!["Hint\u{a0}here"]),
+            ("<p title=Hint\u{c}here>", vec!["Hint"]),
+            ("<p \u{3000}title=Hint>", vec![]),
+            ("<p a\u{a0}title=Hint>", vec![]),
+            ("<p \u{691c}=a title=Hint>", vec!["Hint"]),
+        ] {
+            assert_eq!(shown(page), texts, "{page}");
+        }
+    }
+
+    #[test]
+    fn a_slash_ends_the_name_of_an_attribute() {
+        assert_eq!(shown("<p a/title=Hint>"), ["Hint"]);
+        assert!(shown("<p title/a=Hint>").is_empty());
     }
 
     #[test]
