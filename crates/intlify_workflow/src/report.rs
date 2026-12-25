@@ -1413,7 +1413,7 @@ fn rejected(rejection: &intlify_sync::Rejection) -> Value {
 }
 
 /// What to do about a translation that is the same as its source.
-pub(crate) const UNCHANGED_FIX: &str = "To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.";
+pub(crate) const UNCHANGED_FIX: &str = "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.";
 
 /// A warning an import gave about one translation: what it asks of a call
 /// that its source does not, or that it is the same as its source. It has

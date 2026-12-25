@@ -4865,7 +4865,7 @@ mod tests {
                 "Imported 4 translations into .intlify/store\n",
                 "\n",
                 "Warning: 1 translation is the same as its source\n",
-                "  fix: To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.\n",
+                "  fix: If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.\n",
                 "    src/app.ts:3:9  'Save'  in ja\n",
             )
         );
@@ -4893,7 +4893,7 @@ mod tests {
                 "    src/app.ts:3:9  'Save'  in ja",
             ]
         );
-        assert!(lines[6].starts_with("  fix: To translate it"), "{both}");
+        assert!(lines[6].starts_with("  fix: If the language"), "{both}");
     }
 
     #[test]

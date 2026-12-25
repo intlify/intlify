@@ -22,6 +22,7 @@ use intlify_authoring::{
 };
 
 use crate::analysis::Analysis;
+use crate::html::words;
 use crate::identity::{About, Warning};
 use crate::place::{Place, Places};
 use crate::sources::CapturedUnit;
@@ -31,7 +32,7 @@ use crate::sources::CapturedUnit;
 pub const TEXT_KEPT_ELSEWHERE: Explanation = Explanation {
     code: "text-kept-elsewhere",
     meaning: "This string is localized, but the same text is kept as written elsewhere, so a translation may change it in one place alone; this stops nothing.",
-    fix: "If it must stay as written here too, such as a brand name, write it with `noIntent(text, reason)`. If it is UI text here, write it with `intent()`, which says so.",
+    fix: "If it must stay as written here too, such as a brand name, write it with `noIntent(text, reason)`. If it is UI text here, write it with `intent()`, which says so. Where it has an ID already, the update then asks whether to continue it, and its translations are to be imported once more.",
 };
 
 /// What the note on a message declared in more than one place means, and
@@ -39,7 +40,7 @@ pub const TEXT_KEPT_ELSEWHERE: Explanation = Explanation {
 pub const MESSAGE_REPEATED: Explanation = Explanation {
     code: "message-repeated",
     meaning: "The same message is declared in more than one place, so it is translated more than once, and its translations may differ; this stops nothing.",
-    fix: "Declare it once with `mf2`, and use the declaration in each place with `intent()`; it is then a new message, to be translated once more. If it means something else in one of them, say what each is for with a `description`, in an annotation before a statement that declares it alone.",
+    fix: "Declare it once with `mf2`, in a `const` right after the imports at the top of the file, or, where more than one file uses it, in a file that holds only such declarations. Use that in each place with `intent()`, or `intentNodes()` where it holds markup, and run `intlify registry update`. It may then have the translations of any one of the places, or none: check them with `intlify sync --revise` and its place, and change those that do not fit. If it means something else in one of the places, say what each is for with a `description`, in an annotation before a statement that declares it alone, and import its translations once more.",
 };
 
 /// The notes on the project whose sources are `units`, analyzed as
@@ -65,13 +66,14 @@ pub(crate) fn of_project(
         // is repeated.
         let elsewhere = text_alone(&projection.message)
             .filter(|_| declaration.occurrence().role() == OccurrenceRole::UiLiteral)
-            .and_then(|text| kept.get(&collapsed(text)));
+            .and_then(|text| kept.get(&words(text)));
         if let Some(elsewhere) = elsewhere {
             let about = Some(elsewhere.clone());
             notes.push(Warning::explained_by(place, &TEXT_KEPT_ELSEWHERE, about));
             continue;
         }
-        let says = serde_json::to_string(&projection.message).expect("a message serializes");
+        let says = serde_json::to_string(&as_shown(&projection.message));
+        let says = says.expect("a message serializes");
         let is_for = projection.description.as_ref().map(NonemptyText::as_str);
         let index = *indexes.entry((says, is_for)).or_insert(messages.len());
         if index == messages.len() {
@@ -96,9 +98,10 @@ pub(crate) fn of_project(
 }
 
 /// Where each text is kept as written, in the sources and then in the page,
-/// as each note on it says: some of the places, and how many more there are,
-/// in a document too, which a text localized in many places and kept in many
-/// would fill with them. `intlify status --kept` lists each.
+/// by its words, since a name with a no-break space in it is the same name.
+/// It is as each note on it says: some of the places, and how many more there
+/// are, in a document too, which a text localized in many places and kept in
+/// many would fill with them. What `intlify status` says is kept has each.
 fn kept_by_text(
     places: &Places<'_>,
     analysis: &Analysis,
@@ -111,7 +114,7 @@ fn kept_by_text(
         (text.text().to_owned(), place)
     });
     for (text, place) in sources.chain(page) {
-        let words = collapsed(&text);
+        let words = words(&text);
         let place = place.location();
         // One `noIntent()` may hold a text more than once.
         if seen.insert((words.clone(), place.clone())) {
@@ -137,10 +140,39 @@ fn text_alone(message: &MessageProjection) -> Option<&str> {
     }
 }
 
+/// `message` with the white space of its text as a page shows it: each run
+/// as one space, and none around the message.
+fn as_shown(message: &MessageProjection) -> MessageProjection {
+    let mut message = message.clone();
+    let patterns: Vec<&mut [PatternPart]> = match &mut message.body {
+        MessageBody::Pattern(body) => vec![&mut body.parts],
+        MessageBody::Match(body) => {
+            let variants = body.variants.iter_mut();
+            variants.map(|variant| &mut *variant.parts).collect()
+        }
+    };
+    let is_space = |ch: char| ch.is_ascii_whitespace();
+    let space = |shown: bool| if shown { " " } else { "" };
+    for parts in patterns {
+        let count = parts.len();
+        for (index, part) in parts.iter_mut().enumerate() {
+            if let PatternPart::Text(text) = part {
+                // One beside a placeholder is shown.
+                let before = index > 0 && text.value.starts_with(is_space);
+                let after = index + 1 < count && text.value.ends_with(is_space);
+                let (before, after) = (space(before), space(after));
+                text.value = format!("{before}{}{after}", collapsed(&text.value));
+            }
+        }
+    }
+    message
+}
+
 /// `text` with each run of white space as one space, and none around it, as
-/// a page shows it.
+/// a page shows it. Any other space, such as a no-break or an ideographic
+/// one, is shown as it is.
 fn collapsed(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -231,6 +263,16 @@ mod tests {
                 "kept at index.html:1:23"
             )]
         );
+    }
+
+    #[test]
+    fn a_name_a_page_does_not_break_is_the_same_name() {
+        let page = "<b translate=no>Acme&nbsp;Mail</b>";
+        for shown in ["Acme Mail", "Acme\u{a0}Mail"] {
+            let unit = shows(&format!("'{shown}'"));
+            let found = notes(&[("src/app.ts", &unit)], page);
+            assert_eq!(found.len(), 1, "{shown:?}");
+        }
     }
 
     #[test]
@@ -429,6 +471,46 @@ mod tests {
     }
 
     #[test]
+    fn messages_a_page_shows_alike_are_one_message() {
+        let count = "intent(mf2`.input {$n :number}\n.match $n\none {{{$n}  item}}\n* {{{$n} items }}`, { n: 1 })";
+        for (first, again) in [
+            ("'Save changes'", "'Save  changes'"),
+            ("'Save changes'", "`Save\n    changes`"),
+            ("' Save changes'", "'Save changes '"),
+            ("intent('Hi  {$n}  .', { n: 1 })", "intent('Hi {$n} . ', { n: 1 })"),
+            (
+                count,
+                "intent(mf2`.input {$n :number}\n.match $n\none {{{$n} item}}\n* {{{$n}  items}}`, { n: 1 })",
+            ),
+        ] {
+            let found = notes(&[("src/a.ts", &shows(first)), ("src/b.ts", &shows(again))], "");
+            let reasons: Vec<&str> = found.iter().map(|note| note.0.as_str()).collect();
+            assert_eq!(reasons, [MESSAGE_REPEATED.code], "{first} and {again}");
+        }
+        for (first, again) in [
+            ("'Save changes'", "'Savechanges'"),
+            // A page shows each of these as it is.
+            ("'10 km'", "'10\u{a0}km'"),
+            ("'10 km'", "'10\u{3000}km'"),
+            ("'10 km'", "'10  \u{a0}km'"),
+            (
+                "intent('Hi\u{a0}{$n}', { n: 1 })",
+                "intent('Hi\u{a0} {$n}', { n: 1 })",
+            ),
+            // A space beside a placeholder is shown.
+            ("intent('Hi {$n}', { n: 1 })", "intent('Hi{$n}', { n: 1 })"),
+            ("intent('{$n} left', { n: 1 })", "intent('{$n}left', { n: 1 })"),
+            (count, "intent(mf2`.input {$n :number}\n.match $n\none {{{$n}item}}\n* {{{$n} items}}`, { n: 1 })"),
+        ] {
+            assert_eq!(
+                notes(&[("src/a.ts", &shows(first)), ("src/b.ts", &shows(again))], ""),
+                [],
+                "{first} and {again}"
+            );
+        }
+    }
+
+    #[test]
     fn each_message_that_repeats_is_noted_once_in_the_order_of_the_sources() {
         let units = [
             (
@@ -512,7 +594,11 @@ mod tests {
 
     #[test]
     fn texts_are_compared_as_a_page_shows_them() {
-        assert_eq!(collapsed("  Acme\n\t Mail\u{a0}"), "Acme Mail");
+        assert_eq!(collapsed("  Acme\n\t Mail "), "Acme Mail");
+        assert_eq!(
+            collapsed(" Acme\u{a0} Mail\u{3000}"),
+            "Acme\u{a0} Mail\u{3000}"
+        );
         assert_eq!(collapsed("Acme"), "Acme");
         assert_ne!(collapsed("Acme"), collapsed("acme"));
     }
