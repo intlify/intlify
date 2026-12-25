@@ -99,6 +99,8 @@ where
         return Err(ProducerFailure::Limit(JsLimitKind::AstNodes));
     }
     let semantic = SemanticBuilder::new()
+        // What gives a name its value is found through the nodes.
+        .with_build_nodes(true)
         .with_check_syntax_error(true)
         .with_stats(stats)
         .build(program);

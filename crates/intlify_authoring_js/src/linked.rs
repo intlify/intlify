@@ -41,7 +41,9 @@ use crate::span::SpanReporter;
 use crate::syntax::transparent;
 
 /// The most times each unit is read, taken over all of them, to find what its
-/// names hold as far as text is made of it. Past it nothing more is known.
+/// names hold as far as text is made of it. Only units that import from each
+/// other, and those that import from such units, directly or not, may take
+/// more than one. Past it nothing is said of any value.
 const MOST_READ: usize = 16;
 
 /// Given an importing unit's identity and a specifier it imports, the
@@ -152,7 +154,6 @@ struct Shared {
     /// when that is used.
     methods: BTreeSet<String>,
     loaded: BTreeSet<String>,
-    is_read: bool,
 }
 
 /// The object an assembling use names as its mapping.
@@ -191,8 +192,8 @@ pub(crate) fn linked(
             local_shared(profile, module.unit, limits)?,
         );
     }
-    // What a unit declares does not depend on what it imports, so only the
-    // names it passes on from other units take more than one round.
+    // What a unit declares does not depend on what it imports, so a unit is
+    // asked for it twice at most, and only where units import from each other.
     let none = |_: BTreeMap<String, Occurrence>| None;
     let declarations = settle(&modules, &names, none, |module, _| {
         Ok(shared[module.identity()].declarations.clone())
@@ -212,22 +213,28 @@ pub(crate) fn linked(
             Ok(own)
         },
     )?;
-    // A value given to a message is followed through all of the units, so
-    // nothing is said of any while one of them cannot be read.
-    let is_whole = modules.len() == units.len() && shared.values().all(|shared| shared.is_read);
-    let others = others(&modules, &names, &shared, is_whole, resolve);
+    let mut others = others(&modules, &names, &shared, resolve);
     let exports = |exports| Some(Held::object(exports));
     let mut left = MOST_READ * modules.len();
+    let mut is_whole = modules.len() == units.len();
     let held = settle(&modules, &names, exports, |module, imported| {
         let others = &others[module.place];
-        if left == 0 {
-            return Ok(BTreeMap::new());
+        let mut held = None;
+        if left > 0 {
+            left -= 1;
+            held = reading(profile, module.unit, limits, |parsed, intrinsics, _, _| {
+                Ok(formatted::exported(parsed, intrinsics, imported, others))
+            })?;
         }
-        left -= 1;
-        reading(profile, module.unit, limits, |parsed, intrinsics, _, _| {
-            Ok(formatted::exported(parsed, intrinsics, imported, others))
-        })
+        is_whole &= held.is_some();
+        Ok(held.unwrap_or_default())
     })?;
+    // A value given to a message is followed through all of the units, so
+    // nothing is said of any while one of them cannot be read, or what its
+    // names hold is not found out in time.
+    for others in &mut others {
+        others.is_whole = is_whole;
+    }
     let said = traces.into_iter().zip(held).zip(others);
     let said = said.zip(declarations.into_iter().zip(mappings));
     let mut linked: BTreeMap<String, Linked> = modules
@@ -330,14 +337,12 @@ fn others(
     modules: &[Module<'_>],
     names: &[Names],
     shared: &BTreeMap<&str, Shared>,
-    is_whole: bool,
     resolve: &Resolve<'_>,
 ) -> Vec<Others> {
     let methods = shared.values().flat_map(|shared| &shared.methods);
     let all = Others {
-        is_whole,
         methods: methods.cloned().collect(),
-        used: BTreeMap::new(),
+        ..Others::default()
     };
     let mut others = vec![all; modules.len()];
     let places = modules
@@ -385,8 +390,9 @@ fn others(
 /// What the names each of `modules` imports, `names`, hold, by local name,
 /// given what `own` says the top-level bindings of a unit hold when the names
 /// it imports hold what those of the units it imports from do, and what `all`
-/// says a name holds that is all of what a unit exports. This is repeated
-/// over the units whose imports change, until none does.
+/// says a name holds that is all of what a unit exports. `own` is asked of a
+/// unit after those it imports from, and again while its imports change, as
+/// they may where units import from each other.
 fn settle<V: Clone + PartialEq>(
     modules: &[Module<'_>],
     names: &[Names],
@@ -416,9 +422,10 @@ fn settle<V: Clone + PartialEq>(
     };
     let mut held = vec![BTreeMap::new(); modules.len()];
     let mut given: Vec<Option<BTreeMap<String, V>>> = vec![None; modules.len()];
+    let order = importing_last(names);
     loop {
         let mut changed = false;
-        for module in modules {
+        for module in order.iter().map(|place| &modules[*place]) {
             let next = imported(&held, module);
             if given[module.place].as_ref() != Some(&next) {
                 held[module.place] = own(module, &next)?;
@@ -430,6 +437,30 @@ fn settle<V: Clone + PartialEq>(
             return Ok(given.into_iter().map(Option::unwrap_or_default).collect());
         }
     }
+}
+
+/// The places of the units whose imports are `names`, each after those of the
+/// units it imports from, but for units that import from each other.
+fn importing_last(names: &[Names]) -> Vec<usize> {
+    let mut order = Vec::new();
+    let mut seen = BTreeSet::new();
+    let places = (0..names.len()).rev();
+    let mut next: Vec<(usize, bool)> = places.map(|place| (place, false)).collect();
+    while let Some((place, is_after)) = next.pop() {
+        if is_after {
+            order.push(place);
+        } else if seen.insert(place) {
+            next.push((place, true));
+            for (of, name) in names[place].imports.values() {
+                next.push((*of, false));
+                if name.is_none() {
+                    let exports = names[*of].exports.values();
+                    next.extend(exports.map(|(of, _)| (*of, false)));
+                }
+            }
+        }
+    }
+    order
 }
 
 /// What resolving one exported name of a unit gives.
@@ -633,7 +664,6 @@ fn local_shared(
                 used: uses.top_level(scoping),
                 methods: uses.methods,
                 loaded: uses.loaded,
-                is_read: true,
                 ..Shared::default()
             };
             for declaration in top_level_constants(parsed.program) {
@@ -914,7 +944,7 @@ fn declared_names(declaration: &Declaration<'_>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatted::tests::warned_with;
+    use crate::formatted::tests::{unsettled, warned_with};
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
     use crate::test_support::{admit, nodes_profile, profile};
@@ -1334,29 +1364,121 @@ mod tests {
     }
 
     #[test]
-    fn a_name_is_passed_on_between_units_only_so_often() {
+    fn nothing_is_said_when_what_the_units_hold_is_not_found_in_time() {
         // Each unit passes on what the other does, from the last to the first.
-        let unit = |own: usize, most: usize| {
+        let unit = |own: usize, most: usize, last: &str| {
             let names = (own..most).step_by(2);
             let names = names.map(|at| {
                 let from = at + 1;
                 let other = if own == 0 { "b" } else { "a" };
-                format!("import {{ x{from} }} from './{other}'\nexport const x{at} = x{from}\n")
+                format!(
+                    "import {{ x{from} }} from './{other}'\nexport const x{at} = () => x{from}()\n"
+                )
             });
-            let last = format!("export const x{most} = (0).toFixed(2)\n");
+            let last = format!("export const x{most} = () => ({last})\n");
             let last = if most % 2 == own { last } else { String::new() };
             names.collect::<String>() + &last
         };
-        let given = |most: usize| {
-            let (a, b) = (unit(0, most), unit(1, most));
+        let first = "import { x0 } from './a'\n\
+                     export const first = x0().map((n) => n.toFixed(2))[0]\n";
+        let given = |most: usize, last: &str| {
+            let (a, b) = (unit(0, most, last), unit(1, most, last));
             formatted(
-                &[("a", &a), ("b", &b)],
-                "import { x0 } from './a'",
-                &["x0", "(0).toFixed(1)"],
+                &[("a", &a), ("b", &b), ("c", first)],
+                "import { x0 } from './a'\nimport { first } from './c'",
+                &["x0()", "first", "(0).toFixed(1)"],
             )
         };
-        assert_eq!(given(10), ["x0", "(0).toFixed(1)"]);
-        assert_eq!(given(200), ["(0).toFixed(1)"]);
+        let shown = "(0).toFixed(2)";
+        let list = "[1].map((n) => n)";
+        let own = "{ map: () => [42] }";
+        assert_eq!(given(10, shown), ["x0()", "first", "(0).toFixed(1)"]);
+        assert_eq!(given(10, list), ["first", "(0).toFixed(1)"]);
+        assert_eq!(given(10, own), ["(0).toFixed(1)"]);
+        for last in [shown, list, own] {
+            assert_eq!(given(200, last), [""; 0]);
+        }
+    }
+
+    #[test]
+    fn what_a_unit_exports_is_known_however_deep_it_is_made() {
+        // Nothing but `math` says that its `toFixed` gives a number.
+        let math = "export const toFixed = (value, digits) => Number(value.toFixed(digits))\n";
+        let page = |parts: &[String]| {
+            format!(
+                "import * as math from './math'\nimport {{ price }} from './price'\n{}\
+                 export const total = (n) => math.toFixed(n, 2)\n\
+                 export const shown = (n) => price(n)\n\
+                 export default (rows) => part0(rows)\n",
+                parts.concat()
+            )
+        };
+        let part = |at: usize| {
+            format!(
+                "function part{at}(rows) {{\n  let html = ''\n  for (const row of rows) html += part{}(row)\n  return '<div>' + html + '</div>'\n}}\n",
+                at + 1
+            )
+        };
+        for most in [1, 6, 50] {
+            let last = format!("function part{most}(row) {{ return price(row.price) }}\n");
+            let mut parts: Vec<String> = (0..most).map(part).chain([last]).collect();
+            for _ in 0..2 {
+                let page = page(&parts);
+                let units = [
+                    ("price", "export const price = (n) => n.toFixed(2)\n"),
+                    ("math", math),
+                    ("page", &page),
+                ];
+                let given = formatted(
+                    &units,
+                    "import page, { total, shown } from './page'",
+                    &["page(rows)", "shown(1)", "total(1)"],
+                );
+                assert_eq!(given, ["page(rows)", "shown(1)"], "{most}");
+                parts.reverse();
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_is_followed_through_all_the_units_that_pass_it_on() {
+        // Each unit has a function of its own, and passes on those of all of
+        // the units after it.
+        let most = 40;
+        let unit = |at: usize| {
+            let passed_on = (at + 1..=most).map(|name| {
+                let from = at + 1;
+                format!(
+                    "import {{ x{name} as y{name} }} from './u{from}'\nexport const x{name} = (n) => y{name}(n)\n"
+                )
+            });
+            passed_on.collect::<String>() + &format!("export const x{at} = (n) => n.toFixed(2)\n")
+        };
+        let units: Vec<_> = (0..=most).map(|at| (format!("u{at}"), unit(at))).collect();
+        let units = units
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()));
+        let given = formatted(
+            &units.collect::<Vec<_>>(),
+            "import { x0, x20, x40 } from './u0'",
+            &["x0(1)", "x20(1)", "x40(1)", "x40"],
+        );
+        assert_eq!(given, ["x0(1)", "x20(1)", "x40(1)"]);
+    }
+
+    #[test]
+    fn nothing_is_said_while_the_names_of_a_unit_do_not_settle() {
+        let given = |names: &str| {
+            let names = format!("{names}export {{ last, shown }}\nexport default () => shown()\n");
+            formatted(
+                &[("names", &names)],
+                "import all, { last, shown } from './names'",
+                &["last()", "shown()", "all()", "(1).toFixed(2)"],
+            )
+            .len()
+        };
+        assert_eq!(given(&unsettled()), 0);
+        assert_eq!(given(&unsettled().replace("a2: '', ", "")), 4);
     }
 
     #[test]
@@ -1537,6 +1659,44 @@ mod tests {
             ("app", "import { label } from './middle'\n"),
         ]);
         assert_eq!(found["app"]["label"], Traced::Function);
+    }
+
+    /// The names of `units` in the order they are read in.
+    fn read(units: &[(&str, &str)]) -> Vec<String> {
+        let supplied = units.iter();
+        let supplied = supplied.map(|(unit, text)| (*unit, Grammar::TsModule, text.as_bytes()));
+        let admitted = admit(&supplied.collect::<Vec<_>>());
+        let modules = admitted.iter().filter_map(module_of).enumerate();
+        let modules = modules.map(|(place, module)| Module { place, ..module });
+        let modules: Vec<Module<'_>> = modules.collect();
+        let order = importing_last(&names(&modules, &by_name));
+        let order = order.iter().map(|place| modules[*place].identity());
+        order.map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_unit_is_read_after_those_it_imports_from() {
+        let units = [
+            ("a", "import { one } from './b'\n"),
+            (
+                "b",
+                "import * as all from './c'\nexport const one = all.two\n",
+            ),
+            // It passes on what it does not import.
+            ("c", "export { two } from './d'\n"),
+            ("d", "export const two = 2\n"),
+        ];
+        assert_eq!(read(&units), ["d", "c", "b", "a"]);
+    }
+
+    #[test]
+    fn units_that_import_from_each_other_are_read_one_by_one() {
+        let units = [
+            ("a", "import { b } from './b'\nexport const a = 1\n"),
+            ("b", "import { a } from './a'\nexport const b = 1\n"),
+            ("c", "import { a } from './a'\nimport * as own from './c'\n"),
+        ];
+        assert_eq!(read(&units), ["b", "a", "c"]);
     }
 
     #[test]

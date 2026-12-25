@@ -13,9 +13,10 @@
 //! What a name holds is decided by all that the code gives it, as far as that
 //! is one of these: text the code writes; such a string, and text with one
 //! in it; a function, by all that it returns; a list, by its elements; and an
-//! object, by its members. What each holds is decided by repeating over the
-//! unit until nothing changes, so the order of the declarations does not
-//! matter. A name another unit exports holds what the build says.
+//! object, by its members. That is decided once all that the name is made of
+//! is known, wherever it is declared. Names that are made of each other, and
+//! those that are made of such names, are read until nothing changes, up to a
+//! limit. A name another unit exports holds what the build says.
 //!
 //! The warning stops a production build, so nothing is said of a value that
 //! may be anything else, as one of a parameter, a class or a function of a
@@ -29,15 +30,14 @@ use std::sync::Arc;
 
 use intlify_authoring::{Diagnostic, DiagnosticOrigin, ReasonFamily, Region, Severity, Stage};
 use oxc_ast::ast::{
-    Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentTarget,
-    BinaryOperator, BindingPattern, CallExpression, CatchParameter, ChainElement,
-    ExportDefaultDeclaration, ExportDefaultDeclarationKind, Expression, ForStatementLeft,
-    FormalParameter, FormalParameterRest, Function, FunctionBody, IdentifierReference,
-    MemberExpression, ObjectExpression, ObjectPropertyKind, Program, PropertyKind, ReturnStatement,
-    Super, TSModuleBlock, ThisExpression, VariableDeclaration,
+    Argument, ArrayExpression, ArrayExpressionElement, BinaryOperator, BindingPattern,
+    CallExpression, ChainElement, ExportDefaultDeclaration, ExportDefaultDeclarationKind,
+    Expression, Function, FunctionBody, IdentifierReference, MemberExpression, ObjectExpression,
+    ObjectPropertyKind, PropertyKind, ReturnStatement, Statement, Super, ThisExpression,
 };
+use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
-use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
+use oxc_semantic::{AstNodes, NodeId, ScopeFlags, Scoping, SymbolId};
 use oxc_span::{GetSpan, Span};
 
 use crate::binding::{Intrinsic, IntrinsicSymbols};
@@ -77,9 +77,10 @@ const INTL_METHODS: [&str; 2] = ["format", "formatRange"];
 /// whatever it is a method of.
 const MAP: &str = "map";
 
-/// The most times the names of a unit are read. Past it, what is not known of
-/// one yet stays unknown.
-const MOST_ROUNDS: usize = 8;
+/// The most times a name is read to find what it holds where names are made of
+/// each other, taken over those names and the ones that are made of them. Past
+/// it nothing is said of any value.
+const MOST_READ: usize = 16;
 
 /// The most functions that are followed inside one another: one that is made
 /// by another, as `price` is by `const price = money('USD')`, is.
@@ -265,7 +266,8 @@ impl Held {
 /// names it imports hold.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Others {
-    /// Whether all of them are read: nothing is said of any value if not.
+    /// Whether all of them are read, and what their names hold is known:
+    /// nothing is said of any value if not.
     pub(crate) is_whole: bool,
     /// What they do with the names it exports, by the names it declares.
     pub(crate) used: BTreeMap<String, Use>,
@@ -284,24 +286,36 @@ impl Default for Others {
 }
 
 /// What each name the top level of `parsed` declares holds, and what it
-/// exports by default without one, given what the names it imports hold.
+/// exports by default without one, given what the names it imports hold; or
+/// nothing when that is not found out in time.
 pub(crate) fn exported(
     parsed: &Parsed<'_>,
     intrinsics: &IntrinsicSymbols,
     imported: &BTreeMap<String, Held>,
     others: &Others,
-) -> BTreeMap<String, Held> {
+) -> Option<BTreeMap<String, Held>> {
     let scoping = parsed.semantic.scoping();
-    let read = Names::of(parsed.program, scoping, intrinsics, imported, others);
+    let mut reader = Names::read(parsed, intrinsics, imported, others)?;
+    let default = parsed
+        .program
+        .body
+        .iter()
+        .find_map(|statement| match statement {
+            Statement::ExportDefaultDeclaration(export) => reader.default(export),
+            _ => None,
+        });
+    let default = default.map(|held| match others.used.get(UNNAMED) {
+        Some(used) => used.keeps(&held),
+        None => held,
+    });
     let top = scoping.iter_bindings_in(scoping.root_scope_id());
     let named = top.filter_map(|symbol| {
         let name = scoping.symbol_name(symbol);
-        let held = read.reader.names.get(&symbol)?.clone();
+        let held = reader.names.get(&symbol)?.clone();
         (!imported.contains_key(name)).then(|| (name.to_owned(), held))
     });
-    named
-        .chain(read.default.map(|held| (UNNAMED.to_owned(), held)))
-        .collect()
+    let named = named.chain(default.map(|held| (UNNAMED.to_owned(), held)));
+    Some(named.collect())
 }
 
 /// Warn at each value a use of `parsed` gives a message that is a string the
@@ -316,11 +330,11 @@ pub(crate) fn warn(
     if !others.is_whole {
         return Ok(());
     }
-    let scoping = parsed.semantic.scoping();
-    let mut values = Values {
-        reader: Names::of(parsed.program, scoping, intrinsics, imported, others).reader,
-        found: Vec::new(),
+    let Some(reader) = Names::read(parsed, intrinsics, imported, others) else {
+        return Ok(());
     };
+    let found = Vec::new();
+    let mut values = Values { reader, found };
     values.visit_program(parsed.program);
     for (name, span) in values.found {
         let region = Region::new(reporter.source().clone(), reporter.range(span)?)
@@ -378,8 +392,11 @@ struct Reader<'r> {
     methods: BTreeSet<String>,
     /// What each name holds that is not something else.
     names: BTreeMap<SymbolId, Held>,
-    /// The names that were read, and of which nothing was known.
-    missed: BTreeSet<SymbolId>,
+    /// The names of which it is not known yet what they hold.
+    unread: BTreeSet<SymbolId>,
+    /// Those of them that were read since this was emptied: what was made of
+    /// them may be something else once they are known.
+    early: BTreeSet<SymbolId>,
     /// The name that is given what is read: what it holds adds nothing to it.
     given: Option<SymbolId>,
     nested: usize,
@@ -496,11 +513,20 @@ impl Reader<'_> {
         if self.given == Some(symbol) {
             return Held::Nothing;
         }
-        let held = self.names.get(&symbol).cloned();
-        held.unwrap_or_else(|| {
-            self.missed.insert(symbol);
-            Held::Other
-        })
+        if self.unread.contains(&symbol) {
+            self.early.insert(symbol);
+        }
+        self.names.get(&symbol).cloned().unwrap_or(Held::Other)
+    }
+
+    /// What `export` gives the units that import it, unless that is a class.
+    fn default(&mut self, export: &ExportDefaultDeclaration<'_>) -> Option<Held> {
+        match &export.declaration {
+            ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
+                Some(self.function(function))
+            }
+            other => Some(self.value(other.as_expression()?)),
+        }
     }
 
     /// What reading `member` gives.
@@ -701,34 +727,24 @@ impl<'a> Visit<'a> for UsesThis {
     fn visit_function(&mut self, _function: &Function<'a>, _flags: ScopeFlags) {}
 }
 
-/// What a name is given, as far as one walk has read it.
-#[derive(Debug)]
-struct Given {
-    held: Held,
-    /// How many of the writes of the name that is.
-    writes: usize,
-    /// Whether what declares it is read.
-    is_declared: bool,
-}
-
-/// What the names of a unit hold.
-struct Names<'r> {
+/// Finds out what the names of a unit hold.
+struct Names<'r, 'a> {
     reader: Reader<'r>,
+    nodes: &'r AstNodes<'a>,
     uses: BTreeMap<SymbolId, Use>,
-    given: BTreeMap<SymbolId, Given>,
-    /// What the unit exports by default, unless that is a name.
-    default: Option<Held>,
 }
 
-impl<'r> Names<'r> {
-    fn of(
-        program: &Program<'_>,
-        scoping: &'r Scoping,
+impl<'r, 'a> Names<'r, 'a> {
+    /// A reader that knows what the names of `parsed` hold, given what those
+    /// it imports do, or none when that is not found out in time.
+    fn read(
+        parsed: &'r Parsed<'a>,
         intrinsics: &'r IntrinsicSymbols,
         imported: &BTreeMap<String, Held>,
         others: &Others,
-    ) -> Self {
-        let mut uses = Uses::of(program, scoping);
+    ) -> Option<Reader<'r>> {
+        let scoping = parsed.semantic.scoping();
+        let mut uses = Uses::of(parsed.program, scoping);
         let root = scoping.root_scope_id();
         let named = |name: &String| scoping.get_binding(root, name.as_str().into());
         for (name, used) in &others.used {
@@ -739,186 +755,220 @@ impl<'r> Names<'r> {
         uses.methods.extend(others.methods.iter().cloned());
         let imported = imported.iter();
         let imported = imported.filter_map(|(name, held)| Some((named(name)?, held.clone())));
+        let names: BTreeMap<SymbolId, Held> = imported.collect();
+        let unread = scoping.symbol_ids();
+        let unread = unread.filter(|symbol| !names.contains_key(symbol));
         let mut read = Self {
             reader: Reader {
                 scoping,
                 intrinsics,
                 methods: uses.methods,
-                names: imported.collect(),
-                missed: BTreeSet::new(),
+                unread: unread.collect(),
+                names,
+                early: BTreeSet::new(),
                 given: None,
                 nested: 0,
             },
+            nodes: parsed.semantic.nodes(),
             uses: uses.names,
-            given: BTreeMap::new(),
-            default: None,
         };
-        for round in 0..MOST_ROUNDS {
-            let before = read.reader.names.clone();
-            read.reader.missed.clear();
-            read.given.clear();
-            read.visit_program(program);
-            let given: Vec<SymbolId> = read.given.keys().copied().collect();
-            for symbol in given {
-                read.decide(symbol);
+        read.settle();
+        read.settle_circles().then_some(read.reader)
+    }
+
+    /// Find out what each name holds, once all that it is made of is known.
+    /// What is left is made of itself, or of one that is.
+    fn settle(&mut self) {
+        let mut next: Vec<SymbolId> = self.reader.unread.iter().rev().copied().collect();
+        // How many names each one waits for, and those that wait for each.
+        let mut missing: BTreeMap<SymbolId, usize> = BTreeMap::new();
+        let mut waiting: BTreeMap<SymbolId, Vec<SymbolId>> = BTreeMap::new();
+        while let Some(symbol) = next.pop() {
+            let held = self.held(symbol);
+            let early = std::mem::take(&mut self.reader.early);
+            if !early.is_empty() {
+                missing.insert(symbol, early.len());
+                for other in early {
+                    waiting.entry(other).or_default().push(symbol);
+                }
+                continue;
             }
-            let names = &read.reader.names;
-            let is_missed = |symbol: &SymbolId| names.contains_key(symbol);
-            if *names == before || round == 0 && !read.reader.missed.iter().any(is_missed) {
-                break;
-            }
-        }
-        if let (Some(held), Some(used)) = (&mut read.default, others.used.get(UNNAMED)) {
-            *held = used.keeps(held);
-        }
-        read
-    }
-
-    /// Note what the name `symbol` holds, of all that it is given.
-    fn decide(&mut self, symbol: SymbolId) {
-        let given = &self.given[&symbol];
-        let references = self.reader.scoping.get_resolved_references(symbol);
-        let writes = references.filter(|reference| reference.is_write()).count();
-        let held = match self.uses.get(&symbol) {
-            Some(used) => used.keeps(&given.held),
-            None => given.held.clone(),
-        };
-        let held = match held {
-            // What it is given later may have what it held, and more.
-            Held::Formatted if writes > 0 => Held::Text,
-            held => held,
-        };
-        if given.is_declared && given.writes == writes && held != Held::Other {
-            self.reader.names.insert(symbol, held);
-        } else {
-            self.reader.names.remove(&symbol);
-        }
-    }
-
-    fn give(&mut self, symbol: SymbolId, held: Held) -> &mut Given {
-        let given = self.given.entry(symbol).or_insert(Given {
-            held: Held::Nothing,
-            writes: 0,
-            is_declared: false,
-        });
-        given.held = std::mem::replace(&mut given.held, Held::Other).or(held);
-        given
-    }
-
-    /// Note what each name `pattern` declares is given, of `held`.
-    fn bind(&mut self, pattern: &BindingPattern<'_>, held: Held) {
-        match pattern {
-            BindingPattern::BindingIdentifier(name) => {
-                if let Some(symbol) = name.symbol_id.get() {
-                    self.give(symbol, held).is_declared = true;
-                    if self.reader.scoping.symbol_flags(symbol).is_const_variable() {
-                        self.decide(symbol);
+            self.hold(symbol, held);
+            self.reader.unread.remove(&symbol);
+            for other in waiting.remove(&symbol).into_iter().flatten() {
+                if let Some(left) = missing.get_mut(&other) {
+                    *left -= 1;
+                    if *left == 0 {
+                        next.push(other);
                     }
                 }
             }
-            BindingPattern::ObjectPattern(object) => {
-                for property in &object.properties {
-                    let member = name_of(&property.key).map(|name| held.member(&name));
-                    self.bind(&property.value, member.unwrap_or(Held::Other));
+        }
+    }
+
+    /// Find out what the names that are left hold: each is taken for something
+    /// unknown until it is read, and is read again when one it is made of
+    /// changes. Give whether that ends in time.
+    fn settle_circles(&mut self) -> bool {
+        let mut next = self.reader.unread.clone();
+        let mut left = MOST_READ * next.len();
+        let mut readers: BTreeMap<SymbolId, BTreeSet<SymbolId>> = BTreeMap::new();
+        while !next.is_empty() {
+            for symbol in std::mem::take(&mut next) {
+                if left == 0 {
+                    return false;
                 }
-                if let Some(rest) = &object.rest {
-                    self.bind(&rest.argument, Held::Other);
+                left -= 1;
+                let held = self.held(symbol);
+                for other in std::mem::take(&mut self.reader.early) {
+                    readers.entry(other).or_default().insert(symbol);
+                }
+                if self.hold(symbol, held) {
+                    next.extend(readers.get(&symbol).into_iter().flatten());
+                }
+            }
+        }
+        true
+    }
+
+    /// Note that the name `symbol` holds `held`, and say whether that is
+    /// something new.
+    fn hold(&mut self, symbol: SymbolId, held: Held) -> bool {
+        let names = &mut self.reader.names;
+        if held == Held::Other {
+            return names.remove(&symbol).is_some();
+        }
+        names.insert(symbol, held.clone()) != Some(held)
+    }
+
+    /// What the name `symbol` holds, of all that the unit gives it.
+    fn held(&mut self, symbol: SymbolId) -> Held {
+        let scoping = self.reader.scoping;
+        let declared = scoping.symbol_redeclarations(symbol).iter();
+        let mut declared: Vec<_> = declared.map(|one| (one.declaration, one.span)).collect();
+        if declared.is_empty() {
+            // Only a name that is declared more than once has a list of them.
+            let node = scoping.symbol_declaration(symbol);
+            declared.push((node, scoping.symbol_span(symbol)));
+        }
+        let declared = declared.into_iter();
+        let given = declared.filter_map(|(node, name)| self.declared(node, name));
+        // An import, a class or an enum is something else.
+        let Some(mut held) = given.reduce(Held::or) else {
+            return Held::Other;
+        };
+        let mut is_written = false;
+        for reference in scoping.get_resolved_references(symbol) {
+            if reference.is_write() {
+                is_written = true;
+                held = held.or(self.written(symbol, reference.node_id()));
+            }
+        }
+        let held = match self.uses.get(&symbol) {
+            Some(used) => used.keeps(&held),
+            None => held,
+        };
+        match held {
+            // What it is given later may have what it held, and more.
+            Held::Formatted if is_written => Held::Text,
+            held => held,
+        }
+    }
+
+    /// What the declaration `node` gives the name that it has at `name`. One
+    /// of a type, which may have the same name, gives it nothing, as one of a
+    /// class does.
+    fn declared(&mut self, node: NodeId, name: Span) -> Option<Held> {
+        let mut inside = self.nodes.ancestor_kinds(node);
+        let held = match self.nodes.kind(node) {
+            // What a namespace exports may be given a value by its name.
+            _ if inside.any(|kind| matches!(kind, AstKind::TSModuleBlock(_))) => Held::Other,
+            AstKind::VariableDeclarator(declarator) => {
+                let held = match &declarator.init {
+                    _ if self.is_given_elsewhere(node) => Held::Other,
+                    Some(value) => self.reader.value(value),
+                    // It holds nothing until it is given something.
+                    None => Held::Nothing,
+                };
+                self.bound(&declarator.id, held, name)
+            }
+            // One without a body says nothing of what it gives.
+            AstKind::Function(function) if function.body.is_none() => return None,
+            AstKind::Function(function) => self.reader.function(function),
+            AstKind::FormalParameter(parameter) => {
+                let default = parameter.initializer.as_ref();
+                let default = default.map_or(Held::Other, |default| self.reader.value(default));
+                self.bound(&parameter.pattern, Held::Other.or_chosen(default), name)
+            }
+            AstKind::FormalParameterRest(_) | AstKind::CatchParameter(_) => Held::Other,
+            _ => return None,
+        };
+        Some(held)
+    }
+
+    /// What the write at `node` gives the name `symbol`.
+    fn written(&mut self, symbol: SymbolId, node: NodeId) -> Held {
+        match self.nodes.parent_kind(node) {
+            AstKind::AssignmentExpression(assignment) => match assignment.operator.as_str() {
+                // What it held has been given to it before.
+                "=" | "+=" | "&&=" | "||=" | "??=" => {
+                    self.reader.given = Some(symbol);
+                    let value = self.reader.value(&assignment.right);
+                    self.reader.given = None;
+                    value
+                }
+                _ => Held::Other,
+            },
+            _ => Held::Other,
+        }
+    }
+
+    /// Whether the names that the declarator `node` declares are given their
+    /// values by a loop that it is in the head of, or by another file.
+    fn is_given_elsewhere(&self, node: NodeId) -> bool {
+        let declaration = self.nodes.parent_id(node);
+        let left = match self.nodes.parent_kind(declaration) {
+            AstKind::ForInStatement(of) => Some(&of.left),
+            AstKind::ForOfStatement(of) => Some(&of.left),
+            _ => None,
+        };
+        match self.nodes.kind(declaration) {
+            AstKind::VariableDeclaration(declaration) => {
+                declaration.declare || left.is_some_and(|left| left.span() == declaration.span)
+            }
+            _ => false,
+        }
+    }
+
+    /// What of `held` the pattern `pattern` gives the name that it has at
+    /// `name`.
+    fn bound(&mut self, pattern: &BindingPattern<'_>, held: Held, name: Span) -> Held {
+        let has = |pattern: &BindingPattern<'_>| pattern.span().contains_inclusive(name);
+        match pattern {
+            BindingPattern::BindingIdentifier(_) => held,
+            BindingPattern::ObjectPattern(object) => {
+                let mut properties = object.properties.iter();
+                match properties.find(|property| has(&property.value)) {
+                    Some(property) => {
+                        let member = name_of(&property.key).map(|key| held.member(&key));
+                        self.bound(&property.value, member.unwrap_or(Held::Other), name)
+                    }
+                    // It is given the rest.
+                    None => Held::Other,
                 }
             }
             BindingPattern::ArrayPattern(array) => {
-                for element in array.elements.iter().flatten() {
-                    self.bind(element, held.element());
-                }
-                if let Some(rest) = &array.rest {
-                    self.bind(&rest.argument, Held::Other);
+                let mut elements = array.elements.iter().flatten();
+                match elements.find(|element| has(element)) {
+                    Some(element) => self.bound(element, held.element(), name),
+                    None => Held::Other,
                 }
             }
             BindingPattern::AssignmentPattern(default) => {
                 let default_held = self.reader.value(&default.right);
-                self.bind(&default.left, held.or_chosen(default_held));
+                self.bound(&default.left, held.or_chosen(default_held), name)
             }
         }
-    }
-}
-
-impl<'a> Visit<'a> for Names<'_> {
-    /// What a namespace exports may be given a value by its name, so no name
-    /// in one is followed.
-    fn visit_ts_module_block(&mut self, _block: &TSModuleBlock<'a>) {}
-
-    fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
-        for declarator in &declaration.declarations {
-            if !declaration.declare {
-                // It holds nothing until it is given something.
-                let value = declarator.init.as_ref();
-                let held = value.map_or(Held::Nothing, |value| self.reader.value(value));
-                self.bind(&declarator.id, held);
-            }
-        }
-        walk::walk_variable_declaration(self, declaration);
-    }
-
-    /// What a loop gives the names in its head is not followed. They are read
-    /// even so, as those of a parameter and a `catch` are: a `var` may declare
-    /// one of them once more.
-    fn visit_for_statement_left(&mut self, left: &ForStatementLeft<'a>) {
-        if let ForStatementLeft::VariableDeclaration(declaration) = left {
-            for declarator in &declaration.declarations {
-                self.bind(&declarator.id, Held::Other);
-            }
-        }
-    }
-
-    fn visit_formal_parameter(&mut self, parameter: &FormalParameter<'a>) {
-        let default = parameter.initializer.as_ref();
-        let default = default.map_or(Held::Other, |default| self.reader.value(default));
-        self.bind(&parameter.pattern, Held::Other.or_chosen(default));
-        walk::walk_formal_parameter(self, parameter);
-    }
-
-    fn visit_formal_parameter_rest(&mut self, rest: &FormalParameterRest<'a>) {
-        self.bind(&rest.rest.argument, Held::Other);
-    }
-
-    fn visit_catch_parameter(&mut self, parameter: &CatchParameter<'a>) {
-        self.bind(&parameter.pattern, Held::Other);
-    }
-
-    fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
-        if let AssignmentTarget::AssignmentTargetIdentifier(name) = &assignment.left {
-            if let Some(symbol) = self.reader.symbol(name) {
-                self.reader.given = Some(symbol);
-                let value = self.reader.value(&assignment.right);
-                self.reader.given = None;
-                let held = match assignment.operator.as_str() {
-                    // What it held has been given to it before.
-                    "=" | "+=" | "&&=" | "||=" | "??=" => value,
-                    _ => Held::Other,
-                };
-                self.give(symbol, held).writes += 1;
-            }
-        }
-        walk::walk_assignment_expression(self, assignment);
-    }
-
-    fn visit_export_default_declaration(&mut self, export: &ExportDefaultDeclaration<'a>) {
-        self.default = match &export.declaration {
-            ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
-                Some(self.reader.function(function))
-            }
-            other => other.as_expression().map(|value| self.reader.value(value)),
-        };
-        walk::walk_export_default_declaration(self, export);
-    }
-
-    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
-        let name = function.id.as_ref().and_then(|name| name.symbol_id.get());
-        // One without a body says nothing of what it gives.
-        if let Some(symbol) = name.filter(|_| function.body.is_some()) {
-            let held = self.reader.function(function);
-            self.give(symbol, held).is_declared = true;
-        }
-        walk::walk_function(self, function, flags);
     }
 }
 
@@ -1349,6 +1399,21 @@ pub(crate) mod tests {
                     "let shown = total.toFixed(2)\nif (!total) shown = undefined",
                     "shown",
                 ),
+                (
+                    "let shown = ''\nnamespace Shop { shown = total.toFixed(2) }",
+                    "shown",
+                ),
+                // The body of a loop is not its head.
+                (
+                    "for (const n of totals) var shown = n.toFixed(2)",
+                    "shown",
+                ),
+                (
+                    "for (const n in totals) var shown = Number(n).toFixed(2)",
+                    "shown",
+                ),
+                // A type of the same name says nothing of it.
+                ("type Shown = string\nconst Shown = total.toFixed(2)", "Shown"),
                 ("let shown = ''\nshown ||= total.toFixed(2)", "shown"),
                 ("let shown = ''\nshown ??= total.toFixed(2)", "shown"),
                 ("let shown = 'free'\nshown &&= total.toFixed(2)", "shown"),
@@ -1376,6 +1441,10 @@ pub(crate) mod tests {
                     "shown",
                 ),
                 ("let shown = total.toFixed(2)\nshown = name", "shown"),
+                (
+                    "let shown = total.toFixed(2)\nnamespace Shop { shown = name }",
+                    "shown",
+                ),
                 (
                     "let shown = name\nif (total) shown = total.toFixed(2)",
                     "shown",
@@ -1410,6 +1479,10 @@ pub(crate) mod tests {
                     "1",
                 ),
                 ("declare const shown: string", "shown"),
+                (
+                    "type List = { map: Function }\nconst List = () => names",
+                    "List.map((n) => n.toFixed(2))[0]",
+                ),
                 (
                     "declare const label: string\nlet shown = total.toFixed(2)\nif (label) shown = label",
                     "shown",
@@ -1735,6 +1808,10 @@ pub(crate) mod tests {
                 (view, "view(cart).shown"),
                 ("const { shown } = { shown: total.toFixed(2) }", "shown"),
                 (
+                    "const { name, shown } = { name: given, shown: total.toFixed(2) }",
+                    "shown",
+                ),
+                (
                     "const row = { shown: total.toFixed(2) }\nconst { shown: text = '' } = row",
                     "text",
                 ),
@@ -1754,12 +1831,29 @@ pub(crate) mod tests {
                 (row, "row[key]"),
                 (fmt, "fmt.price"),
                 (
+                    "const { shown, name } = { name: given, shown: total.toFixed(2) }",
+                    "name",
+                ),
+                // Both of them give it something.
+                (
+                    "var { one: shown, two: shown } = { one: total.toFixed(2), two: given }",
+                    "shown",
+                ),
+                (
+                    "var { two: shown, one: shown } = { one: total.toFixed(2), two: given }",
+                    "shown",
+                ),
+                (
                     "const row = { shown: total.toFixed(2) }\nconst { ...rest } = row",
                     "rest.shown",
                 ),
                 (
                     "const row = { shown: total.toFixed(2) }\nconst { [key]: text } = row",
                     "text",
+                ),
+                (
+                    "const row = { shown: total.toFixed(2) }\nconst { [key]: more } = row",
+                    "more.shown",
                 ),
                 (
                     "const row = { shown: total.toFixed(2), ...given }",
@@ -1885,24 +1979,33 @@ pub(crate) mod tests {
 
     #[test]
     fn a_name_is_read_whatever_the_order_of_the_declarations() {
-        let chain = |most: usize| {
-            let names = (0..most).rev();
-            let names = names.map(|at| format!("function f{}() {{ return f{at}() }}\n", at + 1));
+        // Each builds its part of a page of what the next one does.
+        let part = |at: usize| {
             format!(
-                "{}function f0() {{ return total.toFixed(2) }}",
-                names.collect::<String>()
+                "function part{at}(rows) {{\n  let html = '<div>'\n  for (const row of rows) html += part{}(row)\n  const all = html + '</div>'\n  return all\n}}\n",
+                at + 1
             )
         };
-        assert!(gives(&chain(7), "f7()"));
-        // What is not known by then stays unknown.
-        assert!(!gives(&chain(8), "f8()"));
-        // Each that is written once is known by the next one.
-        let names = (1..100).map(|at| format!("const n{at} = n{}\n", at - 1));
-        let names = names.collect::<String>();
-        assert!(gives(
-            &format!("const n0 = total.toFixed(2)\n{names}"),
-            "n99"
-        ));
+        for most in [0, 1, 6, 300] {
+            let last =
+                format!("function part{most}(row) {{ return `${{row.price.toFixed(2)}}` }}\n");
+            let mut parts: Vec<String> = (0..most).map(part).chain([last]).collect();
+            assert!(gives(&parts.concat(), "part0(rows)"), "{most}");
+            parts.reverse();
+            assert!(gives(&parts.concat(), "part0(rows)"), "{most}");
+        }
+        // Each shows one of all those after it, so it is known after them all.
+        let most = 100;
+        let any = |at: usize| {
+            let others =
+                (at + 1..=most).map(|to| format!("  if (at === {to}) return any{to}(at)\n"));
+            let others = others.collect::<String>();
+            format!("function any{at}(at) {{\n{others}  return total.toFixed(2)\n}}\n")
+        };
+        let mut every: Vec<String> = (0..=most).map(any).collect();
+        assert!(gives(&every.concat(), "any0(1)"));
+        every.reverse();
+        assert!(gives(&every.concat(), "any0(1)"));
         check(
             &[
                 (
@@ -1927,6 +2030,110 @@ pub(crate) mod tests {
                 // `b` is read while it is not known yet that `a` may be a name.
                 ("let a = name, b = total.toFixed(2)\na = b\nb = a", "b"),
             ],
+        );
+    }
+
+    #[test]
+    fn a_name_waits_until_all_that_it_is_made_of_is_known() {
+        // Were it not known that `prices` is no list, this would be text.
+        let first = "prices.map((n) => n.toFixed(2))[0]";
+        for most in [0, 1, 6, 300] {
+            let names = (1..=most).rev();
+            let names = names.map(|at| format!("function f{at}() {{ return f{}() }}\n", at - 1));
+            let names = names.collect::<String>();
+            let code = format!(
+                "{names}function f0() {{ return {first} }}\nconst prices = {{ map: () => [total] }}"
+            );
+            assert!(!gives(&code, &format!("f{most}()")), "{most}");
+            assert!(!gives(&code, first), "{most}");
+            assert!(gives(&code, "total.toFixed(2)"), "{most}");
+        }
+    }
+
+    #[test]
+    fn names_that_are_made_of_each_other_are_known_when_they_settle() {
+        let tree = "function tree(node) {\n  let text = ''\n  for (const each of node.all) text += tree(each)\n  return text + node.price.toFixed(2)\n}";
+        let turns = "function row(n) { return n ? total.toFixed(2) + cell(n) : '' }\nfunction cell(n) { return row(n - 1) }";
+        check(
+            &[
+                (tree, "tree(root)"),
+                (turns, "row(3)"),
+                (turns, "cell(3)"),
+                // One that is made of them is no part of the circle.
+                (
+                    &format!("const shown = () => page()\nfunction page() {{ return tree(root) }}\n{tree}"),
+                    "shown()",
+                ),
+                // What is not known is an unknown number, as any other is.
+                (
+                    "function last(node) { return node.next ? last(node.next) : node }",
+                    "last(root).toFixed(2)",
+                ),
+            ],
+            &[
+                (
+                    "function last(node) { return node.next ? last(node.next) : node }",
+                    "last(root)",
+                ),
+                (
+                    "function a(n) { return b(n) }\nfunction b(n) { return a(n) }",
+                    "a(1)",
+                ),
+            ],
+        );
+    }
+
+    /// Names that never settle: `row` has one member more than an object is
+    /// followed with only when `last` gives text, which it does only when
+    /// `row` is followed.
+    pub(crate) fn unsettled() -> String {
+        let members = (2..=MOST_MEMBERS).map(|at| format!("a{at}: '', "));
+        let members = members.collect::<String>();
+        format!(
+            "const row = {{ {members}a1: total.toFixed(2), last: last() }}\n\
+             function last() {{ return row.a1 }}\n\
+             const shown = () => last()\n"
+        )
+    }
+
+    #[test]
+    fn nothing_is_said_when_the_names_never_settle() {
+        let code = unsettled();
+        let settled = code.replace("a2: '', ", "");
+        for value in [
+            "row.a1",
+            "last()",
+            "shown()",
+            "last().map((n) => n.toFixed(2))[0]",
+            "total.toFixed(2)",
+        ] {
+            assert!(!gives(&code, value), "{value}");
+            assert!(gives(&settled, value), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_unit_exports_only_what_is_known_of_its_names() {
+        let known = |text: &str| {
+            let arena = Allocator::default();
+            let parsed = parse(&arena, text, Grammar::JsModule);
+            let mut reporter = reporter(text);
+            let intrinsics =
+                binding::scan(parsed.program, nodes_profile().binding_set(), &mut reporter)
+                    .unwrap();
+            let imported = BTreeMap::from([("money".to_owned(), Held::function(Held::Formatted))]);
+            let held = exported(&parsed, &intrinsics, &imported, &Others::default());
+            held.unwrap().into_keys().collect::<Vec<_>>()
+        };
+        let names = "import { money } from './money'\nexport { money }\nexport const unit = given\nexport const price = (n) => money(n)\n";
+        assert_eq!(known(names), ["price"]);
+        assert_eq!(
+            known(&format!("{names}export default price")),
+            [UNNAMED, "price"]
+        );
+        assert_eq!(
+            known(&format!("{names}export default class {{}}")),
+            ["price"]
         );
     }
 
