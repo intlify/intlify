@@ -15,7 +15,6 @@
 //! read alike and say what each is for are different ones.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use intlify_authoring::explanation::Explanation;
 use intlify_authoring::{
@@ -68,12 +67,8 @@ pub(crate) fn of_project(
             .filter(|_| declaration.occurrence().role() == OccurrenceRole::UiLiteral)
             .and_then(|text| kept.get(&collapsed(text)));
         if let Some(elsewhere) = elsewhere {
-            let about = About::Places("kept at", Arc::clone(elsewhere));
-            notes.push(Warning::explained_by(
-                place,
-                &TEXT_KEPT_ELSEWHERE,
-                Some(about),
-            ));
+            let about = Some(elsewhere.clone());
+            notes.push(Warning::explained_by(place, &TEXT_KEPT_ELSEWHERE, about));
             continue;
         }
         let says = serde_json::to_string(&projection.message).expect("a message serializes");
@@ -100,12 +95,15 @@ pub(crate) fn of_project(
     notes
 }
 
-/// Where each text is kept as written: in the sources, then in the page.
+/// Where each text is kept as written, in the sources and then in the page,
+/// as each note on it says: some of the places, and how many more there are,
+/// in a document too, which a text localized in many places and kept in many
+/// would fill with them. `intlify status --kept` lists each.
 fn kept_by_text(
     places: &Places<'_>,
     analysis: &Analysis,
     page: Vec<(String, Place)>,
-) -> BTreeMap<String, Arc<[String]>> {
+) -> BTreeMap<String, About> {
     let mut kept: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let sources = analysis.kept_texts.iter().map(|text| {
         let place = places.at(text.source(), Some(text.range()));
@@ -117,7 +115,10 @@ fn kept_by_text(
             .push(place.location());
     }
     kept.into_iter()
-        .map(|(text, places)| (text, places.into()))
+        .map(|(text, places)| {
+            let kept = About::Places("kept at", places).to_string();
+            (text, About::Name(kept))
+        })
         .collect()
 }
 
@@ -171,11 +172,13 @@ mod tests {
             .map(|note| {
                 assert!(!note.stops_a_check());
                 let about = note.explained.expect("a note is explained").about;
-                (
-                    note.reason,
-                    note.place.to_string(),
-                    about.expect("a note names the other places").to_string(),
-                )
+                let about = about.expect("a note names the other places");
+                // A document names each place of a repeated message, and says
+                // where a text is kept as a line does.
+                if note.reason == TEXT_KEPT_ELSEWHERE.code {
+                    assert_eq!(about.whole(), about.to_string());
+                }
+                (note.reason, note.place.to_string(), about.to_string())
             })
             .collect()
     }
@@ -276,6 +279,27 @@ mod tests {
                 "src/app.ts:3:47  'Acme'",
                 "kept at src/a.ts:2:27, src/b.ts:2:27, and index.html:1:20"
             )]
+        );
+    }
+
+    #[test]
+    fn a_text_kept_in_many_places_names_some_and_counts_the_others() {
+        let keeps = "export const all = [noIntent('Acme', 'One'), noIntent('Acme', 'Two'), noIntent('Acme', 'Three'), noIntent('Acme', 'Four'), noIntent('Acme', 'Five')]\n";
+        let about = "kept at src/b.ts:2:30, src/b.ts:2:55, src/b.ts:2:80, and 2 more places";
+        // Each note says so, however many the text is localized in.
+        assert_eq!(
+            notes(
+                &[
+                    ("src/a.ts", &shows("'Acme'")),
+                    ("src/b.ts", keeps),
+                    ("src/c.ts", &shows("'Acme'")),
+                ],
+                ""
+            ),
+            [
+                note(&TEXT_KEPT_ELSEWHERE, "src/a.ts:3:47  'Acme'", about),
+                note(&TEXT_KEPT_ELSEWHERE, "src/c.ts:3:47  'Acme'", about),
+            ]
         );
     }
 

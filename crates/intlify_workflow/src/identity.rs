@@ -29,7 +29,6 @@ use std::fmt::{self, Write as _};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use intlify_authoring::explanation::Explanation;
 use intlify_authoring::test_context::TestContext;
@@ -274,11 +273,11 @@ const NAMED_PLACES: usize = 3;
 /// What a diagnostic is about besides its place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum About {
-    /// A parameter, as `$name`, the bound it exhausted, or a member of the
-    /// configuration.
+    /// A parameter, as `$name`, the bound it exhausted, a member of the
+    /// configuration, or some of the places that keep a text.
     Name(String),
     /// Other places, each as `path:line:column`, after what is said of them.
-    Places(&'static str, Arc<[String]>),
+    Places(&'static str, Vec<String>),
 }
 
 impl About {
@@ -1684,7 +1683,7 @@ mod tests {
             ),
         ] {
             let places: Vec<String> = (1..=count).map(|line| format!("a:{line}")).collect();
-            let about = About::Places("at", places.into());
+            let about = About::Places("at", places);
             assert_eq!(
                 (about.to_string().as_str(), about.whole().as_str()),
                 (shown, whole)
