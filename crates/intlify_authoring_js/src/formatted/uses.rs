@@ -65,6 +65,19 @@ const CALLERS: [&str; 9] = [
     "some",
 ];
 
+/// The functions of the platform that a list is read with, which change
+/// nothing. Any other name no unit declares may be one a script of the page
+/// gives, which may do anything.
+const CONVERSIONS: [&str; 7] = [
+    "BigInt",
+    "Boolean",
+    "Number",
+    "String",
+    "encodeURIComponent",
+    "parseFloat",
+    "parseInt",
+];
+
 /// What is done with a name, beside reading what is in it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Use {
@@ -202,7 +215,7 @@ impl Survey<'_> {
 
     /// Whether `function` is known to take no more than an element and its
     /// place: it is written there and names no more, or it is one of the
-    /// platform.
+    /// [`CONVERSIONS`].
     fn takes_two(&self, function: Option<&Argument<'_>>) -> bool {
         match function.and_then(Argument::as_expression) {
             Some(Expression::ArrowFunctionExpression(arrow)) => {
@@ -211,7 +224,7 @@ impl Survey<'_> {
             Some(Expression::Identifier(name)) => {
                 let reference = name.reference_id.get();
                 let symbol = |id| self.scoping.get_reference(id).symbol_id();
-                reference.and_then(symbol).is_none()
+                reference.and_then(symbol).is_none() && CONVERSIONS.contains(&name.name.as_str())
             }
             _ => false,
         }
@@ -468,6 +481,7 @@ mod tests {
             ("cart.map((each) => each)", false),
             ("cart.map((each, at) => at)", false),
             ("cart.map(Number)", false),
+            ("cart.filter(Boolean)", false),
             ("cart.toSorted(compare)", false),
             // The list is given to the function, too.
             ("cart.map((each, at, all) => all)", true),
@@ -475,10 +489,31 @@ mod tests {
             ("cart.map(function (each) { return each })", true),
             ("cart.map(used)", true),
             ("cart.map(own.make)", true),
+            // Nothing says what a name no unit declares does with it.
+            ("cart.map(given)", true),
             ("cart.forEach()", true),
         ] {
             let body = format!("const used = (each) => each\n{call}");
             assert_eq!(used(&body).is_shared, is_shared, "{call}");
+        }
+    }
+
+    #[test]
+    fn a_conversion_of_the_platform_is_given_no_list() {
+        for name in [
+            "BigInt",
+            "Boolean",
+            "Number",
+            "String",
+            "encodeURIComponent",
+            "parseFloat",
+            "parseInt",
+        ] {
+            let call = format!("cart.map({name})");
+            assert!(!used(&call).is_shared, "{name}");
+            // One the unit declares by that name may do anything.
+            let own = format!("const {name} = (each, at, all) => all\n{call}");
+            assert!(used(&own).is_shared, "{name}");
         }
     }
 
