@@ -54,18 +54,20 @@ pub(crate) use uses::{Use, Uses};
 
 use uses::name_of;
 
-/// The methods of a number and a date that give it as text in one form.
-const FORMATTERS: [&str; 10] = [
-    "toDateString",
-    "toExponential",
-    "toFixed",
-    "toGMTString",
-    "toLocaleDateString",
-    "toLocaleString",
-    "toLocaleTimeString",
-    "toPrecision",
-    "toTimeString",
-    "toUTCString",
+/// The methods of a number and a date that give it as text in one form, and
+/// how many arguments each takes. One called with more is taken for another:
+/// a unit's own `toFixed(value, digits)` may well give a number.
+const FORMATTERS: [(&str, usize); 10] = [
+    ("toDateString", 0),
+    ("toExponential", 1),
+    ("toFixed", 1),
+    ("toGMTString", 0),
+    ("toLocaleDateString", 2),
+    ("toLocaleString", 2),
+    ("toLocaleTimeString", 2),
+    ("toPrecision", 1),
+    ("toTimeString", 0),
+    ("toUTCString", 0),
 ];
 
 /// What `Intl` has to format a value that a message formats itself, and the
@@ -74,7 +76,7 @@ const INTL_FORMATTERS: [&str; 2] = ["DateTimeFormat", "NumberFormat"];
 const INTL_METHODS: [&str; 2] = ["format", "formatRange"];
 
 /// The method that gives a list of what a function makes of each element,
-/// whatever it is a method of.
+/// unless it is known for one of an object the code writes.
 const MAP: &str = "map";
 
 /// The most times a name is read to find what it holds where names are made of
@@ -96,6 +98,12 @@ const MOST_NESTED: usize = 256;
 /// The name of what a unit exports by default without one: no name of a unit
 /// is this.
 pub(crate) const UNNAMED: &str = "default";
+
+/// How many arguments the one of the [`FORMATTERS`] that is `name` takes.
+fn formatter_takes(name: &str) -> Option<usize> {
+    let formatter = FORMATTERS.iter().find(|(formatter, _)| *formatter == name);
+    formatter.map(|(_, most)| *most)
+}
 
 /// What a value is, as far as text is made of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,9 +175,9 @@ impl Held {
             )
         };
         let members = members.into_iter().filter(|(_, held)| is_known(held));
-        let members: BTreeMap<String, Self> = members.collect();
+        let mut members: BTreeMap<String, Self> = members.collect();
         if members.len() > MOST_MEMBERS {
-            return Self::Other;
+            members.clear();
         }
         Self::Object(Arc::new(members))
     }
@@ -632,8 +640,13 @@ impl Reader<'_> {
         if self.methods.contains(name) {
             return Held::Other;
         }
-        if FORMATTERS.contains(&name) {
-            return Held::Formatted;
+        if let Some(most) = formatter_takes(name) {
+            let is_that = call.arguments.len() <= most;
+            return if is_that {
+                Held::Formatted
+            } else {
+                Held::Other
+            };
         }
         if name == MAP {
             let made = self.argument(call, 0).called();
@@ -1123,19 +1136,26 @@ pub(crate) mod tests {
 
     #[test]
     fn what_a_method_that_formats_gives_is_warned_about() {
-        for method in [
-            "toDateString",
-            "toExponential",
-            "toFixed",
-            "toGMTString",
-            "toLocaleDateString",
-            "toLocaleString",
-            "toLocaleTimeString",
-            "toPrecision",
-            "toTimeString",
-            "toUTCString",
+        for (method, most) in [
+            ("toDateString", ""),
+            ("toExponential", "2"),
+            ("toFixed", "2"),
+            ("toGMTString", ""),
+            ("toLocaleDateString", "'en', options"),
+            ("toLocaleString", "'en', options"),
+            ("toLocaleTimeString", "'en', options"),
+            ("toPrecision", "2"),
+            ("toTimeString", ""),
+            ("toUTCString", ""),
         ] {
-            assert!(gives("", &format!("given.{method}(2)")), "{method}");
+            assert!(gives("", &format!("given.{method}()")), "{method}");
+            assert!(gives("", &format!("given.{method}({most})")), "{method}");
+            // One that takes more is not the platform's.
+            let more = if most.is_empty() { "date" } else { ", 2" };
+            assert!(
+                !gives("", &format!("given.{method}({most}{more})")),
+                "{method}"
+            );
         }
         check(
             &[
@@ -1879,6 +1899,20 @@ pub(crate) mod tests {
                     "const row = { shown: total.toFixed(2), __proto__: given }",
                     "row.shown",
                 ),
+                // It is an object still, whatever is put in it: none of its
+                // methods is one of a list or a number.
+                (
+                    "const rows = {}\nrows.map = () => [name]",
+                    "rows.map((n) => n.toFixed(2))[0]",
+                ),
+                (
+                    "const rows = { map: () => [name] }\nconst same = rows",
+                    "same.map((n) => n.toFixed(2))[0]",
+                ),
+                (
+                    "const money = {}\nObject.assign(money, given)",
+                    "money.toFixed(2)",
+                ),
                 (
                     "const row = total ? { shown: total.toFixed(2) } : { shown: name }",
                     "row.shown",
@@ -1917,6 +1951,7 @@ pub(crate) mod tests {
         };
         assert!(gives(&table(MOST_MEMBERS, 400), "row.shown"));
         assert!(!gives(&table(MOST_MEMBERS + 1, 0), "row.shown"));
+        assert!(!gives(&table(MOST_MEMBERS + 1, 0), "row.toFixed(2)"));
     }
 
     #[test]
