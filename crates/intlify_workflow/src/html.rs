@@ -241,7 +241,7 @@ pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
 /// each run of text and each attribute a reader is told of an element marked
 /// `translate="no"`, or in one. None without a page that is read.
 pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
-    page_kept_texts(root)
+    runs_kept(root)
         .into_iter()
         .map(|(_, place)| Kept {
             by: KeptBy::Translate,
@@ -252,8 +252,18 @@ pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
         .collect()
 }
 
-/// Each text [`page_kept`] gives, whole, as a reader sees it, and its place.
+/// Each text [`page_kept`] gives that is a whole one, as the page holds it,
+/// and its place.
 pub(crate) fn page_kept_texts(root: &Path) -> Vec<(String, Place)> {
+    runs_kept(root)
+        .into_iter()
+        .filter(|(run, _)| run.whole)
+        .map(|(run, place)| (run.read, place))
+        .collect()
+}
+
+/// Each run the page of the project at `root` keeps, and its place.
+fn runs_kept(root: &Path) -> Vec<(Run, Place)> {
     let Ok(Some(source)) = read_page(root) else {
         return Vec::new();
     };
@@ -264,7 +274,7 @@ pub(crate) fn page_kept_texts(root: &Path) -> Vec<(String, Place)> {
         .filter(|run| run.kept)
         .map(|run| {
             let place = place_of(&lines, PAGE, run.at, &quoted(&run.text));
-            (run.read, place)
+            (run, place)
         })
         .collect()
 }
@@ -344,11 +354,14 @@ struct Run {
     /// The text as a place shows it, its white space collapsed: as the page
     /// writes it, or the value of an attribute as a reader is told it.
     text: String,
-    /// The text as a reader sees it, each character reference read as what
-    /// it writes, its white space collapsed.
+    /// The text as the page holds it, each character reference read as what
+    /// it writes.
     read: String,
     /// Whether its element, or one it is in, is marked `translate="no"`.
     kept: bool,
+    /// Whether it is all the text that its element holds, or the value of an
+    /// attribute, rather than a part of a text.
+    whole: bool,
 }
 
 /// What the page `source` holds that is shown or run as it is written.
@@ -356,12 +369,14 @@ fn held_in(source: &str) -> Held {
     let mut found = Vec::new();
     let mut modules = Vec::new();
     let mut open = Open::default();
+    // Which runs are the text of an element, each with the element.
+    let mut texts = Vec::new();
     let mut start = 0;
     let mut at = 0;
     while let Some(offset) = source[at..].find('<') {
         let tag = at + offset;
         let rest = &source[tag..];
-        let translated = open.translating();
+        let (translated, element) = (open.translating(), open.place());
         // Where the text after the markup starts, the text the markup holds
         // as text, with whether it is translated, and the values of its
         // attributes a reader is told, with whether they are.
@@ -413,12 +428,15 @@ fn held_in(source: &str) -> Held {
         };
         match markup {
             Some((next, held, told)) => {
-                collect(source, start, tag, translated, &mut found);
+                if let Some(run) = run(source, start, tag, translated) {
+                    texts.push((found.len(), element));
+                    found.push(run);
+                }
                 for (attribute, translated) in told {
                     collect_value(&attribute, translated, &mut found);
                 }
                 if let Some((from, to, translated)) = held {
-                    collect(source, from, to, translated, &mut found);
+                    found.extend(run(source, from, to, translated));
                 }
                 start = next;
                 at = next;
@@ -427,7 +445,13 @@ fn held_in(source: &str) -> Held {
             None => at = tag + 1,
         }
     }
-    collect(source, start, source.len(), open.translating(), &mut found);
+    if let Some(run) = run(source, start, source.len(), open.translating()) {
+        texts.push((found.len(), open.place()));
+        found.push(run);
+    }
+    for run in open.parts(&texts) {
+        found[run].whole = false;
+    }
     Held {
         runs: found,
         modules,
@@ -449,15 +473,27 @@ fn holds_a_module(name: &str, attributes: &[Attribute]) -> bool {
         && value_of("src").is_empty()
 }
 
+/// An element that is open.
+struct Element {
+    name: String,
+    /// Whether its text is translated.
+    translated: bool,
+    /// Its place among the elements of the page, the first of which is the
+    /// page itself.
+    place: usize,
+}
+
 /// The elements open at a point of the page, innermost last, with where
 /// each name is open, so that what a tag ends is found without walking
 /// them.
 #[derive(Default)]
 struct Open {
-    /// Each open element's name, and whether its text is translated.
-    elements: Vec<(String, bool)>,
+    elements: Vec<Element>,
     /// The index in `elements` of each open element of each name, in order.
     at: HashMap<String, Vec<usize>>,
+    /// The place of the element that each one is in, from the second on: the
+    /// page is in none.
+    around: Vec<usize>,
 }
 
 impl Open {
@@ -466,14 +502,19 @@ impl Open {
             .entry(name.clone())
             .or_default()
             .push(self.elements.len());
-        self.elements.push((name, translated));
+        self.around.push(self.place());
+        self.elements.push(Element {
+            name,
+            translated,
+            place: self.around.len(),
+        });
     }
 
     /// End the element at `index`, and each element open in it.
     fn truncate(&mut self, index: usize) {
         while self.elements.len() > index {
-            if let Some((name, _)) = self.elements.pop() {
-                if let Some(indexes) = self.at.get_mut(&name) {
+            if let Some(element) = self.elements.pop() {
+                if let Some(indexes) = self.at.get_mut(&element.name) {
                     indexes.pop();
                 }
             }
@@ -489,14 +530,34 @@ impl Open {
 
     /// The name of the innermost open element.
     fn top(&self) -> Option<&str> {
-        self.elements.last().map(|(name, _)| name.as_str())
+        self.elements.last().map(|element| element.name.as_str())
+    }
+
+    /// The place of the innermost open element, or of the page.
+    fn place(&self) -> usize {
+        self.elements.last().map_or(0, |element| element.place)
+    }
+
+    /// Those of `texts`, each with the place of the element whose text it is,
+    /// that are not the only one there: the element, or one in it, holds more.
+    fn parts(&self, texts: &[(usize, usize)]) -> Vec<usize> {
+        let mut held = vec![0; self.around.len() + 1];
+        for (_, element) in texts {
+            held[*element] += 1;
+        }
+        // An element comes after the one it is in.
+        for (index, around) in self.around.iter().enumerate().rev() {
+            held[*around] += held[index + 1];
+        }
+        let parts = texts.iter().filter(|(_, element)| held[*element] > 1);
+        parts.map(|(text, _)| *text).collect()
     }
 
     /// Whether the text in the innermost open element is translated.
     fn translating(&self) -> bool {
         self.elements
             .last()
-            .is_none_or(|(_, translated)| *translated)
+            .is_none_or(|element| element.translated)
     }
 }
 
@@ -747,37 +808,40 @@ fn attribute_value(source: &str, from: usize) -> (String, usize, usize) {
 
 /// Add the value of `attribute`, when it holds a letter.
 fn collect_value(attribute: &Attribute, translated: bool, found: &mut Vec<Run>) {
-    let read = collapsed(&decoded(&attribute.value));
+    let read = decoded(&attribute.value);
     if !read.chars().any(char::is_alphabetic) {
         return;
     }
     let first = attribute.value.len() - attribute.value.trim_start().len();
     found.push(Run {
         at: attribute.at + first,
-        text: read.clone(),
+        text: words(&read),
         read,
         kept: !translated,
+        whole: true,
     });
 }
 
-/// Add the text of `source[start..end]`, when it holds a letter.
-fn collect(source: &str, start: usize, end: usize, translated: bool, found: &mut Vec<Run>) {
+/// The text of `source[start..end]`, when it holds a letter.
+fn run(source: &str, start: usize, end: usize, translated: bool) -> Option<Run> {
     let text = &source[start..end];
-    let read = collapsed(&decoded(text));
+    let read = decoded(text);
     if !read.chars().any(char::is_alphabetic) {
-        return;
+        return None;
     }
     let first = text.len() - text.trim_start().len();
-    found.push(Run {
+    Some(Run {
         at: start + first,
-        text: collapsed(text),
+        text: words(text),
         read,
         kept: !translated,
-    });
+        whole: true,
+    })
 }
 
-/// `text` with each run of white space as one space, and none around it.
-fn collapsed(text: &str) -> String {
+/// The words of `text`, with one space between them, whatever white space the
+/// text has there.
+pub(crate) fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -1092,7 +1156,71 @@ mod tests {
             .into_iter()
             .map(|(text, _)| text)
             .collect();
-        assert_eq!(read, ["&lt;b&gt; for bold", "&lt;b&gt; for bold"]);
+        assert_eq!(read, [" &lt;b&gt;\n for bold", " &lt;b&gt;\n for bold"]);
+    }
+
+    #[test]
+    fn a_whole_text_is_all_that_an_element_holds() {
+        for (page, expected) in [
+            ("<title translate=no>Acme</title>", &["Acme"][..]),
+            ("<p translate=no>Acme</p>", &["Acme"]),
+            ("<p translate=no>\n  Acme\n</p>", &["Acme"]),
+            ("<p translate=no><b>Acme</b></p>", &["Acme"]),
+            ("<p translate=no>Acme", &["Acme"]),
+            ("<img translate=no alt=Acme>", &["Acme"]),
+            // Nothing beside it is text.
+            ("<a translate=no><img alt=''> Acme</a>", &["Acme"]),
+            ("<a translate=no>Acme <img alt=''></a>", &["Acme"]),
+            ("<a translate=no><img alt=Logo> Acme</a>", &["Logo", "Acme"]),
+            ("<a translate=no><svg><path/></svg> Acme</a>", &["Acme"]),
+            ("<a translate=no><i class=dot></i>Acme</a>", &["Acme"]),
+            ("<a translate=no><!-- The brand -->Acme</a>", &["Acme"]),
+            ("<p translate=no>Acme<br></p>", &["Acme"]),
+            ("<p translate=no><b>•</b> Acme</p>", &["Acme"]),
+            ("<ul translate=no><li>Acme<li>Beta</ul>", &["Acme", "Beta"]),
+            (
+                "<select translate=no><option>Acme<option>Beta</select>",
+                &["Acme", "Beta"],
+            ),
+            ("<div translate=no><p>Acme<p>Beta</div>", &["Acme", "Beta"]),
+            (
+                "<p translate=no title=Acme>Read <b>on</b></p>",
+                &["Acme", "on"],
+            ),
+            (
+                "<textarea translate=no>Read <b>on</b></textarea>",
+                &["Read <b>on</b>"],
+            ),
+            // One beside another is a part of what is read.
+            ("<p translate=no>Read <b>the guide</b></p>", &["the guide"]),
+            (
+                "<p translate=no><b>The guide</b> to read</p>",
+                &["The guide"],
+            ),
+            ("<p translate=no><b>The guide</b> to read", &["The guide"]),
+            ("<p translate=no>Read<br>on</p>", &[]),
+            ("<p translate=no>Read<input>on", &[]),
+            (
+                "<p translate=no>Read <b><i>the guide</i></b></p>",
+                &["the guide"],
+            ),
+            ("<p translate=no><b>Read</b> <b>on</b></p>", &["Read", "on"]),
+            (
+                "<p translate=no><a>One</a>Two<a>Three</a></p>",
+                &["One", "Three"],
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::write(dir.path().join(PAGE), page).unwrap();
+            let texts: Vec<String> = page_kept_texts(dir.path())
+                .into_iter()
+                .map(|(text, _)| words(&text))
+                .collect();
+            assert_eq!(texts, expected, "{page}");
+            // Each run is kept, whole or not.
+            let kept = page_kept(dir.path()).len();
+            assert_eq!(kept, held_in(page).runs.len(), "{page}");
+        }
     }
 
     #[test]

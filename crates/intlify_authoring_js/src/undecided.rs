@@ -40,7 +40,7 @@ use intlify_authoring::ReasonFamily;
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BinaryExpression,
-    BindingPattern, CallExpression, Class, ComputedMemberExpression, Directive,
+    BinaryOperator, BindingPattern, CallExpression, Class, ComputedMemberExpression, Directive,
     ExportAllDeclaration, ExportNamedDeclaration, Expression, Function, ImportDeclaration,
     ImportExpression, NewExpression, Program, PropertyKey, Statement, StringLiteral, SwitchCase,
     TSEnumMember, TSImportEqualsDeclaration, TSModuleDeclaration, TSType, TaggedTemplateExpression,
@@ -329,7 +329,8 @@ where
         statement: None,
         quiet: false,
         of_super: 0,
-        keeping: false,
+        keeping: None,
+        part: false,
         asked: Vec::new(),
         strings: BTreeMap::new(),
         texts: Vec::new(),
@@ -360,12 +361,12 @@ where
     let texts = asker
         .texts
         .into_iter()
-        .filter(|(span, _)| !decided.hold(*span))
-        .map(|(span, text)| {
+        .filter(|kept| !decided.hold(kept.string))
+        .map(|kept| {
             Ok(KeptText {
-                text,
+                text: kept.text,
                 source: reporter.source().clone(),
-                range: reporter.range(span)?,
+                range: reporter.range(kept.by.unwrap_or(kept.string))?,
             })
         })
         .collect::<Result<_, ProducerFailure>>()?;
@@ -519,18 +520,29 @@ struct Asker<'s, C: ?Sized> {
     quiet: bool,
     /// How many arguments of `super()` hold no text, in the class being read.
     of_super: usize,
-    /// Whether the node being read is in a value `noIntent()` keeps.
-    keeping: bool,
+    /// The call of `noIntent()` that keeps the value the node being read is
+    /// in, if one does.
+    keeping: Option<Span>,
+    /// Whether a string there is a part of a text, or of what makes the
+    /// value `noIntent()` keeps, rather than a whole text that is kept.
+    part: bool,
     /// The strings asked about, in source order.
     asked: Vec<Span>,
     /// The strings of each statement that is kept, in source order.
     strings: BTreeMap<Key, Vec<Span>>,
-    /// The text of each string that is kept and joins no value, in source
-    /// order.
-    texts: Vec<(Span, Box<str>)>,
+    /// Each whole text that is kept, in source order.
+    texts: Vec<Whole>,
     visited: u32,
     cancelled: &'s C,
     failure: Option<ProducerFailure>,
+}
+
+/// A whole text that is kept.
+struct Whole {
+    string: Span,
+    /// The call of `noIntent()` that keeps it, unless an annotation does.
+    by: Option<Span>,
+    text: Box<str>,
 }
 
 /// Whether `text`, the value of a literal the parser read, holds a letter.
@@ -661,6 +673,15 @@ where
         self.quiet = around;
     }
 
+    /// Read `visit` as what a text is made of, where `joined`, rather than as
+    /// texts of their own.
+    fn within(&mut self, joined: bool, visit: impl FnOnce(&mut Self)) {
+        let around = self.part;
+        self.part |= joined;
+        visit(self);
+        self.part = around;
+    }
+
     /// Read `visit` as code of its own, which no statement around it owns.
     fn afresh(&mut self, visit: impl FnOnce(&mut Self)) {
         let statement = self.statement.take();
@@ -678,10 +699,15 @@ where
         let statement = self
             .statement
             .filter(|statement| self.kept.contains_key(statement));
-        if self.keeping || statement.is_some() {
-            self.texts.extend(text.map(|text| (span, text.into())));
+        let by = self.keeping;
+        if (by.is_some() || statement.is_some()) && !self.part {
+            self.texts.extend(text.map(|text| Whole {
+                string: span,
+                by,
+                text: text.into(),
+            }));
         }
-        if self.keeping {
+        if by.is_some() {
             return;
         }
         match statement {
@@ -920,9 +946,10 @@ where
             // it.
             Some(Intrinsic::NoIntent) => {
                 if let Some(value) = call.arguments.first() {
-                    let around = std::mem::replace(&mut self.keeping, true);
+                    let around = (self.keeping, self.part);
+                    (self.keeping, self.part) = (Some(call.span), false);
                     self.visit_argument(value);
-                    self.keeping = around;
+                    (self.keeping, self.part) = around;
                 }
                 return;
             }
@@ -937,8 +964,12 @@ where
         }
         let quiet = self.quiet_arguments(call);
         let made = property(&call.callee).is_some_and(|(_, name)| COMPOSITIONS.contains(&name));
-        self.callee(&call.callee);
-        self.arguments(&call.arguments, quiet, self.quiet && made);
+        // What `noIntent()` keeps is what a call gives, and not what the call
+        // is given.
+        self.within(made || self.keeping.is_some(), |asker| {
+            asker.callee(&call.callee);
+            asker.arguments(&call.arguments, quiet, asker.quiet && made);
+        });
     }
 
     fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
@@ -946,13 +977,18 @@ where
             return;
         }
         let quiet = self.quiet_construction(&new.callee);
-        self.visit_expression(&new.callee);
-        self.arguments(&new.arguments, quiet, false);
+        self.within(self.keeping.is_some(), |asker| {
+            asker.visit_expression(&new.callee);
+            asker.arguments(&new.arguments, quiet, false);
+        });
     }
 
     fn visit_tagged_template_expression(&mut self, tagged: &TaggedTemplateExpression<'a>) {
-        self.at(self.quiet && self.is_raw(&tagged.tag), |asker| {
-            walk::walk_tagged_template_expression(asker, tagged);
+        let raw = self.is_raw(&tagged.tag);
+        self.at(self.quiet && raw, |asker| {
+            asker.within(asker.keeping.is_some() && !raw, |asker| {
+                walk::walk_tagged_template_expression(asker, tagged);
+            });
         });
     }
 
@@ -960,7 +996,9 @@ where
         let operator = binary.operator;
         let compares = operator.is_equality() || operator.is_compare() || operator.is_in();
         self.at(self.quiet || compares, |asker| {
-            walk::walk_binary_expression(asker, binary);
+            asker.within(operator == BinaryOperator::Addition, |asker| {
+                walk::walk_binary_expression(asker, binary);
+            });
         });
     }
 
@@ -1002,9 +1040,11 @@ where
             };
             self.ask(template.span, whole);
         }
-        for expression in &template.expressions {
-            self.visit_expression(expression);
-        }
+        self.within(true, |asker| {
+            for expression in &template.expressions {
+                asker.visit_expression(expression);
+            }
+        });
     }
 }
 

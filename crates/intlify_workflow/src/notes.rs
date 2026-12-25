@@ -14,7 +14,7 @@
 //! is localized on purpose, whatever is kept elsewhere, and messages that
 //! read alike and say what each is for are different ones.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::explanation::Explanation;
 use intlify_authoring::{
@@ -105,14 +105,18 @@ fn kept_by_text(
     page: Vec<(String, Place)>,
 ) -> BTreeMap<String, About> {
     let mut kept: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
     let sources = analysis.kept_texts.iter().map(|text| {
         let place = places.at(text.source(), Some(text.range()));
         (text.text().to_owned(), place)
     });
     for (text, place) in sources.chain(page) {
-        kept.entry(collapsed(&text))
-            .or_default()
-            .push(place.location());
+        let words = collapsed(&text);
+        let place = place.location();
+        // One `noIntent()` may hold a text more than once.
+        if seen.insert((words.clone(), place.clone())) {
+            kept.entry(words).or_default().push(place);
+        }
     }
     kept.into_iter()
         .map(|(text, places)| {
@@ -195,7 +199,7 @@ mod tests {
     #[test]
     fn a_string_localized_as_it_is_and_kept_elsewhere_is_noted_where_it_is_localized() {
         for (keeps, at) in [
-            ("export const brand = noIntent('Acme Mail', 'The brand')\n", "2:31"),
+            ("export const brand = noIntent('Acme Mail', 'The brand')\n", "2:22"),
             (
                 "/* @intlify { \"noIntent\": \"Names of products\" } */\nexport const PRODUCTS = ['Acme Mail', 'Acme Chat']\n",
                 "3:26",
@@ -250,9 +254,35 @@ mod tests {
                 [note(
                     &TEXT_KEPT_ELSEWHERE,
                     &format!("src/app.ts:3:47  {shown}"),
-                    "kept at src/brand.ts:2:31"
+                    "kept at src/brand.ts:2:22"
                 )],
                 "{shown} and {keeps}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_a_part_of_what_is_kept_spells_is_not_noted() {
+        for (keeps, page) in [
+            ("export const line = (at: number) => noIntent('Read' + at, 'A log')\n", ""),
+            (
+                "declare function find(name: string): string\nexport const name = noIntent(find('Read'), 'What the server calls it')\n",
+                "",
+            ),
+            (
+                "/* @intlify { \"noIntent\": \"A log\" } */\nexport const line = 'Read' + Date.now()\n",
+                "",
+            ),
+            ("", "<p translate=\"no\">Read <b>the guide</b></p>\n"),
+            ("", "<p translate=\"no\"><b>1</b> Read <i>the guide</i></p>\n"),
+        ] {
+            assert_eq!(
+                notes(
+                    &[("src/app.ts", &shows("'Read'")), ("src/log.ts", keeps)],
+                    page
+                ),
+                [],
+                "{keeps}{page}"
             );
         }
     }
@@ -277,7 +307,45 @@ mod tests {
             [note(
                 &TEXT_KEPT_ELSEWHERE,
                 "src/app.ts:3:47  'Acme'",
-                "kept at src/a.ts:2:27, src/b.ts:2:27, and index.html:1:20"
+                "kept at src/a.ts:2:18, src/b.ts:2:18, and index.html:1:20"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_text_one_call_keeps_more_than_once_is_kept_in_one_place() {
+        let names = "export const names = noIntent({ en: 'Acme', fr: 'Acme', ja: '\u{30a2}\u{30af}\u{30e1}', de: 'Acme' }, 'The brand')\n";
+        // It keeps each of its texts there.
+        let of_a = "kept at src/a.ts:2:22";
+        assert_eq!(
+            notes(
+                &[
+                    ("src/a.ts", names),
+                    ("src/b.ts", &shows("'Acme'")),
+                    ("src/c.ts", &shows("'\u{30a2}\u{30af}\u{30e1}'")),
+                ],
+                ""
+            ),
+            [
+                note(&TEXT_KEPT_ELSEWHERE, "src/b.ts:3:47  'Acme'", of_a),
+                note(
+                    &TEXT_KEPT_ELSEWHERE,
+                    "src/c.ts:3:47  '\u{30a2}\u{30af}\u{30e1}'",
+                    of_a
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_kept_in_a_call_and_in_one_inside_it_is_kept_in_two_places() {
+        let names = "export const names = noIntent(['Acme', noIntent('Acme', 'The brand'), 'Acme'], 'Names')\n";
+        assert_eq!(
+            notes(&[("src/a.ts", names), ("src/b.ts", &shows("'Acme'"))], ""),
+            [note(
+                &TEXT_KEPT_ELSEWHERE,
+                "src/b.ts:3:47  'Acme'",
+                "kept at src/a.ts:2:22 and src/a.ts:2:40"
             )]
         );
     }
@@ -285,7 +353,7 @@ mod tests {
     #[test]
     fn a_text_kept_in_many_places_names_some_and_counts_the_others() {
         let keeps = "export const all = [noIntent('Acme', 'One'), noIntent('Acme', 'Two'), noIntent('Acme', 'Three'), noIntent('Acme', 'Four'), noIntent('Acme', 'Five')]\n";
-        let about = "kept at src/b.ts:2:30, src/b.ts:2:55, src/b.ts:2:80, and 2 more places";
+        let about = "kept at src/b.ts:2:21, src/b.ts:2:46, src/b.ts:2:71, and 2 more places";
         // Each note says so, however many the text is localized in.
         assert_eq!(
             notes(

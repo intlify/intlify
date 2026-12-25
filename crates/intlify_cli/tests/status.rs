@@ -226,7 +226,7 @@ fn the_notes_on_two_places_that_disagree_or_repeat_fail_no_check() {
         "Warning: The project has 2 warnings, which stop nothing\n",
         "  text-kept-elsewhere: This string is localized, but the same text is kept as written elsewhere, so a translation may change it in one place alone; this stops nothing.\n",
         "  fix: If it must stay as written here too, such as a brand name, write it with `noIntent(text, reason)`. If it is UI text here, write it with `intent()`, which says so.\n",
-        "    src/page.ts:3:47  (kept at src/brand.ts:2:31)  'Acme'\n",
+        "    src/page.ts:3:47  (kept at src/brand.ts:2:22)  'Acme'\n",
         "  message-repeated: The same message is declared in more than one place, so it is translated more than once, and its translations may differ; this stops nothing.\n",
         "  fix: Declare it once with `mf2`, and use the declaration in each place with `intent()`; it is then a new message, to be translated once more. If it means something else in one of them, say what each is for with a `description`, in an annotation before a statement that declares it alone.\n",
         "    src/page.ts:4:53  (also at src/search.ts:3:23)  'Search'\n",
@@ -248,7 +248,7 @@ fn the_notes_on_two_places_that_disagree_or_repeat_fail_no_check() {
         [
             (
                 &json!("text-kept-elsewhere"),
-                &json!("kept at src/brand.ts:2:31")
+                &json!("kept at src/brand.ts:2:22")
             ),
             (
                 &json!("message-repeated"),

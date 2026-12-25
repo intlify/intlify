@@ -68,13 +68,12 @@ impl Analyzed for UnitRecord {
 pub(crate) struct Keeps {
     /// What each annotation keeps, in source order.
     pub(crate) strings: Box<[KeptStrings]>,
-    /// The text of each string kept, by an annotation or in `noIntent()`.
+    /// Each whole text kept, by an annotation or in `noIntent()`.
     pub(crate) texts: Box<[KeptText]>,
 }
 
 /// The text of one string that is kept as written, by an annotation or in
-/// `noIntent()`: one that is the same wherever it is shown, so no template
-/// that joins a value.
+/// `noIntent()`: a whole one, and so none that is joined to something else.
 ///
 /// It is for finding the same text where it is localized.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,13 +90,14 @@ impl KeptText {
         &self.text
     }
 
-    /// Borrow the source the string is in.
+    /// Borrow the source it is in.
     #[must_use]
     pub const fn source(&self) -> &SourceSnapshot {
         &self.source
     }
 
-    /// The range of the string.
+    /// The range of what is listed as kept: the string, or the call of
+    /// `noIntent()` that keeps it.
     #[must_use]
     pub const fn range(&self) -> ByteRange {
         self.range
