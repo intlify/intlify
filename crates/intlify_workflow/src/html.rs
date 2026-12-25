@@ -359,8 +359,8 @@ struct Run {
     read: String,
     /// Whether its element, or one it is in, is marked `translate="no"`.
     kept: bool,
-    /// Whether it is all the text that its element holds, or the value of an
-    /// attribute, rather than a part of a text.
+    /// Whether it is all the text that its element holds, a title aside, or
+    /// the value of an attribute, rather than a part of a text.
     whole: bool,
 }
 
@@ -415,7 +415,10 @@ fn held_in(source: &str) -> Held {
             } else if RCDATA.contains(&name.as_str()) {
                 // What it holds is text, whatever it looks like.
                 let (close, next) = end_tag(source, end, &name);
-                Some((next, Some((end, close, own)), told))
+                // A title, of the page or of a picture, is told as an `alt`
+                // is, and not read with the text it is in.
+                let element = (name != "title").then(|| open.add());
+                Some((next, Some((end, close, own, element)), told))
             } else {
                 // A `/>` ends no element that has content.
                 if !VOID.contains(&name.as_str()) {
@@ -435,8 +438,11 @@ fn held_in(source: &str) -> Held {
                 for (attribute, translated) in told {
                     collect_value(&attribute, translated, &mut found);
                 }
-                if let Some((from, to, translated)) = held {
-                    found.extend(run(source, from, to, translated));
+                if let Some((from, to, translated, element)) = held {
+                    if let Some(run) = run(source, from, to, translated) {
+                        texts.extend(element.map(|element| (found.len(), element)));
+                        found.push(run);
+                    }
                 }
                 start = next;
                 at = next;
@@ -502,12 +508,18 @@ impl Open {
             .entry(name.clone())
             .or_default()
             .push(self.elements.len());
-        self.around.push(self.place());
+        let place = self.add();
         self.elements.push(Element {
             name,
             translated,
-            place: self.around.len(),
+            place,
         });
+    }
+
+    /// The place of one more element, in the innermost open one.
+    fn add(&mut self) -> usize {
+        self.around.push(self.place());
+        self.around.len()
     }
 
     /// End the element at `index`, and each element open in it.
@@ -1222,6 +1234,15 @@ mod tests {
             ("<a translate=no>Acme <img alt=''></a>", &["Acme"]),
             ("<a translate=no><img alt=Logo> Acme</a>", &["Logo", "Acme"]),
             ("<a translate=no><svg><path/></svg> Acme</a>", &["Acme"]),
+            // Nor is the name of a picture, or an empty box to write in.
+            (
+                "<a translate=no><svg><title>Logo</title></svg> Acme</a>",
+                &["Logo", "Acme"],
+            ),
+            (
+                "<label translate=no>Acme <textarea></textarea></label>",
+                &["Acme"],
+            ),
             ("<a translate=no><i class=dot></i>Acme</a>", &["Acme"]),
             ("<a translate=no><!-- The brand -->Acme</a>", &["Acme"]),
             ("<p translate=no>Acme<br></p>", &["Acme"]),
@@ -1250,6 +1271,14 @@ mod tests {
             ("<p translate=no>Read<br>on</p>", &[]),
             ("<p translate=no>Read<input>on", &[]),
             (
+                "<div translate=no>Read<textarea>the guide</textarea></div>",
+                &["the guide"],
+            ),
+            (
+                "<div translate=no><textarea>The guide</textarea> to read</div>",
+                &["The guide"],
+            ),
+            (
                 "<p translate=no>Read <b><i>the guide</i></b></p>",
                 &["the guide"],
             ),
@@ -1259,16 +1288,19 @@ mod tests {
                 &["One", "Three"],
             ),
         ] {
-            let dir = tempfile::tempdir().unwrap();
-            fs::write(dir.path().join(PAGE), page).unwrap();
-            let texts: Vec<String> = page_kept_texts(dir.path())
-                .into_iter()
-                .map(|(text, _)| words(&text))
-                .collect();
-            assert_eq!(texts, expected, "{page}");
-            // Each run is kept, whole or not.
-            let kept = page_kept(dir.path()).len();
-            assert_eq!(kept, held_in(page).runs.len(), "{page}");
+            // It is so whatever the elements around it and before it.
+            for page in [page.to_owned(), format!("<main><i></i>{page}")] {
+                let dir = tempfile::tempdir().unwrap();
+                fs::write(dir.path().join(PAGE), &page).unwrap();
+                let texts: Vec<String> = page_kept_texts(dir.path())
+                    .into_iter()
+                    .map(|(text, _)| words(&text))
+                    .collect();
+                assert_eq!(texts, expected, "{page}");
+                // Each run is kept, whole or not.
+                let kept = page_kept(dir.path()).len();
+                assert_eq!(kept, held_in(&page).runs.len(), "{page}");
+            }
         }
     }
 
