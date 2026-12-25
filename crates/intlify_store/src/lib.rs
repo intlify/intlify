@@ -20,9 +20,10 @@ use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use intlify_authoring::{
-    analyze_message, markup_nests, AnalysisWorkspace, AuthoringLimits, ByteRange, Detail,
-    Diagnostic, IntegrityDigest, MessageBody, MessageInput, MessageProjection, Occurrence,
-    OccurrenceRole, OwnerIdentity, PatternPart, SourceSnapshot, VersionedIdentity,
+    analyze_message, markup_nests, AnalysisWorkspace, AuthoringLimits, ByteRange, Declaration,
+    Detail, Diagnostic, Expression, Function, IntegrityDigest, MessageBody, MessageInput,
+    MessageProjection, Occurrence, OccurrenceRole, OwnerIdentity, PatternPart, SourceSnapshot,
+    Value, VersionedIdentity,
 };
 use intlify_execution::{compare_translation, prepare, Kind, Unsupported};
 use intlify_planning::Requirement;
@@ -473,17 +474,47 @@ pub fn validate_candidate(
     })
 }
 
-/// Whether some pattern of `message` has text with a letter in it, which
-/// reads otherwise in another language.
+/// Whether `message` shows text with a letter in it, which reads otherwise in
+/// another language: text of its own, or of a literal in a pattern or in a
+/// declaration.
 fn has_word(message: &MessageProjection) -> bool {
-    let has_word = |parts: &[PatternPart]| {
-        parts.iter().any(|part| {
-            matches!(part, PatternPart::Text(text) if text.value.chars().any(char::is_alphabetic))
-        })
+    let patterns: Vec<&[PatternPart]> = match &message.body {
+        MessageBody::Pattern(body) => vec![&body.parts],
+        MessageBody::Match(body) => body
+            .variants
+            .iter()
+            .map(|variant| &*variant.parts)
+            .collect(),
     };
-    match &message.body {
-        MessageBody::Pattern(body) => has_word(&body.parts),
-        MessageBody::Match(body) => body.variants.iter().any(|variant| has_word(&variant.parts)),
+    let shown = patterns
+        .into_iter()
+        .flatten()
+        .filter_map(|part| match part {
+            PatternPart::Text(text) => Some(text.value.as_str()),
+            PatternPart::Expression(expression) => literal_text(expression),
+            PatternPart::Markup(_) => None,
+        });
+    let declared = message
+        .declarations
+        .iter()
+        .filter_map(|declaration| match declaration {
+            Declaration::Local(local) => literal_text(&local.expression),
+            Declaration::Input(_) => None,
+        });
+    shown
+        .chain(declared)
+        .any(|text| text.chars().any(char::is_alphabetic))
+}
+
+/// The text of the literal `expression` is, when it is shown as it is written
+/// and no function reads it as something else, such as a date.
+fn literal_text(expression: &Expression) -> Option<&str> {
+    let is_text = |function: &Function| function.name == "string";
+    match &expression.operand {
+        Some(Value::Literal(literal)) if expression.function.as_ref().is_none_or(is_text) => {
+            Some(&literal.value)
+        }
+        _ => None,
     }
 }
 
@@ -959,6 +990,13 @@ mod tests {
             ("Save", "{{Save}}"),
             ("保存", "保存"),
             ("{$count :number} left", "{$count :number} left"),
+            // A literal is shown as it is written too.
+            ("{|Save|}", "{|Save|}"),
+            ("{|Save| :string}", "{Save :string}"),
+            (
+                ".local $save = {|Save|}\n{{{$save}}}",
+                ".local $save = {|Save|}\n{{{$save}}}",
+            ),
             (
                 ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count} left}}",
                 ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count} left}}",
@@ -972,7 +1010,17 @@ mod tests {
             ("{$count :number} left", "残り {$count :number}"),
             // No word of either could be translated.
             ("12:30", "12:30"),
+            ("{|12:30|}", "{|12:30|}"),
             ("{$count :number} / 10", "{$count :number} / 10"),
+            // A function reads these as a date, whatever letters they have.
+            (
+                "{|2026-12-25T09:00:00Z| :datetime}",
+                "{|2026-12-25T09:00:00Z| :datetime}",
+            ),
+            (
+                ".local $at = {|2026-12-25T09:00:00Z| :date}\n{{{$at}}}",
+                ".local $at = {|2026-12-25T09:00:00Z| :date}\n{{{$at}}}",
+            ),
             (
                 ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count}}}",
                 ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count}}}",
