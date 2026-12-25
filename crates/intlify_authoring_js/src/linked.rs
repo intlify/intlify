@@ -2,9 +2,9 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! What the units of a scope pass each other through their imports: the
-//! names a value at a sink is traced through, those that give a string the
-//! code formats, the `mf2` declarations a use may name, and the `const`
-//! objects an assembling use may take as its mapping.
+//! names a value at a sink is traced through, the values given to a message
+//! that are strings the code formats, the `mf2` declarations a use may name,
+//! and the `const` objects an assembling use may take as its mapping.
 //!
 //! The caller resolves each import between units, as it resolves every
 //! module reference; nothing here searches for a file. A unit's exports hold
@@ -29,7 +29,7 @@ use oxc_semantic::{Scoping, SymbolFlags, SymbolId};
 
 use crate::binding::{self, Intrinsic, IntrinsicSymbols};
 use crate::dom::{Traced, Traces};
-use crate::formatted::{ways_of_members, Formats, Holder, Ways};
+use crate::formatted::{self, Held, Others, Use, Uses, UNNAMED};
 use crate::limits::JsAuthoringLimits;
 use crate::mapping::Survey;
 use crate::parse::{self, Parsed, Reading};
@@ -40,6 +40,10 @@ use crate::profile::JsAuthoringProfile;
 use crate::span::SpanReporter;
 use crate::syntax::transparent;
 
+/// The most times each unit is read, taken over all of them, to find what its
+/// names hold as far as text is made of it. Past it nothing more is known.
+const MOST_READ: usize = 16;
+
 /// Given an importing unit's identity and a specifier it imports, the
 /// identity of the unit the caller resolves it to, if it resolves it to one.
 pub type Resolve<'r> = dyn Fn(&str, &str) -> Option<String> + 'r;
@@ -49,8 +53,10 @@ pub type Resolve<'r> = dyn Fn(&str, &str) -> Option<String> + 'r;
 pub(crate) struct Linked {
     /// The names a value at a sink is traced through to explicit authoring.
     pub(crate) traces: BTreeMap<String, Traced>,
-    /// The names that give a string the code formats, each by how it does.
-    pub(crate) formats: BTreeMap<String, Ways>,
+    /// The names a value given to a message is followed through to a string
+    /// the code formats, and what else the other units say of the unit's own.
+    pub(crate) held: BTreeMap<String, Held>,
+    pub(crate) others: Others,
     /// The `mf2` declarations, each by the occurrence of its tag in the unit
     /// that declares it.
     pub(crate) declarations: BTreeMap<String, Occurrence>,
@@ -80,16 +86,12 @@ pub(crate) struct SharedMapping {
 
 /// One name a unit's imports bind: the local name, the specifier, and the
 /// name its module exports it by, `default` for a default import, or none
-/// for the module's namespace.
+/// for all that it exports.
 struct Imported {
     local: String,
     specifier: String,
     name: Option<String>,
 }
-
-/// What stands for the binding of what a unit exports by default without a
-/// name: no binding has this one.
-const UNNAMED: &str = "default";
 
 /// One export of a unit.
 enum Exported {
@@ -109,6 +111,8 @@ enum Exported {
 
 /// What a unit says of its imports and exports.
 struct Module<'u> {
+    /// Its place among the modules.
+    place: usize,
     unit: &'u AdmittedUnit<'u>,
     imported: Vec<Imported>,
     exported: Vec<Exported>,
@@ -120,9 +124,21 @@ impl Module<'_> {
     }
 }
 
+/// What the names a unit shares with the others are.
+struct Names {
+    /// Each it imports from one of them, by local name.
+    imports: BTreeMap<String, Origin>,
+    /// Each it exports.
+    exports: BTreeMap<String, Origin>,
+}
+
+/// The place among the modules of the one that declares a name, and the name
+/// there, or none for all that the module exports.
+type Origin = (usize, Option<String>);
+
 /// What the top level of one unit declares that another may import, apart
-/// from what is traced, by binding name, and the objects its assembling uses
-/// name as their mappings.
+/// from what is traced, by binding name, the objects its assembling uses
+/// name as their mappings, and what it does with the names it may share.
 #[derive(Debug, Default)]
 struct Shared {
     declarations: BTreeMap<String, Occurrence>,
@@ -131,42 +147,12 @@ struct Shared {
     /// with the import's local name: each holds what the import holds.
     renamed_imports: BTreeMap<String, String>,
     uses: Vec<MappingUse>,
-}
-
-/// What a top-level binding of one unit holds, as far as it depends on what
-/// the names the unit imports hold.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Held {
-    /// What a value at a sink is traced through it to.
-    traced: Option<Traced>,
-    /// How it gives a string the code formats.
-    formatted: Ways,
-}
-
-impl Held {
-    /// How it gives a string the code formats, if it does.
-    fn formats(&self) -> Option<Ways> {
-        (!self.formatted.is_empty()).then(|| self.formatted.clone())
-    }
-}
-
-/// What the namespace of a unit that exports `exports` holds: how its
-/// members give a string the code formats. No value at a sink is traced
-/// through one.
-fn namespace(exports: &BTreeMap<String, Held>) -> Option<Held> {
-    let members = exports
-        .iter()
-        .map(|(name, held)| (name.as_str(), &held.formatted));
-    let held = Held {
-        traced: None,
-        formatted: ways_of_members(members),
-    };
-    held.formats().is_some().then_some(held)
-}
-
-/// Follow nothing through the namespace of a unit.
-fn no_namespace<V>(_exports: &BTreeMap<String, V>) -> Option<V> {
-    None
+    used: BTreeMap<String, Use>,
+    /// The methods it has of its own, and the specifiers of what it loads
+    /// when that is used.
+    methods: BTreeSet<String>,
+    loaded: BTreeSet<String>,
+    is_read: bool,
 }
 
 /// The object an assembling use names as its mapping.
@@ -179,19 +165,24 @@ enum MappingUse {
 }
 
 /// What the names each unit imports from other units hold, by the unit's
-/// identity. A unit whose imports hold nothing is left out.
+/// identity. A unit is read alone when it is the only one.
 pub(crate) fn linked(
     profile: &JsAuthoringProfile,
     units: &[AdmittedUnit<'_>],
     limits: &JsAuthoringLimits,
     resolve: &Resolve<'_>,
 ) -> Result<BTreeMap<String, Linked>, ProducerFailure> {
-    let modules: Vec<Module<'_>> = units.iter().filter_map(module_of).collect();
-    if modules.iter().all(|module| module.imported.is_empty()) {
+    let modules = units.iter().filter_map(module_of).enumerate();
+    let modules: Vec<Module<'_>> = modules
+        .map(|(place, module)| Module { place, ..module })
+        .collect();
+    if units.len() < 2 {
         return Ok(BTreeMap::new());
     }
-    let held = settle(&modules, resolve, namespace, |module, imported| {
-        local_values(profile, module.unit, imported, limits)
+    let names = names(&modules, resolve);
+    let none = |_: BTreeMap<String, Traced>| None;
+    let traces = settle(&modules, &names, none, |module, imported| {
+        local_traces(profile, module.unit, imported, limits)
     })?;
     let mut shared = BTreeMap::new();
     for module in &modules {
@@ -202,14 +193,15 @@ pub(crate) fn linked(
     }
     // What a unit declares does not depend on what it imports, so only the
     // names it passes on from other units take more than one round.
-    let declarations = settle(&modules, resolve, no_namespace, |module, _| {
+    let none = |_: BTreeMap<String, Occurrence>| None;
+    let declarations = settle(&modules, &names, none, |module, _| {
         Ok(shared[module.identity()].declarations.clone())
     })?;
     let mappings = settle(
         &modules,
-        resolve,
-        no_namespace,
-        |module, imported: &BTreeMap<String, SharedMapping>| {
+        &names,
+        |_: BTreeMap<String, SharedMapping>| None,
+        |module, imported| {
             let shared = &shared[module.identity()];
             let mut own = shared.mappings.clone();
             for (renaming, import) in &shared.renamed_imports {
@@ -220,19 +212,40 @@ pub(crate) fn linked(
             Ok(own)
         },
     )?;
+    // A value given to a message is followed through all of the units, so
+    // nothing is said of any while one of them cannot be read.
+    let is_whole = modules.len() == units.len() && shared.values().all(|shared| shared.is_read);
+    let others = others(&modules, &names, &shared, is_whole, resolve);
+    let exports = |exports| Some(Held::object(exports));
+    let mut left = MOST_READ * modules.len();
+    let held = settle(&modules, &names, exports, |module, imported| {
+        let others = &others[module.place];
+        if left == 0 {
+            return Ok(BTreeMap::new());
+        }
+        left -= 1;
+        reading(profile, module.unit, limits, |parsed, intrinsics, _, _| {
+            Ok(formatted::exported(parsed, intrinsics, imported, others))
+        })
+    })?;
+    let said = traces.into_iter().zip(held).zip(others);
+    let said = said.zip(declarations.into_iter().zip(mappings));
     let mut linked: BTreeMap<String, Linked> = modules
         .iter()
-        .map(|module| {
-            let held = imports_of(module, &held, resolve, namespace);
-            let linked = Linked {
-                traces: each(&held, |held| held.traced.clone()),
-                formats: each(&held, Held::formats),
-                declarations: imports_of(module, &declarations, resolve, no_namespace),
-                mappings: imports_of(module, &mappings, resolve, no_namespace),
-                used_objects: BTreeSet::new(),
-            };
-            (module.identity().to_owned(), linked)
-        })
+        .zip(said)
+        .map(
+            |(module, (((traces, held), others), (declarations, mappings)))| {
+                let linked = Linked {
+                    traces,
+                    held,
+                    others,
+                    declarations,
+                    mappings,
+                    used_objects: BTreeSet::new(),
+                };
+                (module.identity().to_owned(), linked)
+            },
+        )
         .collect();
     // An object an assembling use of any unit takes as its mapping may not
     // be written by any unit, so each unit learns which of its own objects
@@ -266,31 +279,17 @@ pub(crate) fn linked(
             .map(|(_, object)| *object)
             .collect();
     }
-    linked.retain(|_, linked| *linked != Linked::default());
     Ok(linked)
 }
 
-/// What each unit exports, by the unit's identity and then by exported
-/// name, given what `own` says the unit's top-level bindings hold when the
-/// names it imports hold what the units it imports from export, and what
-/// `namespace` says the namespace of a unit holds given its exports.
+/// What each name the units import and export is, for each of `modules`.
 ///
-/// Each export and each import is resolved as ES resolves one, to the
-/// binding of the unit that declares it: a name the unit exports itself,
-/// whatever it holds, comes before `export *`, a cycle resolves to nothing,
-/// and a name that `export *` passes on from two different bindings is
-/// ambiguous and resolves to nothing. That depends on the units' statements
-/// alone, so it is done once; only what the bindings hold is repeated over
-/// the units until nothing changes.
-fn settle<V: Clone + PartialEq>(
-    modules: &[Module<'_>],
-    resolve: &Resolve<'_>,
-    namespace: impl Fn(&BTreeMap<String, V>) -> Option<V>,
-    mut own: impl FnMut(
-        &Module<'_>,
-        &BTreeMap<String, V>,
-    ) -> Result<BTreeMap<String, V>, ProducerFailure>,
-) -> Result<BTreeMap<String, BTreeMap<String, V>>, ProducerFailure> {
+/// Each is resolved as ES resolves one, to the binding of the unit that
+/// declares it: a name the unit exports itself, whatever it holds, comes
+/// before `export *`, a cycle resolves to nothing, and a name that `export *`
+/// passes on from two different bindings is ambiguous and resolves to
+/// nothing. That depends on the units' statements alone, so it is done once.
+fn names(modules: &[Module<'_>], resolve: &Resolve<'_>) -> Vec<Names> {
     let index: BTreeMap<&str, &Module<'_>> = modules
         .iter()
         .map(|module| (module.identity(), module))
@@ -305,79 +304,133 @@ fn settle<V: Clone + PartialEq>(
         Resolution::Found(origin) => Some(origin),
         Resolution::Missing | Resolution::Ambiguous => None,
     };
-    let mut exports: BTreeMap<&str, BTreeMap<String, Origin>> = BTreeMap::new();
-    let mut imports: BTreeMap<&str, BTreeMap<String, Origin>> = BTreeMap::new();
-    for module in modules {
+    let names = modules.iter().map(|module| {
         let unit = module.identity();
-        exports.insert(
-            unit,
-            exported_names(&index, resolve, unit, &mut BTreeSet::new())
+        let imports = module.imported.iter().filter_map(|import| {
+            let target = resolve(unit, &import.specifier)?;
+            let origin = found(&target, import.name.as_deref())?;
+            Some((import.local.clone(), origin))
+        });
+        let exports = exported_names(&index, resolve, unit, &mut BTreeSet::new());
+        Names {
+            imports: imports.collect(),
+            exports: exports
                 .into_iter()
                 .filter_map(|name| found(unit, Some(&name)).map(|origin| (name, origin)))
                 .collect(),
-        );
-        imports.insert(
-            unit,
-            module
-                .imported
-                .iter()
-                .filter_map(|import| {
-                    let target = resolve(unit, &import.specifier)?;
-                    let origin = found(&target, import.name.as_deref())?;
-                    Some((import.local.clone(), origin))
-                })
-                .collect(),
-        );
-    }
-    let bound = |held: &BTreeMap<&str, BTreeMap<String, V>>, (unit, binding): &Origin| {
-        held.get(unit.as_str())?.get(binding.as_ref()?).cloned()
-    };
-    let at = |held: &BTreeMap<&str, BTreeMap<String, V>>, origin: &Origin| {
-        if origin.1.is_some() {
-            return bound(held, origin);
         }
-        // A namespace among a unit's exports is not followed further.
-        let exports = exports.get(origin.0.as_str())?.iter();
-        namespace(
-            &exports
-                .filter_map(|(name, origin)| Some((name.clone(), bound(held, origin)?)))
-                .collect(),
-        )
+    });
+    names.collect()
+}
+
+/// What each of `modules` has to know of the others beside what the names it
+/// imports, `names`, hold: what they do with those it exports, and the
+/// methods any of them has of its own.
+fn others(
+    modules: &[Module<'_>],
+    names: &[Names],
+    shared: &BTreeMap<&str, Shared>,
+    is_whole: bool,
+    resolve: &Resolve<'_>,
+) -> Vec<Others> {
+    let methods = shared.values().flat_map(|shared| &shared.methods);
+    let all = Others {
+        is_whole,
+        methods: methods.cloned().collect(),
+        used: BTreeMap::new(),
     };
-    let mut held: BTreeMap<&str, BTreeMap<String, V>> = BTreeMap::new();
+    let mut others = vec![all; modules.len()];
+    let places = modules
+        .iter()
+        .map(|module| (module.identity(), module.place));
+    let places: BTreeMap<&str, usize> = places.collect();
+    // The units all exports of which something has at once, and may change
+    // what they hold by.
+    let mut whole = Vec::new();
+    for (of, name) in names.iter().flat_map(|names| names.exports.values()) {
+        if let Some(name) = name {
+            others[*of].used.entry(name.clone()).or_default().export();
+        }
+    }
+    for module in modules {
+        let shared = &shared[module.identity()];
+        for (local, (of, name)) in &names[module.place].imports {
+            match (name, shared.used.get(local)) {
+                (Some(name), Some(used)) => {
+                    others[*of].used.entry(name.clone()).or_default().join(used);
+                }
+                (Some(_), None) => {}
+                (None, _) => whole.push(*of),
+            }
+        }
+        let loaded = shared.loaded.iter();
+        let loaded = loaded.filter_map(|specifier| resolve(module.identity(), specifier));
+        whole.extend(loaded.filter_map(|unit| places.get(unit.as_str()).copied()));
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(unit) = whole.pop() {
+        if !seen.insert(unit) {
+            continue;
+        }
+        for (of, name) in names[unit].exports.values() {
+            match name {
+                Some(name) => others[*of].used.entry(name.clone()).or_default().share(),
+                None => whole.push(*of),
+            }
+        }
+    }
+    others
+}
+
+/// What the names each of `modules` imports, `names`, hold, by local name,
+/// given what `own` says the top-level bindings of a unit hold when the names
+/// it imports hold what those of the units it imports from do, and what `all`
+/// says a name holds that is all of what a unit exports. This is repeated
+/// over the units whose imports change, until none does.
+fn settle<V: Clone + PartialEq>(
+    modules: &[Module<'_>],
+    names: &[Names],
+    all: impl Fn(BTreeMap<String, V>) -> Option<V>,
+    mut own: impl FnMut(
+        &Module<'_>,
+        &BTreeMap<String, V>,
+    ) -> Result<BTreeMap<String, V>, ProducerFailure>,
+) -> Result<Vec<BTreeMap<String, V>>, ProducerFailure> {
+    let named = |held: &[BTreeMap<String, V>], (unit, name): &Origin| {
+        held[*unit].get(name.as_ref()?).cloned()
+    };
+    let imported = |held: &[BTreeMap<String, V>], module: &Module<'_>| -> BTreeMap<String, V> {
+        let imports = names[module.place].imports.iter();
+        let imports = imports.filter_map(|(local, origin)| {
+            let value = if origin.1.is_some() {
+                named(held, origin)?
+            } else {
+                let exports = names[origin.0].exports.iter();
+                let exports =
+                    exports.filter_map(|(name, of)| Some((name.clone(), named(held, of)?)));
+                all(exports.collect())?
+            };
+            Some((local.clone(), value))
+        });
+        imports.collect()
+    };
+    let mut held = vec![BTreeMap::new(); modules.len()];
+    let mut given: Vec<Option<BTreeMap<String, V>>> = vec![None; modules.len()];
     loop {
         let mut changed = false;
         for module in modules {
-            let unit = module.identity();
-            let imported = imports[unit]
-                .iter()
-                .filter_map(|(local, origin)| Some((local.clone(), at(&held, origin)?)))
-                .collect();
-            let next = own(module, &imported)?;
-            if held.get(unit) != Some(&next) {
-                held.insert(unit, next);
+            let next = imported(&held, module);
+            if given[module.place].as_ref() != Some(&next) {
+                held[module.place] = own(module, &next)?;
+                given[module.place] = Some(next);
                 changed = true;
             }
         }
         if !changed {
-            break;
+            return Ok(given.into_iter().map(Option::unwrap_or_default).collect());
         }
     }
-    Ok(exports
-        .iter()
-        .map(|(unit, names)| {
-            let names = names
-                .iter()
-                .filter_map(|(name, origin)| Some((name.clone(), at(&held, origin)?)))
-                .collect();
-            ((*unit).to_owned(), names)
-        })
-        .collect())
 }
-
-/// The unit that declares a binding, by its identity, and the binding's
-/// name there, or none for the unit's namespace.
-type Origin = (String, Option<String>);
 
 /// What resolving one exported name of a unit gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -392,9 +445,9 @@ enum Resolution {
     Ambiguous,
 }
 
-/// Resolve the export `name` of `unit`, or without a name its namespace, to
-/// the binding it names, as ES resolves an export; `seen` holds the exports
-/// already asked for, so a cycle resolves to nothing.
+/// Resolve the export `name` of `unit`, or without a name all that it
+/// exports, to the binding it names, as ES resolves an export; `seen` holds
+/// the exports already asked for, so a cycle resolves to nothing.
 fn resolve_export(
     index: &BTreeMap<&str, &Module<'_>>,
     resolve: &Resolve<'_>,
@@ -406,7 +459,7 @@ fn resolve_export(
         return Resolution::Missing;
     };
     let Some(name) = name else {
-        return Resolution::Found((unit.to_owned(), None));
+        return Resolution::Found((module.place, None));
     };
     if !seen.insert((unit.to_owned(), name.to_owned())) {
         return Resolution::Missing;
@@ -421,7 +474,7 @@ fn resolve_export(
             Exported::Local { exported, local } if exported == name => {
                 return match module.imported.iter().find(|import| import.local == *local) {
                     Some(import) => follow(&import.specifier, import.name.as_deref(), seen),
-                    None => Resolution::Found((unit.to_owned(), Some(local.clone()))),
+                    None => Resolution::Found((module.place, Some(local.clone()))),
                 };
             }
             Exported::Named {
@@ -494,40 +547,6 @@ fn exported_names(
     names
 }
 
-/// What the names `module` imports hold, by local name, as far as
-/// `exported` says, and `namespace` of what a unit's namespace holds.
-fn imports_of<V: Clone>(
-    module: &Module<'_>,
-    exported: &BTreeMap<String, BTreeMap<String, V>>,
-    resolve: &Resolve<'_>,
-    namespace: impl Fn(&BTreeMap<String, V>) -> Option<V>,
-) -> BTreeMap<String, V> {
-    module
-        .imported
-        .iter()
-        .filter_map(|import| {
-            let target = resolve(module.identity(), &import.specifier)?;
-            let exported = exported.get(&target)?;
-            let held = match &import.name {
-                Some(name) => exported.get(name)?.clone(),
-                None => namespace(exported)?,
-            };
-            Some((import.local.clone(), held))
-        })
-        .collect()
-}
-
-/// What `of` gives of each name's value, for the names it gives something of.
-fn each<K: Clone + Ord, V, T>(
-    values: &BTreeMap<K, V>,
-    of: impl Fn(&V) -> Option<T>,
-) -> BTreeMap<K, T> {
-    values
-        .iter()
-        .filter_map(|(name, value)| Some((name.clone(), of(value)?)))
-        .collect()
-}
-
 /// Give what `read` gives of `unit`, parsed as its analysis parses it, with
 /// the intrinsics its imports bind; or nothing when it cannot be read.
 fn reading<T: Default>(
@@ -556,18 +575,18 @@ fn reading<T: Default>(
     read(&parsed, &intrinsics, &reporter, text)
 }
 
-/// What each top-level binding of `unit` holds, by name, given what its
-/// imported names hold.
-fn local_values(
+/// What each top-level binding of `unit` is traced as, by name, given what
+/// its imported names are traced as.
+fn local_traces(
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
-    imported: &BTreeMap<String, Held>,
+    imported: &BTreeMap<String, Traced>,
     limits: &JsAuthoringLimits,
-) -> Result<BTreeMap<String, Held>, ProducerFailure> {
+) -> Result<BTreeMap<String, Traced>, ProducerFailure> {
     reading(profile, unit, limits, |parsed, intrinsics, _, _| {
         let scoping = parsed.semantic.scoping();
         let root = scoping.root_scope_id();
-        let imported: BTreeMap<SymbolId, Held> = imported
+        let imported = imported
             .iter()
             .filter_map(|(name, held)| {
                 scoping
@@ -575,29 +594,14 @@ fn local_values(
                     .map(|symbol| (symbol, held.clone()))
             })
             .collect();
-        let traces = Traces::of(
-            parsed.program,
-            scoping,
-            intrinsics,
-            &each(&imported, |held| held.traced.clone()),
-        );
-        let formats = Formats::of(parsed.program, scoping, each(&imported, Held::formats));
-        let formatted = |holder| formats.get(holder).cloned().unwrap_or_default();
-        let unnamed = Held {
-            traced: None,
-            formatted: formatted(Holder::Default),
-        };
+        let traces = Traces::of(parsed.program, scoping, intrinsics, &imported);
         Ok(scoping
             .iter_bindings_in(root)
-            .map(|symbol| {
-                let held = Held {
-                    traced: traces.get(symbol).cloned(),
-                    formatted: formatted(Holder::Binding(symbol)),
-                };
-                (scoping.symbol_name(symbol).to_owned(), held)
+            .filter_map(|symbol| {
+                traces
+                    .get(symbol)
+                    .map(|held| (scoping.symbol_name(symbol).to_owned(), held.clone()))
             })
-            .chain([(UNNAMED.to_owned(), unnamed)])
-            .filter(|(_, held)| *held != Held::default())
             .collect())
     })
 }
@@ -611,6 +615,8 @@ fn local_values(
 /// through `const` bindings that only rename another, read as the
 /// recognizer reads a mapping. A `const` binding that only renames an
 /// import holds what the import holds, which the caller knows.
+///
+/// What the unit does with its names is noted here too.
 fn local_shared(
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
@@ -622,7 +628,14 @@ fn local_shared(
         limits,
         |parsed, intrinsics, reporter, text| {
             let scoping = parsed.semantic.scoping();
-            let mut shared = Shared::default();
+            let uses = Uses::of(parsed.program, scoping);
+            let mut shared = Shared {
+                used: uses.top_level(scoping),
+                methods: uses.methods,
+                loaded: uses.loaded,
+                is_read: true,
+                ..Shared::default()
+            };
             for declaration in top_level_constants(parsed.program) {
                 for declarator in &declaration.declarations {
                     let (BindingPattern::BindingIdentifier(binding), Some(init)) =
@@ -773,6 +786,7 @@ fn module_of<'u>(unit: &'u AdmittedUnit<'u>) -> Option<Module<'u>> {
     }
     let (imported, exported) = read_module(&parsed.program);
     Some(Module {
+        place: 0,
         unit,
         imported,
         exported,
@@ -900,6 +914,7 @@ fn declared_names(declaration: &Declaration<'_>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::formatted::tests::warned_with;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
     use crate::test_support::{admit, nodes_profile, profile};
@@ -923,7 +938,7 @@ mod tests {
     ) -> BTreeMap<String, Linked> {
         let supplied: Vec<(&str, Grammar, &[u8])> = units
             .iter()
-            .map(|(unit, text)| (*unit, Grammar::JsModule, text.as_bytes()))
+            .map(|(unit, text)| (*unit, Grammar::TsModule, text.as_bytes()))
             .collect();
         let admitted = admit(&supplied);
         linked(profile, &admitted, &generous(), &by_name).unwrap()
@@ -1023,50 +1038,32 @@ mod tests {
         assert!(found.is_empty());
     }
 
-    /// How the names each unit imports give a string the code formats, each
-    /// as code would have one: `price()` of a function, `fmt.price()` of a
-    /// member.
-    fn formatted(units: &[(&str, &str)]) -> BTreeMap<String, Vec<String>> {
-        linked_units(units)
-            .into_iter()
-            .filter(|(_, linked)| !linked.formats.is_empty())
-            .map(|(unit, linked)| {
-                let written = linked.formats.iter().flat_map(|(name, ways)| {
-                    ways.iter().map(move |way| {
-                        let member = way.member.as_ref().map(|member| format!(".{member}"));
-                        let calls = "()".repeat(usize::from(way.calls));
-                        format!("{name}{}{calls}", member.unwrap_or_default())
-                    })
-                });
-                (unit, written.collect())
-            })
-            .collect()
+    /// A unit that gives a message each of `values`, after `before`.
+    fn giving(before: &str, values: &[&str]) -> String {
+        let uses = values
+            .iter()
+            .map(|value| format!("intent('{{$v}}', {{ v: {value} }})\n"));
+        format!(
+            "import {{ intent }} from 'fixture-authoring'\n{before}\n{}",
+            uses.collect::<String>()
+        )
     }
 
-    #[test]
-    fn a_name_that_gives_a_string_the_code_formats_is_passed_on() {
-        let found = formatted(&[
-            (
-                "format",
-                "export const price = (n) => n.toFixed(2)\n\
-                 export const zero = price(0)\n\
-                 export const round = (n) => Math.round(n)\n",
-            ),
-            (
-                "index",
-                "import { price, round } from './format'\n\
-                 export * from './format'\n\
-                 export function amount(n) { return `$${price(n)}` }\n\
-                 export const total = (n) => round(n)\n",
-            ),
-            (
-                "app",
-                "import { price as cost, zero, amount, total, round } from './index'\n",
-            ),
-        ]);
-        assert_eq!(found["app"], ["amount()", "cost()", "zero"]);
-        assert_eq!(found["index"], ["price()"]);
-        assert_eq!(found.len(), 2);
+    /// The parameters of `app`, read with the others as `linked`, that are
+    /// given a string the code formats, each with the string.
+    fn warned_in(linked: &Linked, app: &str) -> Vec<(String, String)> {
+        warned_with(Grammar::JsModule, app, &linked.held, &linked.others)
+    }
+
+    /// Which of `values`, that a unit gives a message after `before`, are
+    /// strings the code formats when it is read with `units`.
+    fn formatted<'v>(units: &[(&str, &str)], before: &str, values: &[&'v str]) -> Vec<&'v str> {
+        let app = giving(before, values);
+        let mut all = units.to_vec();
+        all.push(("app", &app));
+        let found = warned_in(&linked_units(&all)["app"], &app);
+        let is_found = |value: &&str| found.contains(&("v".to_owned(), (*value).to_owned()));
+        values.iter().copied().filter(is_found).collect()
     }
 
     /// A unit whose names give a string the code formats, each in a way of
@@ -1078,140 +1075,350 @@ mod tests {
                           export default (n) => price(n)\n";
 
     #[test]
-    fn what_a_unit_exports_by_default_without_a_name_is_passed_on() {
+    fn a_value_is_followed_through_the_units_it_is_imported_from() {
+        assert_eq!(
+            formatted(
+                &[
+                    ("format", FORMAT),
+                    (
+                        "index",
+                        "import { type Price, price, round } from './format'\n\
+                         export * from './format'\n\
+                         export function amount(n) { return `$${price(n)}` }\n\
+                         export const total = (n) => round(n)\n\
+                         export const { zero: none } = { zero: price(0) }\n",
+                    ),
+                ],
+                "import { price as cost, zero, amount, total, round, none } from './index'",
+                &[
+                    "cost(1)",
+                    "zero",
+                    "amount(1)",
+                    "none",
+                    "total(1)",
+                    "round(1)",
+                    "cost"
+                ],
+            ),
+            ["cost(1)", "zero", "amount(1)", "none"]
+        );
+    }
+
+    #[test]
+    fn what_a_unit_exports_by_default_without_a_name_is_followed() {
         for (format, given) in [
-            (FORMAT, "usd()"),
+            (FORMAT, "usd(1)"),
             ("export default (0).toFixed(2)\n", "usd"),
             (
                 "export default { price: (n) => n.toFixed(2) }\n",
-                "usd.price()",
+                "usd.price(1)",
             ),
             (
                 "export default function (n) { return n.toFixed(2) }\n",
-                "usd()",
+                "usd(1)",
+            ),
+            (
+                "export default function price(n) { return n.toFixed(2) }\n",
+                "usd(1)",
             ),
         ] {
-            let found = formatted(&[
-                ("format", format),
-                ("again", "export { default as money } from './format'\n"),
-                (
-                    "app",
-                    "import usd from './format'\nimport { money } from './again'\n",
-                ),
-            ]);
+            let again = given.replace("usd", "money");
             assert_eq!(
-                found["app"],
-                [given.replace("usd", "money"), given.to_owned()]
+                formatted(
+                    &[
+                        ("format", format),
+                        ("again", "export { default as money } from './format'\n"),
+                    ],
+                    "import usd from './format'\nimport { money } from './again'",
+                    &[given, &again],
+                ),
+                [given, &again],
+                "{format}"
             );
         }
     }
 
     #[test]
-    fn a_namespace_gives_what_its_unit_exports() {
-        // The members of a member are not followed.
-        let given = |name: &str| {
-            [".default()", ".price()", ".zero"].map(|member| format!("{name}{member}"))
-        };
-        for (index, app) in [
-            ("", "import * as f from './format'\n"),
+    fn a_namespace_has_what_its_unit_exports() {
+        for (index, before) in [
+            ("", "import * as f from './format'"),
+            (
+                "export * from './format'\nexport { default } from './format'\n",
+                "import * as f from './index'",
+            ),
             (
                 "export * as f from './format'\n",
-                "import { f } from './index'\n",
+                "import { f } from './index'",
             ),
             (
                 "import * as f from './format'\nexport { f }\n",
-                "import { f } from './index'\n",
-            ),
-            (
-                "import * as f from './format'\nexport const g = f\n",
-                "import { g as f } from './index'\n",
+                "import { f } from './index'",
             ),
         ] {
-            let found = formatted(&[("format", FORMAT), ("index", index), ("app", app)]);
-            assert_eq!(found["app"], given("f"), "{app}");
+            assert_eq!(
+                formatted(
+                    &[("format", FORMAT), ("index", index)],
+                    before,
+                    &[
+                        "f.price(1)",
+                        "f.zero",
+                        "f.default(1)",
+                        // What is inside another is not followed.
+                        "f.fmt.zero",
+                        "f.round(1)",
+                        "f.none",
+                        "f"
+                    ],
+                ),
+                ["f.price(1)", "f.zero", "f.default(1)"],
+                "{before}"
+            );
         }
-        // Nor is a namespace in one.
-        let found = formatted(&[
-            ("format", FORMAT),
-            (
-                "index",
-                "export * as f from './format'\nexport { price } from './format'\n",
-            ),
-            ("app", "import * as all from './index'\n"),
-        ]);
-        assert_eq!(found["app"], ["all.price()"]);
     }
 
     #[test]
-    fn a_member_is_passed_on_with_what_has_it() {
-        let found = formatted(&[
-            ("format", FORMAT),
-            (
-                "index",
-                "import { fmt } from './format'\nexport { fmt as money }\nexport const more = { ...fmt }\nexport const { price: cost } = fmt\n",
-            ),
-            ("app", "import { money, more, cost } from './index'\n"),
-        ]);
+    fn the_functions_of_an_object_are_followed_with_it() {
         assert_eq!(
-            found["app"],
-            [
-                "cost()",
-                "money.price()",
-                "money.zero",
-                "more.price()",
-                "more.zero"
-            ]
+            formatted(
+                &[
+                    ("format", FORMAT),
+                    (
+                        "index",
+                        "import { fmt } from './format'\nexport { fmt as money }\nexport const { price: cost } = fmt\nexport const text = (n) => fmt.price(n)\n",
+                    ),
+                ],
+                "import { money, cost, text } from './index'",
+                &[
+                    "money.price(1)",
+                    "cost(1)",
+                    "text(1)",
+                    "money.plain",
+                    // A unit whose import is not resolved may change it.
+                    "money.zero",
+                ],
+            ),
+            ["money.price(1)", "cost(1)", "text(1)"]
+        );
+        let app = "export const cells = [low.toFixed(2)]\nexport const cell = { text: low.toFixed(2) }\nconst own = { text: low.toFixed(2) }\nexport default { text: low.toFixed(2) }";
+        assert_eq!(
+            formatted(
+                &[("other", "export const point = 1\n")],
+                app,
+                &["cells[0]", "cell.text", "own.text"],
+            ),
+            ["own.text"]
         );
     }
 
     #[test]
-    fn a_namespace_that_leads_to_itself_ends() {
-        let found = formatted(&[
+    fn a_function_another_unit_may_replace_is_not_followed() {
+        let format = "export const fmt = { price: (n) => n.toFixed(2), none: 1 }\nexport default { price: (n) => n.toFixed(2) }\nexport const price = (n) => n.toFixed(2)\n";
+        let values = ["fmt.price(1)", "money.price(1)", "price(1)"];
+        let given = |other: &str| {
+            let units = [
+                ("format", format),
+                (
+                    "index",
+                    "export * from './format'\nexport * as all from './format'\n",
+                ),
+                ("other", other),
+            ];
+            formatted(
+                &units,
+                "import money, { fmt, price } from './format'",
+                &values,
+            )
+        };
+        for other in [
+            "",
+            "import money, { fmt } from './format'\nprint(fmt.price(1), money.price(1))\n",
+            "import { fmt } from './format'\nconst fmts = { fmt: 1 }\n",
+            "import './format'\nimport { all } from 'other'\n",
+            "await import(name)\n",
+        ] {
+            assert_eq!(given(other), values, "{other}");
+        }
+        for (other, left) in [
             (
-                "a",
-                "import * as b from './b'\nexport * as self from './a'\nexport const price = (n) => b.price(n)\n",
+                "import { fmt } from './format'\nfmt.price = name\n",
+                &["money.price(1)", "price(1)"][..],
             ),
             (
-                "b",
-                "import * as a from './a'\nexport const price = (n) => n > 1 ? a.price(n) : n.toFixed(2)\n",
+                "import { fmt } from './index'\nprint(fmt)\n",
+                &["money.price(1)", "price(1)"][..],
             ),
-        ]);
-        assert_eq!(found["a"], ["b.price()"]);
-        assert_eq!(found["b"], ["a.price()"]);
+            (
+                "import { fmt } from './format'\nfmt.none()\n",
+                &["money.price(1)", "price(1)"][..],
+            ),
+            (
+                "import money from './format'\nmoney.price = name\n",
+                &["fmt.price(1)", "price(1)"][..],
+            ),
+            // All of them at once.
+            (
+                "import * as all from './format'\nprint(all)\n",
+                &["price(1)"][..],
+            ),
+            (
+                "import { all } from './index'\nprint(all)\n",
+                &["price(1)"][..],
+            ),
+            (
+                "import * as index from './index'\nprint(index)\n",
+                &["price(1)"][..],
+            ),
+            ("const all = await import('./format')\n", &["price(1)"][..]),
+        ] {
+            assert_eq!(given(other), left, "{other}");
+        }
     }
 
     #[test]
-    fn a_name_two_units_pass_on_is_a_namespace_once() {
-        let units = |second: &'static str| {
-            formatted(&[
+    fn a_method_another_unit_has_of_its_own_is_not_known_by_its_name() {
+        let given = |other: &str| {
+            let values = ["money.toFixed(2)", "money.toPrecision(2)"];
+            formatted(&[("other", other)], "", &values)
+        };
+        assert_eq!(
+            given("export class Money { toFixed() { return this.name } }\n"),
+            ["money.toPrecision(2)"]
+        );
+        assert_eq!(
+            given("export const money = { toFixed: '2' }\n"),
+            ["money.toFixed(2)", "money.toPrecision(2)"]
+        );
+    }
+
+    #[test]
+    fn a_name_its_unit_gives_something_else_is_not_followed() {
+        let units = [(
+            "labels",
+            "export let shown = (0).toFixed(2)\n\
+             export let same = (0).toFixed(2)\n\
+             export const rename = (to) => { shown = to }\n",
+        )];
+        let before = "import { shown, same } from './labels'";
+        let values = ["shown", "same"];
+        assert_eq!(formatted(&units, before, &values), ["same"]);
+    }
+
+    #[test]
+    fn units_whose_values_are_made_of_each_other_end() {
+        let units = [
+            (
+                "a",
+                "import * as b from './b'\nexport * as self from './a'\nexport const price = (n) => b.cents(n)\nexport const none = (n) => b.none(n)\nexport const next = () => b.next\n",
+            ),
+            (
+                "b",
+                "import * as a from './a'\nexport const cents = (n) => n.toFixed(2)\nexport const none = (n) => a.none(n)\nexport const next = () => a.next\n",
+            ),
+            ("c", "import { c } from './d'\nexport { c }\n"),
+            ("d", "import { c } from './c'\nexport { c }\n"),
+        ];
+        assert_eq!(
+            formatted(
+                &units,
+                "import * as a from './a'\nimport { c } from './c'",
+                &[
+                    "a.price(1)",
+                    "a.none(1)",
+                    "a.next()()(1)",
+                    "c(1)",
+                    "c.toFixed(2)"
+                ],
+            ),
+            ["a.price(1)", "c.toFixed(2)"]
+        );
+    }
+
+    #[test]
+    fn a_name_is_passed_on_between_units_only_so_often() {
+        // Each unit passes on what the other does, from the last to the first.
+        let unit = |own: usize, most: usize| {
+            let names = (own..most).step_by(2);
+            let names = names.map(|at| {
+                let from = at + 1;
+                let other = if own == 0 { "b" } else { "a" };
+                format!("import {{ x{from} }} from './{other}'\nexport const x{at} = x{from}\n")
+            });
+            let last = format!("export const x{most} = (0).toFixed(2)\n");
+            let last = if most % 2 == own { last } else { String::new() };
+            names.collect::<String>() + &last
+        };
+        let given = |most: usize| {
+            let (a, b) = (unit(0, most), unit(1, most));
+            formatted(
+                &[("a", &a), ("b", &b)],
+                "import { x0 } from './a'",
+                &["x0", "(0).toFixed(1)"],
+            )
+        };
+        assert_eq!(given(10), ["x0", "(0).toFixed(1)"]);
+        assert_eq!(given(200), ["(0).toFixed(1)"]);
+    }
+
+    #[test]
+    fn a_name_two_units_pass_on_is_followed_only_when_it_is_one_binding() {
+        let followed = |second: &str| {
+            let units = [
                 ("format", FORMAT),
-                ("one", "export * as f from './format'\n"),
+                (
+                    "one",
+                    "export * as f from './format'\nexport { price } from './format'\n",
+                ),
                 ("two", second),
                 ("index", "export * from './one'\nexport * from './two'\n"),
-                ("app", "import { f } from './index'\n"),
-            ])
+            ];
+            formatted(
+                &units,
+                "import { f, price } from './index'",
+                &["f.price(1)", "price(1)"],
+            )
         };
-        assert_eq!(units("export * as f from './format'\n")["app"].len(), 3);
-        // Any other binding of the name makes it ambiguous.
-        assert!(!units("export const f = 1\n").contains_key("app"));
+        assert_eq!(
+            followed("export * as f from './format'\nexport { price } from './format'\n"),
+            ["f.price(1)", "price(1)"]
+        );
+        assert_eq!(followed("export const f = 1\n"), ["price(1)"]);
+        assert_eq!(followed("export const price = 1\n"), ["f.price(1)"]);
+        assert_eq!(followed(""), ["f.price(1)", "price(1)"]);
+    }
+
+    #[test]
+    fn nothing_is_said_while_a_unit_cannot_be_read() {
+        // It may have a method of its own.
+        let given = |other: &str| formatted(&[("other", other)], "", &["(0).toFixed(2)"]);
+        assert_eq!(given("const half = 1"), ["(0).toFixed(2)"]);
+        assert_eq!(given("const half = ("), [""; 0]);
+        assert_eq!(given("const half = 1\nconst half = 2"), [""; 0]);
+    }
+
+    #[test]
+    fn a_unit_is_read_alone_when_it_is_the_only_one() {
+        assert!(linked_units(&[("format", FORMAT)]).is_empty());
+        assert_eq!(
+            linked_units(&[("format", FORMAT), ("a", "export const a = 1\n")]).len(),
+            2
+        );
     }
 
     #[test]
     fn a_name_may_be_traced_and_another_formatted_in_one_unit() {
-        let units = [
-            (
-                "shared",
-                "import { intent } from 'fixture-authoring'\n\
-                 export const label = () => intent('Hi')\n\
-                 export const price = (n) => n.toFixed(2)\n",
-            ),
-            ("app", "import { label, price } from './shared'\n"),
-        ];
+        let shared = "import { intent } from 'fixture-authoring'\n\
+                      export const label = () => intent('Hi')\n\
+                      export const price = (n) => n.toFixed(2)\n";
+        let app = giving(
+            "import { label, price } from './shared'",
+            &["label()", "price(1)"],
+        );
+        let found = linked_units(&[("shared", shared), ("app", &app)]);
         assert_eq!(
-            traced(&units)["app"],
+            found["app"].traces,
             BTreeMap::from([("label".to_owned(), Traced::Function)])
         );
-        assert_eq!(formatted(&units)["app"], ["price()"]);
+        assert_eq!(warned_in(&found["app"], &app).len(), 1);
     }
 
     const MESSAGES: &str = "import { mf2 } from 'fixture-authoring'\n\
@@ -1424,7 +1631,7 @@ mod tests {
             ),
             ("app", "import { odd, changing, old } from './messages'\n"),
         ]);
-        assert!(!found.contains_key("app"), "{found:?}");
+        assert!(found["app"].declarations.is_empty(), "{found:?}");
     }
 
     #[test]
@@ -1444,7 +1651,7 @@ mod tests {
             ],
         );
         assert!(!found["help"].mappings["elements"].used);
-        assert!(!found.contains_key("elements"), "{found:?}");
+        assert!(found["elements"].used_objects.is_empty(), "{found:?}");
     }
 
     #[test]

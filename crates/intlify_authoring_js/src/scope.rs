@@ -731,6 +731,20 @@ mod tests {
     }
 
     #[test]
+    fn what_a_method_another_unit_has_of_its_own_gives_is_not_warned_of() {
+        let app = text("intent('{$total}', { total: money.toFixed(2) })");
+        let warnings = |money: &str| {
+            let units = [("app", app.as_str()), ("money", money)];
+            reported(&linked(&units)).len()
+        };
+        assert_eq!(warnings("export class Money {}\n"), 1);
+        assert_eq!(
+            warnings("export class Money { toFixed() { return this.name } }\n"),
+            0
+        );
+    }
+
+    #[test]
     fn markup_a_use_of_another_unit_assembles_is_not_warned_of() {
         let help = format!("{HELP}intent(help)\n");
         let page = format!(

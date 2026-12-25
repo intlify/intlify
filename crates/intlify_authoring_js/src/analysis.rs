@@ -484,9 +484,9 @@ where
         formatted::warn(
             &parsed,
             &intrinsics,
-            &linked.formats,
+            &linked.held,
+            &linked.others,
             &mut reporter,
-            cancelled,
         )?;
     }
     // The tree is not needed past this point, and nothing returned borrows it.
