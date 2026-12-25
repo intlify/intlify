@@ -251,11 +251,11 @@ mod tests {
 
     #[test]
     fn a_text_the_page_keeps_is_one_that_is_kept() {
-        // The page spells it with a line break and a character reference.
+        // The page spells it with a line break and two character references.
         assert_eq!(
             notes(
                 &[("src/app.ts", &shows("'Tom & Jerry’s Mail'"))],
-                "<title translate=\"no\">Tom &amp; Jerry’s\n  Mail</title>\n"
+                "<title translate=\"no\">Tom &amp; Jerry&#146;s\n  Mail</title>\n"
             ),
             [note(
                 &TEXT_KEPT_ELSEWHERE,

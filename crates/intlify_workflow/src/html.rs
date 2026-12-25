@@ -868,11 +868,11 @@ fn decoded(text: &str, attribute: bool) -> String {
 
 /// What the character reference `text` starts with, after its `&`, writes,
 /// and how long it is; `None` when `text` starts none, as HTML reads text.
-/// A number is read with or without its `;`. A name is one HTML names with
-/// its `;`, or else the longest name a page may write without its `;` that
-/// starts it, as `&copy` in `&copy2024`. In an `attribute`, such as an
-/// address with `&copy=1` in it, that is none before a letter, a digit, or
-/// `=`.
+/// A number is read with or without its `;`, and one of a control character
+/// as [`WRITTEN_FOR`] says. A name is one HTML names with its `;`, or else
+/// the longest name a page may write without its `;` that starts it, as
+/// `&copy` in `&copy2024`. In an `attribute`, such as an address with
+/// `&copy=1` in it, that is none before a letter, a digit, or `=`.
 fn reference(text: &str, attribute: bool) -> Option<(String, usize)> {
     if let Some(number) = text.strip_prefix('#') {
         let (digits, radix, mark) = match number.strip_prefix(['x', 'X']) {
@@ -887,7 +887,7 @@ fn reference(text: &str, attribute: bool) -> Option<(String, usize)> {
         }
         let written = u32::from_str_radix(&digits[..length], radix)
             .ok()
-            .and_then(char::from_u32)
+            .and_then(numbered)
             .unwrap_or('\u{fffd}');
         let semicolon = usize::from(digits[length..].starts_with(';'));
         return Some((written.to_string(), mark + length + semicolon));
@@ -915,6 +915,48 @@ fn reference(text: &str, attribute: bool) -> Option<(String, usize)> {
     }
     Some((written, end))
 }
+
+/// The character the reference of `number` writes, if it writes one.
+fn numbered(number: u32) -> Option<char> {
+    let special = WRITTEN_FOR
+        .binary_search_by_key(&number, |(written, _)| *written)
+        .ok()
+        .map(|index| WRITTEN_FOR[index].1);
+    special.or_else(|| char::from_u32(number).filter(|written| *written != '\0'))
+}
+
+/// The numbers of control characters that a page writes another character
+/// with, and that character: what each stands for in Windows-1252, as HTML
+/// reads them.
+const WRITTEN_FOR: [(u32, char); 27] = [
+    (0x80, '\u{20ac}'),
+    (0x82, '\u{201a}'),
+    (0x83, '\u{0192}'),
+    (0x84, '\u{201e}'),
+    (0x85, '\u{2026}'),
+    (0x86, '\u{2020}'),
+    (0x87, '\u{2021}'),
+    (0x88, '\u{02c6}'),
+    (0x89, '\u{2030}'),
+    (0x8a, '\u{0160}'),
+    (0x8b, '\u{2039}'),
+    (0x8c, '\u{0152}'),
+    (0x8e, '\u{017d}'),
+    (0x91, '\u{2018}'),
+    (0x92, '\u{2019}'),
+    (0x93, '\u{201c}'),
+    (0x94, '\u{201d}'),
+    (0x95, '\u{2022}'),
+    (0x96, '\u{2013}'),
+    (0x97, '\u{2014}'),
+    (0x98, '\u{02dc}'),
+    (0x99, '\u{2122}'),
+    (0x9a, '\u{0161}'),
+    (0x9b, '\u{203a}'),
+    (0x9c, '\u{0153}'),
+    (0x9e, '\u{017e}'),
+    (0x9f, '\u{0178}'),
+];
 
 /// The text the reference named `name`, with its `;`, writes.
 fn named(name: &str) -> Option<&'static str> {
@@ -1428,6 +1470,25 @@ mod tests {
             let page = format!("<img alt=\"{written}\">");
             assert_eq!(shown(&page), [read], "{written}");
         }
+    }
+
+    #[test]
+    fn a_number_of_a_control_character_writes_what_windows_1252_has_for_it() {
+        let numbers: Vec<String> = (0x80..=0x9f).map(|number| format!("&#{number};")).collect();
+        // One it has nothing for stays that character.
+        assert_eq!(
+            decoded(&numbers.concat(), false),
+            "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ"
+        );
+        assert_eq!(decoded("It&#x92s &#0128;5&#160;", true), "It’s €5\u{a0}");
+    }
+
+    #[test]
+    fn a_number_that_is_no_character_writes_the_one_in_its_place() {
+        assert_eq!(
+            decoded("&#0;&#xd800;&#1114112;&#99999999999;", false),
+            "\u{fffd}".repeat(4)
+        );
     }
 
     #[test]
