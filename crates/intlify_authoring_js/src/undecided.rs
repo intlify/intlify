@@ -682,11 +682,14 @@ where
         self.part = around;
     }
 
-    /// Read `visit` as code of its own, which no statement around it owns.
+    /// Read `visit` as code of its own, which no statement around it owns,
+    /// and whose texts are no part of one made around it, but for what
+    /// `noIntent()` keeps.
     fn afresh(&mut self, visit: impl FnOnce(&mut Self)) {
-        let statement = self.statement.take();
+        let around = (self.statement.take(), self.part);
+        self.part &= self.keeping.is_some();
         visit(self);
-        self.statement = statement;
+        (self.statement, self.part) = around;
     }
 
     /// Ask about the string at `span`, which is `text` when it joins no
@@ -714,6 +717,24 @@ where
             Some(statement) => self.strings.entry(statement).or_default().push(span),
             None => self.asked.push(span),
         }
+    }
+
+    /// Ask about `template` and what is written in it. Its text is as it is
+    /// spelled where `raw`.
+    fn template(&mut self, template: &TemplateLiteral<'_>, raw: bool) {
+        if template.quasis.iter().any(element_has_letter) {
+            let whole = match template.quasis.as_slice() {
+                [only] if raw => Some(only.value.raw.as_str()),
+                [only] if !only.lone_surrogates => only.value.cooked.as_deref(),
+                _ => None,
+            };
+            self.ask(template.span, whole);
+        }
+        self.within(true, |asker| {
+            for expression in &template.expressions {
+                asker.visit_expression(expression);
+            }
+        });
     }
 
     /// How many arguments of `call`, from the first, hold no text.
@@ -987,7 +1008,8 @@ where
         let raw = self.is_raw(&tagged.tag);
         self.at(self.quiet && raw, |asker| {
             asker.within(asker.keeping.is_some() && !raw, |asker| {
-                walk::walk_tagged_template_expression(asker, tagged);
+                asker.visit_expression(&tagged.tag);
+                asker.template(&tagged.quasi, raw);
             });
         });
     }
@@ -1033,18 +1055,7 @@ where
     }
 
     fn visit_template_literal(&mut self, template: &TemplateLiteral<'a>) {
-        if template.quasis.iter().any(element_has_letter) {
-            let whole = match template.quasis.as_slice() {
-                [only] if !only.lone_surrogates => only.value.cooked.as_deref(),
-                _ => None,
-            };
-            self.ask(template.span, whole);
-        }
-        self.within(true, |asker| {
-            for expression in &template.expressions {
-                asker.visit_expression(expression);
-            }
-        });
+        self.template(template, false);
     }
 }
 

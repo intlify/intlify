@@ -135,6 +135,8 @@ fn a_template_is_asked_about_once_for_the_text_it_holds() {
             &["`Hello ${'World'}`", "'World'"],
         ),
         ("const a = html`<p>Shown</p>`", &["`<p>Shown</p>`"]),
+        // So is one that what makes the tag is given.
+        ("const a = html('Shown')`${x}`", &["'Shown'"]),
         // A tag may read one that holds no string of the language.
         ("const a = html`\\xShown`", &["`\\xShown`"]),
     ]);
@@ -1014,6 +1016,8 @@ fn a_part_of_a_text_is_not_a_text_that_is_kept() {
         "x ? 'Page ' + x : x",
         "'Page ' + (x ?? 'one')",
         "'Page ' + find('Search')",
+        "x.map(() => 'One').join(' of ')",
+        "[() => x, 'One'].join(' of ')",
     ] {
         assert_eq!(kept_both_ways(value), [none, none], "{value}");
     }
@@ -1025,12 +1029,31 @@ fn a_part_of_a_text_is_not_a_text_that_is_kept() {
         ("['One', 'Two'].length - x", &["One", "Two"]),
         ("[{ name: 'One' }, 'Two']", &["One", "Two"]),
         ("String.raw`One`", &["One"]),
+        ("String.raw`One\\ntwo`", &["One\\ntwo"]),
         // One that is kept is whole, whatever it is joined to.
         ("'By ' + noIntent('Acme', 'The brand')", &["Acme"]),
         // What comes after a text that is joined is not joined to it.
         ("['By ' + x, 'Two']", &["Two"]),
     ] {
         assert_eq!(kept_both_ways(value), [expected, expected], "{value}");
+    }
+}
+
+#[test]
+fn a_text_a_function_keeps_is_whole_whatever_is_made_of_what_it_gives() {
+    let keeps =
+        "/* @intlify { \"noIntent\": \"The brand\" } */\n const brand = 'Acme'\n return brand";
+    for value in [
+        format!("x.map((each) => {{ {keeps} }})"),
+        format!("x.map((each) => {{ {keeps} }}).join(' ')"),
+        format!("'By ' + find(function () {{ {keeps} }})"),
+        format!("`By ${{find(() => {{ {keeps} }})}}`"),
+        format!("'By ' + new (class {{ name() {{ {keeps} }} }})().name()"),
+    ] {
+        let body = format!("export const shown = (x, find) => {value}\n");
+        let texts = kept_texts(&source(&body), false).into_iter();
+        let texts: Vec<String> = texts.map(|(text, _)| text).collect();
+        assert_eq!(texts, ["Acme"], "{value}");
     }
 }
 
@@ -1047,6 +1070,9 @@ fn what_a_kept_value_is_made_from_is_not_kept_with_it() {
         // An annotation keeps each string of its statement.
         assert_eq!(kept_both_ways(value), [&["Search"][..], &none], "{value}");
     }
+    // A tag is given what the escapes of its text stand for.
+    let given = kept_both_ways("find`One\\ntwo`");
+    assert_eq!(given, [&["One\ntwo"][..], &none]);
 }
 
 #[test]
