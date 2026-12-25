@@ -80,8 +80,9 @@ const INTL_METHODS: [&str; 2] = ["format", "formatRange"];
 const MAP: &str = "map";
 
 /// The most times a name is read to find what it holds where names are made of
-/// each other, taken over those names and the ones that are made of them. Past
-/// it nothing is said of any value.
+/// each other, taken over those names and the ones that are made of them, or
+/// over this many when they are fewer: one object may need a reading for each
+/// of its functions. Past it nothing is said of any value.
 const MOST_READ: usize = 16;
 
 /// The most functions that are followed inside one another: one that is made
@@ -824,7 +825,7 @@ impl<'r, 'a> Names<'r, 'a> {
     /// changes. Give whether that ends in time.
     fn settle_circles(&mut self) -> bool {
         let mut next = self.reader.unread.clone();
-        let mut left = MOST_READ * next.len();
+        let mut left = MOST_READ * next.len().max(MOST_READ);
         let mut readers: BTreeMap<SymbolId, BTreeSet<SymbolId>> = BTreeMap::new();
         while !next.is_empty() {
             for symbol in std::mem::take(&mut next) {
@@ -2145,6 +2146,37 @@ pub(crate) mod tests {
             assert!(!gives(&code, value), "{value}");
             assert!(gives(&settled, value), "{value}");
         }
+    }
+
+    #[test]
+    fn an_object_is_known_when_its_functions_call_each_other_through_it() {
+        // Each reading of the object makes one more of its functions known.
+        let view = |most: usize| {
+            let parts = (0..most).map(|at| {
+                let next = at + 1;
+                format!("  part{at}(n) {{ return `<p>${{view.part{next}(n)}}</p>` }},\n")
+            });
+            let parts = parts.collect::<String>();
+            format!("const view = {{\n{parts}  part{most}(n) {{ return n.toFixed(2) }},\n}}\n")
+        };
+        for most in [1, 16, 200] {
+            let view = view(most);
+            assert!(gives(&view, "view.part0(1)"), "{most}");
+            assert!(gives(&view, "total.toFixed(2)"), "{most}");
+        }
+    }
+
+    #[test]
+    fn a_circle_of_many_names_is_read_to_its_end() {
+        // Only the last one says what all of them give, one reading after
+        // another.
+        let most = 200;
+        let parts =
+            (0..most).map(|at| format!("function part{at}(n) {{ return part{}(n) }}\n", at + 1));
+        let last = "return n > 1 ? part0(n - 1) + n.toFixed(2) : ''";
+        let circle = parts.collect::<String>() + &format!("function part{most}(n) {{ {last} }}\n");
+        assert!(gives(&circle, "part0(2)"));
+        assert!(gives(&circle, "total.toFixed(2)"));
     }
 
     #[test]

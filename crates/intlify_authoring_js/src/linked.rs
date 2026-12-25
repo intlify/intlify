@@ -220,7 +220,8 @@ pub(crate) fn linked(
     let held = settle(&modules, &names, exports, |module, imported| {
         let others = &others[module.place];
         let mut held = None;
-        if left > 0 {
+        // Once nothing will be said, no more is read.
+        if left > 0 && is_whole {
             left -= 1;
             held = reading(profile, module.unit, limits, |parsed, intrinsics, _, _| {
                 Ok(formatted::exported(parsed, intrinsics, imported, others))
@@ -1515,6 +1516,18 @@ mod tests {
         assert_eq!(given("const half = 1"), ["(0).toFixed(2)"]);
         assert_eq!(given("const half = ("), [""; 0]);
         assert_eq!(given("const half = 1\nconst half = 2"), [""; 0]);
+    }
+
+    #[test]
+    fn no_more_is_read_once_nothing_will_be_said() {
+        let app = giving("import { price } from './format'", &["price(1)"]);
+        let held = |first: &str| {
+            let units = [("a", first), ("app", &app), ("format", FORMAT)];
+            linked_units(&units)["app"].held.len()
+        };
+        assert_eq!(held("const half = 1"), 1);
+        assert_eq!(held("const half = ("), 0);
+        assert_eq!(held(&unsettled()), 0);
     }
 
     #[test]
