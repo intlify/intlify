@@ -475,8 +475,7 @@ pub fn validate_candidate(
 }
 
 /// Whether `message` shows text with a letter in it, which reads otherwise in
-/// another language: text of its own, or of a literal in a pattern or in a
-/// declaration.
+/// another language: text of its own, or a literal.
 fn has_word(message: &MessageProjection) -> bool {
     let patterns: Vec<&[PatternPart]> = match &message.body {
         MessageBody::Pattern(body) => vec![&body.parts],
@@ -486,35 +485,39 @@ fn has_word(message: &MessageProjection) -> bool {
             .map(|variant| &*variant.parts)
             .collect(),
     };
-    let shown = patterns
+    patterns
         .into_iter()
         .flatten()
         .filter_map(|part| match part {
             PatternPart::Text(text) => Some(text.value.as_str()),
-            PatternPart::Expression(expression) => literal_text(expression),
+            PatternPart::Expression(expression) => literal_text(expression, &message.declarations),
             PatternPart::Markup(_) => None,
-        });
-    let declared = message
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            Declaration::Local(local) => literal_text(&local.expression),
-            Declaration::Input(_) => None,
-        });
-    shown
-        .chain(declared)
+        })
         .any(|text| text.chars().any(char::is_alphabetic))
 }
 
-/// The text of the literal `expression` is, when it is shown as it is written
-/// and no function reads it as something else, such as a date.
-fn literal_text(expression: &Expression) -> Option<&str> {
+/// The text of the literal that `expression` shows, itself or by a name that
+/// one of `declarations` gives it, unless a function reads it as something
+/// else, such as a date.
+fn literal_text<'m>(
+    expression: &'m Expression,
+    declarations: &'m [Declaration],
+) -> Option<&'m str> {
     let is_text = |function: &Function| function.name == "string";
-    match &expression.operand {
-        Some(Value::Literal(literal)) if expression.function.as_ref().is_none_or(is_text) => {
-            Some(&literal.value)
+    if !expression.function.as_ref().is_none_or(is_text) {
+        return None;
+    }
+    match expression.operand.as_ref()? {
+        Value::Literal(literal) => Some(&literal.value),
+        Value::Variable(variable) => {
+            let mut places = declarations.iter().enumerate();
+            let (place, local) = places.find_map(|(place, declaration)| match declaration {
+                Declaration::Local(local) if local.name == variable.name => Some((place, local)),
+                _ => None,
+            })?;
+            // It reads only the names declared before it.
+            literal_text(&local.expression, &declarations[..place])
         }
-        _ => None,
     }
 }
 
@@ -998,6 +1001,10 @@ mod tests {
                 ".local $save = {|Save|}\n{{{$save}}}",
             ),
             (
+                ".local $save = {|Save|}\n.local $shown = {$save :string}\n{{{$shown}}}",
+                ".local $save = {|Save|}\n.local $shown = {$save :string}\n{{{$shown}}}",
+            ),
+            (
                 ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count} left}}",
                 ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count} left}}",
             ),
@@ -1020,6 +1027,19 @@ mod tests {
             (
                 ".local $at = {|2026-12-25T09:00:00Z| :date}\n{{{$at}}}",
                 ".local $at = {|2026-12-25T09:00:00Z| :date}\n{{{$at}}}",
+            ),
+            (
+                ".local $at = {|2026-12-25T09:00:00Z|}\n{{{$at :date}}}",
+                ".local $at = {|2026-12-25T09:00:00Z|}\n{{{$at :date}}}",
+            ),
+            // No reader sees what is only declared.
+            (
+                ".local $save = {|Save|}\n.local $at = {|12:30|}\n{{{$at}}}",
+                ".local $save = {|Save|}\n.local $at = {|12:30|}\n{{{$at}}}",
+            ),
+            (
+                ".local $save = {|Save|}\n{{12:30}}",
+                ".local $save = {|Save|}\n{{12:30}}",
             ),
             (
                 ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count}}}",
