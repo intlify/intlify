@@ -30,11 +30,11 @@ use std::sync::Arc;
 use intlify_authoring::{Diagnostic, DiagnosticOrigin, ReasonFamily, Region, Severity, Stage};
 use oxc_ast::ast::{
     Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentTarget,
-    BinaryOperator, BindingPattern, CallExpression, ChainElement, ExportDefaultDeclaration,
-    ExportDefaultDeclarationKind, Expression, ForStatementLeft, FormalParameter, Function,
-    FunctionBody, IdentifierReference, MemberExpression, ObjectExpression, ObjectPropertyKind,
-    Program, PropertyKind, ReturnStatement, Super, TSModuleBlock, ThisExpression,
-    VariableDeclaration,
+    BinaryOperator, BindingPattern, CallExpression, CatchParameter, ChainElement,
+    ExportDefaultDeclaration, ExportDefaultDeclarationKind, Expression, ForStatementLeft,
+    FormalParameter, FormalParameterRest, Function, FunctionBody, IdentifierReference,
+    MemberExpression, ObjectExpression, ObjectPropertyKind, Program, PropertyKind, ReturnStatement,
+    Super, TSModuleBlock, ThisExpression, VariableDeclaration,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
@@ -234,10 +234,19 @@ impl Held {
         }
     }
 
-    /// What one of its elements is, or a part of the text it is.
+    /// What one of its elements is. One of a text is not known: what is taken
+    /// for a text may be a key and its value, as what a `Map` gives is.
     fn element(&self) -> Self {
         match self {
             Self::List(list) => list.0.clone(),
+            _ => Self::Other,
+        }
+    }
+
+    /// What a part of the text it is, is. That of a text with a formatted
+    /// string in it may be what is around that.
+    fn part(&self) -> Self {
+        match self {
             Self::Written | Self::Formatted => self.clone(),
             _ => Self::Other,
         }
@@ -616,8 +625,8 @@ impl Reader<'_> {
     /// What the method `name` of the text `of` gives when `call` calls it.
     fn of_text(&mut self, of: Held, name: &str, call: &CallExpression<'_>) -> Held {
         match name {
-            "at" | "charAt" | "slice" | "substr" | "substring" => of.element(),
-            "split" => Held::list(&[(of.element(), of.element())]),
+            "charAt" | "slice" | "substr" | "substring" => of.part(),
+            "split" => Held::list(&[(of.part(), of.part())]),
             "normalize" | "repeat" | "toLocaleLowerCase" | "toLocaleUpperCase" | "toLowerCase"
             | "toString" | "toUpperCase" | "trim" | "trimEnd" | "trimStart" => of,
             // It has what these put in it, too.
@@ -849,13 +858,30 @@ impl<'a> Visit<'a> for Names<'_> {
         walk::walk_variable_declaration(self, declaration);
     }
 
-    /// What a loop gives its names is not followed.
-    fn visit_for_statement_left(&mut self, _left: &ForStatementLeft<'a>) {}
+    /// What a loop gives the names in its head is not followed. They are read
+    /// even so, as those of a parameter and a `catch` are: a `var` may declare
+    /// one of them once more.
+    fn visit_for_statement_left(&mut self, left: &ForStatementLeft<'a>) {
+        if let ForStatementLeft::VariableDeclaration(declaration) = left {
+            for declarator in &declaration.declarations {
+                self.bind(&declarator.id, Held::Other);
+            }
+        }
+    }
 
     fn visit_formal_parameter(&mut self, parameter: &FormalParameter<'a>) {
         let default = parameter.initializer.as_ref();
         let default = default.map_or(Held::Other, |default| self.reader.value(default));
         self.bind(&parameter.pattern, Held::Other.or_chosen(default));
+        walk::walk_formal_parameter(self, parameter);
+    }
+
+    fn visit_formal_parameter_rest(&mut self, rest: &FormalParameterRest<'a>) {
+        self.bind(&rest.rest.argument, Held::Other);
+    }
+
+    fn visit_catch_parameter(&mut self, parameter: &CatchParameter<'a>) {
+        self.bind(&parameter.pattern, Held::Other);
     }
 
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
@@ -1241,13 +1267,11 @@ pub(crate) mod tests {
     #[test]
     fn a_part_of_a_formatted_string_is_one() {
         for part in [
-            ".at(0)",
             ".charAt(0)",
             ".slice(0, 5)",
             ".substr(1)",
             ".substring(1)",
             ".split('.')[0]",
-            "[0]",
         ] {
             assert!(gives("", &format!("total.toFixed(2){part}")), "{part}");
             // This one may be what the code writes around it.
@@ -1262,7 +1286,16 @@ pub(crate) mod tests {
                 ),
                 ("const shown = total.toFixed(2)", "shown.split('.')[0]"),
             ],
-            &[("", "total.toFixed(2).split('.')")],
+            &[
+                ("", "total.toFixed(2).split('.')"),
+                // What a `Map` of the project gives has a key beside each.
+                (
+                    "const [[label, price]] = prices.map((n) => n.toFixed(2))",
+                    "label",
+                ),
+                ("", "[...prices.map((n) => n.toFixed(2))][0][0]"),
+                ("", "[...prices.map((n) => n.toFixed(2))][0].at(0)"),
+            ],
         );
     }
 
@@ -1410,9 +1443,19 @@ pub(crate) mod tests {
             "for (var shown in names) if (at) shown = total.toFixed(2)",
             "declare let shown: string\nif (at) shown = total.toFixed(2)",
             "class shown {}\nif (at) shown = total.toFixed(2)",
+            // It may be declared again there.
+            "var shown = total.toFixed(2)\nfor (var shown of names) print(shown)",
+            "var shown = total.toFixed(2)\nfor (var shown in names) print(shown)",
+            "var shown = total.toFixed(2)\nfor (var [shown] of rows) print(shown)",
+            "var shown = total.toFixed(2)\nfor (var { shown } of rows) print(shown)",
+            "try { print() } catch (shown) { if (at) var shown = total.toFixed(2) }",
         ] {
             assert!(!gives(declared, "shown"), "{declared}");
         }
+        assert!(!gives(
+            "function show(...shown) { if (at) var shown = total.toFixed(2)\nreturn shown }",
+            "show(name)"
+        ));
         // What a namespace exports is written to by its name, too.
         let shop = "namespace Shop {\n  export let shown = total.toFixed(2)\n  export function price() { return total.toFixed(2) }\n";
         for value in ["shown", "price()"] {
@@ -1466,10 +1509,14 @@ pub(crate) mod tests {
                 ("", "[label ?? total.toFixed(2)][0]"),
             ],
         );
-        assert_eq!(
-            warned("const show = (shown = total.toFixed(2)) => intent('{$shown}', { shown })\n"),
-            [("shown".to_owned(), "shown".to_owned())]
-        );
+        for show in [
+            "(shown = total.toFixed(2)) => intent('{$shown}', { shown })",
+            // It declares names of its own.
+            "(cell = (n) => { const shown = n.toFixed(2)\nreturn intent('{$shown}', { shown }) }) => cell",
+        ] {
+            let found = warned(&format!("const show = {show}\n"));
+            assert_eq!(found, [("shown".to_owned(), "shown".to_owned())], "{show}");
+        }
     }
 
     #[test]
