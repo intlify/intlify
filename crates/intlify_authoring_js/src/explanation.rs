@@ -236,7 +236,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "value-preformatted",
         "A value given to a message is text the code has formatted already, so its form does not follow the locale the message is shown in.",
-        "Give the value itself, with its format in the message, such as `intent('Renews on {$date :date}', { date })`; the functions are `:date`, `:time`, `:datetime`, `:number`, `:integer`, `:percent` and `:currency`. Keep a value none of them formats, or one that must stay as it is, with `noIntent(value, reason)`.",
+        "Give the value itself, with its format in the message, such as `intent('Renews on {$date :date}', { date })`. The functions are `:date`, `:time`, `:datetime`, `:number`, `:integer`, `:percent` and `:currency`, and take as options what the code's format says, such as `{$date :date length=short}`, `{$size :number minimumFractionDigits=2 maximumFractionDigits=2}` for `toFixed(2)`, or `{$total :currency currency=USD}`, which needs its currency. Keep a value none of them formats, or one that must stay as it is, with `noIntent(value, reason)`.",
     ),
     explained(
         "text-undecided",
