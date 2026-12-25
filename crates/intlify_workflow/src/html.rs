@@ -264,7 +264,7 @@ pub(crate) fn page_kept_texts(root: &Path) -> Vec<(String, Place)> {
         .filter(|run| run.kept)
         .map(|run| {
             let place = place_of(&lines, PAGE, run.at, &quoted(&run.text));
-            (decoded(&run.text), place)
+            (run.read, place)
         })
         .collect()
 }
@@ -341,8 +341,12 @@ struct Held {
 struct Run {
     /// The byte offset of its first character other than white space.
     at: usize,
-    /// The text, its white space collapsed.
+    /// The text as a place shows it, its white space collapsed: as the page
+    /// writes it, or the value of an attribute as a reader is told it.
     text: String,
+    /// The text as a reader sees it, each character reference read as what
+    /// it writes, its white space collapsed.
+    read: String,
     /// Whether its element, or one it is in, is marked `translate="no"`.
     kept: bool,
 }
@@ -741,36 +745,40 @@ fn attribute_value(source: &str, from: usize) -> (String, usize, usize) {
     (rest[..end].to_owned(), from, from + end)
 }
 
-/// Add the value of `attribute`, when it holds a letter, its character
-/// references read as what they write and its white space collapsed.
+/// Add the value of `attribute`, when it holds a letter.
 fn collect_value(attribute: &Attribute, translated: bool, found: &mut Vec<Run>) {
-    let text = decoded(&attribute.value);
-    if !text.chars().any(char::is_alphabetic) {
+    let read = collapsed(&decoded(&attribute.value));
+    if !read.chars().any(char::is_alphabetic) {
         return;
     }
     let first = attribute.value.len() - attribute.value.trim_start().len();
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     found.push(Run {
         at: attribute.at + first,
-        text: collapsed,
+        text: read.clone(),
+        read,
         kept: !translated,
     });
 }
 
-/// Add the text of `source[start..end]`, when it holds a letter, its
-/// character references read as what they write.
+/// Add the text of `source[start..end]`, when it holds a letter.
 fn collect(source: &str, start: usize, end: usize, translated: bool, found: &mut Vec<Run>) {
     let text = &source[start..end];
-    if !decoded(text).chars().any(char::is_alphabetic) {
+    let read = collapsed(&decoded(text));
+    if !read.chars().any(char::is_alphabetic) {
         return;
     }
     let first = text.len() - text.trim_start().len();
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     found.push(Run {
         at: start + first,
-        text: collapsed,
+        text: collapsed(text),
+        read,
         kept: !translated,
     });
+}
+
+/// `text` with each run of white space as one space, and none around it.
+fn collapsed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `text` with each character reference, such as `&nbsp;`, `&#169;`, or
@@ -1067,6 +1075,24 @@ mod tests {
             .map(|warning| warning.place.text.clone())
             .collect();
         assert_eq!(warned, ["'Languages'", "'Shown'"]);
+    }
+
+    #[test]
+    fn a_reference_a_kept_text_shows_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(PAGE),
+            concat!(
+                "<img translate=\"no\" alt=\" &amp;lt;b&amp;gt;\n for bold\">",
+                "<p translate=\"no\"> &amp;lt;b&amp;gt;\n for bold</p>",
+            ),
+        )
+        .unwrap();
+        let read: Vec<String> = page_kept_texts(dir.path())
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        assert_eq!(read, ["&lt;b&gt; for bold", "&lt;b&gt; for bold"]);
     }
 
     #[test]
