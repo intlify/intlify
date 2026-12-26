@@ -47,6 +47,10 @@ A string that nothing decided about before either, as in a project whose warning
 
 A dev server with `devUpdates` also writes nothing when it finds the message commented out, which `intlify registry update` takes for gone. Where the same edit writes another message with that text, the ID may go on with that one: the first one, once it is mended or back, is then a new message.
 
+## Messages that change places
+
+An update tells a message by the lines around it. Where lines that are the same but for their text change places, as those of functions of one shape do, it may ask nothing and leave each ID with its place. The messages are then `stale`, and `intlify sync` lists each with the translation of the other as its `previous`. Where their text is the same too, as that of an `Open` that names a state and of one that opens a file, nothing says so, and each shows the translation of the other. With a [`description`](../README.md#saying-what-a-message-is-for) for each, they are listed as well.
+
 ## Machine-readable output
 
 Each command takes `--json`, before or after its name.
