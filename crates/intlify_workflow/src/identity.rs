@@ -5179,6 +5179,37 @@ mod tests {
     }
 
     #[test]
+    fn a_message_whose_function_is_imported_from_the_runtime_keeps_its_id() {
+        let source = |import: &str| format!("{import}export const save = () => intent('Save')\n");
+        let (dir, config) = project_from(&source("import { intent } from 'intlify'\n"));
+        for import in [
+            "import { intent } from 'intlify/runtime'\n",
+            "import { createLocalizer, intent } from 'intlify/runtime'\n",
+            "const { intent } = await import('intlify/runtime')\n",
+        ] {
+            std::fs::write(dir.path().join("src/app.ts"), source(import)).unwrap();
+            assert_eq!(
+                undeclared_in(&config),
+                [("src/app.ts:2:34".to_owned(), "'Save'".to_owned())],
+                "{import}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_message_whose_attribute_is_misspelt_keeps_its_id() {
+        let source = |name: &str| {
+            format!("document.querySelector('button')!.setAttribute('{name}', 'Close the menu')\n")
+        };
+        let (dir, config) = project_from(&source("aria-label"));
+        std::fs::write(dir.path().join("src/app.ts"), source("aria-labl")).unwrap();
+        assert_eq!(
+            undeclared_in(&config),
+            [("src/app.ts:1:61".to_owned(), "'Close the menu'".to_owned())]
+        );
+    }
+
+    #[test]
     fn a_string_that_was_decided_about_is_none_that_is_not_now() {
         let option = |given: &str| format!("add(new Option({given}))\n");
         let before = option("intent('Small'), noIntent('Small', 'The value')");

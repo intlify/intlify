@@ -107,7 +107,7 @@ pub(crate) fn sink_attribute(name: &str) -> Option<Sink> {
 }
 
 /// The `aria-` attributes besides `aria-label` whose value is text a reader
-/// is told, each with the property that reflects it. The others hold a state
+/// is told, each with the property that reflects it. Others hold a state
 /// or name an element, such as `aria-expanded` and `aria-controls`.
 const TOLD: [(&str, &str); 4] = [
     ("ariaDescription", "aria-description"),
@@ -223,6 +223,14 @@ impl JsAuthoringProfile {
 
     pub(crate) fn is_silent(&self, module: &str) -> bool {
         self.silent.iter().any(|silent| &**silent == module)
+    }
+
+    /// Whether an intrinsic is registered by the name `export`, of any module.
+    /// One that is read from another module is so by mistake, and text is
+    /// given to it all the same.
+    pub(crate) fn names_intrinsic(&self, export: &str) -> bool {
+        let mut bindings = self.bindings().iter();
+        bindings.any(|binding| binding.export() == export)
     }
 
     /// Borrow the admitted DOM globals, in order.

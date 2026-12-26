@@ -590,12 +590,15 @@ fn a_class_and_an_attribute_that_holds_no_text_are_no_text() {
         ("el.setAttribute('ROLE', 'button')", &[]),
         ("el.setAttribute('data-mode', 'dark')", &[]),
         ("el.setAttribute('aria-expanded', 'true')", &[]),
+        ("el.setAttribute('aria-labelledby', 'title')", &[]),
         ("el.setAttributeNS('ns', 'xlink:href', x)", &[]),
         ("el.setAttributeNS('ns', 'class', 'one')", &[]),
         ("el.setAttributeNS('ns', 'label', 'Shown')", &["'Shown'"]),
         ("el.setAttributeNS('class', x, 'Shown')", &["'Shown'"]),
-        // Another attribute, or one named at run time, may hold text.
+        // Another attribute, one that is misspelt, or one named at run time,
+        // may hold text.
         ("el.setAttribute('label', 'Shown')", &["'Shown'"]),
+        ("el.setAttribute('aria-labl', 'Shown')", &["'Shown'"]),
         ("el.setAttribute(x, 'Shown')", &["'Shown'"]),
         // `add` of anything but a class list.
         ("x.add('Shown')", &["'Shown'"]),
@@ -832,6 +835,19 @@ fn a_module_that_takes_no_text_is_known_however_it_is_read() {
         "const { other, ...more } = await import('fixture-runtime')\nmore.create('en')\n",
     ] {
         assert_eq!(silent(text), Vec::<String>::new(), "{text}");
+    }
+    // The name of an intrinsic is no function of it, and is given text.
+    for text in [
+        "import { intent } from 'fixture-runtime'\nintent('Shown')\n",
+        "import { create, intent as show } from 'fixture-runtime'\ncreate('en')\nshow('Shown')\n",
+        "import { 'mf2' as show } from 'fixture-runtime'\nshow('Shown')\n",
+        "import * as runtime from 'fixture-runtime'\nruntime.create('en')\nruntime.intent('Shown')\n",
+        "import runtime from 'fixture-runtime'\nruntime['noIntent']('Shown')\n",
+        "const { create, intent } = await import('fixture-runtime')\ncreate('en')\nintent('Shown')\n",
+        "const { 'intent': show } = await import('fixture-runtime')\nshow('Shown')\n",
+        "const runtime = await import('fixture-runtime')\nruntime.intent('Shown')\n",
+    ] {
+        assert_eq!(silent(text), ["'Shown'"], "{text}");
     }
     for text in [
         "const { create } = await import('elsewhere')\ncreate('Shown')\n",
