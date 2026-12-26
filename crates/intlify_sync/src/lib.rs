@@ -746,15 +746,24 @@ pub fn read_filled(path: &Path) -> Result<Vec<WorkItem>, SyncFailure> {
     Ok(file.items)
 }
 
-/// The translations a filled work set answers, with what each asks of a call
-/// that its source does not.
+/// Whether `left` and `right` are locales of one language, such as `en` and
+/// `en-GB`.
+fn share_language(left: &str, right: &str) -> bool {
+    let language = |locale: &str| locale.split('-').next().map(str::to_ascii_lowercase);
+    language(left) == language(right)
+}
+
+/// The translations a filled work set answers, with what to tell the author
+/// of each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     /// The translations to select.
     pub translations: Vec<Translation>,
     /// How many optional items were left without a candidate.
     pub left: usize,
-    /// Each item whose candidate asks something of a call, and what.
+    /// Each item whose candidate its author is told something of, and what:
+    /// what it asks of a call that its source does not, or that it is the
+    /// same as its source, for a locale of another language.
     pub warnings: Vec<(Subject, CandidateWarning)>,
 }
 
@@ -822,10 +831,13 @@ pub fn answer(
             assembled.contains(&item.intent_id),
         ) {
             Ok(validated) => {
+                let copied =
+                    validated.unchanged && !share_language(&item.locale, &item.source_locale);
                 warnings.extend(
                     validated
                         .warnings
                         .into_iter()
+                        .chain(copied.then_some(CandidateWarning::Unchanged))
                         .map(|warning| (item.subject(), warning)),
                 );
                 translations.push(Translation {
@@ -1166,6 +1178,33 @@ mod tests {
                 CandidateWarning::NumberFunction("name".to_owned())
             )]
         );
+    }
+
+    #[test]
+    fn a_candidate_that_is_its_source_is_answered_with_a_warning_in_another_language() {
+        let save = message("e", "Save", &[]);
+        for (locale, source_locale, warned) in [
+            ("ja", "en", true),
+            ("en-GB", "en", false),
+            ("EN-gb", "en-US", false),
+            ("pt", "pt-BR", false),
+            ("eng", "en", true),
+        ] {
+            let items = derived(
+                std::slice::from_ref(&save),
+                &[source_locale.to_owned(), locale.to_owned()],
+                source_locale,
+                &Store::new(&owner()),
+            );
+            let answers = filled(&items, &[("e", "Save")]);
+            let answered = answered(&owner(), &items, &answers, &BTreeSet::new()).unwrap();
+            assert_eq!(answered.translations.len(), 1, "{locale}");
+            let expected: Vec<(Subject, CandidateWarning)> = warned
+                .then(|| (items[0].subject(), CandidateWarning::Unchanged))
+                .into_iter()
+                .collect();
+            assert_eq!(answered.warnings, expected, "{locale} from {source_locale}");
+        }
     }
 
     #[test]

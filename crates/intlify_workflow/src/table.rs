@@ -365,7 +365,7 @@ pub(crate) const CHECK: Opt = Opt {
     takes: Takes::Switch,
     hint: "",
     default: None,
-    summary: "Exit 1 when a build would stop for a translation, or a warning remains",
+    summary: "Exit 1 when a build would stop, for a translation or a warning",
     shared: false,
 };
 
@@ -519,9 +519,10 @@ pub(crate) const COMMANDS: [Command; 10] = [
              its place, as the configuration allows), missing, stale (only an earlier \
              revision is translated), or invalid. Nothing is written.",
             "With --check, it exits 1 when a translation is missing, stale, or invalid, or \
-             a warning remains, such as of text in index.html, and says so last; with --json, \
-             it then writes the error, with each translation as an issue. Neither a fallback \
-             nor a warning of the configuration fails it.",
+             a warning that stops a build remains, such as of text in index.html, and says so \
+             last; with --json, it then writes the error, with each translation as an issue. \
+             A fallback does not fail it, nor do the warnings fallback_unused, \
+             text-kept-elsewhere, and message-repeated.",
             "It counts the text kept as written on purpose, by noIntent(), by an annotation \
              with noIntent, or by translate=\"no\" in index.html; --kept lists each with its \
              place and the reason given for it, and --json always does.",

@@ -30,6 +30,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use intlify_authoring::explanation::Explanation;
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
     AdmissionFailure, AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts, Diagnostic,
@@ -56,7 +57,8 @@ use crate::limits::CONFIRMATIONS;
 use crate::limits::{host_limits, STATE_LIMITS};
 use crate::place::{place_in, Place, Places};
 use crate::project::{
-    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warnings, STATE_DIR,
+    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
+    STATE_DIR,
 };
 use crate::sources::{CaptureFailure, CapturedUnit};
 use crate::sync::STORE_DIR;
@@ -265,12 +267,60 @@ pub struct Warning {
     pub explained: Option<Explained>,
 }
 
+/// The most places a line for a reader names of those a diagnostic is about.
+const NAMED_PLACES: usize = 3;
+
+/// What a diagnostic is about besides its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum About {
+    /// A parameter, as `$name`, the bound it exhausted, a member of the
+    /// configuration, or some of the places that keep a text.
+    Name(String),
+    /// Other places, each as `path:line:column`, after what is said of them.
+    Places(&'static str, Vec<String>),
+}
+
+impl About {
+    /// All of it, as a document holds it: each of the places.
+    #[must_use]
+    pub fn whole(&self) -> String {
+        match self {
+            Self::Name(name) => name.clone(),
+            Self::Places(said, places) => format!("{said} {}", listing(places)),
+        }
+    }
+}
+
+impl fmt::Display for About {
+    /// As a line for a reader holds it: some of the places, and how many
+    /// more there are.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Places(said, places) if places.len() > NAMED_PLACES => {
+                let (named, rest) = places.split_at(NAMED_PLACES);
+                let more = crate::text::count(rest.len(), "more place", "more places");
+                write!(f, "{said} {}", listing(&[named, &[more]].concat()))
+            }
+            whole => f.write_str(&whole.whole()),
+        }
+    }
+}
+
+/// `items` as a sentence names them.
+fn listing(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [firsts @ .., last] => format!("{}, and {last}", firsts.join(", ")),
+    }
+}
+
 /// What a diagnostic's code means and how to fix it, for a reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Explained {
-    /// What the diagnostic is about besides its place: a parameter, as
-    /// `$name`, or the bound it exhausted.
-    pub about: Option<String>,
+    /// What the diagnostic is about besides its place.
+    pub about: Option<About>,
     /// What happened, in one sentence.
     pub meaning: String,
     /// What to do about it, in one sentence.
@@ -303,12 +353,35 @@ impl Reported for Blocking {
 }
 
 impl Warning {
+    /// The warning at `place` that `explanation` explains, about `about`.
+    pub(crate) fn explained_by(
+        place: Place,
+        explanation: &Explanation,
+        about: Option<About>,
+    ) -> Self {
+        Self {
+            place,
+            reason: explanation.code.to_owned(),
+            explained: Some(Explained {
+                about,
+                meaning: explanation.meaning.to_owned(),
+                fix: explanation.fix.to_owned(),
+            }),
+        }
+    }
+
     /// Whether the warning fails `intlify status --check` and stops a
     /// production build: each one does, but one of the configuration that
-    /// says a fallback is written to no effect.
+    /// says a fallback is written to no effect, and a note on what two
+    /// places say of one text, which may be what their author wants.
     #[must_use]
     pub fn stops_a_check(&self) -> bool {
-        self.reason != crate::reason::FALLBACK_UNUSED
+        ![
+            crate::reason::FALLBACK_UNUSED,
+            crate::notes::TEXT_KEPT_ELSEWHERE.code,
+            crate::notes::MESSAGE_REPEATED.code,
+        ]
+        .contains(&self.reason.as_str())
     }
 }
 
@@ -340,8 +413,8 @@ pub struct Kind {
 /// One place a diagnostic is reported at, for a reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Told {
-    /// The place, with what the diagnostic is about when it is about a
-    /// parameter or a bound, and the text there.
+    /// The place, with what the diagnostic is about, when it is about more,
+    /// and the text there.
     pub shown: String,
     /// The same without the line and the column, so that a reader who was
     /// told of it is not told again when an edit elsewhere in the file moves
@@ -375,7 +448,7 @@ pub fn kinds<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a T>) -> Ve
         );
         let place = item.place();
         let line = |at: &str| {
-            let line = match explained.and_then(|explained| explained.about.as_deref()) {
+            let line = match explained.and_then(|explained| explained.about.as_ref()) {
                 Some(about) => format!("{at}  ({about})  {}", place.text),
                 None => format!("{at}  {}", place.text),
             };
@@ -1015,8 +1088,7 @@ fn update_in(
     grant(&host)?;
 
     let (units, analysis) = capture_and_analyze(config, &context, &BTreeMap::new())?;
-    let mut warnings = warnings(&units, &analysis.diagnostics);
-    warnings.extend(crate::html::page_warnings(&config.root));
+    let warnings = warned_and_noted(config, &units, &analysis);
 
     let (edits, retained) = edits_from_kept(&kept, &units)?;
     let retained = RetainedSources::new(retained).map_err(IdentityFailure::RetainedSources)?;
@@ -1594,7 +1666,38 @@ mod tests {
     }
 
     #[test]
-    fn every_warning_but_a_fallback_written_to_no_effect_stops_a_check() {
+    fn a_line_names_some_of_the_places_and_a_document_each_of_them() {
+        for (count, shown, whole) in [
+            (1, "at a:1", "at a:1"),
+            (2, "at a:1 and a:2", "at a:1 and a:2"),
+            (3, "at a:1, a:2, and a:3", "at a:1, a:2, and a:3"),
+            (
+                4,
+                "at a:1, a:2, a:3, and 1 more place",
+                "at a:1, a:2, a:3, and a:4",
+            ),
+            (
+                6,
+                "at a:1, a:2, a:3, and 3 more places",
+                "at a:1, a:2, a:3, a:4, a:5, and a:6",
+            ),
+        ] {
+            let places: Vec<String> = (1..=count).map(|line| format!("a:{line}")).collect();
+            let about = About::Places("at", places);
+            assert_eq!(
+                (about.to_string().as_str(), about.whole().as_str()),
+                (shown, whole)
+            );
+        }
+        let name = About::Name("$size".to_owned());
+        assert_eq!(
+            (name.to_string(), name.whole()),
+            ("$size".to_owned(), "$size".to_owned())
+        );
+    }
+
+    #[test]
+    fn every_warning_but_one_of_what_its_author_may_want_stops_a_check() {
         let warning = |reason: &str| Warning {
             place: place(1, 1, "'a'"),
             reason: reason.to_owned(),
@@ -1604,6 +1707,8 @@ mod tests {
         assert!(warning("markup-not-assembled").stops_a_check());
         assert!(warning("module-unread").stops_a_check());
         assert!(!warning(crate::reason::FALLBACK_UNUSED).stops_a_check());
+        assert!(!warning("text-kept-elsewhere").stops_a_check());
+        assert!(!warning("message-repeated").stops_a_check());
     }
 
     #[test]
@@ -1615,7 +1720,7 @@ mod tests {
         };
         let mut about = Some(explained("It is extra."));
         if let Some(explained) = about.as_mut() {
-            explained.about = Some("$size".to_owned());
+            explained.about = Some(About::Name("$size".to_owned()));
         }
         let unit = Warning {
             place: Place {
@@ -1655,7 +1760,7 @@ mod tests {
             place: place(line, 3, "'a'"),
             reason: "code-a".to_owned(),
             explained: Some(Explained {
-                about: about.map(str::to_owned),
+                about: about.map(|name| About::Name(name.to_owned())),
                 ..explained("It is a.")
             }),
         };
@@ -2215,6 +2320,29 @@ mod tests {
         };
         assert_eq!(changes.continued.len(), 3);
         assert!(changes.allocated.is_empty() && changes.retired.is_empty());
+    }
+
+    #[test]
+    fn an_update_gives_the_notes_after_the_warnings() {
+        let (dir, config, _) = project();
+        edit(
+            dir.path(),
+            "  draft.textContent = 'Draft'\n",
+            "  draft.textContent = 'Draft'\n  draft.title = 'Draft'\n  const state = 'Not yet'\n",
+        );
+        let outcome = super::update(&config).unwrap();
+        assert!(matches!(outcome.report, UpdateReport::Updated(_)));
+        assert_eq!(
+            outcome
+                .warnings
+                .iter()
+                .map(|warning| (warning.reason.as_str(), warning.place.location()))
+                .collect::<Vec<_>>(),
+            [
+                ("text-undecided", "src/app.ts:11:17".to_owned()),
+                ("message-repeated", "src/app.ts:9:23".to_owned()),
+            ]
+        );
     }
 
     #[test]

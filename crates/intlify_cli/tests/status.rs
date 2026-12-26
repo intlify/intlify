@@ -203,6 +203,70 @@ fn the_check_fails_on_a_string_nothing_decides_about_until_it_is_decided() {
     );
 }
 
+/// What two places say of one text together is listed with the warnings and
+/// fails no check, and is gone once the author says what each means.
+#[test]
+fn the_notes_on_two_places_that_disagree_or_repeat_fail_no_check() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    let write = |file: &str, text: &str| fs::write(dir.path().join(file), text).unwrap();
+    write(
+        "src/brand.ts",
+        "import { noIntent } from 'intlify'\nexport const brand = noIntent('Acme', 'Brand name')\n",
+    );
+    write(
+        "src/page.ts",
+        "import { intent } from 'intlify'\nexport function render(): void {\n  document.querySelector('h1')!.textContent = 'Acme'\n  document.querySelector('p')!.textContent = intent('Search')\n}\n",
+    );
+    write(
+        "src/search.ts",
+        "export function field(): HTMLInputElement {\n  const field = document.createElement('input')\n  field.placeholder = 'Search'\n  return field\n}\n",
+    );
+    let notes = concat!(
+        "Warning: The project has 2 warnings, which stop nothing\n",
+        "  text-kept-elsewhere: This string is localized, but the same text is kept as written elsewhere, so a translation may change it in one place alone; this stops nothing.\n",
+        "  fix: If it must stay as written here too, such as a brand name, write it with `noIntent(text, reason)`. If it is UI text here, write it with `intent()`, which says so. Where it has an ID already, the update then asks whether to continue it, and its translations are to be imported once more.\n",
+        "    src/page.ts:3:47  (kept at src/brand.ts:2:22)  'Acme'\n",
+        "  message-repeated: The same message is declared in more than one place, so it is translated more than once, and its translations may differ; this stops nothing.\n",
+        "  fix: Declare it once with `mf2`, in a `const` right after the imports at the top of the file, or, where more than one file uses it, in a file that holds only such declarations. Use that in each place with `intent()`, or `intentNodes()` where it holds markup, and run `intlify registry update`. It may then have the translations of any one of the places, or none: check them with `intlify sync --revise` and its place, and change those that do not fit. If it means something else in one of the places, say what each is for with a `description`, in an annotation before a statement that declares it alone, and import its translations once more.\n",
+        "    src/page.ts:4:53  (also at src/search.ts:3:23)  'Search'\n",
+    );
+    let init = intlify(dir.path(), &["init", "--project", "mail", "--no-agents"]);
+    assert_eq!(init.exit_code, 0, "{}", init.stderr);
+    assert!(init.stderr.contains(notes), "{}", init.stderr);
+
+    let passed = intlify(dir.path(), &["status", "--check"]);
+    assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
+    assert!(passed.stderr.contains(notes), "{}", passed.stderr);
+    let listed = common::json_stdout(&intlify(dir.path(), &["status", "--check", "--json"]));
+    let warnings = listed["warnings"].as_array().unwrap();
+    assert_eq!(
+        warnings
+            .iter()
+            .map(|warning| (&warning["reason"], &warning["about"]))
+            .collect::<Vec<_>>(),
+        [
+            (
+                &json!("text-kept-elsewhere"),
+                &json!("kept at src/brand.ts:2:22")
+            ),
+            (
+                &json!("message-repeated"),
+                &json!("also at src/search.ts:3:23")
+            ),
+        ]
+    );
+
+    // The brand is one here too, and what the message is for is said.
+    write(
+        "src/page.ts",
+        "import { intent } from 'intlify'\nimport { brand } from './brand'\nexport function render(): void {\n  document.querySelector('h1')!.textContent = brand\n  /* @intlify { \"description\": \"The heading of the results\" } */\n  document.querySelector('p')!.textContent = intent('Search')\n}\n",
+    );
+    let settled = intlify(dir.path(), &["registry", "update"]);
+    assert_eq!(settled.exit_code, 0, "{}", settled.stderr);
+    assert!(!settled.stderr.contains("Warning:"), "{}", settled.stderr);
+}
+
 #[test]
 fn the_check_fails_on_text_in_index_html_until_it_is_marked_to_stay_as_written() {
     let dir = example_project();

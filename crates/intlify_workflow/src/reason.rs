@@ -124,6 +124,8 @@ pub(crate) const TRANSLATION_CHANGED: &str = "translation_changed";
 pub(crate) const CANDIDATE_INVALID: &str = "candidate_invalid";
 /// A candidate formats as a number a parameter its source leaves as text.
 pub(crate) const NUMBER_FUNCTION_ON_TEXT: &str = "number_function_on_text";
+/// A candidate is the same as its source, for a locale of another language.
+pub(crate) const CANDIDATE_UNCHANGED: &str = "candidate_unchanged";
 /// A warning the build gives as a sentence, without a diagnostic's code.
 pub(crate) const BUILD_WARNING: &str = "build_warning";
 /// A diagnostic that blocks the analysis, given as a sentence without a
@@ -161,6 +163,7 @@ pub(crate) const DETAILS: &[&str] = &[
     TRANSLATION_CHANGED,
     CANDIDATE_INVALID,
     NUMBER_FUNCTION_ON_TEXT,
+    CANDIDATE_UNCHANGED,
     BUILD_WARNING,
     BUILD_ERROR,
     FALLBACK_UNUSED,

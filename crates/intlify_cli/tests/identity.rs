@@ -241,9 +241,10 @@ fn a_value_computed_at_run_time_in_an_attribute_stops_until_it_is_kept() {
              `placeholder` or `alt`, or set as one of those attributes, so it cannot be translated as \
              one message and would be shown as it is.\n  \
              fix: Write the whole text as one message with placeholders, such as \
-             `field.title = intent('Search {{$folder}}', {{ folder }})`. Keep a value as written with \
-             `noIntent(value, reason)` only when it must not be translated, such as a file name or a \
-             name the user typed.\n    \
+             `field.title = intent('Search {{$folder}}', {{ folder }})`. Give it a date or a number \
+             itself, with its format in the message, such as `{{$date :date}}`. Keep a value as \
+             written with `noIntent(value, reason)` only when it must not be translated, such as a \
+             file name or a name the user typed.\n    \
              src/app.ts:{line}:{column}  name\n"
         )),
         "{}",

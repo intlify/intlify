@@ -135,6 +135,8 @@ fn a_template_is_asked_about_once_for_the_text_it_holds() {
             &["`Hello ${'World'}`", "'World'"],
         ),
         ("const a = html`<p>Shown</p>`", &["`<p>Shown</p>`"]),
+        // So is one that what makes the tag is given.
+        ("const a = html('Shown')`${x}`", &["'Shown'"]),
         // A tag may read one that holds no string of the language.
         ("const a = html`\\xShown`", &["`\\xShown`"]),
     ]);
@@ -909,6 +911,170 @@ fn what_each_annotation_keeps_is_said_with_its_reason() {
     }
 }
 
+/// The text of each string `text` keeps as written, and what is listed as
+/// kept, under a profile that asks about the others or not.
+fn kept_texts(text: &str, asks: bool) -> Vec<(String, String)> {
+    let profile = dom_profile().with_text_check(asks);
+    let analysis = try_analyze(Grammar::JsModule, text, &profile, &limits()).unwrap();
+    analysis
+        .kept_texts()
+        .iter()
+        .map(|kept| {
+            let range = kept.range();
+            let at = |offset| usize::try_from(offset).expect("a small unit");
+            (
+                kept.text().to_owned(),
+                text[at(range.start())..at(range.end())].to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_text_of_each_string_kept_is_said_as_the_program_holds_it() {
+    let text = source(
+        "export const brand = noIntent('Acme\\u0020Mail', 'The brand')\n\
+         /* @intlify { \"noIntent\": \"Names of modes\" } */\n\
+         const MODES = ['dark', `light`, '#', `${brand} mode`, document.querySelector('main')]\n\
+         /* @intlify { \"noIntent\": \"What no character spells\" } */\n\
+         const BROKEN = ['a\\uD800', `a\\uD800`]\n\
+         const other = 'Asked'\n",
+    );
+    // It is said whether the other strings are asked about or not.
+    for asks in [true, false] {
+        assert_eq!(
+            kept_texts(&text, asks),
+            [
+                (
+                    "Acme Mail".to_owned(),
+                    "noIntent('Acme\\u0020Mail', 'The brand')".to_owned()
+                ),
+                ("dark".to_owned(), "'dark'".to_owned()),
+                ("light".to_owned(), "`light`".to_owned()),
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_text_no_intent_keeps_is_listed_as_the_innermost_call_that_does() {
+    let inner = "noIntent('Inner', 'A name')";
+    let outer = format!("noIntent([{inner}, x ? 'One' : 'Other'], 'Names')");
+    let text = source(&format!("export const names = (x) => {outer}\n"));
+    assert_eq!(
+        kept_texts(&text, false),
+        [
+            ("Inner".to_owned(), inner.to_owned()),
+            ("One".to_owned(), outer.clone()),
+            ("Other".to_owned(), outer),
+        ]
+    );
+}
+
+#[test]
+fn what_no_intent_keeps_is_every_string_its_value_may_be() {
+    let text = source(
+        "export const show = (x, map) => [\n  \
+         noIntent(x ? 'One' : 'Other', 'A name'),\n  \
+         noIntent(map.get('key') ?? 'Nobody', 'A user name'),\n  \
+         noIntent(() => 'In a function', 'A name'),\n  \
+         noIntent(`Hello ${x}`, 'A name'),\n  \
+         x === noIntent('compared', 'A name'),\n]\n",
+    );
+    let kept: Vec<String> = kept_texts(&text, false)
+        .into_iter()
+        .map(|(kept, _)| kept)
+        .collect();
+    assert_eq!(kept, ["One", "Other", "Nobody", "In a function"]);
+}
+
+/// The texts kept where `value` is kept by an annotation, and where it is by
+/// `noIntent()`.
+fn kept_both_ways(value: &str) -> [Vec<String>; 2] {
+    let annotated = format!(
+        "export const keep = (x, find) => {{\n  /* @intlify {{ \"noIntent\": \"A line of a log\" }} */\n  const line = {value}\n  return line\n}}\n"
+    );
+    let given = format!("export const keep = (x, find) => noIntent({value}, 'A line of a log')\n");
+    [annotated, given].map(|body| {
+        let texts = kept_texts(&source(&body), false).into_iter();
+        texts.map(|(text, _)| text).collect()
+    })
+}
+
+#[test]
+fn a_part_of_a_text_is_not_a_text_that_is_kept() {
+    let none: [&str; 0] = [];
+    for value in [
+        "'Page ' + x",
+        "x + ' done'",
+        "'Total: ' + x + ' done'",
+        "`${x ? 'One' : 'Two'} left`",
+        "['Page', x].join(' of ')",
+        "'Page '.concat(x, ' done')",
+        "'{x} left'.replace('{x}', 'One')",
+        "'Page'.padEnd(x, 'of')",
+        "x ? 'Page ' + x : x",
+        "'Page ' + (x ?? 'one')",
+        "'Page ' + find('Search')",
+        "x.map(() => 'One').join(' of ')",
+        "[() => x, 'One'].join(' of ')",
+    ] {
+        assert_eq!(kept_both_ways(value), [none, none], "{value}");
+    }
+    for (value, expected) in [
+        ("'Page'", &["Page"][..]),
+        ("x ? 'One' : 'Two'", &["One", "Two"]),
+        ("x === 'compared' ? 'One' : x", &["One"]),
+        ("x - 1 || 'One'", &["One"]),
+        ("['One', 'Two'].length - x", &["One", "Two"]),
+        ("[{ name: 'One' }, 'Two']", &["One", "Two"]),
+        ("String.raw`One`", &["One"]),
+        ("String.raw`One\\ntwo`", &["One\\ntwo"]),
+        // One that is kept is whole, whatever it is joined to.
+        ("'By ' + noIntent('Acme', 'The brand')", &["Acme"]),
+        // What comes after a text that is joined is not joined to it.
+        ("['By ' + x, 'Two']", &["Two"]),
+    ] {
+        assert_eq!(kept_both_ways(value), [expected, expected], "{value}");
+    }
+}
+
+#[test]
+fn a_text_a_function_keeps_is_whole_whatever_is_made_of_what_it_gives() {
+    let keeps =
+        "/* @intlify { \"noIntent\": \"The brand\" } */\n const brand = 'Acme'\n return brand";
+    for value in [
+        format!("x.map((each) => {{ {keeps} }})"),
+        format!("x.map((each) => {{ {keeps} }}).join(' ')"),
+        format!("'By ' + find(function () {{ {keeps} }})"),
+        format!("`By ${{find(() => {{ {keeps} }})}}`"),
+        format!("'By ' + new (class {{ name() {{ {keeps} }} }})().name()"),
+    ] {
+        let body = format!("export const shown = (x, find) => {value}\n");
+        let texts = kept_texts(&source(&body), false).into_iter();
+        let texts: Vec<String> = texts.map(|(text, _)| text).collect();
+        assert_eq!(texts, ["Acme"], "{value}");
+    }
+}
+
+#[test]
+fn what_a_kept_value_is_made_from_is_not_kept_with_it() {
+    let none: [&str; 0] = [];
+    for value in [
+        "find('Search')",
+        "find('Search').name",
+        "find(x, ['Search'])",
+        "new x('Search')",
+        "find`Search`",
+    ] {
+        // An annotation keeps each string of its statement.
+        assert_eq!(kept_both_ways(value), [&["Search"][..], &none], "{value}");
+    }
+    // A tag is given what the escapes of its text stand for.
+    let given = kept_both_ways("find`One\\ntwo`");
+    assert_eq!(given, [&["One\ntwo"][..], &none]);
+}
+
 #[test]
 fn a_string_that_stops_the_analysis_is_not_kept_with_the_others() {
     let text = source(
@@ -927,6 +1093,11 @@ fn a_string_that_stops_the_analysis_is_not_kept_with_the_others() {
         panic!("one annotation keeps strings: {:?}", analysis.kept());
     };
     assert_eq!(strings_of(kept, &text), ["'dark'", "'light'"]);
+    let texts: Vec<String> = kept_texts(&text, true)
+        .into_iter()
+        .map(|(kept, _)| kept)
+        .collect();
+    assert_eq!(texts, ["dark", "light"]);
 }
 
 #[test]

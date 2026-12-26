@@ -24,7 +24,7 @@ use intlify_planning::Coverage;
 use serde_json::{Map, Value};
 
 use crate::config::{quoted, Problem};
-use crate::identity::Explained;
+use crate::identity::{About, Explained};
 
 /// The candidate that stands for the locale each message is written in.
 const SOURCE_KIND: &str = "intent-source-locale";
@@ -464,7 +464,7 @@ impl<'a> Reader<'a> {
             unused.push(Unused {
                 path: vec!["messageFallback".to_owned(), locale.clone()],
                 explained: Explained {
-                    about: Some(about),
+                    about: Some(About::Name(about)),
                     meaning,
                     fix,
                 },
@@ -486,7 +486,7 @@ impl<'a> Reader<'a> {
             unused.push(Unused {
                 path: vec!["coverage".to_owned(), "rules".to_owned()],
                 explained: Explained {
-                    about: Some("coverage.rules".to_owned()),
+                    about: Some(About::Name("coverage.rules".to_owned())),
                     meaning: format!("A rule lets `{locale}` fall back, but `messageFallback` gives it no order, so a build still stops at a message it has no translation of."),
                     fix: format!("Give `{locale}` an order in `messageFallback`, such as \"{locale}\": [{{ \"kind\": \"{SOURCE_KIND}\" }}], or leave it out of the rule."),
                 },
@@ -504,7 +504,7 @@ impl<'a> Reader<'a> {
             unused.push(Unused {
                 path: vec!["coverage".to_owned(), "defaultMode".to_owned()],
                 explained: Explained {
-                    about: Some("coverage.defaultMode".to_owned()),
+                    about: Some(About::Name("coverage.defaultMode".to_owned())),
                     meaning: "The default lets a requested locale fall back, but `messageFallback` gives no order to one it applies to, so a build still stops at a message without a translation.".to_owned(),
                     fix: format!("Give each locale that may fall back an order in `messageFallback`, such as \"{locale}\": [{{ \"kind\": \"{SOURCE_KIND}\" }}], or remove `coverage.defaultMode`."),
                 },
@@ -599,7 +599,7 @@ mod tests {
             .unused
             .into_iter()
             .map(|unused| {
-                let about = unused.explained.about.unwrap();
+                let about = unused.explained.about.unwrap().whole();
                 assert_eq!(unused.path.join("."), about);
                 about
             })

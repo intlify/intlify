@@ -14,13 +14,14 @@ use std::fmt;
 
 use intlify_authoring::test_context::{admit_inventory, TestContext};
 use intlify_authoring::{
-    AdmissionFailure, AdmittedInventory, AnalysisWorkspace, Completeness, Diagnostic, SourceBytes,
-    SurfaceVocabulary,
+    AdmissionFailure, AdmittedInventory, AnalysisWorkspace, AuthoringInventory, ByteRange,
+    Completeness, Detail, Diagnostic, Location, Occurrence, SourceBytes, SurfaceVocabulary,
 };
 use intlify_authoring_js::{
     analyze_linked_scope, DomGlobal, Intrinsic, IntrinsicBinding, JsAuthoringProfile, KeptStrings,
-    ProducerFailure, ScopeUnits, SourceUnit, UnitMember,
+    KeptText, ProducerFailure, ScopeUnits, SourceUnit, UnitMember,
 };
+use intlify_execution::{source_kinds, Kind};
 
 use crate::config::ProjectConfig;
 use crate::describe;
@@ -39,6 +40,10 @@ pub const DOM_INTRINSICS_MODULE: &str = "intlify/dom";
 /// take, such as a locale and a time zone, is no text a reader sees.
 pub const RUNTIME_MODULE: &str = "intlify/runtime";
 
+/// The detail of the warning of a value the code formats itself, before a
+/// message gets it.
+const VALUE_PREFORMATTED: &str = "value-preformatted";
+
 /// The one surface class every declaration falls under.
 pub const SURFACE_CLASS: &str = "ui";
 
@@ -53,6 +58,8 @@ pub struct Analysis {
     pub diagnostics: Vec<Diagnostic>,
     /// What each annotation keeps as written.
     pub kept: Vec<KeptStrings>,
+    /// The text of each string an annotation or `noIntent()` keeps.
+    pub kept_texts: Vec<KeptText>,
 }
 
 /// Why the units cannot be analyzed into an inventory.
@@ -172,8 +179,12 @@ pub fn analyze(
         &resolve,
     )
     .map_err(AnalysisFailure::Producer)?;
-    let diagnostics = assembled.diagnostics().to_vec();
+    let diagnostics = without_dates(
+        assembled.diagnostics(),
+        assembled.inspection_inventory().body(),
+    );
     let kept = assembled.kept().to_vec();
+    let kept_texts = assembled.kept_texts().to_vec();
     let Some(checked) = assembled.checked_inventory() else {
         return Err(AnalysisFailure::Blocked(diagnostics));
     };
@@ -198,7 +209,73 @@ pub fn analyze(
         artifact,
         diagnostics,
         kept,
+        kept_texts,
     })
+}
+
+/// `diagnostics`, but for the warnings of a value the code formats that each
+/// message it is given to reads as a date.
+///
+/// `:date`, `:time`, and `:datetime` take a string, such as `2026-12-24`, and
+/// write it in the locale's own form, so whatever form the code gave it is
+/// not what is shown. One they cannot read is a failure where it is shown.
+fn without_dates(diagnostics: &[Diagnostic], inventory: &AuthoringInventory) -> Vec<Diagnostic> {
+    let formatted = |diagnostic: &Diagnostic| {
+        diagnostic.detail().map(Detail::as_str) == Some(VALUE_PREFORMATTED)
+    };
+    let dates = if diagnostics.iter().any(formatted) {
+        dates_given(inventory)
+    } else {
+        BTreeSet::new()
+    };
+    diagnostics
+        .iter()
+        .filter(|diagnostic| {
+            let is_date = match diagnostic.location() {
+                Location::Region(region) => {
+                    dates.contains(&(region.source().unit().as_str(), region.range()))
+                }
+                _ => false,
+            };
+            !(formatted(diagnostic) && is_date)
+        })
+        .cloned()
+        .collect()
+}
+
+/// Where each value is, by its unit and range, that a use of `inventory`
+/// gives as a parameter each of its messages reads as a date.
+fn dates_given(inventory: &AuthoringInventory) -> BTreeSet<(&str, ByteRange)> {
+    let dates: BTreeMap<&Occurrence, BTreeSet<&str>> = inventory
+        .declarations()
+        .iter()
+        .map(|declaration| {
+            let projection = declaration.projection();
+            let kinds = source_kinds(&projection.message, &projection.parameters);
+            let names = projection.parameters.iter().map(String::as_str);
+            let dates = names
+                .zip(kinds.unwrap_or_default())
+                .filter(|(_, kind)| *kind == Kind::DateTime)
+                .map(|(name, _)| name)
+                .collect();
+            (declaration.occurrence(), dates)
+        })
+        .collect();
+    let mut given = BTreeSet::new();
+    for reference in inventory.references() {
+        for value in reference.parameters() {
+            let is_date = |message: &Occurrence| {
+                dates
+                    .get(message)
+                    .is_some_and(|dates| dates.contains(value.name()))
+            };
+            if reference.declarations().iter().all(is_date) {
+                let expression = value.expression();
+                given.insert((expression.source().unit().as_str(), expression.range()));
+            }
+        }
+    }
+    given
 }
 
 /// Admit an inventory kept earlier, against the bytes of its units.
@@ -277,6 +354,126 @@ mod tests {
         let source = "import { intent } from '@intlify/core'\nconst x = intent('Save')\n";
         let analysis = analyze(&config, &context, &[unit("src/app.ts", source)]).unwrap();
         assert!(analysis.inventory.inventory().declarations().is_empty());
+    }
+
+    /// The values the analysis of `units`, each a path and its code, warns
+    /// of as ones the code formats, whether it is blocked or not.
+    fn preformatted(units: &[(&str, &str)]) -> Vec<String> {
+        warned_with(VALUE_PREFORMATTED, units)
+    }
+
+    /// What the analysis of `units`, each a path and its code, warns of with
+    /// `code`, whether it is blocked or not.
+    fn warned_with(code: &str, units: &[(&str, &str)]) -> Vec<String> {
+        let config = config();
+        let context = context_for(&config).unwrap();
+        let captured: Vec<CapturedUnit> = units
+            .iter()
+            .map(|(path, text)| unit(path, &format!("{IMPORTS}{text}\n")))
+            .collect();
+        let diagnostics = match analyze(&config, &context, &captured) {
+            Ok(analysis) => analysis.diagnostics,
+            Err(AnalysisFailure::Blocked(diagnostics)) => diagnostics,
+            Err(other) => panic!("{other}"),
+        };
+        diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.detail().map(Detail::as_str) == Some(code))
+            .map(|diagnostic| {
+                let location = diagnostic.location();
+                let unit = location.source().unit();
+                let text = &captured
+                    .iter()
+                    .find(|captured| captured.snapshot.unit() == unit)
+                    .unwrap()
+                    .bytes;
+                let range = location.range().unwrap();
+                let bytes =
+                    usize::try_from(range.start()).unwrap()..usize::try_from(range.end()).unwrap();
+                String::from_utf8(text[bytes].to_vec()).unwrap()
+            })
+            .collect()
+    }
+
+    const IMPORTS: &str = "import { intent, mf2 } from 'intlify'\n";
+
+    #[test]
+    fn a_string_a_message_reads_as_a_date_is_no_value_the_code_formats() {
+        let day = "due.toLocaleDateString('sv-SE')";
+        let was = "const was = mf2`Was due {$due :date}`\n";
+        let is = "const is = mf2`Due {$due :date}`\n";
+        let shown = "const shown = mf2`Due {$due}`\n";
+        for message in [
+            "'Due {$due :date length=long}'",
+            "'At {$due :time}'",
+            "'At {$due :datetime}'",
+            "mf2`.input {$due :date} {{Due {$due}}}`",
+            "late ? was : is",
+        ] {
+            let text = format!("{was}{is}const text = intent({message}, {{ due: {day} }})");
+            assert_eq!(preformatted(&[("src/a.ts", &text)]), [""; 0], "{message}");
+        }
+        for message in [
+            "'Due {$due}'",
+            "'Due {$due :string}'",
+            "'Due {$due :number}'",
+            // One of the messages it may be given to shows it as it is.
+            "late ? was : shown",
+        ] {
+            let text = format!("{was}{shown}const text = intent({message}, {{ due: {day} }})");
+            assert_eq!(preformatted(&[("src/a.ts", &text)]), [day], "{message}");
+        }
+    }
+
+    #[test]
+    fn a_value_is_a_date_as_the_message_of_another_unit_reads_it() {
+        let units = [
+            (
+                "src/a.ts",
+                "import { due, total } from './messages'\nconst texts = [\n  intent(due, { due: day.toLocaleDateString('sv-SE') }),\n  intent(total, { total: sum.toFixed(2) }),\n]",
+            ),
+            (
+                "src/messages.ts",
+                "export const due = mf2`Due {$due :date}`\nexport const total = mf2`Total {$total}`",
+            ),
+        ];
+        assert_eq!(preformatted(&units), ["sum.toFixed(2)"]);
+    }
+
+    #[test]
+    fn a_value_beside_a_date_is_none_by_its_name_or_its_place_alone() {
+        let day = "day.toLocaleDateString()";
+        let both = format!(
+            "const text = intent('{{$total}} due {{$due :date}}', {{ total: sum.toFixed(2), due: {day} }})"
+        );
+        assert_eq!(preformatted(&[("src/a.ts", &both)]), ["sum.toFixed(2)"]);
+        // The same range of two units.
+        let read = format!("const text = intent('Due {{$v :date}}', {{ v: {day} }})");
+        let shown = format!("const text = intent('Price {{$v}} now', {{ v: {day} }})");
+        assert_eq!(read.len(), shown.len());
+        assert_eq!(
+            preformatted(&[("src/a.ts", &read), ("src/b.ts", &shown)]),
+            [day]
+        );
+    }
+
+    #[test]
+    fn a_string_written_for_a_date_is_still_asked_about() {
+        let units = [(
+            "src/a.ts",
+            "const texts = [\n  intent('Due {$due :date}', { due: day.toLocaleDateString() }),\n  intent('Due {$due :date}', { due: 'tomorrow' }),\n]",
+        )];
+        assert_eq!(warned_with("text-undecided", &units), ["'tomorrow'"]);
+        assert_eq!(preformatted(&units), [""; 0]);
+    }
+
+    #[test]
+    fn a_value_is_a_date_beside_what_blocks_the_analysis() {
+        let units = [(
+            "src/a.ts",
+            "document.title = 'Due ' + day\nconst texts = [\n  intent('Due {$due :date}', { due: day.toLocaleDateString('sv-SE') }),\n  intent('Total {$total}', { total: sum.toFixed(2) }),\n]",
+        )];
+        assert_eq!(preformatted(&units), ["sum.toFixed(2)"]);
     }
 
     #[test]

@@ -29,7 +29,7 @@ use std::path::Path;
 
 use intlify_authoring::explanation::Explanation;
 
-use crate::identity::{Explained, Warning};
+use crate::identity::Warning;
 use crate::kept::{Kept, KeptBy};
 use crate::place::{on_one_line, Lines, Place};
 use crate::sources::MODULE_UNREAD;
@@ -198,7 +198,7 @@ pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
         Ok(Some(source)) => source,
         Ok(None) => return Vec::new(),
         Err(why) => {
-            return vec![warning(
+            return vec![Warning::explained_by(
                 Place {
                     path: PAGE.to_owned(),
                     line: 1,
@@ -206,6 +206,7 @@ pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
                     text: why.to_owned(),
                 },
                 &PAGE_UNREAD,
+                None,
             )];
         }
     };
@@ -219,7 +220,8 @@ pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
 pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
     let lines = Lines::of(Cow::Borrowed(source));
     let warned = |at: usize, text: String, explanation: &Explanation| {
-        (at, warning(place_of(&lines, path, at, &text), explanation))
+        let place = place_of(&lines, path, at, &text);
+        (at, Warning::explained_by(place, explanation, None))
     };
     let Held { runs, modules } = held_in(source);
     let mut found: Vec<(usize, Warning)> = runs
@@ -239,6 +241,29 @@ pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
 /// each run of text and each attribute a reader is told of an element marked
 /// `translate="no"`, or in one. None without a page that is read.
 pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
+    runs_kept(root)
+        .into_iter()
+        .map(|(_, place)| Kept {
+            by: KeptBy::Translate,
+            place,
+            others: Vec::new(),
+            reason: None,
+        })
+        .collect()
+}
+
+/// Each text [`page_kept`] gives that is a whole one, as the page holds it,
+/// and its place.
+pub(crate) fn page_kept_texts(root: &Path) -> Vec<(String, Place)> {
+    runs_kept(root)
+        .into_iter()
+        .filter(|(run, _)| run.whole)
+        .map(|(run, place)| (run.read, place))
+        .collect()
+}
+
+/// Each run the page of the project at `root` keeps, and its place.
+fn runs_kept(root: &Path) -> Vec<(Run, Place)> {
     let Ok(Some(source)) = read_page(root) else {
         return Vec::new();
     };
@@ -247,11 +272,9 @@ pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
         .runs
         .into_iter()
         .filter(|run| run.kept)
-        .map(|run| Kept {
-            by: KeptBy::Translate,
-            place: place_of(&lines, PAGE, run.at, &quoted(&run.text)),
-            others: Vec::new(),
-            reason: None,
+        .map(|run| {
+            let place = place_of(&lines, PAGE, run.at, &quoted(&run.text));
+            (run, place)
         })
         .collect()
 }
@@ -271,18 +294,6 @@ fn place_of(lines: &Lines<'_>, path: &str, at: usize, text: &str) -> Place {
 /// `text` as a place shows it: in quotation marks, and shortened.
 fn quoted(text: &str) -> String {
     format!("'{}'", shortened(text))
-}
-
-fn warning(place: Place, explanation: &Explanation) -> Warning {
-    Warning {
-        place,
-        reason: explanation.code.to_owned(),
-        explained: Some(Explained {
-            about: None,
-            meaning: explanation.meaning.to_owned(),
-            fix: explanation.fix.to_owned(),
-        }),
-    }
 }
 
 /// The page of the project at `root`: none when there is none, and why it
@@ -340,10 +351,17 @@ struct Held {
 struct Run {
     /// The byte offset of its first character other than white space.
     at: usize,
-    /// The text, its white space collapsed.
+    /// The text as a place shows it, its white space collapsed: as the page
+    /// writes it, or the value of an attribute as a reader is told it.
     text: String,
+    /// The text as the page holds it, each character reference read as what
+    /// it writes.
+    read: String,
     /// Whether its element, or one it is in, is marked `translate="no"`.
     kept: bool,
+    /// Whether it is all the text that its element holds, a title aside, or
+    /// the value of an attribute, rather than a part of a text.
+    whole: bool,
 }
 
 /// What the page `source` holds that is shown or run as it is written.
@@ -351,12 +369,14 @@ fn held_in(source: &str) -> Held {
     let mut found = Vec::new();
     let mut modules = Vec::new();
     let mut open = Open::default();
+    // Which runs are the text of an element, each with the element.
+    let mut texts = Vec::new();
     let mut start = 0;
     let mut at = 0;
     while let Some(offset) = source[at..].find('<') {
         let tag = at + offset;
         let rest = &source[tag..];
-        let translated = open.translating();
+        let (translated, element) = (open.translating(), open.place());
         // Where the text after the markup starts, the text the markup holds
         // as text, with whether it is translated, and the values of its
         // attributes a reader is told, with whether they are.
@@ -395,7 +415,10 @@ fn held_in(source: &str) -> Held {
             } else if RCDATA.contains(&name.as_str()) {
                 // What it holds is text, whatever it looks like.
                 let (close, next) = end_tag(source, end, &name);
-                Some((next, Some((end, close, own)), told))
+                // A title, of the page or of a picture, is told as an `alt`
+                // is, and not read with the text it is in.
+                let element = (name != "title").then(|| open.add());
+                Some((next, Some((end, close, own, element)), told))
             } else {
                 // A `/>` ends no element that has content.
                 if !VOID.contains(&name.as_str()) {
@@ -408,12 +431,18 @@ fn held_in(source: &str) -> Held {
         };
         match markup {
             Some((next, held, told)) => {
-                collect(source, start, tag, translated, &mut found);
+                if let Some(run) = run(source, start, tag, translated) {
+                    texts.push((found.len(), element));
+                    found.push(run);
+                }
                 for (attribute, translated) in told {
                     collect_value(&attribute, translated, &mut found);
                 }
-                if let Some((from, to, translated)) = held {
-                    collect(source, from, to, translated, &mut found);
+                if let Some((from, to, translated, element)) = held {
+                    if let Some(run) = run(source, from, to, translated) {
+                        texts.extend(element.map(|element| (found.len(), element)));
+                        found.push(run);
+                    }
                 }
                 start = next;
                 at = next;
@@ -422,7 +451,13 @@ fn held_in(source: &str) -> Held {
             None => at = tag + 1,
         }
     }
-    collect(source, start, source.len(), open.translating(), &mut found);
+    if let Some(run) = run(source, start, source.len(), open.translating()) {
+        texts.push((found.len(), open.place()));
+        found.push(run);
+    }
+    for run in open.parts(&texts) {
+        found[run].whole = false;
+    }
     Held {
         runs: found,
         modules,
@@ -444,15 +479,27 @@ fn holds_a_module(name: &str, attributes: &[Attribute]) -> bool {
         && value_of("src").is_empty()
 }
 
+/// An element that is open.
+struct Element {
+    name: String,
+    /// Whether its text is translated.
+    translated: bool,
+    /// Its place among the elements of the page, the first of which is the
+    /// page itself.
+    place: usize,
+}
+
 /// The elements open at a point of the page, innermost last, with where
 /// each name is open, so that what a tag ends is found without walking
 /// them.
 #[derive(Default)]
 struct Open {
-    /// Each open element's name, and whether its text is translated.
-    elements: Vec<(String, bool)>,
+    elements: Vec<Element>,
     /// The index in `elements` of each open element of each name, in order.
     at: HashMap<String, Vec<usize>>,
+    /// The place of the element that each one is in, from the second on: the
+    /// page is in none.
+    around: Vec<usize>,
 }
 
 impl Open {
@@ -461,14 +508,25 @@ impl Open {
             .entry(name.clone())
             .or_default()
             .push(self.elements.len());
-        self.elements.push((name, translated));
+        let place = self.add();
+        self.elements.push(Element {
+            name,
+            translated,
+            place,
+        });
+    }
+
+    /// The place of one more element, in the innermost open one.
+    fn add(&mut self) -> usize {
+        self.around.push(self.place());
+        self.around.len()
     }
 
     /// End the element at `index`, and each element open in it.
     fn truncate(&mut self, index: usize) {
         while self.elements.len() > index {
-            if let Some((name, _)) = self.elements.pop() {
-                if let Some(indexes) = self.at.get_mut(&name) {
+            if let Some(element) = self.elements.pop() {
+                if let Some(indexes) = self.at.get_mut(&element.name) {
                     indexes.pop();
                 }
             }
@@ -484,14 +542,34 @@ impl Open {
 
     /// The name of the innermost open element.
     fn top(&self) -> Option<&str> {
-        self.elements.last().map(|(name, _)| name.as_str())
+        self.elements.last().map(|element| element.name.as_str())
+    }
+
+    /// The place of the innermost open element, or of the page.
+    fn place(&self) -> usize {
+        self.elements.last().map_or(0, |element| element.place)
+    }
+
+    /// Those of `texts`, each with the place of the element whose text it is,
+    /// that are not the only one there: the element, or one in it, holds more.
+    fn parts(&self, texts: &[(usize, usize)]) -> Vec<usize> {
+        let mut held = vec![0; self.around.len() + 1];
+        for (_, element) in texts {
+            held[*element] += 1;
+        }
+        // An element comes after the one it is in.
+        for (index, around) in self.around.iter().enumerate().rev() {
+            held[*around] += held[index + 1];
+        }
+        let parts = texts.iter().filter(|(_, element)| held[*element] > 1);
+        parts.map(|(text, _)| *text).collect()
     }
 
     /// Whether the text in the innermost open element is translated.
     fn translating(&self) -> bool {
         self.elements
             .last()
-            .is_none_or(|(_, translated)| *translated)
+            .is_none_or(|element| element.translated)
     }
 }
 
@@ -740,48 +818,55 @@ fn attribute_value(source: &str, from: usize) -> (String, usize, usize) {
     (rest[..end].to_owned(), from, from + end)
 }
 
-/// Add the value of `attribute`, when it holds a letter, its character
-/// references read as what they write and its white space collapsed.
+/// Add the value of `attribute`, when it holds a letter.
 fn collect_value(attribute: &Attribute, translated: bool, found: &mut Vec<Run>) {
-    let text = decoded(&attribute.value);
-    if !text.chars().any(char::is_alphabetic) {
+    let read = decoded(&attribute.value, true);
+    if !read.chars().any(char::is_alphabetic) {
         return;
     }
     let first = attribute.value.len() - attribute.value.trim_start().len();
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     found.push(Run {
         at: attribute.at + first,
-        text: collapsed,
+        text: words(&read),
+        read,
         kept: !translated,
+        whole: true,
     });
 }
 
-/// Add the text of `source[start..end]`, when it holds a letter, its
-/// character references read as what they write.
-fn collect(source: &str, start: usize, end: usize, translated: bool, found: &mut Vec<Run>) {
+/// The text of `source[start..end]`, when it holds a letter.
+fn run(source: &str, start: usize, end: usize, translated: bool) -> Option<Run> {
     let text = &source[start..end];
-    if !decoded(text).chars().any(char::is_alphabetic) {
-        return;
+    let read = decoded(text, false);
+    if !read.chars().any(char::is_alphabetic) {
+        return None;
     }
     let first = text.len() - text.trim_start().len();
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    found.push(Run {
+    Some(Run {
         at: start + first,
-        text: collapsed,
+        text: words(text),
+        read,
         kept: !translated,
-    });
+        whole: true,
+    })
+}
+
+/// The words of `text`, with one space between them, whatever white space the
+/// text has there.
+pub(crate) fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `text` with each character reference, such as `&nbsp;`, `&#169;`, or
 /// `&#xA9;`, as the text it writes; one HTML does not name is shown as it
-/// is written.
-fn decoded(text: &str) -> String {
+/// is written. An `attribute` has its own rule of where one ends.
+fn decoded(text: &str, attribute: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(index) = rest.find('&') {
         out.push_str(&rest[..index]);
         let after = &rest[index + 1..];
-        if let Some((written, length)) = reference(after) {
+        if let Some((written, length)) = reference(after, attribute) {
             out.push_str(&written);
             rest = &after[length..];
         } else {
@@ -795,10 +880,12 @@ fn decoded(text: &str) -> String {
 
 /// What the character reference `text` starts with, after its `&`, writes,
 /// and how long it is; `None` when `text` starts none, as HTML reads text.
-/// A number is read with or without its `;`. A name is one HTML names with
-/// its `;`, or else the longest name a page may write without its `;` that
-/// starts it, as `&copy` in `&copy2024`.
-fn reference(text: &str) -> Option<(String, usize)> {
+/// A number is read with or without its `;`, and one of a control character
+/// as [`WRITTEN_FOR`] says. A name is one HTML names with its `;`, or else
+/// the longest name a page may write without its `;` that starts it, as
+/// `&copy` in `&copy2024`. In an `attribute`, such as an address with
+/// `&copy=1` in it, that is none before a letter, a digit, or `=`.
+fn reference(text: &str, attribute: bool) -> Option<(String, usize)> {
     if let Some(number) = text.strip_prefix('#') {
         let (digits, radix, mark) = match number.strip_prefix(['x', 'X']) {
             Some(hex) => (hex, 16, 2),
@@ -812,7 +899,7 @@ fn reference(text: &str) -> Option<(String, usize)> {
         }
         let written = u32::from_str_radix(&digits[..length], radix)
             .ok()
-            .and_then(char::from_u32)
+            .and_then(numbered)
             .unwrap_or('\u{fffd}');
         let semicolon = usize::from(digits[length..].starts_with(';'));
         return Some((written.to_string(), mark + length + semicolon));
@@ -826,15 +913,62 @@ fn reference(text: &str) -> Option<(String, usize)> {
             return Some((written.to_owned(), length + 1));
         }
     }
-    (1..=length).rev().find_map(|end| {
+    let (written, end) = (1..=length).rev().find_map(|end| {
         let prefix = &name[..end];
         LEGACY
             .binary_search(&prefix)
             .ok()
             .and_then(|_| named(prefix))
             .map(|written| (written.to_owned(), end))
-    })
+    })?;
+    let goes_on = |next: char| next == '=' || next.is_ascii_alphanumeric();
+    if attribute && text[end..].starts_with(goes_on) {
+        return None;
+    }
+    Some((written, end))
 }
+
+/// The character the reference of `number` writes, if it writes one.
+fn numbered(number: u32) -> Option<char> {
+    let special = WRITTEN_FOR
+        .binary_search_by_key(&number, |(written, _)| *written)
+        .ok()
+        .map(|index| WRITTEN_FOR[index].1);
+    special.or_else(|| char::from_u32(number).filter(|written| *written != '\0'))
+}
+
+/// The numbers of control characters that a page writes another character
+/// with, and that character: what each stands for in Windows-1252, as HTML
+/// reads them.
+const WRITTEN_FOR: [(u32, char); 27] = [
+    (0x80, '\u{20ac}'),
+    (0x82, '\u{201a}'),
+    (0x83, '\u{0192}'),
+    (0x84, '\u{201e}'),
+    (0x85, '\u{2026}'),
+    (0x86, '\u{2020}'),
+    (0x87, '\u{2021}'),
+    (0x88, '\u{02c6}'),
+    (0x89, '\u{2030}'),
+    (0x8a, '\u{0160}'),
+    (0x8b, '\u{2039}'),
+    (0x8c, '\u{0152}'),
+    (0x8e, '\u{017d}'),
+    (0x91, '\u{2018}'),
+    (0x92, '\u{2019}'),
+    (0x93, '\u{201c}'),
+    (0x94, '\u{201d}'),
+    (0x95, '\u{2022}'),
+    (0x96, '\u{2013}'),
+    (0x97, '\u{2014}'),
+    (0x98, '\u{02dc}'),
+    (0x99, '\u{2122}'),
+    (0x9a, '\u{0161}'),
+    (0x9b, '\u{203a}'),
+    (0x9c, '\u{0153}'),
+    (0x9e, '\u{017e}'),
+    (0x9f, '\u{0178}'),
+];
 
 /// The text the reference named `name`, with its `;`, writes.
 fn named(name: &str) -> Option<&'static str> {
@@ -1069,6 +1203,108 @@ mod tests {
     }
 
     #[test]
+    fn a_reference_a_kept_text_shows_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(PAGE),
+            concat!(
+                "<img translate=\"no\" alt=\" &amp;lt;b&amp;gt;\n for bold\">",
+                "<p translate=\"no\"> &amp;lt;b&amp;gt;\n for bold</p>",
+            ),
+        )
+        .unwrap();
+        let read: Vec<String> = page_kept_texts(dir.path())
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        assert_eq!(read, [" &lt;b&gt;\n for bold", " &lt;b&gt;\n for bold"]);
+    }
+
+    #[test]
+    fn a_whole_text_is_all_that_an_element_holds() {
+        for (page, expected) in [
+            ("<title translate=no>Acme</title>", &["Acme"][..]),
+            ("<p translate=no>Acme</p>", &["Acme"]),
+            ("<p translate=no>\n  Acme\n</p>", &["Acme"]),
+            ("<p translate=no><b>Acme</b></p>", &["Acme"]),
+            ("<p translate=no>Acme", &["Acme"]),
+            ("<img translate=no alt=Acme>", &["Acme"]),
+            // Nothing beside it is text.
+            ("<a translate=no><img alt=''> Acme</a>", &["Acme"]),
+            ("<a translate=no>Acme <img alt=''></a>", &["Acme"]),
+            ("<a translate=no><img alt=Logo> Acme</a>", &["Logo", "Acme"]),
+            ("<a translate=no><svg><path/></svg> Acme</a>", &["Acme"]),
+            // Nor is the name of a picture, or an empty box to write in.
+            (
+                "<a translate=no><svg><title>Logo</title></svg> Acme</a>",
+                &["Logo", "Acme"],
+            ),
+            (
+                "<label translate=no>Acme <textarea></textarea></label>",
+                &["Acme"],
+            ),
+            ("<a translate=no><i class=dot></i>Acme</a>", &["Acme"]),
+            ("<a translate=no><!-- The brand -->Acme</a>", &["Acme"]),
+            ("<p translate=no>Acme<br></p>", &["Acme"]),
+            ("<p translate=no><b>•</b> Acme</p>", &["Acme"]),
+            ("<ul translate=no><li>Acme<li>Beta</ul>", &["Acme", "Beta"]),
+            (
+                "<select translate=no><option>Acme<option>Beta</select>",
+                &["Acme", "Beta"],
+            ),
+            ("<div translate=no><p>Acme<p>Beta</div>", &["Acme", "Beta"]),
+            (
+                "<p translate=no title=Acme>Read <b>on</b></p>",
+                &["Acme", "on"],
+            ),
+            (
+                "<textarea translate=no>Read <b>on</b></textarea>",
+                &["Read <b>on</b>"],
+            ),
+            // One beside another is a part of what is read.
+            ("<p translate=no>Read <b>the guide</b></p>", &["the guide"]),
+            (
+                "<p translate=no><b>The guide</b> to read</p>",
+                &["The guide"],
+            ),
+            ("<p translate=no><b>The guide</b> to read", &["The guide"]),
+            ("<p translate=no>Read<br>on</p>", &[]),
+            ("<p translate=no>Read<input>on", &[]),
+            (
+                "<div translate=no>Read<textarea>the guide</textarea></div>",
+                &["the guide"],
+            ),
+            (
+                "<div translate=no><textarea>The guide</textarea> to read</div>",
+                &["The guide"],
+            ),
+            (
+                "<p translate=no>Read <b><i>the guide</i></b></p>",
+                &["the guide"],
+            ),
+            ("<p translate=no><b>Read</b> <b>on</b></p>", &["Read", "on"]),
+            (
+                "<p translate=no><a>One</a>Two<a>Three</a></p>",
+                &["One", "Three"],
+            ),
+        ] {
+            // It is so whatever the elements around it and before it.
+            for page in [page.to_owned(), format!("<main><i></i>{page}")] {
+                let dir = tempfile::tempdir().unwrap();
+                fs::write(dir.path().join(PAGE), &page).unwrap();
+                let texts: Vec<String> = page_kept_texts(dir.path())
+                    .into_iter()
+                    .map(|(text, _)| words(&text))
+                    .collect();
+                assert_eq!(texts, expected, "{page}");
+                // Each run is kept, whole or not.
+                let kept = page_kept(dir.path()).len();
+                assert_eq!(kept, held_in(&page).runs.len(), "{page}");
+            }
+        }
+    }
+
+    #[test]
     fn text_after_the_last_tag_is_kept_by_an_element_that_never_ends() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
@@ -1238,12 +1474,52 @@ mod tests {
             ]
         );
         assert_eq!(
-            decoded("a &amp b &lt;c&gt; &#169; &#xa9; &x;"),
+            decoded("a &amp b &lt;c&gt; &#169; &#xa9; &x;", false),
             "a & b <c> © © &x;"
         );
         assert_eq!(
-            decoded("&copy2024 &notit; &heartsuit; &fjlig; &AMP;"),
+            decoded("&copy2024 &notit; &heartsuit; &fjlig; &AMP;", false),
             "©2024 ¬it; ♥ fj &"
+        );
+    }
+
+    #[test]
+    fn a_reference_in_an_attribute_ends_where_html_ends_it_there() {
+        // So the parameters of an address stay as they are written.
+        for (written, read) in [
+            ("a&copy=1", "a&copy=1"),
+            ("a&copy2024", "a&copy2024"),
+            ("a&copyx", "a&copyx"),
+            ("a&notit;", "a&notit;"),
+            ("a&copy", "a©"),
+            ("a&copy b", "a© b"),
+            ("a&copyé", "a©é"),
+            ("a&copy&reg.", "a©®."),
+            ("a&copy;=1", "a©=1"),
+            ("a&notin;b", "a∉b"),
+            ("a&#169=1", "a©=1"),
+        ] {
+            let page = format!("<img alt=\"{written}\">");
+            assert_eq!(shown(&page), [read], "{written}");
+        }
+    }
+
+    #[test]
+    fn a_number_of_a_control_character_writes_what_windows_1252_has_for_it() {
+        let numbers: Vec<String> = (0x80..=0x9f).map(|number| format!("&#{number};")).collect();
+        // One it has nothing for stays that character.
+        assert_eq!(
+            decoded(&numbers.concat(), false),
+            "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ"
+        );
+        assert_eq!(decoded("It&#x92s &#0128;5&#160;", true), "It’s €5\u{a0}");
+    }
+
+    #[test]
+    fn a_number_that_is_no_character_writes_the_one_in_its_place() {
+        assert_eq!(
+            decoded("&#0;&#xd800;&#1114112;&#99999999999;", false),
+            "\u{fffd}".repeat(4)
         );
     }
 

@@ -17,7 +17,7 @@ const SPLIT: &str = "Split the code into smaller functions or files.";
 
 /// Every detail this producer defines, the bounds of [`crate::JsLimitKind`]
 /// included.
-pub const DETAILS: [Explanation; 72] = [
+pub const DETAILS: [Explanation; 73] = [
     explained(
         "unit-not-text",
         "The file is not UTF-8 text.",
@@ -206,17 +206,17 @@ pub const DETAILS: [Explanation; 72] = [
     explained(
         "sink-value-dynamic",
         "A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message and would be shown as it is.",
-        "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a brand name or a name the user typed.",
+        "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Give it a date or a number itself, with its format in the message, such as `{$date :date}`. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a brand name or a name the user typed.",
     ),
     explained(
         "attribute-value-dynamic",
         "A value computed at run time is written to `ariaLabel`, `title`, `placeholder` or `alt`, or set as one of those attributes, so it cannot be translated as one message and would be shown as it is.",
-        "Write the whole text as one message with placeholders, such as `field.title = intent('Search {$folder}', { folder })`. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a file name or a name the user typed.",
+        "Write the whole text as one message with placeholders, such as `field.title = intent('Search {$folder}', { folder })`. Give it a date or a number itself, with its format in the message, such as `{$date :date}`. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a file name or a name the user typed.",
     ),
     explained(
         "sink-compound-assignment",
         "Text is updated with an operator such as `+=`, which builds it from pieces that cannot be translated as one message.",
-        "Assign the whole text as one message, such as `element.textContent = intent('{$count} new', { count })`.",
+        "Assign the whole text as one message, such as `element.textContent = intent('{$count} new', { count })`. Give it a date or a number itself, with its format in the message, such as `{$date :date}`.",
     ),
     explained(
         "sink-descriptor",
@@ -231,7 +231,12 @@ pub const DETAILS: [Explanation; 72] = [
     explained(
         "text-unfollowed",
         "Text is shown through something Intlify does not localize, such as `innerHTML`, `append()`, `alert()` or `document.title`, so it would be shown as it is.",
-        "Write UI text with `intent()`, such as `document.title = intent('Inbox')`, or with `intentNodes()` from `intlify/dom` when it holds markup, put into the element with `replaceChildren()`. Keep text that must not be translated with `noIntent(text, reason)`.",
+        "Write UI text with `intent()`, such as `document.title = intent('Inbox')`, or with `intentNodes()` from `intlify/dom` when it holds markup, put into the element with `replaceChildren()`. Give a message a date or a number itself, with its format in the message, such as `{$date :date}`. Keep text that must not be translated with `noIntent(text, reason)`.",
+    ),
+    explained(
+        "value-preformatted",
+        "A value given to a message is text the code has formatted already, so the message shows it in the form the code gave it, whatever locale it is shown in.",
+        "Give the value itself, with its format in the message, such as `intent('Renews on {$date :date}', { date })`. The functions are `:date`, `:time`, `:datetime`, `:number`, `:integer`, `:percent` and `:currency`, and take as options what the code's format says, such as `{$date :date length=short}`, `{$size :number minimumFractionDigits=2 maximumFractionDigits=2}` for `toFixed(2)`, or `{$total :currency currency=USD}`, which needs its currency. Keep a value none of them formats, or one that must stay as it is, with `noIntent(value, reason)`.",
     ),
     explained(
         "text-undecided",

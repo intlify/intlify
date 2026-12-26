@@ -20,9 +20,10 @@ use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use intlify_authoring::{
-    analyze_message, markup_nests, AnalysisWorkspace, AuthoringLimits, ByteRange, Detail,
-    Diagnostic, IntegrityDigest, MessageInput, MessageProjection, Occurrence, OccurrenceRole,
-    OwnerIdentity, SourceSnapshot, VersionedIdentity,
+    analyze_message, markup_nests, AnalysisWorkspace, AuthoringLimits, ByteRange, Declaration,
+    Detail, Diagnostic, Expression, Function, IntegrityDigest, MessageBody, MessageInput,
+    MessageProjection, Occurrence, OccurrenceRole, OwnerIdentity, PatternPart, SourceSnapshot,
+    Value, VersionedIdentity,
 };
 use intlify_execution::{compare_translation, prepare, Kind, Unsupported};
 use intlify_planning::Requirement;
@@ -121,13 +122,17 @@ impl fmt::Display for CandidateFailure {
 }
 
 /// A candidate that validated, with what it asks of a call that its source
-/// does not.
+/// does not, and whether it says anything its source does not.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Validated {
     /// The candidate's projection.
     pub message: MessageProjection,
     /// What a call may find failing in the candidate's locale alone.
     pub warnings: Vec<CandidateWarning>,
+    /// Whether the candidate is the source again, with a word in it. That is
+    /// a translation into a locale of the same language, and hardly into
+    /// another, which only a caller that knows both locales can tell.
+    pub unchanged: bool,
 }
 
 /// Why a Store supplies no definition for a requirement.
@@ -143,12 +148,15 @@ pub enum Unsupplied {
     Invalid(CandidateFailure),
 }
 
-/// Something a valid candidate asks of a call that its source does not.
+/// Something to tell the author of a valid candidate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CandidateWarning {
-    /// It formats with a numeric function a parameter the source leaves
-    /// unannotated, which a call may give text.
+    /// It asks of a call what its source does not: it formats with a numeric
+    /// function a parameter the source leaves unannotated, which a call may
+    /// give text.
     NumberFunction(String),
+    /// It is the same as its source, for a locale of another language.
+    Unchanged,
 }
 
 impl fmt::Display for CandidateWarning {
@@ -158,6 +166,9 @@ impl fmt::Display for CandidateWarning {
                 f,
                 "the source leaves ${name} unannotated, so a call may give it text, which the candidate formats with a numeric function and fails in this locale alone"
             ),
+            Self::Unchanged => {
+                f.write_str("the candidate is the same as its source, so the message shows untranslated in this locale")
+            }
         }
     }
 }
@@ -420,7 +431,8 @@ impl Store {
 
 /// Validate a candidate against its `source` message, the source's
 /// parameter names, and the kinds the source fixes for them, and give its
-/// projection with what it asks of a call that the source does not. The
+/// projection with what it asks of a call that the source does not, and
+/// whether it is the source again. The
 /// candidate has to use exactly the source's names, fit the execution
 /// profile under those kinds, keep whether each parameter is an ordinal
 /// number, and keep the source's markup; its declarations, variants, and
@@ -453,12 +465,60 @@ pub fn validate_candidate(
         return Err(CandidateFailure::Unsupported(Unsupported::MarkupUnnested));
     }
     Ok(Validated {
+        unchanged: message == source && has_word(&message),
         message,
         warnings: numeric
             .into_iter()
             .map(CandidateWarning::NumberFunction)
             .collect(),
     })
+}
+
+/// Whether `message` shows text with a letter in it, which reads otherwise in
+/// another language: text of its own, or a literal.
+fn has_word(message: &MessageProjection) -> bool {
+    let patterns: Vec<&[PatternPart]> = match &message.body {
+        MessageBody::Pattern(body) => vec![&body.parts],
+        MessageBody::Match(body) => body
+            .variants
+            .iter()
+            .map(|variant| &*variant.parts)
+            .collect(),
+    };
+    patterns
+        .into_iter()
+        .flatten()
+        .filter_map(|part| match part {
+            PatternPart::Text(text) => Some(text.value.as_str()),
+            PatternPart::Expression(expression) => literal_text(expression, &message.declarations),
+            PatternPart::Markup(_) => None,
+        })
+        .any(|text| text.chars().any(char::is_alphabetic))
+}
+
+/// The text of the literal that `expression` shows, itself or by a name that
+/// one of `declarations` gives it, unless a function reads it as something
+/// else, such as a date.
+fn literal_text<'m>(
+    expression: &'m Expression,
+    declarations: &'m [Declaration],
+) -> Option<&'m str> {
+    let is_text = |function: &Function| function.name == "string";
+    if !expression.function.as_ref().is_none_or(is_text) {
+        return None;
+    }
+    match expression.operand.as_ref()? {
+        Value::Literal(literal) => Some(&literal.value),
+        Value::Variable(variable) => {
+            let mut places = declarations.iter().enumerate();
+            let (place, local) = places.find_map(|(place, declaration)| match declaration {
+                Declaration::Local(local) if local.name == variable.name => Some((place, local)),
+                _ => None,
+            })?;
+            // It reads only the names declared before it.
+            literal_text(&local.expression, &declarations[..place])
+        }
+    }
 }
 
 fn analyze(
@@ -912,6 +972,82 @@ mod tests {
             ),
             Err(CandidateFailure::Parameters { .. })
         ));
+    }
+
+    #[test]
+    fn a_candidate_that_is_its_source_again_is_told_when_it_has_a_word() {
+        let count = vec!["count".to_owned()];
+        let unchanged = |source: &str, mf2: &str| {
+            let (names, kinds): (&[String], &[Kind]) = if source.contains("$count") {
+                (&count, &[Kind::Number])
+            } else {
+                (&[], &[])
+            };
+            validate_candidate(&owner(), source, names, kinds, mf2, false)
+                .unwrap()
+                .unchanged
+        };
+        for (source, mf2) in [
+            ("Save", "Save"),
+            // Another spelling of the same message.
+            ("Save", "{{Save}}"),
+            ("保存", "保存"),
+            ("{$count :number} left", "{$count :number} left"),
+            // A literal is shown as it is written too.
+            ("{|Save|}", "{|Save|}"),
+            ("{|Save| :string}", "{Save :string}"),
+            (
+                ".local $save = {|Save|}\n{{{$save}}}",
+                ".local $save = {|Save|}\n{{{$save}}}",
+            ),
+            (
+                ".local $save = {|Save|}\n.local $shown = {$save :string}\n{{{$shown}}}",
+                ".local $save = {|Save|}\n.local $shown = {$save :string}\n{{{$shown}}}",
+            ),
+            (
+                ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count} left}}",
+                ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count} left}}",
+            ),
+        ] {
+            assert!(unchanged(source, mf2), "{source}: {mf2}");
+        }
+        for (source, mf2) in [
+            ("Save", "保存"),
+            ("Save", "save"),
+            ("{$count :number} left", "残り {$count :number}"),
+            // No word of either could be translated.
+            ("12:30", "12:30"),
+            ("{|12:30|}", "{|12:30|}"),
+            ("{$count :number} / 10", "{$count :number} / 10"),
+            // A function reads these as a date, whatever letters they have.
+            (
+                "{|2026-12-25T09:00:00Z| :datetime}",
+                "{|2026-12-25T09:00:00Z| :datetime}",
+            ),
+            (
+                ".local $at = {|2026-12-25T09:00:00Z| :date}\n{{{$at}}}",
+                ".local $at = {|2026-12-25T09:00:00Z| :date}\n{{{$at}}}",
+            ),
+            (
+                ".local $at = {|2026-12-25T09:00:00Z|}\n{{{$at :date}}}",
+                ".local $at = {|2026-12-25T09:00:00Z|}\n{{{$at :date}}}",
+            ),
+            // No reader sees what is only declared.
+            (
+                ".local $save = {|Save|}\n.local $at = {|12:30|}\n{{{$at}}}",
+                ".local $save = {|Save|}\n.local $at = {|12:30|}\n{{{$at}}}",
+            ),
+            (
+                ".local $save = {|Save|}\n{{12:30}}",
+                ".local $save = {|Save|}\n{{12:30}}",
+            ),
+            (
+                ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count}}}",
+                ".input {$count :number}\n.match $count\none {{1}}\n* {{{$count}}}",
+            ),
+        ] {
+            assert!(!unchanged(source, mf2), "{source}: {mf2}");
+        }
     }
 
     #[test]

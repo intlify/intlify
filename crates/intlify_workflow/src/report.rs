@@ -23,8 +23,8 @@ use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
-    grouped, option_words, settlement, shell_line, Blocking, Choice, Explained, IdentityFailure,
-    Settle, Unestablished, Warning,
+    grouped, option_words, settlement, shell_line, About, Blocking, Choice, Explained,
+    IdentityFailure, Settle, Unestablished, Warning,
 };
 use crate::limits::CONFIRMATIONS;
 use crate::place::Place;
@@ -299,7 +299,7 @@ fn diagnostic(at: &Place, reason: &str, explained: Option<&Explained>, unexplain
         Some(explained) => json!({
             "field": at.location(),
             "reason": reason,
-            "about": explained.about,
+            "about": explained.about.as_ref().map(About::whole),
             "message": explained.meaning,
             "fix": explained.fix,
             "place": place(at),
@@ -1412,9 +1412,12 @@ fn rejected(rejection: &intlify_sync::Rejection) -> Value {
     }
 }
 
+/// What to do about a translation that is the same as its source.
+pub(crate) const UNCHANGED_FIX: &str = "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.";
+
 /// A warning an import gave about one translation: what it asks of a call
-/// that its source does not. It has what a diagnostic has, and names the
-/// item as an issue does.
+/// that its source does not, or that it is the same as its source. It has
+/// what a diagnostic has, and names the item as an issue does.
 pub(crate) fn import_warning(
     subject: &intlify_sync::Subject,
     warning: &intlify_store::CandidateWarning,
@@ -1422,11 +1425,14 @@ pub(crate) fn import_warning(
     let (reason, about, fix) = match warning {
         intlify_store::CandidateWarning::NumberFunction(name) => (
             reason::NUMBER_FUNCTION_ON_TEXT,
-            format!("${name}"),
+            Some(format!("${name}")),
             format!(
                 "If ${name} is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
             ),
         ),
+        intlify_store::CandidateWarning::Unchanged => {
+            (reason::CANDIDATE_UNCHANGED, None, UNCHANGED_FIX.to_owned())
+        }
     };
     let mut warned = item(subject, reason, &warning.to_string());
     warned["about"] = Value::from(about);
@@ -1851,7 +1857,7 @@ mod tests {
     #[test]
     fn a_diagnostic_keeps_its_code_meaning_and_fix() {
         let explained = Explained {
-            about: Some("$name".to_owned()),
+            about: Some(About::Name("$name".to_owned())),
             meaning: "It is missing.".to_owned(),
             fix: "Pass it.".to_owned(),
         };
@@ -1870,6 +1876,18 @@ mod tests {
                 "place": { "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox'" },
             })
         );
+        // A line names some of many places, and a document all of them.
+        let places = ["a", "b", "c", "d", "e"].map(str::to_owned);
+        let repeated = warning(&Warning {
+            place: at(),
+            reason: "message-repeated".to_owned(),
+            explained: Some(Explained {
+                about: Some(About::Places("also at", places.into())),
+                meaning: "It is there too.".to_owned(),
+                fix: "Declare it once.".to_owned(),
+            }),
+        });
+        assert_eq!(repeated["about"], "also at a, b, c, d, and e");
         let sentence = warning(&Warning {
             place: at(),
             reason: "the ja translation formats it".to_owned(),
@@ -2915,5 +2933,16 @@ mod tests {
             warned["fix"],
             "If $count is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
         );
+        let unchanged = import_warning(
+            &subject("src/app.ts:2:9"),
+            &intlify_store::CandidateWarning::Unchanged,
+        );
+        assert_eq!(unchanged["reason"], "candidate_unchanged");
+        assert_eq!(unchanged["about"], Value::Null);
+        assert_eq!(
+            unchanged["message"],
+            "the candidate is the same as its source, so the message shows untranslated in this locale"
+        );
+        assert_eq!(unchanged["fix"], UNCHANGED_FIX);
     }
 }

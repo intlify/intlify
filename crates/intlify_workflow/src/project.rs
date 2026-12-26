@@ -26,7 +26,7 @@ use intlify_local_host::host::{
 
 use crate::analysis::{self, Analysis, AnalysisFailure};
 use crate::config::ProjectConfig;
-use crate::identity::{Blocking, Explained, IdentityFailure, Warning};
+use crate::identity::{About, Blocking, Explained, IdentityFailure, Warning};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
 use crate::place::{Place, Places};
 use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
@@ -97,7 +97,7 @@ fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Blocking>
 
 /// Each warning, a diagnostic that does not stop the analysis, at the place
 /// in the captured units it is about.
-pub(crate) fn warnings(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Warning> {
+fn warnings(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Warning> {
     located(units, diagnostics, Severity::Warning)
         .map(|(place, reason, explained)| Warning {
             place,
@@ -105,6 +105,35 @@ pub(crate) fn warnings(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Ve
             explained: Some(explained),
         })
         .collect()
+}
+
+/// The warnings of a project that nothing stops: those of its sources,
+/// `units`, analyzed as `analysis`, then those of its page.
+pub(crate) fn warned(
+    config: &ProjectConfig,
+    units: &[CapturedUnit],
+    analysis: &Analysis,
+) -> Vec<Warning> {
+    let mut found = warnings(units, &analysis.diagnostics);
+    found.extend(crate::html::page_warnings(&config.root));
+    found
+}
+
+/// What a command lists of such a project: what [`warned`] gives, then the
+/// notes on what its places say of one text together. A build and the dev
+/// server, whose logs hold what is left to settle, do not give those.
+pub(crate) fn warned_and_noted(
+    config: &ProjectConfig,
+    units: &[CapturedUnit],
+    analysis: &Analysis,
+) -> Vec<Warning> {
+    let mut found = warned(config, units, analysis);
+    found.extend(crate::notes::of_project(
+        units,
+        analysis,
+        crate::html::page_kept_texts(&config.root),
+    ));
+    found
 }
 
 /// The place, the reason and its explanation of each diagnostic of
@@ -162,7 +191,8 @@ pub(crate) fn explained(diagnostic: &Diagnostic) -> Explained {
         about: diagnostic
             .parameter()
             .map(|name| format!("${name}"))
-            .or_else(|| diagnostic.limit().map(|limit| limit.as_str().to_owned())),
+            .or_else(|| diagnostic.limit().map(|limit| limit.as_str().to_owned()))
+            .map(About::Name),
         meaning,
         fix,
     }
@@ -413,7 +443,11 @@ mod tests {
         let mismatch = DiagnosticOrigin::Authoring(ReasonFamily::AuthoringParameterMismatch);
         let said = |diagnostic: Diagnostic| {
             let explained = explained(&diagnostic);
-            (explained.about, explained.meaning, explained.fix)
+            (
+                explained.about.map(|about| about.whole()),
+                explained.meaning,
+                explained.fix,
+            )
         };
         // A detail of the shared crate, about one parameter.
         let shared = explanation::of_detail(detail::parameter_missing()).unwrap();

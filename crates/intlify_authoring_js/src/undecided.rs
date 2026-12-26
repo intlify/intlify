@@ -40,7 +40,7 @@ use intlify_authoring::ReasonFamily;
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BinaryExpression,
-    BindingPattern, CallExpression, Class, ComputedMemberExpression, Directive,
+    BinaryOperator, BindingPattern, CallExpression, Class, ComputedMemberExpression, Directive,
     ExportAllDeclaration, ExportNamedDeclaration, Expression, Function, ImportDeclaration,
     ImportExpression, NewExpression, Program, PropertyKey, Statement, StringLiteral, SwitchCase,
     TSEnumMember, TSImportEqualsDeclaration, TSModuleDeclaration, TSType, TaggedTemplateExpression,
@@ -57,7 +57,7 @@ use crate::explicit::PROBE_INTERVAL;
 use crate::metadata::{key, Key};
 use crate::parse::Parsed;
 use crate::producer::failure::ProducerFailure;
-use crate::producer::record::KeptStrings;
+use crate::producer::record::{Keeps, KeptStrings, KeptText};
 use crate::producer::report::Reporter;
 use crate::profile::{shown_attribute, sink_attribute, JsAuthoringProfile};
 use crate::span::{Ranges, SpanReporter};
@@ -128,7 +128,7 @@ const FIRST_QUIET_METHODS: [&str; 18] = [
 
 /// The methods that only say whether something is in what they are called
 /// on, or where: that is searched, and shown by no such call.
-const SEARCHES: [&str; 7] = [
+pub(crate) const SEARCHES: [&str; 7] = [
     "endsWith",
     "includes",
     "indexOf",
@@ -140,7 +140,7 @@ const SEARCHES: [&str; 7] = [
 
 /// The methods whose value is made from what they are given, as it is from
 /// what they are called on.
-const COMPOSITIONS: [&str; 6] = [
+pub(crate) const COMPOSITIONS: [&str; 6] = [
     "concat",
     "join",
     "padEnd",
@@ -301,14 +301,14 @@ fn around(mut spans: impl Iterator<Item = Span>) -> Option<Span> {
 
 /// Find the strings of the unit that nothing decides about, when the profile
 /// asks about them, to warn of `listed` of them one by one at most, and what
-/// the annotations keep.
+/// the annotations and the calls of `noIntent()` keep.
 pub(crate) fn ask<C>(
     parsed: &Parsed<'_>,
     known: Known<'_>,
     listed: u64,
     reporter: &Reporter,
     cancelled: &C,
-) -> Result<(Undecided, Vec<KeptStrings>), ProducerFailure>
+) -> Result<(Undecided, Keeps), ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -329,8 +329,11 @@ where
         statement: None,
         quiet: false,
         of_super: 0,
+        keeping: None,
+        part: false,
         asked: Vec::new(),
         strings: BTreeMap::new(),
+        texts: Vec::new(),
         visited: 0,
         cancelled,
         failure: None,
@@ -340,14 +343,14 @@ where
         return Err(failure);
     }
     let decided = Ranges::new(known.decided);
-    let mut kept = Vec::with_capacity(asker.strings.len());
+    let mut strings = Vec::with_capacity(asker.strings.len());
     for (statement, spans) in &asker.strings {
         let mut ranges = spans
             .iter()
             .filter(|span| !decided.hold(**span))
             .map(|span| reporter.range(*span));
         if let Some(first) = ranges.next() {
-            kept.push(KeptStrings {
+            strings.push(KeptStrings {
                 source: reporter.source().clone(),
                 first: first?,
                 others: ranges.collect::<Result<_, _>>()?,
@@ -355,15 +358,31 @@ where
             });
         }
     }
+    let texts = asker
+        .texts
+        .into_iter()
+        .filter(|kept| !decided.hold(kept.string))
+        .map(|kept| {
+            Ok(KeptText {
+                text: kept.text,
+                source: reporter.source().clone(),
+                range: reporter.range(kept.by.unwrap_or(kept.string))?,
+            })
+        })
+        .collect::<Result<_, ProducerFailure>>()?;
+    let keeps = Keeps {
+        strings: strings.into_boxed_slice(),
+        texts,
+    };
     if !known.profile.asks() {
-        return Ok((Undecided::default(), kept));
+        return Ok((Undecided::default(), keeps));
     }
     let undecided = asker
         .asked
         .into_iter()
         .filter(|span| !decided.hold(*span))
         .collect();
-    Ok((Undecided::new(undecided, listed), kept))
+    Ok((Undecided::new(undecided, listed), keeps))
 }
 
 /// Put in `held` the variables `pattern` binds, for good, to the value it is
@@ -501,13 +520,29 @@ struct Asker<'s, C: ?Sized> {
     quiet: bool,
     /// How many arguments of `super()` hold no text, in the class being read.
     of_super: usize,
+    /// The call of `noIntent()` that keeps the value the node being read is
+    /// in, if one does.
+    keeping: Option<Span>,
+    /// Whether a string there is a part of a text, or of what makes the
+    /// value `noIntent()` keeps, rather than a whole text that is kept.
+    part: bool,
     /// The strings asked about, in source order.
     asked: Vec<Span>,
     /// The strings of each statement that is kept, in source order.
     strings: BTreeMap<Key, Vec<Span>>,
+    /// Each whole text that is kept, in source order.
+    texts: Vec<Whole>,
     visited: u32,
     cancelled: &'s C,
     failure: Option<ProducerFailure>,
+}
+
+/// A whole text that is kept.
+struct Whole {
+    string: Span,
+    /// The call of `noIntent()` that keeps it, unless an annotation does.
+    by: Option<Span>,
+    text: Box<str>,
 }
 
 /// Whether `text`, the value of a literal the parser read, holds a letter.
@@ -638,26 +673,68 @@ where
         self.quiet = around;
     }
 
-    /// Read `visit` as code of its own, which no statement around it owns.
-    fn afresh(&mut self, visit: impl FnOnce(&mut Self)) {
-        let statement = self.statement.take();
+    /// Read `visit` as what a text is made of, where `joined`, rather than as
+    /// texts of their own.
+    fn within(&mut self, joined: bool, visit: impl FnOnce(&mut Self)) {
+        let around = self.part;
+        self.part |= joined;
         visit(self);
-        self.statement = statement;
+        self.part = around;
     }
 
-    /// Ask about the string at `span`, unless the place it is written in
-    /// holds no text or the statement whose own it is is kept.
-    fn ask(&mut self, span: Span) {
+    /// Read `visit` as code of its own, which no statement around it owns,
+    /// and whose texts are no part of one made around it, but for what
+    /// `noIntent()` keeps.
+    fn afresh(&mut self, visit: impl FnOnce(&mut Self)) {
+        let around = (self.statement.take(), self.part);
+        self.part &= self.keeping.is_some();
+        visit(self);
+        (self.statement, self.part) = around;
+    }
+
+    /// Ask about the string at `span`, which is `text` when it joins no
+    /// value, unless the place it is written in holds no text, `noIntent()`
+    /// keeps it, or the statement whose own it is is kept.
+    fn ask(&mut self, span: Span, text: Option<&str>) {
         if self.quiet {
             return;
         }
-        match self
+        let statement = self
             .statement
-            .filter(|statement| self.kept.contains_key(statement))
-        {
+            .filter(|statement| self.kept.contains_key(statement));
+        let by = self.keeping;
+        if (by.is_some() || statement.is_some()) && !self.part {
+            self.texts.extend(text.map(|text| Whole {
+                string: span,
+                by,
+                text: text.into(),
+            }));
+        }
+        if by.is_some() {
+            return;
+        }
+        match statement {
             Some(statement) => self.strings.entry(statement).or_default().push(span),
             None => self.asked.push(span),
         }
+    }
+
+    /// Ask about `template` and what is written in it. Its text is as it is
+    /// spelled where `raw`.
+    fn template(&mut self, template: &TemplateLiteral<'_>, raw: bool) {
+        if template.quasis.iter().any(element_has_letter) {
+            let whole = match template.quasis.as_slice() {
+                [only] if raw => Some(only.value.raw.as_str()),
+                [only] if !only.lone_surrogates => only.value.cooked.as_deref(),
+                _ => None,
+            };
+            self.ask(template.span, whole);
+        }
+        self.within(true, |asker| {
+            for expression in &template.expressions {
+                asker.visit_expression(expression);
+            }
+        });
     }
 
     /// How many arguments of `call`, from the first, hold no text.
@@ -886,8 +963,17 @@ where
             return;
         }
         match self.intrinsic(&call.callee) {
-            // All it holds is kept as written, for the reason it gives.
-            Some(Intrinsic::NoIntent) => return,
+            // All its value holds is kept as written, for the reason beside
+            // it.
+            Some(Intrinsic::NoIntent) => {
+                if let Some(value) = call.arguments.first() {
+                    let around = (self.keeping, self.part);
+                    (self.keeping, self.part) = (Some(call.span), false);
+                    self.visit_argument(value);
+                    (self.keeping, self.part) = around;
+                }
+                return;
+            }
             // Its message is decided, and not what chooses the message. A
             // string among the values it is shown with is not either: the
             // message is translated around it.
@@ -899,8 +985,12 @@ where
         }
         let quiet = self.quiet_arguments(call);
         let made = property(&call.callee).is_some_and(|(_, name)| COMPOSITIONS.contains(&name));
-        self.callee(&call.callee);
-        self.arguments(&call.arguments, quiet, self.quiet && made);
+        // What `noIntent()` keeps is what a call gives, and not what the call
+        // is given.
+        self.within(made || self.keeping.is_some(), |asker| {
+            asker.callee(&call.callee);
+            asker.arguments(&call.arguments, quiet, asker.quiet && made);
+        });
     }
 
     fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
@@ -908,13 +998,19 @@ where
             return;
         }
         let quiet = self.quiet_construction(&new.callee);
-        self.visit_expression(&new.callee);
-        self.arguments(&new.arguments, quiet, false);
+        self.within(self.keeping.is_some(), |asker| {
+            asker.visit_expression(&new.callee);
+            asker.arguments(&new.arguments, quiet, false);
+        });
     }
 
     fn visit_tagged_template_expression(&mut self, tagged: &TaggedTemplateExpression<'a>) {
-        self.at(self.quiet && self.is_raw(&tagged.tag), |asker| {
-            walk::walk_tagged_template_expression(asker, tagged);
+        let raw = self.is_raw(&tagged.tag);
+        self.at(self.quiet && raw, |asker| {
+            asker.within(asker.keeping.is_some() && !raw, |asker| {
+                asker.visit_expression(&tagged.tag);
+                asker.template(&tagged.quasi, raw);
+            });
         });
     }
 
@@ -922,7 +1018,9 @@ where
         let operator = binary.operator;
         let compares = operator.is_equality() || operator.is_compare() || operator.is_in();
         self.at(self.quiet || compares, |asker| {
-            walk::walk_binary_expression(asker, binary);
+            asker.within(operator == BinaryOperator::Addition, |asker| {
+                walk::walk_binary_expression(asker, binary);
+            });
         });
     }
 
@@ -951,17 +1049,13 @@ where
 
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
         if has_letter(&literal.value, literal.lone_surrogates) {
-            self.ask(literal.span);
+            let whole = (!literal.lone_surrogates).then_some(literal.value.as_str());
+            self.ask(literal.span, whole);
         }
     }
 
     fn visit_template_literal(&mut self, template: &TemplateLiteral<'a>) {
-        if template.quasis.iter().any(element_has_letter) {
-            self.ask(template.span);
-        }
-        for expression in &template.expressions {
-            self.visit_expression(expression);
-        }
+        self.template(template, false);
     }
 }
 

@@ -21,7 +21,7 @@ pub(crate) struct UnitRecord {
     pub(crate) source: SourceSnapshot,
     pub(crate) outcome: UnitOutcome,
     pub(crate) facts: UnitFacts,
-    pub(crate) kept: Box<[KeptStrings]>,
+    pub(crate) kept: Keeps,
     pub(crate) diagnostics: Box<[Diagnostic]>,
     /// What the unit was read under, so that an inventory is never assembled
     /// from units read under different contexts or profiles.
@@ -60,6 +60,47 @@ pub(crate) trait Analyzed {
 impl Analyzed for UnitRecord {
     fn record(&self) -> &UnitRecord {
         self
+    }
+}
+
+/// What a unit keeps as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Keeps {
+    /// What each annotation keeps, in source order.
+    pub(crate) strings: Box<[KeptStrings]>,
+    /// Each whole text kept, by an annotation or in `noIntent()`.
+    pub(crate) texts: Box<[KeptText]>,
+}
+
+/// The text of one string that is kept as written, by an annotation or in
+/// `noIntent()`: a whole one, and so none that is joined to something else.
+///
+/// It is for finding the same text where it is localized.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptText {
+    pub(crate) text: Box<str>,
+    pub(crate) source: SourceSnapshot,
+    pub(crate) range: ByteRange,
+}
+
+impl KeptText {
+    /// Borrow the text, as the program holds it.
+    #[must_use]
+    pub const fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Borrow the source it is in.
+    #[must_use]
+    pub const fn source(&self) -> &SourceSnapshot {
+        &self.source
+    }
+
+    /// The range of what is listed as kept: the string, or the call of
+    /// `noIntent()` that keeps it.
+    #[must_use]
+    pub const fn range(&self) -> ByteRange {
+        self.range
     }
 }
 
@@ -154,7 +195,7 @@ mod tests {
             source: snapshot(UNIT, Grammar::JsModule, b"intent('Pay')\n"),
             outcome: UnitOutcome::Checked,
             facts: UnitFacts::default(),
-            kept: Box::default(),
+            kept: Keeps::default(),
             diagnostics: Box::default(),
             basis: context().basis().clone(),
             profile: profile(),

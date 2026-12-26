@@ -31,7 +31,7 @@ use intlify_authoring_js::Grammar;
 use intlify_shared_json::encoding::digest_bytes;
 
 use crate::exclude::Exclude;
-use crate::identity::{Explained, Warning};
+use crate::identity::{About, Warning};
 use crate::place::Place;
 
 /// The directory below the project root that holds the units.
@@ -57,20 +57,14 @@ pub fn module_unread(path: &str, file: Option<&str>, pattern: Option<&str>) -> W
         .into_iter()
         .chain(pattern.map(|pattern| format!("excluded by \"{pattern}\"")))
         .collect();
-    Warning {
-        place: Place {
-            path: path.to_owned(),
-            line: 1,
-            column: 1,
-            text: String::new(),
-        },
-        reason: MODULE_UNREAD.code.to_owned(),
-        explained: Some(Explained {
-            about: (!about.is_empty()).then(|| about.join(", ")),
-            meaning: MODULE_UNREAD.meaning.to_owned(),
-            fix: MODULE_UNREAD.fix.to_owned(),
-        }),
-    }
+    let place = Place {
+        path: path.to_owned(),
+        line: 1,
+        column: 1,
+        text: String::new(),
+    };
+    let about = (!about.is_empty()).then(|| About::Name(about.join(", ")));
+    Warning::explained_by(place, &MODULE_UNREAD, about)
 }
 
 /// What a unit is, decided once from its file name.

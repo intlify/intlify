@@ -313,15 +313,16 @@ pub fn import(config: &ProjectConfig) -> Result<Imported, SyncError> {
     })
 }
 
-/// What an import selected: how many translations, and each that asks
-/// something of a call its source does not.
+/// What an import selected: how many translations, and each its author is
+/// told something of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Imported {
     /// How many translations were selected.
     pub count: usize,
     /// How many optional items were left without a candidate.
     pub left: usize,
-    /// Each item whose translation asks something of a call, and what.
+    /// Each item whose translation asks something of a call, or is the same
+    /// as its source, and which.
     pub warnings: Vec<(intlify_sync::Subject, intlify_store::CandidateWarning)>,
 }
 
