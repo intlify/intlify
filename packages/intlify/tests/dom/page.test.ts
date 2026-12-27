@@ -1165,6 +1165,18 @@ describe('checkPage', () => {
     ])
   })
 
+  test('a shadow root is not checked once the check has ended, whatever attaches it', async () => {
+    const card = document.createElement('div')
+    main.append(card)
+    stop = checkPage(true)
+    // As a library does that puts its own in place of what is there, and calls it.
+    const before = attaching.now as Element['attachShadow']
+    stop()
+    const root: ShadowRoot = Reflect.apply(before, card, [{ mode: 'open' }])
+    root.append('Price')
+    expect(await warned()).toEqual([])
+  })
+
   test('a shadow root is attached as before, and a closed one is left alone', async () => {
     const before = attaching.now
     const card = document.createElement('div')

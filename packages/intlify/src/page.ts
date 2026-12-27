@@ -320,16 +320,18 @@ function placeOf(some: string, others: string): number {
 function onAttached(onRoot: (root: ShadowRoot) => void): () => void {
   const page = prototypeWith('attachShadow') as { attachShadow: AttachShadow }
   const before = page.attachShadow
+  let isTold = true
   const attach: AttachShadow = function (...given) {
     const root = Reflect.apply(before, this, given)
     // One in another document, as a parser makes, is on no page.
-    if (root.mode === 'open' && root.ownerDocument === document) {
+    if (isTold && root.mode === 'open' && root.ownerDocument === document) {
       onRoot(root)
     }
     return root
   }
   page.attachShadow = attach
   return () => {
+    isTold = false
     // Unless something else took its place, which may call it.
     if (page.attachShadow === attach) {
       page.attachShadow = before
