@@ -85,6 +85,10 @@ export function kept<T>(value: T, isLiteral = false): T {
  * What a page shows of a value that is no string, which the platform writes
  * as one: the HTML of a `TrustedHTML`, or what an error says.
  *
+ * It is written as one once more than in a production build, which only a
+ * value whose `toString()` gives another text each time can tell. TypeScript
+ * takes none that is no string.
+ *
  * @param value - The value.
  * @returns The text, empty for a value the platform cannot write.
  */

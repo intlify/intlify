@@ -299,6 +299,24 @@ describe('a text that may be HTML', () => {
     expect(isMadeOf('<b>Ada</b>', [texts], line => holds(texts, -line))).toBe(true)
   })
 
+  test.each([
+    { name: 'no value, then as one', made: [[], ['<b>Ada</b>']], isValue: false },
+    { name: 'a value, then with none', made: [['<b>Ada</b>'], []], isValue: false },
+    { name: 'another value, then as one', made: [['b'], ['<b>Ada</b>']], isValue: false },
+    { name: 'a value, then with another', made: [['<b>Ada</b>'], ['b']], isValue: false },
+    { name: 'a value both times', made: [['<b>Ada</b>', 'b'], ['<b>Ada</b>']], isValue: true }
+  ])(
+    'one that is made twice, with $name, is a value only where it is each time',
+    ({ made, isValue }) => {
+      for (const values of made) {
+        add(texts, '<b>Ada</b>', values.length === 0, values)
+      }
+      readMarkup(texts)
+      expect(passes('Ada')).toBe(!isValue)
+      expect(isMadeOf('Ada', [texts], line => holds(texts, -line))).toBe(isValue)
+    }
+  )
+
   test('that is whole, it takes in none', () => {
     give('<a title="Open it">it</a>')
     readMarkup(texts)

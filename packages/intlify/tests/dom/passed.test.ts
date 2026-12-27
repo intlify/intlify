@@ -268,6 +268,32 @@ describe('kept', () => {
       expect(hasPassed('Save', 'ja')).toBe(false)
     })
 
+    test.each([
+      { order: 'before it is one', calls: ['a text', 'an option'] },
+      { order: 'after it was one', calls: ['an option', 'a text'] }
+    ])(
+      'HTML that is an option of a markup of another message too, $order, is still of its locale',
+      ({ calls }) => {
+        const text = '<b>Save</b>'
+        const both = recorded({
+          ...en,
+          parameters: [[], ['html']],
+          messages: [() => text, null],
+          parts: [null, ([html]) => [[2, 'tip', ['html', html as string]]]]
+        })
+        for (const call of calls) {
+          if (call === 'a text') {
+            both.messages[0]?.([], context)
+          } else {
+            both.parts?.[1]?.([text], context)
+          }
+        }
+        kept(text)
+        expect(hasPassed('Save', 'en')).toBe(true)
+        expect(hasPassed('Save', 'ja')).toBe(false)
+      }
+    )
+
     test('a value of a message of the locale is a text of it, kept or not', () => {
       recorded(ja).parts?.[2]?.(['Ada'], context)
       expect(hasPassed('Ada', 'ja')).toBe(true)

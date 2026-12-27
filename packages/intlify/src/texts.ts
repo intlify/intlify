@@ -226,7 +226,8 @@ function wait(
 ): void {
   const { unread } = texts
   const from = unread.get(grown)
-  let one = unread.get(text)
+  const again = unread.get(text)
+  let one = again
   if (one === undefined && from !== undefined && !from.lasts) {
     unread.delete(grown)
     from.lengths.push(grown.length)
@@ -236,7 +237,8 @@ function wait(
   }
   one ??= { lasts, values, lengths: [], units: text.length }
   one.lasts ||= lasts
-  one.values = values
+  // One that is given twice holds a value only where both were made with it.
+  one.values = again?.values.filter(value => values.includes(value)) ?? values
   unread.set(text, one)
   let [count, units] = [0, 0]
   for (const waiting of unread.values()) {
