@@ -46,7 +46,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 
 use self::edit::{apply_ranges, check_nesting, Edit, Part};
 use self::map::{Links, UnitMap};
-use self::split::{Placement, Split};
+use self::split::{Placement, Split, FACTORY};
 
 mod boundary;
 mod edit;
@@ -226,6 +226,8 @@ fn lower(
     calls.visit_program(&program);
     let mut names = Names::new(source, semantic.scoping());
     let (binding, handles) = (names.fresh("binding"), names.fresh("handles"));
+    // The unit may use the name for something else.
+    let factory = names.fresh(FACTORY);
     // Each of the binding's entries is bound only where a use calls it: the
     // formatting entry where a use formats to text, and the assembling one
     // where a use assembles.
@@ -277,6 +279,7 @@ fn lower(
     check_nesting(&mut edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
     boundary::keep_apart(&mut edits, &boundary::statement_starts(&program));
     let mut opening = prologue(
+        &factory,
         &binding,
         format.as_deref(),
         nodes.as_deref(),
@@ -287,7 +290,15 @@ fn lower(
     for (local, handle) in &bound {
         let _ = writeln!(opening, "  const {local} = {handles}[{handle}]");
     }
-    let mut lowered = assemble(source, &map, &placements, &edits, &opening, &returned)?;
+    let mut lowered = assemble(
+        source,
+        &map,
+        &placements,
+        &edits,
+        &factory,
+        &opening,
+        &returned,
+    )?;
     if let Some((kept, record)) = recorded {
         // At the end, so that every line before it keeps its number.
         if !lowered.ends_with('\n') {
@@ -303,16 +314,17 @@ fn lower(
 }
 
 /// The module with every edit applied: what stays, in its order, and then
-/// the factory, which opens with `prologue`, holds what moves, in its order,
-/// and returns `returned`. A statement's leading text, from the end of the
-/// line of the one before, goes with it, except the first statement's,
-/// which is the module's own. Without anything that moves or is returned,
-/// the module has no factory.
+/// the factory `name`, which opens with `prologue`, holds what moves, in
+/// its order, and returns `returned`. A statement's leading text, from the
+/// end of the line of the one before, goes with it, except the first
+/// statement's, which is the module's own. Without anything that moves or
+/// is returned, the module has no factory.
 fn assemble(
     source: &str,
     map: &UnitMap,
     placements: &[Placement],
     edits: &[Edit],
+    name: &str,
     prologue: &str,
     returned: &[String],
 ) -> Result<String, LoweringFailure> {
@@ -379,6 +391,9 @@ fn assemble(
     out.push_str(prologue);
     out.push_str(&factory);
     let _ = write!(out, "  return {{ {} }}\n}}\n", returned.join(", "));
+    if name != FACTORY {
+        let _ = writeln!(out, "export {{ {name} as {FACTORY} }}");
+    }
     Ok(out)
 }
 
@@ -604,7 +619,10 @@ fn imports_a_value(import: &ImportDeclaration<'_>) -> bool {
         })
 }
 
+/// How the factory `name` opens, which is exported where it is declared if it
+/// has the name it is exported by.
 fn prologue(
+    name: &str,
     binding: &str,
     format: Option<&str>,
     nodes: Option<&str>,
@@ -623,8 +641,9 @@ fn prologue(
             quoted(admission.unit)
         )
     });
+    let export = if name == FACTORY { "export " } else { "" };
     format!(
-        "export function createApplication({binding}) {{\n{admitted}{}{}  const {handles} = {binding}.handles\n",
+        "{export}function {name}({binding}) {{\n{admitted}{}{}  const {handles} = {binding}.handles\n",
         entry(format, "format"),
         entry(nodes, "nodes")
     )
@@ -1012,6 +1031,36 @@ mod tests {
                 "}\n",
             )
         );
+    }
+
+    #[test]
+    fn a_unit_has_its_own_by_the_name_of_the_factory() {
+        let imported = "import { createApplication } from './app'\n";
+        for own in [
+            imported,
+            "function createApplication() {}\n",
+            // Its text says the name with an escape.
+            "import { \\u0063reateApplication } from './app'\n",
+        ] {
+            let source = format!(
+                "import {{ intent }} from 'intlify'\n{own}export function save() {{\n  return intent('Save')\n}}\n"
+            );
+            let sites = [Site::InlineIntent {
+                call: range(&source, "intent('Save')"),
+                handle: 0,
+                use_index: 0,
+                assembles: false,
+            }];
+            let ts = SourceType::ts();
+            let lowered =
+                lower_module(&source, ts, &["intlify"], &sites, &Links::default()).unwrap();
+            assert_eq!(
+                lowered,
+                format!(
+                    "{own}function createApplication1(binding) {{\n  const format = binding.format\n  const handles = binding.handles\nfunction save() {{\n  return format(handles[0], 0)\n}}\n  return {{ save }}\n}}\nexport {{ createApplication1 as createApplication }}\n"
+                )
+            );
+        }
     }
 
     #[test]

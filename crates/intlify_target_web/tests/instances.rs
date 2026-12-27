@@ -196,6 +196,32 @@ console.log(JSON.stringify({{
 }
 
 #[test]
+fn a_unit_calls_its_own_function_by_the_name_of_the_factory() {
+    let app = "export function createApplication() { return 'made' }\n";
+    let page = "import { intent } from 'intlify'\n\
+                import { createApplication } from './app.mjs'\n\
+                export function render() { return [createApplication(), intent('Hi')] }\n";
+    let modules = [
+        ("app", app.to_owned()),
+        (
+            "page",
+            lowered(
+                page,
+                &sites(page, &[], &["intent('Hi')"], &[]),
+                &Links::default(),
+            ),
+        ),
+    ];
+    let script = format!(
+        "{HARNESS}
+import * as page from './page.mjs'
+console.log(JSON.stringify(localizer('en').instantiate(page).render()))
+"
+    );
+    assert_eq!(run(&modules, &script), json!(["made", "en:10:0"]));
+}
+
+#[test]
 fn units_whose_imports_form_a_cycle_read_each_other_when_they_run() {
     let a = "import { intent } from 'intlify'\n\
              import { b } from './b.mjs'\n\
