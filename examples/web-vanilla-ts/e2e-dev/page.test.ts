@@ -83,6 +83,25 @@ function reports(messages: readonly string[]): string[] {
 }
 
 /**
+ * Wait until the page's console and the server's log have each said, once,
+ * what did not pass through Intlify. Either may be heard of first.
+ *
+ * @param opened - The page, with what the two said.
+ */
+async function saidInBoth({ said, logged }: Opened): Promise<void> {
+  await expect.poll(() => [said, logged].map(each => reports(each).length)).toEqual([1, 1])
+}
+
+/**
+ * Wait for longer than a text has to be on the page before it is said.
+ *
+ * @param page - The page.
+ */
+async function forLongEnough(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 500)))
+}
+
+/**
  * Write text on the page past Intlify, in an element and in an attribute.
  *
  * @param page - The page.
@@ -141,15 +160,17 @@ describe('the check of the running page', () => {
       await page.getByRole('button', { name: button, exact: true }).click()
       await page.waitForFunction(lang => document.documentElement.lang === lang, locale)
       expect(await unlocalizedText(page, locale)).toEqual([])
+      await forLongEnough(page)
     }
     expect(reports(said)).toEqual([])
     expect(reports(logged)).toEqual([])
   })
 
   test('names what is written past Intlify, in the console and in the log', async () => {
-    const { page, said, logged } = await opened()
+    const example = await opened()
+    const { page, said, logged } = example
     await writePast(page)
-    await expect.poll(() => reports(logged)).toHaveLength(1)
+    await saidInBoth(example)
     const [report] = reports(said)
     expect(report).toMatch(/^\[intlify\] 2 text\(s\) on \/ in en did not pass through Intlify/)
     expect(report.endsWith(PAST)).toBe(true)
@@ -161,12 +182,13 @@ describe('the check of the running page', () => {
   })
 
   test('says it in the log once when Vite logs the console too', async () => {
-    const { page, said, logged } = await opened(
+    const example = await opened(
       {},
       { forwardConsole: { logLevels: ['warn'], unhandledErrors: false } }
     )
+    const { page, said, logged } = example
     await writePast(page)
-    await expect.poll(() => reports(logged)).toHaveLength(1)
+    await saidInBoth(example)
     // What the server is told of comes by the same connection.
     await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 100)))
     expect(reports(logged)).toHaveLength(1)
@@ -174,28 +196,28 @@ describe('the check of the running page', () => {
   })
 
   test('works on a page served below a base path', async () => {
-    const { page, said, logged } = await opened({}, { base: '/app/' })
-    await writePast(page)
-    await expect.poll(() => reports(logged)).toHaveLength(1)
-    expect(reports(said)[0]).toContain(' on /app/ in en ')
+    const example = await opened({}, { base: '/app/' })
+    await writePast(example.page)
+    await saidInBoth(example)
+    expect(reports(example.said)[0]).toContain(' on /app/ in en ')
   })
 
   test('works on a page that the server bundles', async () => {
-    const { page, said, logged } = await opened({}, { bundledDev: true })
-    await writePast(page)
-    await expect.poll(() => reports(logged)).toHaveLength(1)
-    expect(reports(said)).toEqual(reports(logged))
+    const example = await opened({}, { bundledDev: true })
+    await writePast(example.page)
+    await saidInBoth(example)
+    expect(reports(example.said)).toEqual(reports(example.logged))
   })
 
   test('works on a page whose address has a space and letters of any script', async () => {
     const file = join(root, '受信 箱.html')
     writeFileSync(file, '<!doctype html><title translate="no">Inbox</title>')
     try {
-      const { page, said, logged, failed } = await opened()
+      const example = await opened()
+      const { page, failed } = example
       await page.goto(new URL('受信 箱.html', page.url()).href)
       await writePast(page)
-      await expect.poll(() => reports(logged)).toHaveLength(1)
-      expect(reports(said)).toHaveLength(1)
+      await saidInBoth(example)
       expect(failed).toEqual([])
     } finally {
       rmSync(file, { force: true })
@@ -266,6 +288,7 @@ addEventListener('message', ({ data }) => {
     const { page, said, logged } = await opened({ devCheck: false })
     await writePast(page)
     expect(await unlocalizedText(page, 'en')).toHaveLength(2)
+    await forLongEnough(page)
     expect(reports(said)).toEqual([])
     expect(reports(logged)).toEqual([])
   })
