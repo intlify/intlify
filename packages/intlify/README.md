@@ -2,7 +2,7 @@
 
 Write the UI text of an application in its source, and let Intlify localize it.
 
-This package stays private while Intlify is experimental. Its root entry exports only the authoring intrinsics `intent`, `mf2`, and `noIntent`, and its `intlify/dom` entry only `intentNodes`. A build integration replaces every call to them and removes the import, so none of them runs in an application; calling one that was not replaced throws.
+This package stays private while Intlify is experimental. Its root entry exports only the authoring intrinsics `intent`, `mf2`, and `noIntent`, and its `intlify/dom` entry only `intentNodes`. A build integration replaces every call to them and removes the import, so none of them runs in an application; calling one that was not replaced throws. `intlify/runtime` is for the application's startup code, `intlify/vite` for its Vite configuration, and `intlify/dev` for its tests.
 
 Coding agents: read [AGENTS.md](./AGENTS.md) in this package before changing UI text, the configuration, or anything under `.intlify/`. The reference is in [docs](./docs): [the commands](./docs/commands.md), [the configuration file](./docs/configuration.md), and [the warnings and diagnostics](./docs/diagnostics.md).
 
@@ -31,7 +31,7 @@ The commands below are experimental: they exist only in a build of the command l
    })
    ```
 
-   A Vite+ project imports `defineConfig` from `vite-plus` instead. `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify registry update` runs. A build never updates the registry. A production build stops while a warning remains that fails `intlify status --check`, whether the application loads the runtime or not, at the text of another page it serves than `index.html`, and at a module of the project it bundles that Intlify does not read, such as one outside `src`; it names each it stops at, and `stopOnWarnings: false` builds anyway. The dev server logs each of them once, as it finds it, and stops at none.
+   A Vite+ project imports `defineConfig` from `vite-plus` instead. `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify registry update` runs. A build never updates the registry. A production build stops while a warning remains that fails `intlify status --check`, whether the application loads the runtime or not, at the text of another page it serves than `index.html`, and at a module of the project it bundles that Intlify does not read, such as one outside `src`; it names each it stops at, and `stopOnWarnings: false` builds anyway. The dev server logs each of them once, as it finds it, and stops at none. Its pages also [check themselves while they run](#checking-the-running-page), and name in the console and in the log what they show that did not pass through Intlify; `devCheck: false` turns that off.
 
 3. Write UI text in the source, in the source locale. A string literal written to `textContent`, `innerText`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, written to directly or through a `const` in the function that found or made it, is localized as it is; write anything else with `intent()`, and text that stays as written with `noIntent()`. Anything else written where Intlify knows text is shown, such as to an element reached through an object, an array, or a parameter, or through `innerHTML` or `alert()`, stops `intlify registry update` and the build where it is written, so no UI text is left as written without a word; [What Intlify follows](#what-intlify-follows) lists each such place. Create a Localizer and instantiate the entry module, as [Files and Localizers](#files-and-localizers) shows.
 
@@ -137,6 +137,50 @@ Such a place takes no text in anything the value written there is made of, such 
 These are all of them. A string anywhere else is asked about, even one you can tell no reader sees, such as the `'done'` of `{ type: 'done' }`, the path given to `history.pushState()`, or the `'true'` of `setAttribute('disabled', 'true')`.
 
 A project that decides about its strings another way turns this off with [`textCheck`](./docs/configuration.md#asking-about-every-string). What stops where it is shown still stops.
+
+### Checking the running page
+
+The source does not show all that a page ends up holding, such as what a server answers, what a library writes, or the text of an error. So each page of the dev server checks itself while it runs. It compares what a reader sees or is told, which is the text of its elements, its title, and the attributes `page-text` warns of, with what `intent()`, `intentNodes()`, and `noIntent()` gave it, and names each other text once, whatever numbers are in it, in its console and in the dev server's log:
+
+```text
+[intlify] 1 text(s) on / in ja did not pass through Intlify, so they show as written in every locale
+  fix: Write UI text with `intent()`; pass a value that stays as written through `noIntent(value, reason)` where it is shown, and mark an element another library fills with `translate="no"`.
+    p#status  'Card declined'
+```
+
+It names a text once it has been there as it is for a quarter of a second, or when the page is left, so an answer that is streamed is named when it stops, or once it is past about 320 characters. What the page's HTML file holds is named as the page starts, even where the module it loads replaces it at once, though a script that does not wait for the page to be read, such as one marked `async`, may do so before the check starts. Of the texts in places that are alike, such as the rows of a table, the parts of an answer that are appended one by one, or what a search says as each letter is typed, it names the first 20, and says so at the last of them. Mend what it names, and load the page again to see what is left. It changes nothing a reader sees and stops nothing, and a production build is the same with it and without it.
+
+- It checks what the page has shown. Open each page, and each state of it that shows text of its own, such as an error.
+- Open the page in a locale other than the source's. There, a text written past Intlify differs from every translation; in the source locale, one that is the same as a message's text is not told from it.
+- A string kept by an annotation is one no reader sees, so it is named where the page shows it. So is, in HTML that `noIntent()` keeps, an attribute no reader is told, such as the `value` of an `<option>`.
+- Texts are compared letter for letter, wherever the page shows them, so one of its own that is the same as a text Intlify gave elsewhere, such as a word in HTML that `noIntent()` keeps, is not named. One the code changes after Intlify gave it, as `toUpperCase()` does, or takes apart, as a search that marks the words it finds does, is named too: leave that to CSS, or pass what is shown through `noIntent(text, reason)`. One joined from texts Intlify gave is not named, so a word spelled from letters that `noIntent()` keeps one by one is missed. HTML that comes in parts, as an answer may, is to go through `noIntent()` whole each time it is set, since a part may start in a tag. Once Intlify gave a text in which a start tag is cut off, or a `<title>` or an `<xmp>` is not closed, such as a part of an answer or `Each page needs a <title>`, a text with a tag in it, such as `title="<Back"`, is not named in an attribute or in one of those elements.
+- A text that code writes and that is gone within a quarter of a second, such as a `Loading…` that an answer replaces at once, is not named. Nor is one that is there only while a script keeps the page busy, such as an `Exporting…`, since the check cannot run then. One that changes several times a second, such as `⠋ Connecting…` whose sign turns, may not be named until it stops or the page is left. After the check has read what changed, it rests for up to ten times as long as that took, and for a second at most, and may miss a text that comes or goes in that time too. Of the lines with a value in them, it knows the last 130,000: one that the page shows again after so many others is named.
+- It knows only what Intlify gave on the page itself. A text that a worker localized and sent to the page is named, until the page passes it through `noIntent(text, reason)` where it shows it. So is each text of a page that a server drew, localized or not: turn the check off for such a project with `devCheck: false`, and ask in a test, as below, once the page's own code has drawn the same.
+- Only a page whose HTML the dev server serves checks itself. One that another server draws, which has nothing but its scripts from the dev server, does not: ask in a test, as below.
+- What an element marked `translate="no"` holds, what a reader types or edits, a text without a letter, such as `×` or `12:30`, what a closed shadow root holds, what the page writes into a frame, what Vite and `vite-plugin-checker` show over the page, and what is not part of it, such as a notification or a drawing on a canvas, are not checked. So leave an element that code writes to, such as the `<title>`, empty in `index.html` instead of marking it. What a reader wrote in a `contenteditable` element is checked like any other text once that can be edited no more, as while it is sent: mark the element `translate="no"` for that time.
+- On the dev server, a file that uses `noIntent()` imports what the check needs. Where the page starts a worker or a service worker from the path of such a file, start it as a module: `navigator.serviceWorker.register('/src/sw.js', { type: 'module' })`.
+- Where the page's Content Security Policy lists the Trusted Types policies it allows, add `intlify` to them on the dev server. Through it the check reads the character references, such as `&hellip;`, of a value kept by `noIntent()` that is HTML, in an element the page never shows. Without it, a text written with one may be named. HTML that a policy of the page makes is kept as the policy gives it: `noIntent(policy.createHTML(answer), reason)`, in TypeScript with the cast to `string` that `innerHTML` asks for.
+
+A test asks the same with `unlocalizedText()` from `intlify/dev`, in the page it runs on, wherever the dev server serves that page, as it does in Vitest's browser mode:
+
+```ts
+import { unlocalizedText } from 'intlify/dev'
+
+test('the page shows all its text in Japanese', async () => {
+  await changeLocale('ja')
+  expect(unlocalizedText({ locale: 'ja' })).toEqual([])
+})
+```
+
+`locale` names the locale the page shows now, so that a text left from the one it showed before is found too, unless `noIntent()` kept it joined to another. A value that is the same as a message of that locale, such as a folder a reader named `Inbox`, is taken for one: mark the element that shows it `translate="no"`. Each item holds the `text`, the `element` it is in, as a selector, and the `attribute` that holds it, or `null` for the element's own text. What comes after `#shadow-root` in a selector is in the shadow root of the element before it. A test that drives a browser from outside, as Playwright does, opens the page on the dev server and has it import the module, in a string, since a test runner may rewrite an `import()` it runs:
+
+```ts
+const texts = await page.evaluate(
+  "import('/@id/intlify/dev').then(dev => dev.unlocalizedText({ locale: 'ja' }))"
+)
+```
+
+Vite's `base`, when it has one, comes before `/@id/`, and so does the dev server's address, such as `http://localhost:5173`, on a page that another server draws. With Vite's `experimental.bundledDev`, the dev server serves no module on its own: have a module of the page import `intlify/dev`, and hand `unlocalizedText` to the test, as a property of `globalThis` does.
 
 ### Saying what a message is for
 

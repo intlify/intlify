@@ -22,15 +22,21 @@ import type { Told } from './warnings.ts'
  * The dev server, as far as the integration uses it.
  */
 export type DevServer = {
-  /** Where the server logs. */
-  readonly config: { readonly logger: { info(message: string): void; warn(message: string): void } }
+  /** Where the server logs, and whether it logs what a page's console says. */
+  readonly config: {
+    readonly logger: { info(message: string): void; warn(message: string): void }
+    readonly server?: { readonly forwardConsole?: { readonly logLevels?: readonly string[] } }
+  }
   /** The modules the server has served. */
   readonly moduleGraph: {
     readonly idToModuleMap: ReadonlyMap<string, unknown>
     invalidateModule(module: never): void
   }
   /** The connection to the page. */
-  readonly ws: { send(payload: { type: 'full-reload' }): void }
+  readonly ws: {
+    send(payload: { type: 'full-reload' }): void
+    on(event: string, listener: (data: never) => void): void
+  }
 }
 
 /**
@@ -175,6 +181,17 @@ export function unreadPath(config: string, id: string): string | undefined {
  */
 export function isRemade(config: string, id: string): boolean {
   return unitPath(config, id) !== undefined || fileOf(id)?.endsWith('.html') === true
+}
+
+/**
+ * Whether the dev server logs what a page's console warns of, as Vite does
+ * when it is asked to, or when a coding agent runs it.
+ *
+ * @param server - The dev server.
+ * @returns Whether it does.
+ */
+export function forwardsWarnings(server: DevServer): boolean {
+  return server.config.server?.forwardConsole?.logLevels?.includes('warn') ?? false
 }
 
 /**

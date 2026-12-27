@@ -8,16 +8,19 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { parseAst } from 'vite'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { PAGE_REPORT, said } from '../src/report.ts'
 import intlify, { isKept, unitPath } from '../src/vite.ts'
 import { stopped, warned } from '../src/warnings.ts'
 import {
   configPath,
   fileOf,
+  forwardsWarnings,
   invalidateGenerated,
   isFile,
   isOutside,
@@ -40,6 +43,7 @@ import type {
   ProjectWarnings,
   WarningKind
 } from '../src/native.ts'
+import type { PageReport } from '../src/report.ts'
 import type { DevServer, Pending } from '../src/watch.ts'
 
 const root = resolve('/project')
@@ -53,13 +57,14 @@ const basis: BuildBasis = {
 }
 
 function plugin(
-  options: { devUpdates?: boolean; stopOnWarnings?: boolean } = {},
+  options: { devCheck?: boolean; devUpdates?: boolean; stopOnWarnings?: boolean } = {},
   command: 'build' | 'serve' = 'build',
   at = root,
   resolved: {
     plugins?: readonly { name?: string }[]
     isWorker?: boolean
     env?: Readonly<Record<string, unknown>>
+    server?: { ws: false; fs: { allow: string[] } }
   } = {}
 ) {
   const native = {
@@ -74,6 +79,10 @@ function plugin(
     transformUnit: vi.fn<NativeBinding['transformUnit']>((_config, _profile, path, code) => ({
       unit: true,
       ...(path === 'src/app.ts' ? { code: `lowered:${code}` } : {})
+    })),
+    transformScript: vi.fn<NativeBinding['transformScript']>((_config, _profile, _path, code) => ({
+      unit: true,
+      code: `script:${code}`
     })),
     localeModule: vi.fn<NativeBinding['localeModule']>(
       (_config, _profile, locale) => `module:${locale}`
@@ -107,12 +116,14 @@ function plugin(
   const invalidated: unknown[] = []
   const logged: string[] = []
   const sent: unknown[] = []
+  const listeners = new Map<string, (data: unknown) => void>()
   const server = {
     config: {
       logger: {
         info: (message: string) => logged.push(`info ${message}`),
         warn: (message: string) => logged.push(`warn ${message}`)
-      }
+      },
+      server: { forwardConsole: { logLevels: ['error'] } }
     },
     moduleGraph: {
       idToModuleMap: new Map<string, unknown>([
@@ -124,14 +135,19 @@ function plugin(
       ]),
       invalidateModule: (module: unknown) => invalidated.push(module)
     },
-    ws: { send: (payload: unknown) => sent.push(payload) }
+    ws: {
+      send: (payload: unknown) => sent.push(payload),
+      on: (event: string, listener: (data: unknown) => void) => listeners.set(event, listener)
+    }
   }
+  const allow = [at]
   hook('configResolved')({
     root: at,
     command,
     plugins: [],
     isWorker: false,
     env: { DEV: false, PROD: true },
+    server: { fs: { allow } },
     ...resolved
   })
   hook('configureServer')(server)
@@ -143,7 +159,18 @@ function plugin(
     type: 'create' | 'update' | 'delete' = 'update',
     environment = 'client'
   ) => hook('hotUpdate').call({ environment: { name: environment } }, { type, file, server })
-  return { instance, native, hook, update, server, invalidated, logged, sent }
+  // What a page of the dev server sends, and the texts it shows as it reports them.
+  const send = (data: unknown): void => listeners.get(PAGE_REPORT)?.(data)
+  const report = (...texts: string[]): PageReport => {
+    const told: PageReport = {
+      page: '/',
+      lang: 'ja',
+      texts: texts.map(text => ({ text, element: 'main > p', attribute: null }))
+    }
+    send(told)
+    return told
+  }
+  return { instance, native, hook, update, report, send, server, allow, invalidated, logged, sent }
 }
 
 /** The environment a hook is called for when a test names none. */
@@ -300,7 +327,7 @@ function devServer() {
       ]),
       invalidateModule: (module: never) => invalidated.push(module)
     },
-    ws: { send: (payload: unknown) => sent.push(payload) }
+    ws: { send: (payload: unknown) => sent.push(payload), on: () => {} }
   }
   return { server, logged, invalidated, sent }
 }
@@ -309,6 +336,16 @@ describe('config', () => {
   test('keeps the runtime out of dependency pre-bundling', () => {
     const { hook } = plugin()
     expect(hook('config')()).toEqual({ optimizeDeps: { exclude: ['intlify'] } })
+  })
+})
+
+describe('configResolved', () => {
+  test('the dev server serves the files of this package, wherever it is linked from', () => {
+    const { allow } = plugin({}, 'serve')
+    const directory = fileURLToPath(new URL('../src', import.meta.url))
+      .split(sep)
+      .join('/')
+    expect(allow).toEqual([root, directory])
   })
 })
 
@@ -327,6 +364,17 @@ describe('resolveId', () => {
     const { hook } = plugin()
     expect(hook('resolveId')('virtual:intlify/services')).toBe('\0virtual:intlify/services')
   })
+
+  test.each(['passed', 'page'])(
+    "the module a page of the dev server is checked with, %s, is this package's own",
+    name => {
+      const { hook } = plugin({}, 'serve')
+      const beside = resolve(import.meta.dirname, `../src/${name}.js`)
+        .split(sep)
+        .join('/')
+      expect(hook('resolveId')(`virtual:intlify/${name}`)).toBe(beside)
+    }
+  )
 
   test('another id is left to Vite', () => {
     const { hook } = plugin()
@@ -1235,6 +1283,185 @@ describe('the log of the dev server', () => {
   })
 })
 
+describe('transformIndexHtml', () => {
+  const own = ['index.html', 'pages/about.html']
+  const other = ['node_modules/vendor/tester.html', '../elsewhere/tester.html']
+
+  /**
+   * What the dev server has a page do.
+   *
+   * @param hook - What gives a hook of the plugin.
+   * @param page - The page's file, below the root.
+   * @returns The code of the script it adds, or `undefined` when it adds none.
+   */
+  function scriptOf(hook: ReturnType<typeof plugin>['hook'], page: string): unknown {
+    const tags: unknown = hook('transformIndexHtml')('<h1>Page</h1>', {
+      filename: resolve(root, page)
+    })
+    if (tags === undefined) {
+      return undefined
+    }
+    expect(tags).toEqual([
+      {
+        tag: 'script',
+        attrs: { type: 'module', src: expect.stringMatching(/^\/@id\/virtual:intlify\//u) },
+        injectTo: 'head-prepend'
+      }
+    ])
+    const [{ attrs }] = tags as [{ attrs: { src: string } }]
+    return hook('load')(hook('resolveId')(attrs.src.slice('/@id/'.length)))
+  }
+
+  /**
+   * The code of a script that a page is given.
+   *
+   * @param call - What it does.
+   * @returns The code.
+   */
+  function doing(call: string): string {
+    return `import { checkPage, passPage } from "virtual:intlify/page"\n${call}\n`
+  }
+
+  test.each(['own', 'other'])(
+    'a dev server that bundles a page finds the script of the $0 one by its address',
+    page => {
+      const { hook } = plugin({}, 'serve')
+      const id = `virtual:intlify/page/${page}`
+      expect(hook('resolveId')(id)).toBe(`\0${id}`)
+      expect(hook('resolveId')(`/@id/${id}`)).toBe(`\0${id}`)
+    }
+  )
+
+  test("the dev server has each page of the project's checked as its own", () => {
+    const { hook } = plugin({}, 'serve')
+    // Each time one is served, whether its HTML was read before or not.
+    expect([...own, ...own].map(page => scriptOf(hook, page))).toEqual(
+      Array.from({ length: 4 }, () => doing('checkPage(true, import.meta.hot)'))
+    )
+  })
+
+  test('the dev server has a page of another program checked as such', () => {
+    const { hook } = plugin({}, 'serve')
+    expect(other.map(page => scriptOf(hook, page))).toEqual([
+      doing('checkPage(false, import.meta.hot)'),
+      doing('checkPage(false, import.meta.hot)')
+    ])
+  })
+
+  test('a page is given no connection to a dev server that has none', () => {
+    const { hook } = plugin({}, 'serve', root, { server: { ws: false, fs: { allow: [] } } })
+    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true)'))
+    expect(scriptOf(hook, other[0])).toBe(doing('checkPage(false)'))
+  })
+
+  test('with devCheck off, only what a page of another program holds is told apart', () => {
+    const { hook } = plugin({ devCheck: false }, 'serve')
+    expect(own.map(page => scriptOf(hook, page))).toEqual([undefined, undefined])
+    expect(other.map(page => scriptOf(hook, page))).toEqual([
+      doing('passPage()'),
+      doing('passPage()')
+    ])
+  })
+
+  test.each([true, false, undefined])('a build adds nothing with devCheck: %s', devCheck => {
+    const { hook } = plugin({ devCheck }, 'build')
+    expect([...own, ...other].map(page => scriptOf(hook, page))).toEqual(Array.from({ length: 4 }))
+  })
+})
+
+describe('configureServer', () => {
+  test('what a page reports is logged, a text once until a source changes', () => {
+    const { report, update, logged } = plugin({}, 'serve')
+    const both = report('Saved 3 items', 'Hint')
+    expect(logged).toEqual([`warn [intlify] ${said(both)}`])
+    // The page loads again, with another number and another text.
+    report('Saved 4 items', 'Hint', 'Close')
+    expect(logged).toEqual([
+      `warn [intlify] ${said(both)}`,
+      `warn [intlify] ${said({ ...both, texts: [{ ...both.texts[0], text: 'Close' }] })}`
+    ])
+    report('Close', 'Hint')
+    expect(logged).toHaveLength(2)
+    update(resolve(root, 'src/app.ts'))
+    const left = report('Hint')
+    expect(logged.at(-1)).toBe(`warn [intlify] ${said(left)}`)
+  })
+
+  test.each(['index.html', 'about/index.html'])(
+    'what a page reports is logged again once the HTML of one changes: %s',
+    page => {
+      const { report, update, logged } = plugin({}, 'serve')
+      const left = `warn [intlify] ${said(report('Hint'))}`
+      update(resolve(root, page))
+      report('Hint')
+      expect(logged).toEqual([left, left])
+    }
+  )
+
+  test('a text of an attribute that a page reports is logged', () => {
+    const { send, logged } = plugin({}, 'serve')
+    const told: PageReport = {
+      page: '/',
+      lang: '',
+      texts: [{ text: 'Hint', element: 'p', attribute: 'title', isLast: true }]
+    }
+    send(told)
+    expect(logged).toEqual([`warn [intlify] ${said(told)}`])
+  })
+
+  const hint = { text: 'Hint', element: 'main > p', attribute: null }
+  test.each([
+    { name: 'nothing', data: undefined },
+    { name: 'null', data: null },
+    { name: 'no members', data: {} },
+    { name: 'no page', data: { lang: 'ja', texts: [hint] } },
+    { name: 'no language', data: { page: '/', texts: [hint] } },
+    { name: 'no texts', data: { page: '/', lang: 'ja' } },
+    { name: 'texts that are no list', data: { page: '/', lang: 'ja', texts: 'Hint' } },
+    { name: 'a text that is null', data: { page: '/', lang: 'ja', texts: [null] } },
+    { name: 'one beside another', data: { page: '/', lang: 'ja', texts: [hint, null] } },
+    { name: 'a number', data: { page: '/', lang: 'ja', texts: [{ ...hint, text: 1 }] } },
+    {
+      name: 'a text with no element',
+      data: { page: '/', lang: 'ja', texts: [{ ...hint, element: undefined }] }
+    },
+    {
+      name: 'a text that says nothing of an attribute',
+      data: { page: '/', lang: 'ja', texts: [{ ...hint, attribute: undefined }] }
+    }
+  ])('what a page sends that is no report is passed over: $name', ({ data }) => {
+    const { report, send, logged } = plugin({}, 'serve')
+    send(data)
+    expect(logged).toEqual([])
+    // Nor is it taken for one that was logged.
+    const told = report('Hint')
+    expect(logged).toEqual([`warn [intlify] ${said(told)}`])
+  })
+
+  test('a change that regenerates nothing has no text said again', () => {
+    const { report, update, logged } = plugin({}, 'serve')
+    report('Hint')
+    update(resolve(root, 'README.md'))
+    report('Hint')
+    expect(logged).toHaveLength(1)
+  })
+
+  test('what Vite logs of the console of a page is not logged twice', () => {
+    const { report, server, logged } = plugin({}, 'serve')
+    server.config.server.forwardConsole.logLevels = ['error', 'warn']
+    report('Hint')
+    expect(logged).toEqual([])
+  })
+
+  test('what a test runner logs of the console of its pages is not logged twice', () => {
+    const { report, logged } = plugin({}, 'serve', root, {
+      plugins: [{ name: 'vite:css' }, { name: 'vitest:browser' }]
+    })
+    report('Hint')
+    expect(logged).toEqual([])
+  })
+})
+
 /**
  * The chunks of a build: the entry holds the catalog and the lowered unit,
  * and other chunks hold a unit the build left as it is, a locale module,
@@ -1720,6 +1947,29 @@ describe('transform', () => {
     )
   })
 
+  test.each([
+    { query: '?worker_file&type=classic', as: 'script' },
+    { query: '?v=1&worker_file&type=classic&t=2', as: 'script' },
+    { query: '?worker_file&type=module', as: 'lowered' },
+    { query: '?type=classic', as: 'lowered' },
+    { query: '', as: 'lowered' }
+  ])('the dev server lowers a unit it serves with $query as a $as', ({ query, as }) => {
+    const { native, hook } = plugin({}, 'serve')
+    expect(hook('transform')('code', `${resolve(root, 'src/app.ts')}${query}`)).toEqual({
+      code: `${as}:code`,
+      map: null
+    })
+    expect(native.transformScript.mock.calls).toEqual(
+      as === 'script' ? [[config, 'web-app', 'src/app.ts', 'code']] : []
+    )
+  })
+
+  test('a build lowers the worker of a page as any unit, since it bundles it', () => {
+    const { hook } = plugin()
+    const id = `${resolve(root, 'src/app.ts')}?worker_file&type=classic`
+    expect(hook('transform')('code', id)).toEqual({ code: 'lowered:code', map: null })
+  })
+
   test('a source unit the binding leaves as it is is not transformed', () => {
     const { native, hook } = plugin()
     expect(hook('transform')('code', resolve(root, 'src/main.ts'))).toBeUndefined()
@@ -2031,6 +2281,31 @@ describe('unitPath', () => {
 
   test('a script outside the project is not a unit', () => {
     expect(unitPath(config, resolve('/elsewhere/src/app.ts'))).toBeUndefined()
+  })
+})
+
+describe('forwardsWarnings', () => {
+  test.each([
+    { levels: ['error', 'warn'], forwards: true },
+    { levels: ['error'], forwards: false },
+    { levels: [], forwards: false }
+  ])(
+    'a server that logs $levels of a console logs its warnings: $forwards',
+    ({ levels, forwards }) => {
+      const { server } = devServer()
+      const forwarding = {
+        ...server,
+        config: { ...server.config, server: { forwardConsole: { logLevels: levels } } }
+      }
+      expect(forwardsWarnings(forwarding)).toBe(forwards)
+    }
+  )
+
+  test('a server of a Vite that logs no console logs none', () => {
+    const { server } = devServer()
+    expect(forwardsWarnings(server)).toBe(false)
+    const without = { ...server, config: { ...server.config, server: {} } }
+    expect(forwardsWarnings(without)).toBe(false)
   })
 })
 

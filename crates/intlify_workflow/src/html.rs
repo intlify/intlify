@@ -179,7 +179,7 @@ const ITEM_SCOPE: [&str; 59] = [
 pub const PAGE_TEXT: Explanation = Explanation {
     code: "page-text",
     meaning: "Text in an HTML page, or in an attribute of it a reader is told, such as `alt` or `placeholder`, is not read, so it is shown as written in every locale.",
-    fix: "Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate=\"no\"`.",
+    fix: "Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate=\"no\"`, unless code writes to its element too: leave that element empty.",
 };
 
 /// What the warning of a page that is there and not read means, and what
@@ -1047,6 +1047,8 @@ mod tests {
 
     #[test]
     fn each_attribute_a_reader_is_told_is_text_and_no_other() {
+        // The check of the running page reads the same table, so the two
+        // agree on which attributes hold text.
         let table: serde_json::Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/fixtures/told-attributes.json"

@@ -47,6 +47,12 @@
  * written file that holds a generated module or a lowered unit. The dev
  * server's modules carry no identity.
  *
+ * On the dev server, each page also checks itself while it runs, unless
+ * `devCheck` is `false`: its console and the server's log say each text it
+ * shows that did not pass through Intlify, whatever wrote it. The modules of
+ * a development build record what passed; a production build holds nothing
+ * of the check or the record, whatever `devCheck` says.
+ *
  * A requested locale the configuration lets fall back shows a message it has
  * no translation of in another locale. A build and the dev server log how
  * many messages of each locale do, and stop at none.
@@ -65,15 +71,19 @@
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { heldIn } from './bundled.ts'
 import { nativeBinding } from './native.ts'
+import { isPageReport, keyOf, PAGE_REPORT, said } from './report.ts'
 import { merged, stopped, warned } from './warnings.ts'
 import {
   configPath,
   fallingBack,
   fileOf,
+  forwardsWarnings,
   invalidateGenerated,
+  isOutside,
   isRemade,
   isWatchedChange,
   madeFrom,
@@ -128,6 +138,13 @@ export interface IntlifyOptions {
    * `true`). The dev server never stops at a warning.
    */
   readonly stopOnWarnings?: boolean
+  /**
+   * On the dev server, have each page say, in its console and in the
+   * server's log, the text it shows that did not pass through Intlify
+   * (default: `true`). It stops nothing, and a production build is the same
+   * either way.
+   */
+  readonly devCheck?: boolean
 }
 
 /**
@@ -171,12 +188,28 @@ type Resolving = {
 const CATALOG = 'virtual:intlify/locales'
 const LOCALE = 'virtual:intlify/locale/'
 const SERVICES = 'virtual:intlify/services'
+/** What a development build records what passed through Intlify with. */
+const PASSED = 'virtual:intlify/passed'
+/** The check of the running page. */
+const PAGE_CHECK = 'virtual:intlify/page'
+/** The script of a page of the project's on the dev server, and of another page. */
+const OWN_PAGE = 'virtual:intlify/page/own'
+const OTHER_PAGE = 'virtual:intlify/page/other'
+
+/** What a module without a file has before its ID in its address on the dev server. */
+const ADDRESS = '/@id/'
 
 /** The mark, among the options of the plugins, of what this plugin asks itself. */
 const ASKED = 'intlify'
 
 /** The Release manifest's file, at the top of the build's output. */
 const RELEASE_MANIFEST = 'intlify-release.json'
+
+/**
+ * The ID the dev server gives the module of a worker that a page starts
+ * without `type: 'module'`, which it serves as a script.
+ */
+const CLASSIC_WORKER = /[?&]worker_file&type=classic(?:&|$)/u
 
 /**
  * Create the integration.
@@ -196,6 +229,8 @@ export default function intlify(
   // Whether a test runner serves the project. It serves the tests and pages
   // of its own beside the application, and neither is what a build bundles.
   let testing = false
+  // Whether the pages of the dev server can tell it anything.
+  let isConnected = true
   // Whether this bundles a worker, which is a build within the application's.
   let inWorker = false
   let reported = ''
@@ -203,6 +238,7 @@ export default function intlify(
   let told: Told = new Map()
   const profile = options.profile ?? null
   const stopOnWarnings = options.stopOnWarnings ?? true
+  const devCheck = options.devCheck ?? true
   // On the dev server, a failed build is shown where it is about; a build
   // shows what failed without the frames of the plugin and the binding.
   const built = <T>(build: () => T): T => {
@@ -215,6 +251,8 @@ export default function intlify(
   let devServer: DevServer | undefined
   const reload: Pending = { timer: undefined }
   const log: Pending = { timer: undefined }
+  // The texts the pages of the dev server reported since a source changed.
+  const unlocalized = new Set<string>()
   // Each environment is built by itself, which may be at the same time as
   // another. The dev server serves them all as one application.
   const states = new WeakMap<object, State>()
@@ -326,11 +364,32 @@ export default function intlify(
       // Vite runs a plugin that was given no name too.
       const plugins = resolved.plugins as readonly { readonly name?: string }[]
       testing = plugins.some(({ name }) => name?.startsWith('vitest'))
+      isConnected = resolved.server.ws !== false
+      // A test asks for `intlify/dev` by its URL, which the dev server
+      // serves from where this package is, linked from elsewhere or not.
+      resolved.server.fs.allow.push(dirname(besideThis('dev.js')))
     },
     configureServer(server) {
-      devServer = server as unknown as DevServer
+      const dev = server as unknown as DevServer
+      devServer = dev
       latest = begun()
       told = new Map()
+      dev.ws.on(PAGE_REPORT, (report: unknown) => {
+        if (!isPageReport(report)) {
+          return
+        }
+        const texts = report.texts.filter(({ text }) => {
+          const key = keyOf(text)
+          const isNew = !unlocalized.has(key)
+          unlocalized.add(key)
+          return isNew
+        })
+        // Vite may log what a page's console warns of, which says the same,
+        // and a test runner does.
+        if (texts.length > 0 && !testing && !forwardsWarnings(dev)) {
+          dev.config.logger.warn(`[intlify] ${said({ ...report, texts })}`)
+        }
+      })
     },
     buildStart() {
       if (development) {
@@ -370,7 +429,20 @@ export default function intlify(
             logSoon()
           }
         }
-        return undefined
+        const own = !isOutside(projectPath(config, filename))
+        // A test may ask what a page of its runner holds, checked or not.
+        if (!development || (own && !devCheck)) {
+          return undefined
+        }
+        return [
+          {
+            tag: 'script',
+            // By its address, since the one Vite gives a script written in a
+            // page is not found again where the page's own has a space in it.
+            attrs: { type: 'module', src: ADDRESS + (own ? OWN_PAGE : OTHER_PAGE) },
+            injectTo: 'head-prepend'
+          }
+        ]
       }
     },
     buildEnd(error) {
@@ -406,8 +478,15 @@ export default function intlify(
       }
     },
     resolveId(id, importer, resolveOptions) {
-      if (id === CATALOG || id === SERVICES || id.startsWith(LOCALE)) {
+      if ([CATALOG, SERVICES, OWN_PAGE, OTHER_PAGE].includes(id) || id.startsWith(LOCALE)) {
         return RESOLVED + id
+      }
+      if (id === ADDRESS + OWN_PAGE || id === ADDRESS + OTHER_PAGE) {
+        // A dev server that bundles the page asks for its script so.
+        return RESOLVED + id.slice(ADDRESS.length)
+      }
+      if (id === PASSED || id === PAGE_CHECK) {
+        return besideThis(id === PASSED ? 'passed.js' : 'page.js')
       }
       // A unit's import that is not relative may still name a unit, through
       // an alias or a path mapping, which the analysis does not follow. Vite
@@ -462,6 +541,11 @@ export default function intlify(
           return code
         })
       }
+      if (id === RESOLVED + OWN_PAGE || id === RESOLVED + OTHER_PAGE) {
+        const own = id === RESOLVED + OWN_PAGE
+        const checked = `checkPage(${isConnected ? `${own}, import.meta.hot` : own})`
+        return `import { checkPage, passPage } from ${JSON.stringify(PAGE_CHECK)}\n${devCheck ? checked : 'passPage()'}\n`
+      }
       if (id === RESOLVED + SERVICES) {
         // The same for every project, so nothing about the build can fail it.
         return native().servicesModule()
@@ -504,7 +588,11 @@ export default function intlify(
       const made =
         path === undefined || pattern !== undefined
           ? undefined
-          : built(() => native().transformUnit(config, profile, path, code, development, basis))
+          : built(() =>
+              development && CLASSIC_WORKER.test(id)
+                ? native().transformScript(config, profile, path, code)
+                : native().transformUnit(config, profile, path, code, development, basis)
+            )
       // A path in `src` may be no file the analysis reads: one a pattern
       // excludes, one a plugin makes up, or a file's name in other letters'
       // case, which some systems take for it.
@@ -562,6 +650,10 @@ export default function intlify(
         // Vite serves it again; the project's warnings name its text.
         logSoon()
       }
+      if (file.endsWith('.html')) {
+        // What the page still shows as written once it loads is said again.
+        unlocalized.clear()
+      }
       if (!isWatchedChange(config, file)) {
         return undefined
       }
@@ -586,6 +678,8 @@ export default function intlify(
         }
       }
       invalidateGenerated(dev, config)
+      // What the changed sources still leave as written is said again.
+      unlocalized.clear()
       schedule(reload, () => dev.ws.send({ type: 'full-reload' }))
       logSoon()
       return []
@@ -600,6 +694,18 @@ export default function intlify(
  */
 function begun(): State {
   return { stopping: [], lowered: new Set(), pages: new Map(), unread: new Map() }
+}
+
+/**
+ * The path of a module of this package, which lies beside this one.
+ *
+ * @param file - The module's file.
+ * @returns The path, with `/` separators.
+ */
+function besideThis(file: string): string {
+  return join(dirname(fileURLToPath(import.meta.url)), file)
+    .split(sep)
+    .join('/')
 }
 
 /**
