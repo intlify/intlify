@@ -48,6 +48,41 @@ export type PageReport = {
 export const PAGE_REPORT = 'intlify:unlocalized'
 
 /**
+ * Whether what came by {@link PAGE_REPORT} is a report. Any script of a page
+ * can send one, a page that is still open may be checked by another version of
+ * this package, and Vite ends the dev server when what listens throws.
+ *
+ * @param given - What came.
+ * @returns Whether it is.
+ */
+export function isPageReport(given: unknown): given is PageReport {
+  const { page, lang, texts } = membersOf(given)
+  return (
+    typeof page === 'string' &&
+    typeof lang === 'string' &&
+    Array.isArray(texts) &&
+    texts
+      .map(membersOf)
+      .every(
+        ({ text, element, attribute }) =>
+          typeof text === 'string' &&
+          typeof element === 'string' &&
+          (attribute === null || typeof attribute === 'string')
+      )
+  )
+}
+
+/**
+ * The members of a value.
+ *
+ * @param given - The value, of any kind.
+ * @returns Its members, none for one that can have none.
+ */
+function membersOf(given: unknown): Readonly<Record<string, unknown>> {
+  return (given ?? {}) as Record<string, unknown>
+}
+
+/**
  * How much one report says of its texts, in UTF-16 code units. Vite cuts a
  * message of a page's console at 10,000 where it logs one, so more is said
  * in more messages.

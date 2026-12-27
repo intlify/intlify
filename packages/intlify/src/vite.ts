@@ -75,7 +75,7 @@ import { fileURLToPath } from 'node:url'
 
 import { heldIn } from './bundled.ts'
 import { nativeBinding } from './native.ts'
-import { keyOf, PAGE_REPORT, said } from './report.ts'
+import { isPageReport, keyOf, PAGE_REPORT, said } from './report.ts'
 import { merged, stopped, warned } from './warnings.ts'
 import {
   configPath,
@@ -112,7 +112,6 @@ import type {
   UnreadModule,
   WarningKind
 } from './native.ts'
-import type { PageReport } from './report.ts'
 import type { Told } from './warnings.ts'
 import type { DevServer, Pending } from './watch.ts'
 import type { Plugin } from 'vite'
@@ -375,7 +374,10 @@ export default function intlify(
       devServer = dev
       latest = begun()
       told = new Map()
-      dev.ws.on(PAGE_REPORT, (report: PageReport) => {
+      dev.ws.on(PAGE_REPORT, (report: unknown) => {
+        if (!isPageReport(report)) {
+          return
+        }
         const texts = report.texts.filter(({ text }) => {
           const key = keyOf(text)
           const isNew = !unlocalized.has(key)

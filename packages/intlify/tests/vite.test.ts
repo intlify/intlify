@@ -159,17 +159,18 @@ function plugin(
     type: 'create' | 'update' | 'delete' = 'update',
     environment = 'client'
   ) => hook('hotUpdate').call({ environment: { name: environment } }, { type, file, server })
-  // A page of the dev server reports the texts it shows.
+  // What a page of the dev server sends, and the texts it shows as it reports them.
+  const send = (data: unknown): void => listeners.get(PAGE_REPORT)?.(data)
   const report = (...texts: string[]): PageReport => {
     const told: PageReport = {
       page: '/',
       lang: 'ja',
       texts: texts.map(text => ({ text, element: 'main > p', attribute: null }))
     }
-    listeners.get(PAGE_REPORT)?.(told)
+    send(told)
     return told
   }
-  return { instance, native, hook, update, report, server, allow, invalidated, logged, sent }
+  return { instance, native, hook, update, report, send, server, allow, invalidated, logged, sent }
 }
 
 /** The environment a hook is called for when a test names none. */
@@ -1396,6 +1397,46 @@ describe('configureServer', () => {
       expect(logged).toEqual([left, left])
     }
   )
+
+  test('a text of an attribute that a page reports is logged', () => {
+    const { send, logged } = plugin({}, 'serve')
+    const told: PageReport = {
+      page: '/',
+      lang: '',
+      texts: [{ text: 'Hint', element: 'p', attribute: 'title', isLast: true }]
+    }
+    send(told)
+    expect(logged).toEqual([`warn [intlify] ${said(told)}`])
+  })
+
+  const hint = { text: 'Hint', element: 'main > p', attribute: null }
+  test.each([
+    { name: 'nothing', data: undefined },
+    { name: 'null', data: null },
+    { name: 'no members', data: {} },
+    { name: 'no page', data: { lang: 'ja', texts: [hint] } },
+    { name: 'no language', data: { page: '/', texts: [hint] } },
+    { name: 'no texts', data: { page: '/', lang: 'ja' } },
+    { name: 'texts that are no list', data: { page: '/', lang: 'ja', texts: 'Hint' } },
+    { name: 'a text that is null', data: { page: '/', lang: 'ja', texts: [null] } },
+    { name: 'one beside another', data: { page: '/', lang: 'ja', texts: [hint, null] } },
+    { name: 'a number', data: { page: '/', lang: 'ja', texts: [{ ...hint, text: 1 }] } },
+    {
+      name: 'a text with no element',
+      data: { page: '/', lang: 'ja', texts: [{ ...hint, element: undefined }] }
+    },
+    {
+      name: 'a text that says nothing of an attribute',
+      data: { page: '/', lang: 'ja', texts: [{ ...hint, attribute: undefined }] }
+    }
+  ])('what a page sends that is no report is passed over: $name', ({ data }) => {
+    const { report, send, logged } = plugin({}, 'serve')
+    send(data)
+    expect(logged).toEqual([])
+    // Nor is it taken for one that was logged.
+    const told = report('Hint')
+    expect(logged).toEqual([`warn [intlify] ${said(told)}`])
+  })
 
   test('a change that regenerates nothing has no text said again', () => {
     const { report, update, logged } = plugin({}, 'serve')
