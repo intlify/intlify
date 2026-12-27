@@ -304,9 +304,20 @@ describe('a text that may be HTML', () => {
     { name: 'a value, then with none', made: [['<b>Ada</b>'], []], isValue: false },
     { name: 'another value, then as one', made: [['b'], ['<b>Ada</b>']], isValue: false },
     { name: 'a value, then with another', made: [['<b>Ada</b>'], ['b']], isValue: false },
-    { name: 'a value both times', made: [['<b>Ada</b>', 'b'], ['<b>Ada</b>']], isValue: true }
+    { name: 'a value both times', made: [['<b>Ada</b>', 'b'], ['<b>Ada</b>']], isValue: true },
+    { name: 'a value in it, then as one', made: [['Ada'], ['<b>Ada</b>']], isValue: true },
+    { name: 'a value, then with one in it', made: [['<b>Ada</b>'], ['Ada']], isValue: true },
+    { name: 'another value between', made: [['Ada'], ['b'], ['<b>Ada</b>']], isValue: false },
+    {
+      name: 'one of two values changed',
+      made: [
+        ['Ada', 'b'],
+        ['Bea', 'b']
+      ],
+      isValue: false
+    }
   ])(
-    'one that is made twice, with $name, is a value only where it is each time',
+    'one that is made again, with $name, is a value only where it is each time',
     ({ made, isValue }) => {
       for (const values of made) {
         add(texts, '<b>Ada</b>', values.length === 0, values)
@@ -316,6 +327,28 @@ describe('a text that may be HTML', () => {
       expect(isMadeOf('Ada', [texts], line => holds(texts, -line))).toBe(isValue)
     }
   )
+
+  describe('that is made with other values each time', () => {
+    test('it is read once it was with as many as may wait', () => {
+      for (let count = 0; count < 1000; count++) {
+        add(texts, '<b>Ada</b>', false, [`${count}`])
+        add(texts, '<b>Ada</b>', false, [`${count}`])
+      }
+      expect([...texts.unread.values()].at(0)?.values).toHaveLength(1000)
+      add(texts, '<b>Ada</b>', false, ['1000'])
+      expect(texts.unread.size).toBe(0)
+    })
+
+    test('it is read once there is much to read of those', () => {
+      const much = 'Acme '.repeat(1 << 16)
+      for (const value of ['b', 'c', 'd', 'e']) {
+        add(texts, '<b>Ada</b>', false, [value, value + much])
+      }
+      expect(texts.unread.size).toBe(1)
+      add(texts, '<b>Ada</b>', false, ['f', `f${much}`])
+      expect(texts.unread.size).toBe(0)
+    })
+  })
 
   test('that is whole, it takes in none', () => {
     give('<a title="Open it">it</a>')

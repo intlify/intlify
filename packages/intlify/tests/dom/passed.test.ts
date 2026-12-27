@@ -294,6 +294,19 @@ describe('kept', () => {
       }
     )
 
+    test('a value of HTML that is given as an option of a markup is still one', () => {
+      const both = recorded({
+        ...en,
+        parameters: [['name'], ['html']],
+        messages: [slots => `<b>${valueOf(slots)}</b>`, null],
+        parts: [null, ([html]) => [[2, 'tip', ['html', html as string]]]]
+      })
+      const html = both.messages[0]?.(['Ada'], context) ?? ''
+      both.parts?.[1]?.([html], context)
+      kept('Ada')
+      expect(hasPassed('Ada', 'ja')).toBe(true)
+    })
+
     test('a value of a message of the locale is a text of it, kept or not', () => {
       recorded(ja).parts?.[2]?.(['Ada'], context)
       expect(hasPassed('Ada', 'ja')).toBe(true)

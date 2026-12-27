@@ -37,8 +37,8 @@ type Long = {
 type Unread = {
   /** Whether it is one of a fixed number. */
   lasts: boolean
-  /** The values it was made with. */
-  values: readonly string[]
+  /** The values it was made with, for each time but those that had all of another's. */
+  values: (readonly string[])[]
   /** How long each text was that it grew from while it waits, the shortest first. */
   readonly lengths: number[]
   /** How much there is to read of it at most, in UTF-16 code units. */
@@ -222,27 +222,38 @@ function hold(held: Long[], one: Long): Long | undefined {
 function wait(
   texts: Texts,
   text: string,
-  { lasts, values, grown }: Pick<Unread, 'lasts' | 'values'> & { readonly grown: string }
+  {
+    lasts,
+    values,
+    grown
+  }: { readonly lasts: boolean; readonly values: readonly string[]; readonly grown: string }
 ): void {
   const { unread } = texts
   const from = unread.get(grown)
-  const again = unread.get(text)
-  let one = again
+  let one = unread.get(text)
   if (one === undefined && from !== undefined && !from.lasts) {
     unread.delete(grown)
     from.lengths.push(grown.length)
     // At most the last line of what it was is read again.
     from.units += text.length - (grown.lastIndexOf('\n') + 1)
+    // The values of this one are those it had, which grew too.
+    from.values = []
     one = from
   }
-  one ??= { lasts, values, lengths: [], units: text.length }
+  one ??= { lasts, values: [], lengths: [], units: text.length }
   one.lasts ||= lasts
-  // One that is given twice holds a value only where both were made with it.
-  one.values = again?.values.filter(value => values.includes(value)) ?? values
+  // With all the values of a time before, it takes none of those away.
+  if (!one.values.some(made => made.every(value => values.includes(value)))) {
+    if (one.values.length > 0) {
+      // What is read of the first is in the text, as a rule.
+      one.units += values.reduce((units, value) => units + value.length, 0)
+    }
+    one.values.push(values)
+  }
   unread.set(text, one)
   let [count, units] = [0, 0]
   for (const waiting of unread.values()) {
-    count += 1 + waiting.lengths.length
+    count += waiting.values.length + waiting.lengths.length
     units += waiting.units
   }
   if (count > WAITING.texts || units > WAITING.units) {
@@ -261,7 +272,15 @@ export function readMarkup(texts: Texts): boolean {
   texts.unread.clear()
   for (const [source, { lasts, values, lengths }] of unread) {
     // A value in it is shown as it is, or as HTML too.
-    const given = linesOf([...values, ...values.flatMap(value => heldOf(value).texts)])
+    const [given, ...others] = values.map(made =>
+      linesOf([...made, ...made.flatMap(value => heldOf(value).texts)])
+    )
+    // A line that was no value another time is a text of its own.
+    for (const line of given) {
+      if (!others.every(lines => lines.has(line))) {
+        given.delete(line)
+      }
+    }
     const held = heldOf(source, lengths)
     held.texts.forEach(text => addLines(texts, text, lasts, given))
     held.ends.forEach(text => addLines(texts, text, false, given))
