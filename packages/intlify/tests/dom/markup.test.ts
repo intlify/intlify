@@ -41,6 +41,16 @@ function made(of: readonly string[], count: number): { html: string; length: num
   })
 }
 
+/**
+ * The texts a page holds of HTML.
+ *
+ * @param held - What it holds.
+ * @returns The texts, as they are.
+ */
+function textsOf(held: ReturnType<typeof heldOf>): string[] {
+  return held.texts.map(({ text }) => text)
+}
+
 describe('mayHoldTag', () => {
   test.each([
     { of: 'a value', html: '<p title="Open"></p>', may: true },
@@ -73,13 +83,13 @@ describe('heldOf', () => {
       { written: '&unknown;', text: '&unknown;', value: '&unknown;' },
       { written: '&lt;b&gt;', text: '<b>', value: '<b>' }
     ])('$written is read as a page reads it, in a text and in a value', one => {
-      expect(heldOf(`a ${one.written}`).texts).toEqual([`a ${one.text}`])
-      expect(heldOf(`<b title="a ${one.written}">`).texts).toContain(`a ${one.value}`)
+      expect(textsOf(heldOf(`a ${one.written}`))).toEqual([`a ${one.text}`])
+      expect(textsOf(heldOf(`<b title="a ${one.written}">`))).toContain(`a ${one.value}`)
     })
 
     test('one in a value is read in both ways Chromium does', () => {
       const source = '<b title="&copyright; Ada">&copyright; Bea</b>'
-      expect(heldOf(source).texts).toEqual(['&copyright; Ada', '©right; Ada', '©right; Bea'])
+      expect(textsOf(heldOf(source))).toEqual(['&copyright; Ada', '©right; Ada', '©right; Bea'])
     })
 
     test.each([
@@ -90,14 +100,14 @@ describe('heldOf', () => {
       const holder = document.createElement('div')
       holder.innerHTML = html
       const [{ text }] = shownIn(holder)
-      expect(heldOf(html).texts).toContain(text)
+      expect(textsOf(heldOf(html))).toContain(text)
     })
 
     test('the page is not asked of a character by its number', async () => {
       const copy = await copyOf('numbers')
       const read = vi.spyOn(Element.prototype, 'innerHTML', 'set')
       try {
-        expect(copy.heldOf('&#20013;&#x6587;&#128512;').texts).toEqual(['中文😀'])
+        expect(textsOf(copy.heldOf('&#20013;&#x6587;&#128512;'))).toEqual(['中文😀'])
         expect(read).not.toHaveBeenCalled()
       } finally {
         read.mockRestore()
@@ -108,7 +118,7 @@ describe('heldOf', () => {
       const copy = await copyOf('references')
       const read = vi.spyOn(Element.prototype, 'innerHTML', 'set')
       try {
-        expect(copy.heldOf('a &amp; b<b title="c &amp; d">e &lt; f</b>').texts).toEqual([
+        expect(textsOf(copy.heldOf('a &amp; b<b title="c &amp; d">e &lt; f</b>'))).toEqual([
           'a & b',
           'c & d',
           'e < f'
@@ -117,10 +127,10 @@ describe('heldOf', () => {
         for (let index = 2; index < 1000; index++) {
           copy.heldOf(`a &n${index};`)
         }
-        expect(copy.heldOf('a &amp; b').texts).toEqual(['a & b'])
+        expect(textsOf(copy.heldOf('a &amp; b'))).toEqual(['a & b'])
         expect(read).toHaveBeenCalledTimes(1000)
         copy.heldOf('a &more;')
-        expect(copy.heldOf('a &amp; b').texts).toEqual(['a & b'])
+        expect(textsOf(copy.heldOf('a &amp; b'))).toEqual(['a & b'])
         expect(read).toHaveBeenCalledTimes(1002)
       } finally {
         read.mockRestore()
@@ -148,7 +158,7 @@ describe('heldOf', () => {
         return []
       }
       const told = shownIn(holder.content).flatMap(({ attribute, text }) => (attribute ? text : []))
-      const given = heldOf(tag).texts
+      const given = textsOf(heldOf(tag))
       return String(told.toSorted()) === String(given.toSorted()) ? [] : [{ tag, told, given }]
     })
     expect(wrong).toEqual([])
@@ -167,9 +177,9 @@ describe('heldOf', () => {
         (name: string, rules: object) => { createHTML: typeof createHTML }
       >(() => ({ createHTML }))
       vi.stubGlobal('trustedTypes', { createPolicy })
-      expect(copy.heldOf('<b>Fish</b>').texts).toEqual(['Fish'])
+      expect(textsOf(copy.heldOf('<b>Fish</b>'))).toEqual(['Fish'])
       expect(createPolicy).not.toHaveBeenCalled()
-      expect(copy.heldOf('<b>Salt &amp; vinegar&hellip;</b>').texts).toEqual(['Salt & vinegar…'])
+      expect(textsOf(copy.heldOf('<b>Salt &amp; vinegar&hellip;</b>'))).toEqual(['Salt & vinegar…'])
       expect(createPolicy.mock.calls.map(([name]) => name)).toEqual(['intlify'])
       expect(createHTML.mock.calls).toEqual([
         ['<i title="&amp;">&amp;</i><!---->'],
@@ -183,11 +193,9 @@ describe('heldOf', () => {
         throw new TypeError('Policy "intlify" disallowed')
       })
       vi.stubGlobal('trustedTypes', { createPolicy })
-      expect(copy.heldOf('<b title="&LT;now&gt;">Fish</b> &amp; &#99;hips&hellip;').texts).toEqual([
-        '<now>',
-        'Fish',
-        ' & chips&hellip;'
-      ])
+      expect(
+        textsOf(copy.heldOf('<b title="&LT;now&gt;">Fish</b> &amp; &#99;hips&hellip;'))
+      ).toEqual(['<now>', 'Fish', ' & chips&hellip;'])
       expect(createPolicy).toHaveBeenCalledOnce()
     })
   })

@@ -46,7 +46,7 @@ const TAG = /<(\/?)([A-Za-z])|<!\[CDATA\[|\]\]>|<\/>|<(!--|[!?]|\/[^A-Za-z>])?/g
  * What parts two texts where happy-dom reads HTML, as it does in tests: a `<`
  * before most signs starts a tag there, and a `>` that ends none ends a text.
  */
-const HAPPY_DOM_TAG = /<[^\s/!>?]+|<\/[^\s/!>?]+\s*>|<[!?]|--!?>|>/u
+const HAPPY_DOM_TAG = /<[^\s/!>?]+|<\/[^\s/!>?]+\s*>|<[!?]|--!?>|>/gu
 
 /** What ends a comment, and what a page takes for one. */
 const COMMENT_END = /--!?>|-?>(?<=<!---?>)/gu
@@ -131,12 +131,23 @@ type Part = {
 /** How a page reads a reference to a character: in a text, and in the value of an attribute. */
 type Read = Readonly<Record<'text' | 'value', string>>
 
+/** A text, and what of it is its own. */
+export type Made = {
+  /** The text. */
+  readonly text: string
+  /**
+   * The text with spaces for the values it was made with, such as a name, in
+   * as many lines, or nothing where all of it is one.
+   */
+  readonly own: string
+}
+
 /** What a page holds of HTML that may not be whole, as an answer is not that is still coming. */
 type Held = {
   /** The texts. */
-  readonly texts: readonly string[]
+  readonly texts: readonly Made[]
   /** The last line of each start of it that a page held before, which may have gone on since. */
-  readonly ends: readonly string[]
+  readonly ends: readonly Made[]
   /**
    * Whether a tag the page writes after it, or after one of those starts, may
    * be text: it stops in a tag, a value of which may go on with that, or in
@@ -197,30 +208,40 @@ export function mayHoldTag({ element, attribute }: Shown): boolean {
  *
  * @param source - The HTML.
  * @param lengths - How long the starts of it are that a page held before, the shortest first.
+ * @param own - What of it is its own, each part where it is in the HTML.
  * @returns The texts, and whether a tag after them may be text.
  */
-export function heldOf(source: string, lengths: readonly number[] = []): Held {
-  const [texts, ends]: string[][] = [[], []]
+export function heldOf(source: string, lengths: readonly number[] = [], own = source): Held {
+  const [texts, ends]: Made[][] = [[], []]
   const stops = [...lengths, source.length]
   let takesTags = false
+  const madeOf = (from: number, end: number, kind: 'raw' | 'text' | 'value'): Made[] => {
+    const [ownText] = asHeld(own.slice(from, end), kind)
+    return asHeld(source.slice(from, end), kind)
+      .filter(hasLetter)
+      .map(text => ({ text, own: ownText }))
+  }
   for (const { kind, from, written } of partsOf(source)) {
     const end = from + written.length
     if (kind === 'open') {
       takesTags ||= countUpTo(stops, end) > countUpTo(stops, from - 1)
     } else {
-      texts.push(...asHeld(written, kind))
+      texts.push(...madeOf(from, end, kind))
       for (const length of lengths.slice(countUpTo(lengths, from), countUpTo(lengths, end))) {
-        const start = written.slice(0, length - from)
-        ends.push(...asHeld(start.slice(start.lastIndexOf('\n') + 1), kind))
+        const start = written.slice(0, length - from).lastIndexOf('\n') + 1
+        ends.push(...madeOf(from + start, length, kind))
       }
     }
   }
-  const more = isHappyDOM() ? source.split(HAPPY_DOM_TAG) : []
-  return {
-    texts: [...texts, ...more.flatMap(text => asHeld(text, 'text'))].filter(hasLetter),
-    ends: ends.filter(hasLetter),
-    takesTags
+  if (isHappyDOM()) {
+    let from = 0
+    for (const { index, 0: tag } of source.matchAll(HAPPY_DOM_TAG)) {
+      texts.push(...madeOf(from, index, 'text'))
+      from = index + tag.length
+    }
+    texts.push(...madeOf(from, source.length, 'text'))
   }
+  return { texts, ends, takesTags }
 }
 
 /**

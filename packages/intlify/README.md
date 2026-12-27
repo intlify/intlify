@@ -252,13 +252,13 @@ A test asks the same with `unlocalizedText()` from `intlify/dev`, in the page it
 ```ts
 import { unlocalizedText } from 'intlify/dev'
 
-test('the page shows all its text in Japanese', async () => {
+test('all the text of the page passes through Intlify', async () => {
   await changeLocale('ja')
   expect(unlocalizedText({ locale: 'ja' })).toEqual([])
 })
 ```
 
-`locale` names the locale the page shows now, so that a text left from the one it showed before is found too, unless `noIntent()` kept it joined to another. A value that is the same as a message of that locale, such as a folder a reader named `Inbox`, is taken for one: mark the element that shows it `translate="no"`. Each item holds the `text`, the `element` it is in, as a selector, and the `attribute` that holds it, or `null` for the element's own text. What comes after `#shadow-root` in a selector is in the shadow root of the element before it. A test that drives a browser from outside, as Playwright does, opens the page on the dev server and has it import the module, in a string, since a test runner may rewrite an `import()` it runs:
+`locale` names the locale the page shows now, so that a text left from the one it showed before is found too, unless `noIntent()` kept it joined to another. A value that is the same as a message of that locale, such as a folder a reader named `Inbox`, is taken for one where `noIntent()` keeps it, alone or in a line in which a message showed it beside other values: mark the element that shows it `translate="no"`. A message with no translation yet passes through Intlify as well, and shows its source text: `intlify status --check` tells of that one. Each item holds the `text`, the `element` it is in, as a selector, and the `attribute` that holds it, or `null` for the element's own text. What comes after `#shadow-root` in a selector is in the shadow root of the element before it. A test that drives a browser from outside, as Playwright does, opens the page on the dev server and has it import the module, in a string, since a test runner may rewrite an `import()` it runs:
 
 ```ts
 const texts = await page.evaluate(

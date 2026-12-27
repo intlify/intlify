@@ -21,7 +21,7 @@
  */
 
 import { holdsTag } from './markup.ts'
-import { add, holds, isMadeOf, noTexts, readMarkup } from './texts.ts'
+import { add, holdMessage, holds, isMadeOf, noTexts, ownOf, readMarkup } from './texts.ts'
 
 import type { Texts } from './texts.ts'
 import type { LocaleModule } from 'virtual:intlify/locales'
@@ -77,8 +77,20 @@ export function givenLocales(): string[] {
  * @returns The same value.
  */
 export function kept<T>(value: T, isLiteral = false): T {
-  add(recordOf().written, typeof value === 'string' ? value : shownAs(value), isLiteral)
+  add(recordOf().written, copyOf(typeof value === 'string' ? value : shownAs(value)), isLiteral)
   return value
+}
+
+/**
+ * A text to hold in place of one the page gives, which may be cut from a
+ * longer one, as the last line of a log is: in Safari, such a one holds all of
+ * that for as long as it is held.
+ *
+ * @param text - The text.
+ * @returns The same text, cut from no more than a copy of it. One that a template makes is no copy yet, and what is cut from that is `text` again.
+ */
+function copyOf(text: string): string {
+  return [text, '\n'].join('').slice(0, -1)
 }
 
 /**
@@ -108,13 +120,14 @@ function shownAs(value: unknown): string {
  * @returns A module that gives the same.
  */
 export function recorded(module: LocaleModule): LocaleModule {
-  const give = (handle: number, text: string, slots: readonly unknown[]): void => {
+  const textsGiven = (): Texts => {
     const { given } = recordOf()
     const texts = given.get(module.locale) ?? noTexts()
     given.set(module.locale, texts)
-    const values = slots.filter(slot => typeof slot === 'string')
-    add(texts, text, module.parameters[handle].length === 0, values)
+    return texts
   }
+  const give = (handle: number, text: string, own: string): void =>
+    add(textsGiven(), text, module.parameters[handle].length === 0, own)
   return {
     ...module,
     messages: module.messages.map((write, handle) =>
@@ -122,7 +135,9 @@ export function recorded(module: LocaleModule): LocaleModule {
         ? null
         : (slots, context) => {
             const text = write(slots, context)
-            give(handle, text, slots)
+            const own = ownOf(textsGiven(), text, slots)
+            give(handle, text, own)
+            holdMessage(textsGiven(), text, own)
             return text
           }
     ),
@@ -132,12 +147,15 @@ export function recorded(module: LocaleModule): LocaleModule {
         : (slots, context) => {
             const parts = write(slots, context)
             for (const part of parts) {
+              if (typeof part === 'string') {
+                give(handle, part, ownOf(textsGiven(), part, slots))
+                continue
+              }
               // The options of a markup are the name and the value of each.
-              const texts =
-                typeof part === 'string' ? [part] : part[2]?.filter((_, index) => index % 2 === 1)
-              for (const text of texts ?? []) {
-                if (typeof text === 'string') {
-                  give(handle, text, slots)
+              for (const [index, option] of part[2]?.entries() ?? []) {
+                if (index % 2 === 1 && typeof option === 'string') {
+                  // One that the message was given is that alone, with no marks.
+                  give(handle, option, slots.includes(option) ? '' : option)
                 }
               }
             }

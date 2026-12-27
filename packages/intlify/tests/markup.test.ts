@@ -9,7 +9,22 @@ import { heldOf, holdsTag, mayBeMarkup } from '../src/markup.ts'
  * @returns The texts.
  */
 function textsOf(source: string): readonly string[] {
-  return heldOf(source).texts
+  return held(source).texts
+}
+
+/**
+ * What a page holds of HTML that is made with no value.
+ *
+ * @param source - The HTML.
+ * @param lengths - How long the starts of it are that a page held before.
+ * @returns What it holds, the texts as they are.
+ */
+function held(
+  source: string,
+  lengths?: readonly number[]
+): { texts: string[]; ends: string[]; takesTags: boolean } {
+  const { texts, ends, takesTags } = heldOf(source, lengths)
+  return { texts: texts.map(({ text }) => text), ends: ends.map(({ text }) => text), takesTags }
 }
 
 describe('mayBeMarkup', () => {
@@ -57,7 +72,7 @@ describe('heldOf', () => {
   })
 
   test('HTML with no letter in it has none', () => {
-    expect(heldOf('<i class="a">5</i> · <b>6</b>')).toEqual({
+    expect(held('<i class="a">5</i> · <b>6</b>')).toEqual({
       texts: [],
       ends: [],
       takesTags: false
@@ -400,7 +415,7 @@ describe('heldOf', () => {
       { in: 'one after the sign that ends a tag', source: 'Ada <a title="Open it" class="b [&>' },
       { in: 'one after a tag it holds', source: 'Ada <a title="Open it" data-b="<b>' }
     ])('a value of a tag that stops in $in is given', ({ source }) => {
-      expect(heldOf(source)).toMatchObject({ texts: ['Ada ', 'Open it'], takesTags: true })
+      expect(held(source)).toMatchObject({ texts: ['Ada ', 'Open it'], takesTags: true })
     })
 
     test.each([
@@ -408,7 +423,7 @@ describe('heldOf', () => {
       { of: 'one in single quotes', source: `<a title='Open "re`, text: 'Open "re' },
       { of: 'one without quotes', source: '<a title=Open', text: 'Open' }
     ])('a value that is not whole is given as far as it is there: $of', ({ source, text }) => {
-      expect(heldOf(source)).toMatchObject({ texts: [text], takesTags: true })
+      expect(held(source)).toMatchObject({ texts: [text], takesTags: true })
     })
 
     test.each([
@@ -420,12 +435,12 @@ describe('heldOf', () => {
       { in: 'what a title with an attribute holds', source: '<title lang="en">Ada' },
       { in: 'what an element in capitals holds', source: '<XMP>Ada' }
     ])('a tag the page writes after what stops in $in may be text', ({ source }) => {
-      expect(heldOf(source).takesTags).toBe(true)
+      expect(held(source).takesTags).toBe(true)
     })
 
     test('it may be before the end tag of a title is whole', () => {
       const stops = ['<title>Ada', '</', 'title', '>Bea']
-      const takes = stops.map((_, index) => heldOf(stops.slice(0, index + 1).join('')).takesTags)
+      const takes = stops.map((_, index) => held(stops.slice(0, index + 1).join('')).takesTags)
       expect(takes).toEqual([true, true, true, false])
     })
 
@@ -439,7 +454,53 @@ describe('heldOf', () => {
       { in: 'what is no element', source: 'Ada<!DOCTYPE' },
       { in: 'an element whose name only starts so', source: '<titles>Ada' }
     ])('one it writes after what stops in $in is none', ({ source }) => {
-      expect(heldOf(source)).toMatchObject({ texts: ['Ada'], takesTags: false })
+      expect(held(source)).toMatchObject({ texts: ['Ada'], takesTags: false })
+    })
+  })
+
+  describe('what of each text is its own', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    test('it is all of it, where the HTML is made with no value', () => {
+      expect(heldOf('<b title="Open">Ada</b>').texts).toEqual([
+        { text: 'Open', own: 'Open' },
+        { text: 'Ada', own: 'Ada' }
+      ])
+    })
+
+    test('it is what the HTML has of its own there, read as the text is', () => {
+      const source = '<b title="Hi Ada">Ada &amp; Bea</b>Bye'
+      const own = '<b title="Hi    ">    &amp;    </b>Bye'
+      const { texts, ends } = heldOf(source, [source.indexOf(' &')], own)
+      expect(texts).toEqual([
+        { text: 'Hi Ada', own: 'Hi    ' },
+        { text: 'Ada & Bea', own: '    &    ' },
+        { text: 'Bye', own: 'Bye' }
+      ])
+      expect(ends).toEqual([{ text: 'Ada', own: '   ' }])
+    })
+
+    test('it is nothing, where all of the HTML is a value', () => {
+      const { texts, ends } = heldOf('<b title="Open">Ada</b>', [18], '')
+      expect(texts).toEqual([
+        { text: 'Open', own: '' },
+        { text: 'Ada', own: '' }
+      ])
+      expect(ends).toEqual([{ text: 'Ad', own: '' }])
+    })
+
+    test('it is told of each text that happy-dom parts too', () => {
+      vi.stubGlobal('happyDOM', {})
+      const [source, own] = ['Ada <3 Bea >Cid &amp; co', '    <3 Bea >    &amp; co']
+      expect(heldOf(source, [], own).texts).toEqual([
+        { text: 'Ada ', own: '    ' },
+        { text: '3 Bea >Cid & co', own: '3 Bea >    & co' },
+        { text: 'Ada ', own: '    ' },
+        { text: ' Bea ', own: ' Bea ' },
+        { text: 'Cid & co', own: '    & co' }
+      ])
     })
   })
 
@@ -459,7 +520,7 @@ describe('heldOf', () => {
       { after: 'the start of a title', start: '<title>Use <b', end: 'Use <b' }
     ])('what one ends in after $after is given', ({ start, end }) => {
       const more = start.includes('<title') ? `></title>${next}` : ` and Bea">${next}`
-      expect(heldOf(start + more, [start.length]).ends).toEqual([end])
+      expect(held(start + more, [start.length]).ends).toEqual([end])
     })
 
     test.each([
@@ -467,7 +528,7 @@ describe('heldOf', () => {
       { in: 'the name of an attribute', start: 'Ada<b cla' },
       { in: 'a value no reader is told', start: 'Ada<b class="a' }
     ])('one that ends in $in has none, and a tag after it may be text', ({ start }) => {
-      expect(heldOf('Ada<b class="a b">5</b>', [start.length])).toEqual({
+      expect(held('Ada<b class="a b">5</b>', [start.length])).toEqual({
         texts: ['Ada'],
         ends: [],
         takesTags: true
@@ -481,15 +542,15 @@ describe('heldOf', () => {
       { in: 'an instruction', source: 'Ada<?a b?>5', length: 6 },
       { in: 'a style', source: 'Ada<style>p { }</style>5', length: 12 }
     ])('one that ends in $in has none, and a tag after it is none', ({ source, length }) => {
-      expect(heldOf(source, [length])).toEqual({ texts: ['Ada'], ends: [], takesTags: false })
+      expect(held(source, [length])).toEqual({ texts: ['Ada'], ends: [], takesTags: false })
     })
 
     test('what one ends in before its first letter is not given', () => {
-      expect(heldOf('<b>5 Ada</b>', [4]).ends).toEqual([])
+      expect(held('<b>5 Ada</b>', [4]).ends).toEqual([])
     })
 
     test('one that ends before a text ends in nothing of it', () => {
-      expect(heldOf('<b>Ada</b><i>Bea Cid</i>', [9]).ends).toEqual([])
+      expect(held('<b>Ada</b><i>Bea Cid</i>', [9]).ends).toEqual([])
     })
 
     test.each([
@@ -498,16 +559,11 @@ describe('heldOf', () => {
       { start: '<title>Ada</title', takesTags: true },
       { start: '<title>Ada</title>', takesTags: false }
     ])('whether a tag after $start may be text: $takesTags', ({ start, takesTags }) => {
-      expect(heldOf('<title>Ada</title>5', [start.length]).takesTags).toBe(takesTags)
+      expect(held('<title>Ada</title>5', [start.length]).takesTags).toBe(takesTags)
     })
 
     test('a reference one ends in is text until more of it comes', () => {
-      expect(heldOf('A &amp; B<br>', [5, 6, 7, 9]).ends).toEqual([
-        'A &am',
-        'A &amp',
-        'A &',
-        'A & B'
-      ])
+      expect(held('A &amp; B<br>', [5, 6, 7, 9]).ends).toEqual(['A &am', 'A &amp', 'A &', 'A & B'])
     })
 
     test.each([
@@ -518,7 +574,7 @@ describe('heldOf', () => {
     ])(
       'one of several after which a tag may be text is told: $lengths',
       ({ lengths, takesTags }) => {
-        expect(heldOf('Ada <b class="a">Bea</b><i>5</i>', lengths).takesTags).toBe(takesTags)
+        expect(held('Ada <b class="a">Bea</b><i>5</i>', lengths).takesTags).toBe(takesTags)
       }
     )
 
@@ -531,11 +587,11 @@ describe('heldOf', () => {
       const linesOf = (texts: readonly string[]): string[] =>
         texts.flatMap(text => text.split('\n')).map(line => line.trim())
       const lengths = Array.from(source, (_, index) => index + 1)
-      const { texts, ends } = heldOf(source, lengths)
-      const held = new Set(linesOf([...texts, ...ends]))
+      const { texts, ends } = held(source, lengths)
+      const all = new Set(linesOf([...texts, ...ends]))
       const shown = lengths.flatMap(length => linesOf(textsOf(source.slice(0, length))))
       expect(new Set(shown).size).toBeGreaterThan(40)
-      expect(shown.filter(line => !held.has(line))).toEqual([])
+      expect(shown.filter(line => !all.has(line))).toEqual([])
     })
   })
 })
