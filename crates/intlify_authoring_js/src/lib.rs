@@ -65,7 +65,7 @@ pub use binding::{BindingError, Intrinsic, IntrinsicBinding};
 pub use grammar::{Grammar, GRAMMAR_REVISION};
 pub use limits::{JsAuthoringLimits, JsLimitKind, JsLimitsError};
 pub use linked::Resolve;
-pub use outline::Outline;
+pub use outline::{List, Outline};
 pub use producer::assembly::{AssembledInventory, CheckedInventory};
 pub use producer::failure::ProducerFailure;
 pub use producer::record::{KeptStrings, KeptText, UnitFacts};

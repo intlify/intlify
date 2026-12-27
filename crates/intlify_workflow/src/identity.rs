@@ -63,7 +63,7 @@ use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
     STATE_DIR,
 };
-use crate::remains::Sources;
+use crate::remains::{Gone, Sources};
 use crate::replaced::{meets, Replaced};
 use crate::report::slashed;
 use crate::sources::{CaptureFailure, CapturedUnit};
@@ -1553,14 +1553,54 @@ fn update_in(
         .collect::<Result<Vec<_>, _>>()
         .map_err(IdentityFailure::Host)?;
     let most = || most_changed(&edits, base, analysis.inventory.inventory(), &places);
+    let prepare = |explicit: &[ExplicitDecision]| {
+        let inputs = PrepareInputs {
+            sources: &retained,
+            edits: &edits,
+            membership: &membership,
+            explicit,
+            links: &[],
+        };
+        let prepared = session.prepare(&analysis.inventory, &inputs);
+        prepared.map_err(|failure| unplanned(failure, most))
+    };
+    let stopped = Stopped {
+        base,
+        edits: &edits,
+        kept: &kept,
+        places: &places,
+    };
+    // The messages that are declared no more once an update is made so.
+    let gone_in = |preparation: &Preparation| match preparation {
+        Preparation::Unchanged => Vec::new(),
+        Preparation::Unresolved(report) => stopped.gone(report.classification()),
+        Preparation::Prepared(prepared) => retired_by(prepared.plan().classification(), base),
+    };
+    // Those that are so whatever was chosen.
+    let anyway = if explicit.is_empty() {
+        None
+    } else {
+        Some(gone_in(&prepare(&[])?))
+    };
     // Of messages that are declared no more, those that are commented out;
     // the update stops at one whose text nothing decides about.
-    let commented = |classification: &Classification, gone: &[&RegistryEntry]| {
+    let commented = |classification: &Classification, gone: Vec<&RegistryEntry>| {
         if gone.is_empty() {
             return Ok(Vec::new());
         }
         let are = Strings::of_analyzed(config, &context, &units, &analysis)
             .map_err(IdentityFailure::Analysis)?;
+        let is_given_up = |entry: &RegistryEntry| {
+            let is_gone = |gone: &&RegistryEntry| gone.intent_id() == entry.intent_id();
+            anyway
+                .as_ref()
+                .is_some_and(|anyway| !anyway.iter().any(is_gone))
+        };
+        let gone = gone.into_iter().map(|entry| Gone {
+            entry,
+            is_given_up: is_given_up(entry),
+        });
+        let gone: Vec<Gone<'_>> = gone.collect();
         // Nothing is left where there are none, whatever there was.
         let were = if are.is_empty() {
             Strings::default()
@@ -1574,25 +1614,15 @@ fn update_in(
             units: &units,
             places: &places,
         }
-        .remains_of(classification, gone, (&were, &are));
+        .remains_of(classification, &gone, (&were, &are));
         if remains.undecided.is_empty() {
             Ok(remains.commented)
         } else {
             Err(IdentityFailure::Undeclared(remains.undecided))
         }
     };
-    let preparation = session
-        .prepare(
-            &analysis.inventory,
-            &PrepareInputs {
-                sources: &retained,
-                edits: &edits,
-                membership: &membership,
-                explicit: &explicit,
-                links: &[],
-            },
-        )
-        .map_err(|failure| unplanned(failure, most))?;
+    let preparation = prepare(&explicit)?;
+    let gone = gone_in(&preparation);
     let prepared = match preparation {
         Preparation::Unchanged => {
             return Ok(UpdateOutcome {
@@ -1601,14 +1631,7 @@ fn update_in(
             })
         }
         Preparation::Unresolved(report) => {
-            let stopped = Stopped {
-                base,
-                edits: &edits,
-                kept: &kept,
-                places: &places,
-            };
-            let classification = report.classification();
-            let commented = commented(classification, &stopped.gone(classification))?;
+            let commented = commented(report.classification(), gone)?;
             let items = unestablished(&report, &stopped);
             return Err(IdentityFailure::Unresolved(items, commented));
         }
@@ -1616,7 +1639,7 @@ fn update_in(
     };
     let plan = prepared.plan();
     let classification = plan.classification();
-    let commented = commented(classification, &retired_by(classification, base))?;
+    let commented = commented(classification, gone)?;
     if mode == UpdateMode::Development && !commented.is_empty() {
         return Err(IdentityFailure::CommentedOut(commented));
     }
@@ -4905,6 +4928,12 @@ mod tests {
                 format!("{ANNOTATION}list.append(new Option('Small', 'Small'))\n"),
                 "src/app.ts:3:24",
             ),
+            // That one is written in other words, each on a line of its own.
+            (
+                format!("{ANNOTATION}add(\n  'Small',\n  intent('Small'),\n)\n"),
+                format!("{ANNOTATION}add(\n  'small',\n  'Small',\n)\n"),
+                "src/app.ts:5:3",
+            ),
             // It kept no other string that is asked about.
             (
                 format!("{ANNOTATION}list.append(new Option(intent('Small'), '#'))\n"),
@@ -5105,6 +5134,8 @@ mod tests {
             "const SIZES = ['Tiny', 'Small', 'Large']",
             "const SIZES = ['Small']",
             "const SIZES = ['Small'].map(sized)",
+            "const NAMES = ['Small', 'Large']",
+            "const NAMES = ['Large', 'Small']",
         ] {
             assert!(is_retired_after(&before, &of(sizes)), "{sizes}");
         }
@@ -5119,7 +5150,6 @@ mod tests {
             ("const SIZES = [['s', 'Small'], ['l', 'Large']]", 22),
             ("const SIZES = ['Small', 'Large', 'Small']", 34),
             ("const SIZES = ['Large', { size: 'Small' }]", 33),
-            ("const NAMES = ['Small', 'Large']", 16),
         ] {
             assert_eq!(
                 left_after(&before, &of(sizes)),
@@ -5132,6 +5162,77 @@ mod tests {
             left_after(&before, &format!("const NAMES = ['Small', 'Large']\n{far}")),
             ["src/app.ts:2:16"]
         );
+    }
+
+    #[test]
+    fn a_string_is_the_message_where_the_name_of_the_other_one_is_there_still() {
+        let list = |item: &str| format!("{ANNOTATION}const SIZES = [{item}]\n");
+        let before = list("h('option', { value: 'Small' }, intent('Small'))");
+        // The value says something else now.
+        let after = list("{ value: 'small', label: 'Small' }");
+        assert_eq!(left_after(&before, &after), ["src/app.ts:3:41"]);
+        // What was given it is given to something else.
+        let before = list("\n  option(intent('Small'), 'Small'),\n");
+        let after = list("\n  h('option', { value: 'small' }, 'Small'),\n");
+        assert_eq!(left_after(&before, &after), ["src/app.ts:4:35"]);
+        // Its name is another one.
+        let before = list("h('option', { value: 'Small' }), intent('Small')");
+        assert!(is_retired_after(&before, &list("{ id: 'Small' }")));
+    }
+
+    #[test]
+    fn a_message_is_named_though_one_that_says_the_same_moved_above_it() {
+        // An update tells the messages by their lines, and takes the one that
+        // goes on for the one that is broken.
+        let message = "'Name', intent('Name')";
+        let broken = "'name', 'Name'";
+        let of = |name: &str, call: &str, given: &str| {
+            format!("export function {name}(view) {{\n{ANNOTATION}  view.{call}({given})\n}}\n\n")
+        };
+        let members = of("memberTable", "sorted", message);
+        let before = format!("{}{members}", of("fileTable", "column", message));
+        let after = format!("{members}{}", of("fileTable", "column", broken));
+        assert_eq!(left_after(&before, &after), ["src/app.ts:9:23"]);
+        let of = |name: &str, first: &str, other: &str| {
+            format!("{ANNOTATION}export const {name} = [\n  [{first}],\n  ['{other}', intent('{other}')],\n]\n\n")
+        };
+        let members = of("MEMBERS", message, "Role");
+        let before = format!("{}{members}", of("FILES", message, "Size"));
+        let after = format!("{members}{}", of("FILES", broken, "Size"));
+        assert_eq!(left_after(&before, &after), ["src/app.ts:10:12"]);
+    }
+
+    #[test]
+    fn a_string_that_moved_under_its_annotation_is_the_one_that_was_there() {
+        // It is elsewhere in the list, or its call is below the other one.
+        let list = |name: &str, items: &str| format!("{ANNOTATION}const {name} = [{items}]\n");
+        let before = |items: &str| format!("{}show(intent('Small'))\n", list("SIZES", items));
+        let sizes = before("'Small', 'Large', 'Huge'");
+        let moved = "'Large', 'Huge', 'Small'";
+        assert!(is_retired_after(&sizes, &list("SIZES", moved)));
+        // It may be the message where the list is another.
+        assert_eq!(
+            left_after(&sizes, &list("NAMES", moved)),
+            ["src/app.ts:3:33"]
+        );
+        let sizes = before("\n  add('Small', 1),\n  add('Large', 2),\n");
+        for name in ["SIZES", "NAMES"] {
+            let moved = list(name, "\n  add('Large', 2),\n  add('Small', 3),\n");
+            assert!(is_retired_after(&sizes, &moved), "{name}");
+        }
+        // The list is below the rest now, and says something else besides.
+        let (rest, message) = ("f(1)\n".repeat(20), "show(intent('Small'))\n");
+        let list = |other: &str| format!("{ANNOTATION}sizes = ['Small', '{other}']\n");
+        let before = format!("{}{message}{rest}", list("Large"));
+        assert!(is_retired_after(
+            &before,
+            &format!("{rest}{}", list("Huge"))
+        ));
+        // It is in another function too.
+        let of = |name: &str, other: &str| format!("function {name}() {{\n{}}}\n", list(other));
+        let before = format!("{}{message}{rest}", of("small", "Large"));
+        let after = format!("{rest}{}", of("sized", "Huge"));
+        assert!(is_retired_after(&before, &after));
     }
 
     #[test]
@@ -5149,16 +5250,11 @@ mod tests {
         let rows = |given: &str| format!("const rows = {given}\n");
         let was = rows("[{ id: 'Small', label: intent('Small') }]");
         for given in ["new Set([{ id: 'Small' }])", "sorted([{ id: 'Small' }])"] {
-            assert!(is_retired_after(&was, &rows(given)), "{given}");
+            for annotation in ["", ANNOTATION] {
+                let [was, is] = [&was, &rows(given)].map(|rows| format!("{annotation}{rows}"));
+                assert!(is_retired_after(&was, &is), "{is}");
+            }
         }
-        // An annotation that was there does not tell which of the two it is.
-        assert_eq!(
-            left_after(
-                &format!("{ANNOTATION}{was}"),
-                &format!("{ANNOTATION}{}", rows("new Set([{ id: 'Small' }])"))
-            ),
-            ["src/app.ts:3:29"]
-        );
         // It is given to what the message was.
         for (given, column) in [
             ("new Set([{ label: 'Small' }])", 32),
@@ -5284,13 +5380,10 @@ mod tests {
             let calls = (1..=3).map(|n| format!("{name}('Active', {n})\nadd({n})\n"));
             calls.collect()
         };
-        // Each is given to something else than before.
+        // Each is given to something else than before, and is in its place.
         let before = format!("add(0)\n{title}add(0)\n{}", calls("track"));
         let after = format!("add(0)\nadd(0)\n{}", calls("log"));
-        assert_eq!(
-            left_after(&before, &after),
-            ["src/app.ts:4:5", "src/app.ts:6:5", "src/app.ts:8:5"]
-        );
+        assert!(is_retired_after(&before, &after));
         // One that is where the message was is what is left of it.
         let there = after.replacen("add(0)\n", "add(0)\nel.titl = 'Active'\n", 1);
         assert_eq!(left_after(&before, &there), ["src/app.ts:3:11"]);
@@ -6431,6 +6524,103 @@ mod tests {
         assert_eq!(changes.continued, []);
         assert_eq!(changes.allocated.len(), 1);
         assert_eq!(retired(&changes), [ids["'Welcome'"].as_str()]);
+    }
+
+    /// Where the one declaration is that an update stops at to be told its ID.
+    fn asked(config: &ProjectConfig) -> String {
+        let places = stopped_at(config)
+            .into_iter()
+            .filter_map(|item| match item {
+                Unestablished::Declaration(place, ..) => Some(place.location()),
+                Unestablished::Entry(..) => None,
+            });
+        let places: Vec<String> = places.collect();
+        assert_eq!(places.len(), 1, "{places:?}");
+        places.concat()
+    }
+
+    /// Rows of a table under an annotation, where each says a text twice.
+    fn table(texts: &[&str]) -> String {
+        let row = |text: &&str| format!("  {{ label: intent('{text}'), key: '{text}' }},\n");
+        let rows: String = texts.iter().map(row).collect();
+        format!("{IMPORTS}{ANNOTATION}const rows = [\n{rows}]\n")
+    }
+
+    #[test]
+    fn an_allocation_retires_the_replaced_id_though_a_string_says_the_same() {
+        // Two rows change places, and nothing decides about a string that comes.
+        for more in ["", "log('Print')\nlog('Close')\n"] {
+            let (dir, config) = project_from(&table(&["Open", "Print", "Close", "Quit"]));
+            let moved = table(&["Open", "Close", "Print", "Quit"]) + more;
+            std::fs::write(dir.path().join("src/app.ts"), moved).unwrap();
+            let choice = allocate(&asked(&config));
+            let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[choice]) else {
+                panic!("the allocation updates: {more}");
+            };
+            assert_eq!((changes.allocated.len(), changes.retired.len()), (1, 1));
+        }
+    }
+
+    #[test]
+    fn an_allocation_retires_the_replaced_id_though_a_string_there_was_may_be_it() {
+        // The string has gone to the function the message was in, as it reads.
+        let of = |open: &str, close: &str| {
+            format!(
+                "{IMPORTS}function open() {{\n  {open}\n}}\nfunction close() {{\n  {close}\n}}\n"
+            )
+        };
+        let (dir, config) = project_from(&of("add(intent('Print'), 1)", "add('Print')"));
+        let moved = of("add('Print')", "row(intent('Print'))");
+        std::fs::write(dir.path().join("src/app.ts"), moved).unwrap();
+        let choice = allocate(&asked(&config));
+        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[choice]) else {
+            panic!("the allocation updates");
+        };
+        assert_eq!((changes.allocated.len(), changes.retired.len()), (1, 1));
+    }
+
+    #[test]
+    fn an_allocation_retires_no_id_whose_text_is_where_it_was() {
+        // The label is a string now, and a message elsewhere says the same.
+        let (dir, config) = project_from(&table(&["Open", "Print", "Close"]));
+        let moved = table(&["Open", "Print", "Close"])
+            .replace("intent('Print')", "'Print'")
+            .replace(ANNOTATION, &format!("add(intent('Print'))\n{ANNOTATION}"));
+        std::fs::write(dir.path().join("src/app.ts"), moved).unwrap();
+        let choice = allocate(&asked(&config));
+        let Err(IdentityFailure::Undeclared(messages)) = confirm(&config, &[choice]) else {
+            panic!("the allocation stops");
+        };
+        let [message] = &messages[..] else {
+            panic!("one message: {messages:?}");
+        };
+        assert_eq!(message.place.location(), "src/app.ts:6:12");
+        assert_eq!(message.others, []);
+    }
+
+    #[test]
+    fn a_choice_does_not_retire_the_id_of_a_message_it_is_not_about() {
+        let (dir, config) = project_from(&table(&["Open", "Print", "Close", "Quit"]));
+        // Two rows change places, and the last one gives its text to others.
+        let moved = table(&["Open", "Close", "Print", "Quit"]);
+        let moved = moved.replace("{ label: intent('Quit'), key: 'Quit' }", "...ends, 'Quit'");
+        std::fs::write(dir.path().join("src/app.ts"), moved).unwrap();
+        let undeclared = |failure: IdentityFailure| {
+            let IdentityFailure::Undeclared(messages) = failure else {
+                panic!("a message is undeclared: {failure:?}");
+            };
+            let places = messages.into_iter().map(|message| message.place.location());
+            places.collect::<Vec<String>>()
+        };
+        assert_eq!(
+            undeclared(update(&config).unwrap_err()),
+            ["src/app.ts:7:12"]
+        );
+        let choice = allocate("src/app.ts:6:19");
+        assert_eq!(
+            undeclared(confirm(&config, &[choice]).unwrap_err()),
+            ["src/app.ts:7:12"]
+        );
     }
 
     #[test]
