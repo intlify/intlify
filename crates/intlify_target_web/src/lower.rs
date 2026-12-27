@@ -41,6 +41,7 @@ use oxc_ast::ast::{
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
+use oxc_semantic::Scoping;
 use oxc_span::{GetSpan, SourceType, Span};
 
 use self::edit::{apply_ranges, check_nesting, Edit, Part};
@@ -223,7 +224,7 @@ fn lower(
     let map = UnitMap::read(&program, &semantic, sites);
     let mut calls = Calls::default();
     calls.visit_program(&program);
-    let mut names = Names::new(source);
+    let mut names = Names::new(source, semantic.scoping());
     let (binding, handles) = (names.fresh("binding"), names.fresh("handles"));
     // Each of the binding's entries is bound only where a use calls it: the
     // formatting entry where a use formats to text, and the assembling one
@@ -708,14 +709,14 @@ impl<'a> Visit<'a> for Calls {
     }
 }
 
-/// Every identifier-like word of the source, to pick names that capture
-/// nothing.
+/// Every identifier-like word of the source, and every name it binds or reads,
+/// to pick names that capture nothing.
 struct Names {
     words: BTreeSet<String>,
 }
 
 impl Names {
-    fn new(source: &str) -> Self {
+    fn new(source: &str, scoping: &Scoping) -> Self {
         let mut words = BTreeSet::new();
         let mut current = String::new();
         for character in source.chars() {
@@ -728,6 +729,10 @@ impl Names {
         if !current.is_empty() {
             words.insert(current);
         }
+        // One written with an escape, as `\u{6b}ept` is, is no word of it.
+        let read = scoping.root_unresolved_references().keys();
+        words.extend(scoping.symbol_names().map(str::to_owned));
+        words.extend(read.map(ToString::to_string));
         Self { words }
     }
 
@@ -899,6 +904,25 @@ mod tests {
     }
 
     #[test]
+    fn the_record_has_no_name_the_unit_writes_with_an_escape() {
+        for line in [
+            "const \\u006bept = 1\n",
+            // One of the page's own, which the unit only reads.
+            "console.log(\\u{6b}ept)\n",
+        ] {
+            let source = format!(
+                "import {{ noIntent }} from 'intlify'\n{line}export const brand = noIntent('Ada', 'A name')\n"
+            );
+            assert_eq!(
+                recording(&source, &keeping(&source, "noIntent('Ada', 'A name')")),
+                format!(
+                    "{line}export const brand = kept1('Ada', true)\nimport {{ kept as kept1 }} from \"virtual:record\"\n"
+                )
+            );
+        }
+    }
+
+    #[test]
     fn the_record_is_imported_after_a_last_line_without_a_line_break() {
         let source =
             "import { noIntent } from 'intlify'\nexport const brand = noIntent('Ada', 'A name')";
@@ -992,7 +1016,16 @@ mod tests {
 
     #[test]
     fn generated_names_capture_nothing_the_module_spells() {
-        let source = APP.replace("const first", "const format = 1\n  const first");
+        generated_names_capture_no("const format = 1");
+    }
+
+    #[test]
+    fn generated_names_capture_nothing_the_module_spells_with_an_escape() {
+        generated_names_capture_no("const f\\u006frmat = 1");
+    }
+
+    fn generated_names_capture_no(declared: &str) {
+        let source = APP.replace("const first", &format!("{declared}\n  const first"));
         let sites: Vec<Site> = sites()
             .into_iter()
             .map(|site| shift(site, &source))
