@@ -271,8 +271,8 @@ impl Near {
 /// now that is.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Held {
-    /// The strings that may hold it, the nearest first, each with whether
-    /// anything says so.
+    /// The strings that may hold it, the nearest first, each with whether what
+    /// it is given to, what marks it or the words of the edit say so.
     Strings(Vec<(usize, bool)>),
     /// A comment that holds its code.
     Comment(usize),
@@ -313,25 +313,32 @@ impl<'a> Text<'a> {
 
     /// Which places were messages that are gone, and which of those each is. An
     /// update tells messages by their lines, and may take one that goes on for
-    /// one that is gone and says the same. So the ones that go on are those that
-    /// are the nearest to where a message is declared now.
-    pub(crate) fn gone(&self) -> BTreeMap<usize, usize> {
-        let messages = |spots: &[Spot<'_>]| -> BTreeSet<usize> {
-            let spots = spots.iter().enumerate();
-            let messages = spots.filter(|(_, spot)| spot.is_message());
-            messages.map(|(index, _)| index).collect()
-        };
-        let were = messages(&self.was);
-        let goes_on = self.paired(&were, &messages(&self.is)).into_values();
-        let goes_on: BTreeSet<usize> = goes_on.collect();
-        let is_gone = |then: &usize| self.was[*then].gone.is_some();
-        let mut others = were
-            .iter()
-            .filter(|then| !is_gone(then) && !goes_on.contains(then));
-        let gone = were.iter().filter_map(|then| {
-            let gone = self.was[*then].gone?;
-            let other = goes_on.contains(then).then(|| others.next()).flatten();
-            Some((*other.unwrap_or(then), gone))
+    /// one that is gone and says the same. So each place now is paired with one
+    /// there was, the nearest first. Where one that is gone is at a declaration,
+    /// and that is surely it rather than the message whose ID is there, that
+    /// message is gone instead, or the one in whose place that is in turn.
+    /// `goes_on` has where the message of each ID was, by where the ID is now.
+    pub(crate) fn gone(&self, goes_on: &BTreeMap<ByteRange, ByteRange>) -> BTreeMap<usize, usize> {
+        let was = self.was.iter().enumerate();
+        let places = was.clone().map(|(then, was)| (was.saying.range, then));
+        let places: BTreeMap<ByteRange, usize> = places.collect();
+        let [were, are] = [&self.was, &self.is].map(|spots| (0..spots.len()).collect());
+        let instead = self.paired(&were, &are).into_iter();
+        let instead = instead.filter_map(|(now, then)| {
+            let was = goes_on.get(&self.is[now].saying.range)?;
+            let was = *places.get(was)?;
+            let near = self.nears.get(&(then, now))?;
+            let other = self.nears.get(&(was, now))?;
+            let is_sure = near.is_surely_nearer(other) && !other.is_surely_nearer(near);
+            is_sure.then_some((then, was))
+        });
+        let mut instead: BTreeMap<usize, usize> = instead.collect();
+        let gone = was.filter_map(|(then, was)| {
+            let (gone, mut is) = (was.gone?, then);
+            while let Some(other) = instead.remove(&is) {
+                is = other;
+            }
+            Some((is, gone))
         });
         gone.collect()
     }
@@ -479,17 +486,13 @@ impl<'a> Text<'a> {
     }
 
     /// Which of `were` is at each place of `are`, the nearest first and each at
-    /// one at the most, and then the rest in order. Of two that are as near, a
-    /// message that goes on comes before one that is gone, and what was decided
-    /// about comes last.
+    /// one at the most, and then the rest in order. Of two that are as near, what
+    /// was decided about comes last.
     fn paired(&self, were: &BTreeSet<usize>, are: &BTreeSet<usize>) -> BTreeMap<usize, usize> {
-        let is_gone = |then: usize| self.was[then].gone.is_some();
         let pairs = self.nears.iter();
         let pairs = pairs.filter(|((then, now), _)| were.contains(then) && are.contains(now));
-        let pairs = pairs.map(|((then, now), near)| {
-            let is_last = (self.is[*now].is_decided(), is_gone(*then));
-            (Reverse(*near), is_last, *then, *now)
-        });
+        let pairs = pairs
+            .map(|((then, now), near)| (Reverse(*near), self.is[*now].is_decided(), *then, *now));
         let mut pairs: Vec<_> = pairs.collect();
         pairs.sort_unstable();
         let (mut paired, mut rest) = (BTreeMap::new(), were.clone());
@@ -498,8 +501,6 @@ impl<'a> Text<'a> {
                 paired.insert(now, then);
             }
         }
-        let mut rest: Vec<usize> = rest.into_iter().collect();
-        rest.sort_by_key(|then| is_gone(*then));
         let places = are.iter().filter(|now| !paired.contains_key(now));
         let more: Vec<(usize, usize)> = places.copied().zip(rest).collect();
         paired.extend(more);
@@ -831,6 +832,16 @@ mod tests {
         assert_eq!(of([2, 1]).or(of([1, 2])), of([2, 2]));
     }
 
+    /// Which messages of `text` are gone, where each of `goes_on` is one that is
+    /// there now with the ID of one there was.
+    fn gone(text: &Text<'_>, goes_on: &[(usize, usize)]) -> BTreeMap<usize, usize> {
+        let goes_on = goes_on.iter().map(|(now, then)| {
+            let [is, was] = [&text.is[*now], &text.was[*then]];
+            (is.saying.range, was.saying.range)
+        });
+        text.gone(&goes_on.collect())
+    }
+
     #[test]
     fn the_message_that_is_gone_is_the_one_that_none_declared_now_is_near() {
         let of = |name: &str, given: &str| format!("function {name}() {{\n  add({given})\n}}\n");
@@ -841,48 +852,150 @@ mod tests {
             of("b", message),
             of("c", message)
         );
-        for (after, gone, is_gone) in [
+        let [b_and_c, c_and_a] =
+            [["b", "c"], ["c", "a"]].map(|names| names.map(|name| of(name, message)).concat());
+        for (after, says_gone, goes_on, is_gone) in [
             // The two that go on are below where they were, and the first one is
             // the one that is gone.
-            (format!("{}{}", of("b", message), of("c", message)), 2, 0),
-            (format!("{}{}", of("b", message), of("c", message)), 0, 0),
-            (format!("{}{}", of("c", message), of("a", message)), 0, 1),
+            (&b_and_c, 2, &[(0, 0), (1, 1)][..], 0),
+            (&b_and_c, 0, &[(0, 1), (1, 2)], 0),
+            (&c_and_a, 0, &[(0, 1), (1, 2)], 1),
             // One is another message, and none is left that is more likely gone.
-            (format!("{before}{}", of("d", message)), 1, 1),
+            (
+                &format!("{before}{}", of("d", message)),
+                1,
+                &[(0, 0), (2, 2)],
+                1,
+            ),
+            // The ID of none is at the nearest one to that which is gone, or at the
+            // nearest one to that whose ID is there.
+            (&b_and_c, 2, &[(0, 0)], 2),
+            (&b_and_c, 2, &[(1, 1)], 1),
         ] {
-            let sources = [source_of(&before), source_of(&after)];
-            let text = text_of(&sources, &[gone], &kept(&[], &[]));
-            assert_eq!(text.gone(), BTreeMap::from([(is_gone, 0)]), "{after}");
+            let sources = [source_of(&before), source_of(after)];
+            let text = text_of(&sources, &[says_gone], &kept(&[], &[]));
+            let found = gone(&text, goes_on);
+            assert_eq!(found, BTreeMap::from([(is_gone, 0)]), "{goes_on:?} {after}");
         }
         // Of two that go on where one is gone, that is the one that is told of.
-        for (after, gone) in [
+        for (after, are_gone) in [
             (of("a", message), [(1, 1), (2, 0)]),
             (of("b", message), [(0, 0), (2, 1)]),
             (of("c", message), [(0, 0), (1, 1)]),
         ] {
             let sources = [source_of(&before), source_of(&after)];
             let text = text_of(&sources, &[0, 1], &kept(&[], &[]));
-            assert_eq!(text.gone(), BTreeMap::from(gone), "{after}");
+            assert_eq!(gone(&text, &[(0, 2)]), BTreeMap::from(are_gone), "{after}");
         }
-        // Where none is compared with another, or nothing tells one from another,
-        // it is the one that the update says.
-        let after = format!("{}{}", of("b", message), of("c", message));
-        let sources = [source_of(&before), source_of(&after)];
-        let alike = "add(intent('Save'))\n";
-        let two = alike.repeat(2);
-        let alike = [source_of(&two), source_of(alike)];
-        for gone in 0..3 {
-            let text = few_of(
-                &sources,
-                &[gone],
-                &kept(&[], &[]),
-                (&Untouched::new(), false),
-            );
-            assert_eq!(text.gone(), BTreeMap::from([(gone, 0)]));
-            if gone < 2 {
-                let text = text_of(&alike, &[gone], &kept(&[], &[]));
-                assert_eq!(text.gone(), BTreeMap::from([(gone, 0)]));
-            }
+    }
+
+    #[test]
+    fn a_message_goes_on_where_that_is_surely_told_and_none_is_nearer() {
+        let of = |name: &str, body: &str| format!("function {name}() {{\n  {body}\n}}\n");
+        let [add, string] = ["add(intent('Save'))", "add('Save')"];
+        let [row, row_of_string] = ["row(intent('Save'))", "row('Save')"];
+        let both = |first: &str| format!("put({first}('Save'), () => track(intent('Save')))");
+        // The update says that the ID of the second message is where the one that
+        // goes on is now, and that another is gone.
+        for (before, after, says_gone, goes_on, is_gone) in [
+            // One that is where a string was is that string.
+            (
+                [of("a", add), of("b", string), of("c", row)].concat(),
+                [of("a", string), of("b", add)].concat(),
+                0,
+                (1, 2),
+                0,
+            ),
+            (
+                of("a", &format!("{add}\n  {row_of_string}")) + &of("b", "put(intent('Save'))"),
+                of("a", &format!("ad('Save')\n  {row}")),
+                0,
+                (1, 2),
+                0,
+            ),
+            // One that is where a string still is is none, and moved there.
+            (
+                [of("a", string), of("b", add), of("c", row)].concat(),
+                [of("a", string), of("a", add), of("c", row_of_string)].concat(),
+                1,
+                (1, 2),
+                2,
+            ),
+            // It is given to what the second one was, and is in what the first one
+            // was, or something else tells that it is either.
+            (
+                of("a", &both("intent")),
+                of("a", &format!("el.title = 'Save'\n  {}", both("intnt"))),
+                0,
+                (2, 1),
+                0,
+            ),
+            (
+                [of("a", row), of("b", add)].concat(),
+                [of("a", add), of("b", string)].concat(),
+                0,
+                (0, 1),
+                0,
+            ),
+            // The names in its statement alone tell that it is the first one.
+            (
+                of("a", "add(x, intent('Save'))\n  add(y, intent('Save'))"),
+                of("a", "add(x, 1, intent('Save'))"),
+                0,
+                (0, 1),
+                0,
+            ),
+        ] {
+            let sources = [source_of(&before), source_of(&after)];
+            let text = text_of(&sources, &[says_gone], &kept(&[], &[]));
+            let found = gone(&text, &[goes_on]);
+            assert_eq!(found, BTreeMap::from([(is_gone, 0)]), "{after}");
+        }
+        // A hint alone does not tell that, and none speaks against what does.
+        let alike = add.to_owned() + "\n";
+        for (before, after, hint, is_gone) in [
+            (alike.repeat(2), alike, (0, 0), 0),
+            (
+                [of("a", add), of("b", add)].concat(),
+                of("a", add),
+                (1, 0),
+                1,
+            ),
+        ] {
+            let sources = [source_of(&before), source_of(&after)];
+            let text = text_of(&sources, &[0], &kept(&[hint], &[]));
+            let found = gone(&text, &[(0, 1)]);
+            assert_eq!(found, BTreeMap::from([(is_gone, 0)]), "{after}");
+        }
+    }
+
+    #[test]
+    fn the_message_that_is_gone_is_the_one_that_the_update_says_where_none_is_near() {
+        let of = |name: &str| format!("function {name}() {{\n  add(intent('Save'))\n}}\n");
+        let all = |names: &[&str]| -> String { names.iter().copied().map(of).collect() };
+        let before = all(&["a", "b", "c"]);
+        // None is compared with another, or the one that is gone alone is.
+        for (after, says_gone, goes_on, alone) in [
+            (all(&["b", "c"]), 0, [(0, 1), (1, 2)], None),
+            (all(&["b", "c"]), 1, [(0, 0), (1, 2)], None),
+            (all(&["b", "c"]), 2, [(0, 0), (1, 1)], None),
+            (all(&["d", "a", "b"]), 2, [(1, 0), (2, 1)], None),
+            (all(&["a", "c"]), 0, [(0, 1), (1, 2)], Some((0, 0))),
+        ] {
+            let sources = [source_of(&before), source_of(&after)];
+            let alone = alone.into_iter().collect();
+            let text = few_of(&sources, &[says_gone], &kept(&[], &[]), (&alone, false));
+            let found = gone(&text, &goes_on);
+            assert_eq!(found, BTreeMap::from([(says_gone, 0)]), "{after}");
+        }
+        // Nothing tells one from another.
+        let one = "add(intent('Save'))\n";
+        let two = one.repeat(2);
+        let sources = [source_of(&two), source_of(one)];
+        for says_gone in 0..2 {
+            let text = text_of(&sources, &[says_gone], &kept(&[], &[]));
+            let found = gone(&text, &[(0, 1 - says_gone)]);
+            assert_eq!(found, BTreeMap::from([(says_gone, 0)]));
         }
     }
 

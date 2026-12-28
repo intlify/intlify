@@ -12,8 +12,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use intlify_authoring::{ByteRange, SourceSnapshot};
-use intlify_authoring_identity::{AdmittedRegistry, Classification, RegistryEntry, SourceEdit};
+use intlify_authoring::{ByteRange, MessageIntentId, SourceSnapshot};
+use intlify_authoring_identity::{
+    AdmittedRegistry, Classification, DeclarationClass, RegistryEntry, SourceEdit,
+};
 use intlify_authoring_js::KeptStrings;
 use intlify_local_host::host::StoredState;
 
@@ -143,15 +145,25 @@ impl Sources<'_> {
         let entries = self.base.snapshot().entries().iter();
         let were = entries
             .filter(|entry| entry.declaration().source() == before)
-            .map(|entry| entry.declaration().range());
+            .map(|entry| (entry.intent_id(), entry.declaration().range()));
+        let were: BTreeMap<&MessageIntentId, ByteRange> = were.collect();
         let declarations = classification.declarations().iter();
+        let declarations =
+            declarations.filter(|(declaration, _)| declaration.source() == &unit.snapshot);
         let are = declarations
-            .filter(|(declaration, _)| declaration.source() == &unit.snapshot)
+            .clone()
             .map(|(declaration, _)| declaration.range());
+        // A choice says which one a message is. It is the edit of lines that may
+        // take one for another.
+        let goes_on = declarations.filter_map(|(declaration, class)| match class {
+            DeclarationClass::Continued(id) => Some((declaration.range(), *were.get(id)?)),
+            _ => None,
+        });
         Some(Changed::of(
             edit,
-            Unit::of(&kept.bytes, before, were, there_were)?,
+            Unit::of(&kept.bytes, before, were.values().copied(), there_were)?,
             Unit::of(&unit.bytes, &unit.snapshot, are, there_are)?,
+            goes_on.collect(),
             unit,
         ))
     }
@@ -238,6 +250,9 @@ struct Changed<'a> {
     after: Source<'a>,
     marks: Marks<'a>,
     unit: &'a CapturedUnit,
+    /// By where a message is declared now, where the one was whose ID the edit of
+    /// lines gives it.
+    goes_on: BTreeMap<ByteRange, ByteRange>,
     /// What was decided about the strings before, and what is so now.
     decided: (Decided<'a>, Decided<'a>),
 }
@@ -284,8 +299,15 @@ impl Limits {
 const MARKS_OF_CODE: [char; 8] = ['(', '[', '{', '=', '?', '|', '&', '+'];
 
 impl<'a> Changed<'a> {
-    /// What `edit` made of `unit`, which was `before` and is `after`.
-    fn of(edit: &'a SourceEdit, before: Unit<'a>, after: Unit<'a>, unit: &'a CapturedUnit) -> Self {
+    /// What `edit` made of `unit`, which was `before` and is `after`, where the
+    /// IDs of the messages that go on went as `goes_on` says.
+    fn of(
+        edit: &'a SourceEdit,
+        before: Unit<'a>,
+        after: Unit<'a>,
+        goes_on: BTreeMap<ByteRange, ByteRange>,
+        unit: &'a CapturedUnit,
+    ) -> Self {
         let marks = Marks::of([before.text, after.text]);
         let source = |text, messages| Source::of(text, unit.kind.grammar(), messages, &marks);
         Self {
@@ -294,6 +316,7 @@ impl<'a> Changed<'a> {
             after: source(after.text, after.messages),
             marks: marks.clone(),
             unit,
+            goes_on,
             decided: (before.decided, after.decided),
         }
     }
@@ -402,7 +425,7 @@ impl<'a> Changed<'a> {
 
     /// What is left of each message that is gone and says `text`.
     fn left_in(&self, text: &Text<'_>) -> Vec<(usize, Left)> {
-        let gone = text.gone();
+        let gone = text.gone(&self.goes_on);
         let holds = self.put_in(gone.keys().map(|then| text.was[*then].saying), &text.is);
         let held = text.held(&gone.keys().copied().collect(), &holds);
         let left = held.into_iter().map(|(then, held)| {
@@ -477,6 +500,7 @@ mod tests {
     use intlify_local_host::host::derive_edit;
 
     use super::*;
+    use crate::replaced::meets;
     use crate::sayings::{held, QUOTES};
     use crate::sources::{snapshot_of, unit_of, UnitKind};
 
@@ -560,10 +584,20 @@ mod tests {
         let edit = edit_of(&old, &new);
         let were: Vec<ByteRange> = messages.iter().map(|(message, _)| *message).collect();
         let undecided = undecided_in(before, &were);
+        // An update gives the ID of one that goes on to the one that the edit
+        // carried it to.
+        let replaced = Replaced::by(&edit);
+        let goes_on = messages.iter().filter(|(_, is_gone)| !is_gone);
+        let goes_on = goes_on.filter_map(|(was, _)| {
+            let reach = replaced.reach(*was);
+            let is = declared.iter().find(|is| meets(**is, &reach))?;
+            Some((*is, *was))
+        });
         let changed = Changed::of(
             &edit,
             source(before, were, undecided),
             source(after, declared.to_vec(), strings.to_vec()),
+            goes_on.collect(),
             &new,
         );
         let gone: Vec<(ByteRange, &str)> = messages
@@ -744,7 +778,7 @@ mod tests {
                 messages: Vec::new(),
                 decided: decided(at(&after, "'Save'")),
             };
-            let changed = Changed::of(&edit, was, is, &new);
+            let changed = Changed::of(&edit, was, is, BTreeMap::new(), &new);
             let found = &changed.left_of(&[(message, "'Save'")], limits)[0];
             let Left::Strings(places) = found else {
                 panic!("{after}");

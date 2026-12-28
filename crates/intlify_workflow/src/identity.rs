@@ -3517,6 +3517,16 @@ mod tests {
         (dir, config)
     }
 
+    /// The ID of the message that is the last one in the source it is kept with.
+    fn declared_last(config: &ProjectConfig) -> String {
+        let kept = read_kept(&state_dir(&config.root)).unwrap();
+        let context = analysis::context_for(config).unwrap();
+        let registry = restored(&context, &kept).unwrap().registry;
+        let entries = registry.snapshot().entries().iter();
+        let last = entries.max_by_key(|entry| entry.declaration().range().start());
+        last.unwrap().intent_id().value().as_str().to_owned()
+    }
+
     #[test]
     fn a_line_at_the_top_of_a_unit_of_many_messages_moves_each_of_them() {
         let (dir, config) = project_of(300);
@@ -5586,15 +5596,7 @@ mod tests {
             "}",
         ];
         let (dir, config) = project_from(&lines.join("\n"));
-        let kept = read_kept(&state_dir(&config.root)).unwrap();
-        let context = analysis::context_for(&config).unwrap();
-        let registry = restored(&context, &kept).unwrap().registry;
-        let last = registry
-            .snapshot()
-            .entries()
-            .iter()
-            .max_by_key(|entry| entry.declaration().range().start())
-            .unwrap();
+        let last = declared_last(&config);
         let after = [
             lines[0],
             "add(intent('Open'))",
@@ -5606,8 +5608,7 @@ mod tests {
         let Err(IdentityFailure::Unresolved(_, commented)) = update(&config) else {
             panic!("the update stops at the other");
         };
-        let id = last.intent_id().value().as_str().to_owned();
-        assert_eq!(commented, [(place(4, 17, "'Cancel'"), id)]);
+        assert_eq!(commented, [(place(4, 17, "'Cancel'"), last)]);
     }
 
     #[test]
@@ -6621,6 +6622,98 @@ mod tests {
             undeclared(confirm(&config, &[choice]).unwrap_err()),
             ["src/app.ts:7:12"]
         );
+    }
+
+    #[test]
+    fn a_message_that_broke_is_told_of_though_another_with_its_text_is_new() {
+        // The new one is given to what the broken one was, and by its lines it has
+        // the ID of a third one, or none.
+        let of = |name: &str, lines: &[&str]| {
+            format!("function {name}(view) {{\n  {}\n}}\n", lines.join("\n  "))
+        };
+        let badge = "const badge = document.querySelector('#badge')!";
+        let [is_right, is_misspelt] = ["badge.title = 'Print'", "badge.titl = 'Print'"];
+        let [string, message] = ["view.title = 'Print'", "view.title = intent('Print')"];
+        let show = "show(intent('Print'))";
+        for (before, after, left) in [
+            // It was a string, and the third one is gone, or says something else.
+            (
+                of("toolbar", &[string, badge, is_right]) + &of("footer", &[show]),
+                of("toolbar", &[message, badge, is_misspelt]) + &of("footer", &[]),
+                "src/app.ts:5:16",
+            ),
+            (
+                of("toolbar", &[string, badge, is_right]) + &of("footer", &[show]),
+                of("toolbar", &[message, badge, is_misspelt])
+                    + &of("footer", &["show(intent('Print now'))"]),
+                "src/app.ts:5:16",
+            ),
+            // There was none where it is.
+            (
+                of("toolbar", &[badge, is_right]) + &of("footer", &[show]),
+                of("toolbar", &[message, badge, is_misspelt]) + &of("footer", &[]),
+                "src/app.ts:5:16",
+            ),
+            // The edit of lines takes it for the third one, whether the string is
+            // the nearest to the broken one or not.
+            (
+                of("menu", &[message]) + &of("footer", &[string]) + &of("toolbar", &[show]),
+                of("menu", &[string]) + &of("footer", &[message]),
+                "src/app.ts:3:16",
+            ),
+            (
+                of("toolbar", &[badge, is_right, string]) + &of("footer", &[message]),
+                of("toolbar", &[badge, is_misspelt, message]),
+                "src/app.ts:4:16",
+            ),
+        ] {
+            assert_eq!(left_after(&before, &after), [left], "{after}");
+        }
+    }
+
+    #[test]
+    fn a_message_that_broke_is_told_of_though_a_choice_keeps_the_one_beside_it() {
+        let tabs = |first: &str, more: &str| {
+            format!("function tabs() {{\n  log({first}, () => track(intent('Print')))\n{more}}}\n")
+        };
+        let before = tabs("intent('Print')", "  return 'Print'\n");
+        let (dir, config) = project_from(&format!("{IMPORTS}{before}"));
+        let beside = declared_last(&config);
+        let more = "  add({ label: 'Print' })\n  return intent('Print')\n";
+        let after = format!("{IMPORTS}{}", tabs("intnt('Print')", more));
+        std::fs::write(dir.path().join("src/app.ts"), after).unwrap();
+        let choices = [
+            keep("src/app.ts:3:42", &beside),
+            allocate("src/app.ts:5:17"),
+        ];
+        let result = confirm(&config, &choices);
+        let Err(IdentityFailure::Undeclared(messages)) = result else {
+            panic!("the update stops: {result:?}");
+        };
+        let places: Vec<String> = messages.iter().map(|one| one.place.location()).collect();
+        assert_eq!(places, ["src/app.ts:3:13"]);
+    }
+
+    #[test]
+    fn a_choice_that_moves_a_message_tells_of_another_as_the_update_does() {
+        // It went to where the other one was, and that may be the string there.
+        let function = |name: &str, body: &str| format!("function {name}(view) {{\n{body}}}\n");
+        let string = "  add('Print', 1)\n";
+        let before = function("toolbar", &format!("{string}  add(intent('Print'))\n"))
+            + &function("footer", "  show(intent('Print'))\n");
+        let (dir, config) = project_from(&format!("{IMPORTS}{before}"));
+        let moved = declared_last(&config);
+        let after = function("toolbar", &format!("  open(intent('Print'))\n{string}"))
+            + &function("footer", "");
+        std::fs::write(dir.path().join("src/app.ts"), format!("{IMPORTS}{after}")).unwrap();
+        let stopped = update(&config);
+        let Err(IdentityFailure::Undeclared(messages)) = &stopped else {
+            panic!("the update stops: {stopped:?}");
+        };
+        let places: Vec<String> = messages.iter().map(|one| one.place.location()).collect();
+        assert_eq!(places, ["src/app.ts:4:7"]);
+        let chosen = confirm(&config, &[keep("src/app.ts:3:15", &moved)]);
+        assert_eq!(chosen, stopped);
     }
 
     #[test]
