@@ -53,6 +53,8 @@ mod edit;
 pub mod map;
 pub mod named;
 mod split;
+mod taken;
+mod top;
 
 /// One recognized site of the module, by byte range.
 #[derive(Debug, Clone, PartialEq, Eq)]
