@@ -6625,6 +6625,45 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_leaves_another_message_with_the_same_text_as_the_update_does() {
+        // One is written with `intent()` now, and the choice is about that. The
+        // other one has a description, and is gone. Nothing tells which of the
+        // two the string is, or it is written to what the first one was, or
+        // that is one of two strings.
+        let function = |name: &str, body: &str| format!("function {name}() {{\n{body}}}\n");
+        let open = |body: &str| {
+            let page = "  const el = document.querySelector('#open')!\n";
+            function("open", &format!("{page}{body}"))
+        };
+        let close = "  /* @intlify { \"description\": \"A key\" } */\n  add(intent('Print'))\n";
+        let before = open("  el.title = 'Print'\n") + &function("close", close);
+        let other = |body: &str| function("other", body) + &open("  el.title = intent('Print')\n");
+        for (after, close, place) in [
+            (other("  log('Print')\n"), "", "src/app.ts:7:21"),
+            (
+                open("  it.title = 'Print'\n  el.title = intent('Print')\n"),
+                "",
+                "src/app.ts:5:21",
+            ),
+            (
+                other("  it.title = 'Print'\n"),
+                "  add('Print')\n",
+                "src/app.ts:7:21",
+            ),
+        ] {
+            let (dir, config) = project_from(&format!("{IMPORTS}{before}"));
+            let after = format!("{IMPORTS}{after}{}", function("close", close));
+            std::fs::write(dir.path().join("src/app.ts"), &after).unwrap();
+            let stopped = update(&config);
+            assert!(
+                matches!(&stopped, Err(IdentityFailure::Undeclared(messages)) if messages.len() == 1),
+                "{after}"
+            );
+            assert_eq!(confirm(&config, &[allocate(place)]), stopped, "{after}");
+        }
+    }
+
+    #[test]
     fn a_message_that_broke_is_told_of_though_another_with_its_text_is_new() {
         // The new one is given to what the broken one was, and by its lines it has
         // the ID of a third one, or none.
@@ -6714,6 +6753,70 @@ mod tests {
         assert_eq!(places, ["src/app.ts:4:7"]);
         let chosen = confirm(&config, &[keep("src/app.ts:3:15", &moved)]);
         assert_eq!(chosen, stopped);
+    }
+
+    #[test]
+    fn a_choice_gives_up_no_message_that_is_gone_instead_of_the_one_it_is_about() {
+        // The functions are in another order, so by its lines the last one has the
+        // ID of the one that broke, and the ID that the choice gives up is its own.
+        let function = |name: &str, line: &str| format!("function {name}() {{\n  {line}\n}}\n");
+        let row = "menu.row(intent('Print'), 1)";
+        let before = ["footer", "open", "close"].map(|name| function(name, row));
+        let (dir, config) = project_from(&format!("{IMPORTS}{}", before.concat()));
+        let after = [
+            function("close", &row.replace("intent", "intnt")),
+            function("open", row),
+            function("footer", row),
+            function("page", "return intent('Print')"),
+        ];
+        let after = format!("{IMPORTS}{}", after.concat());
+        std::fs::write(dir.path().join("src/app.ts"), after).unwrap();
+        let result = confirm(&config, &[allocate("src/app.ts:12:17")]);
+        let Err(IdentityFailure::Undeclared(messages)) = result else {
+            panic!("the update stops: {result:?}");
+        };
+        let places: Vec<String> = messages.iter().map(|one| one.place.location()).collect();
+        assert_eq!(places, ["src/app.ts:3:18"]);
+    }
+
+    #[test]
+    fn a_comment_is_told_of_one_message_where_the_id_of_another_is_given_up() {
+        let function = |name: &str, body: &str| format!("function {name}() {{\n{body}}}\n");
+        let page = |name: &str, body: &str| {
+            let element = format!("  const el = document.querySelector('#{name}')!\n");
+            function(name, &format!("{element}{body}"))
+        };
+        let pages = |open: &str, close: &str, save: &str| {
+            let (open, save) = (page("open", open), page("save", save));
+            format!("{IMPORTS}{open}{}{save}", function("close", close))
+        };
+        let close = "  /* @intlify { \"description\": \"A key\" } */\n  add(intent('Print'))\n";
+        let before = pages("  el.title = 'Print'\n", close, "  el.title = 'Save'\n");
+        let open = "  // el.title = 'Print'\n  el.title = intent('Print')\n";
+        let commented = |result| {
+            let Err(IdentityFailure::Unresolved(_, commented)) = result else {
+                panic!("a choice is left");
+            };
+            let places = commented.iter();
+            let places = places.map(|(place, _): &(Place, String)| (place.line, place.column));
+            places.collect::<Vec<_>>()
+        };
+        // The one that is given up is gone, or is in a comment of its own.
+        for (close, of_others, of_each) in [
+            ("", vec![(4, 17)], vec![(4, 17)]),
+            (
+                "  // add(intent('Print'))\n",
+                vec![(8, 17)],
+                vec![(4, 17), (8, 17)],
+            ),
+        ] {
+            let (dir, config) = project_from(&before);
+            let after = pages(open, close, "  el.title = intent('Save')\n");
+            std::fs::write(dir.path().join("src/app.ts"), after).unwrap();
+            assert_eq!(commented(update(&config)), of_others, "{close}");
+            let chosen = confirm(&config, &[allocate("src/app.ts:5:21")]);
+            assert_eq!(commented(chosen), of_each, "{close}");
+        }
     }
 
     #[test]

@@ -86,7 +86,7 @@ pub(crate) enum By {
 pub(crate) struct Spot<'a> {
     pub(crate) saying: Saying<'a>,
     /// Which of the messages that are gone it was, if it was one.
-    gone: Option<usize>,
+    pub(crate) gone: Option<usize>,
     by: By,
     names: Names<'a>,
 }

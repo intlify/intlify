@@ -92,7 +92,7 @@ impl Sources<'_> {
                     (entry.declaration().range(), words.unwrap_or(""))
                 })
                 .collect();
-            let left = unit.left_of(&messages, limits);
+            let left = unit.left_of_chosen(&messages, gone, limits);
             for ((gone, (_, words)), left) in gone.iter().zip(messages).zip(left) {
                 let id = || gone.entry.intent_id().value().as_str().to_owned();
                 let place = |at: u64| Place {
@@ -103,10 +103,7 @@ impl Sources<'_> {
                 };
                 match left {
                     Left::Strings(at) => {
-                        let mut places = at
-                            .into_iter()
-                            .filter(|(_, is_told)| *is_told || !gone.is_given_up)
-                            .map(|(at, _)| place(at));
+                        let mut places = at.into_iter().map(|(at, _)| place(at));
                         remains
                             .undecided
                             .extend(places.next().map(|place| Undeclared {
@@ -261,7 +258,8 @@ struct Changed<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Left {
     /// The strings that may hold its text, the likeliest first, by where each is,
-    /// and whether anything tells that it does: none where it is gone for good.
+    /// and whether to ask about that though its ID is given up: none where it is
+    /// gone for good.
     Strings(Vec<(u64, bool)>),
     /// A comment that holds its code, by where that is.
     Comment(u64),
@@ -319,6 +317,45 @@ impl<'a> Changed<'a> {
             goes_on,
             decided: (before.decided, after.decided),
         }
+    }
+
+    /// What is left of each of `messages`, the text of each of `gone`, as
+    /// [`Self::left_of`] tells. A choice that gives up the ID of one tells
+    /// nothing of the others, so what is left of those is what was before it. And
+    /// a place is one that was given up only where it may be none of the others,
+    /// and a string where something tells that it is. Where another one is gone
+    /// instead, the choice says nothing of that either.
+    fn left_of_chosen(
+        &self,
+        messages: &[(ByteRange, &str)],
+        gone: &[Gone<'_>],
+        limits: Limits,
+    ) -> Vec<Left> {
+        let mut left = self.left_of(messages, limits);
+        let given_up = |index: &usize| gone[*index].is_given_up;
+        let (given_up, others): (Vec<usize>, Vec<usize>) = (0..gone.len()).partition(given_up);
+        if given_up.is_empty() {
+            return left;
+        }
+        let messages: Vec<_> = others.iter().map(|index| messages[*index]).collect();
+        let mut held = BTreeSet::new();
+        for (index, of_other) in others.into_iter().zip(self.left_of(&messages, limits)) {
+            match &of_other {
+                Left::Strings(places) => held.extend(places.iter().map(|(at, _)| *at)),
+                Left::Comment(at) => held.extend([*at]),
+            }
+            left[index] = of_other;
+        }
+        for index in given_up {
+            match &mut left[index] {
+                Left::Strings(places) => {
+                    places.retain(|(at, is_told)| *is_told && !held.contains(at));
+                }
+                Left::Comment(at) if held.contains(at) => left[index] = Left::Strings(Vec::new()),
+                Left::Comment(_) => {}
+            }
+        }
+        left
     }
 
     /// What is left of each of `messages`, where no more than `limits` is
@@ -430,10 +467,13 @@ impl<'a> Changed<'a> {
         let held = text.held(&gone.keys().copied().collect(), &holds);
         let left = held.into_iter().map(|(then, held)| {
             let start = |now: usize| text.is[now].saying.range.start();
+            // One that is gone instead of the one that the update says is one that
+            // a choice says nothing about.
+            let is_another = text.was[then].gone.is_none();
             let left = match held {
                 Held::Strings(places) => {
                     let places = places.into_iter();
-                    let places = places.map(|(now, is_told)| (start(now), is_told));
+                    let places = places.map(|(now, is_told)| (start(now), is_told || is_another));
                     Left::Strings(places.collect())
                 }
                 Held::Comment(now) => {
