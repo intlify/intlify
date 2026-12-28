@@ -162,17 +162,23 @@ impl ConfigFailure {
                     .line()
             ),
             Self::ProfileRequired(ids) => format!(
-                "the configuration declares several profiles ({}); give the plugin one, such as `intlify({{ profile: '{}' }})`",
+                "the configuration declares several profiles ({}); give the plugin one, such as {}",
                 ids.join(", "),
-                ids.first().map_or("app", String::as_str)
+                plugin_with(ids.first())
             ),
             Self::UnknownProfile(id, ids) => format!(
-                "{self}; give the plugin one it declares, such as `intlify({{ profile: '{}' }})`, or declare `{id}` under `profiles`",
-                ids.first().map_or("app", String::as_str)
+                "{self}; give the plugin one it declares, such as {}, or declare `{id}` under `profiles`",
+                plugin_with(ids.first())
             ),
             other => other.to_string(),
         }
     }
+}
+
+/// The call of the plugin that names `profile`, whatever signs its name has.
+fn plugin_with(profile: Option<&String>) -> String {
+    let profile = profile.map_or("app", String::as_str);
+    format!("`intlify({{ profile: {} }})`", Value::from(profile))
 }
 
 /// Read the configuration file at `path` and select a profile from it.
@@ -1479,13 +1485,24 @@ mod tests {
         assert_eq!(
             ConfigFailure::ProfileRequired(vec!["app".to_owned(), "admin".to_owned()])
                 .in_a_build(Path::new("")),
-            "the configuration declares several profiles (app, admin); give the plugin one, such as `intlify({ profile: 'app' })`"
+            "the configuration declares several profiles (app, admin); give the plugin one, such as `intlify({ profile: \"app\" })`"
         );
         assert_eq!(
             ConfigFailure::UnknownProfile("web".to_owned(), vec!["app".to_owned(), "admin".to_owned()])
                 .in_a_build(Path::new("")),
-            "the configuration declares no profile `web` (declared: app, admin); give the plugin one it declares, such as `intlify({ profile: 'app' })`, or declare `web` under `profiles`"
+            "the configuration declares no profile `web` (declared: app, admin); give the plugin one it declares, such as `intlify({ profile: \"app\" })`, or declare `web` under `profiles`"
         );
+        // The example is code, whatever signs the name of the profile has.
+        for (name, written) in [("admin's", "\"admin's\""), ("team\\web", "\"team\\\\web\"")] {
+            for failure in [
+                ConfigFailure::ProfileRequired(vec![name.to_owned()]),
+                ConfigFailure::UnknownProfile("web".to_owned(), vec![name.to_owned()]),
+            ] {
+                let said = failure.in_a_build(Path::new(""));
+                let example = format!("such as `intlify({{ profile: {written} }})`");
+                assert!(said.contains(&example), "{said}");
+            }
+        }
         // Any other failure is said as a command says it.
         for other in [
             ConfigFailure::Read(path.clone(), io::ErrorKind::PermissionDenied),

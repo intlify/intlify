@@ -877,7 +877,8 @@ pub(crate) fn identity_failure(
                 &reason::HOST_REFUSED,
                 &format!("Couldn't update the identity registry. Too much changed since the last update for one update to record{part}: update after each part of the change."),
             )
-            .then(context.again(context.options, PART_BACK));
+            // Putting it back may move the places a choice named.
+            .then(Next::of("registry update", context.options, PART_BACK));
             match most {
                 Some(most) => failure.with("path", most.unit.as_str()),
                 None => failure,
@@ -2435,6 +2436,23 @@ mod tests {
             assert!(failure.next[0]
                 .when
                 .starts_with("After putting part of the change back"));
+        });
+    }
+
+    #[test]
+    fn a_choice_is_not_named_again_after_a_part_of_too_much_is_put_back() {
+        // The part may be above the place it names.
+        let own = ["--allocate", "src/app.ts:4:14"].map(str::to_owned);
+        within("registry confirm", |context| {
+            let context = Context {
+                own: &own,
+                ..*context
+            };
+            let failure = identity_failure(&IdentityFailure::TooMuchChanged(None), &context, &[]);
+            assert_eq!(
+                commands(&failure),
+                ["intlify registry update --cwd app --config web.json --profile web"]
+            );
         });
     }
 
