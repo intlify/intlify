@@ -4,7 +4,7 @@
 //! The experimental `registry` commands, run on a copy of the example
 //! project with the registry it keeps.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -160,7 +160,7 @@ fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
         fs::write(path, text).unwrap();
         let update = identity(dir.path(), "update");
         assert_eq!(update.exit_code, 1, "{}", update.stderr);
-        let build = prepare(&config, &BTreeMap::new()).unwrap_err().to_string();
+        let build = prepare(&config).unwrap_err().to_string();
         (update.stderr, build)
     };
 
@@ -256,7 +256,7 @@ fn a_value_computed_at_run_time_in_an_attribute_stops_until_it_is_kept() {
         result.stderr
     );
     let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
-    let failure = prepare(&config, &BTreeMap::new()).unwrap_err().to_string();
+    let failure = prepare(&config).unwrap_err().to_string();
     assert!(
         failure
             .starts_with("the sources have 1 blocking diagnostic(s):\n  attribute-value-dynamic: "),
@@ -270,7 +270,7 @@ fn a_value_computed_at_run_time_in_an_attribute_stops_until_it_is_kept() {
     );
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    let build = prepare(&config, &BTreeMap::new()).unwrap();
+    let build = prepare(&config).unwrap();
     // The build warns of the example's Russian seats, whose translation
     // formats a parameter the source leaves unannotated as a number.
     let reasons: Vec<&str> = build

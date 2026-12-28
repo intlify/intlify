@@ -29,7 +29,7 @@ use crate::config::ProjectConfig;
 use crate::identity::{About, Blocking, Explained, IdentityFailure, Warning};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
 use crate::place::{Place, Places};
-use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
+use crate::sources::{capture_sources, CapturedUnit};
 
 /// Where the registry state is kept, below the project root.
 pub const STATE_DIR: &str = ".intlify/registry";
@@ -50,29 +50,20 @@ pub(crate) fn read_kept(dir: &Path) -> Result<StoredState, IdentityFailure> {
     }
 }
 
-/// Capture the project's sources, with `overrides` replacing the captured
-/// bytes of units by their path below the project root, and analyze them
-/// under `context`. What blocks the analysis comes with the warnings about
-/// the sources and the page, so that one run names every text to fix.
+/// Capture the project's sources and analyze them under `context`. What blocks
+/// the analysis comes with the warnings about the sources and the page, so
+/// that one run names every text to fix.
 pub(crate) fn capture_and_analyze(
     config: &ProjectConfig,
     context: &TestContext,
-    overrides: &BTreeMap<String, Vec<u8>>,
 ) -> Result<(Vec<CapturedUnit>, Analysis), IdentityFailure> {
-    let mut units = capture_sources(
+    let units = capture_sources(
         &config.root,
         &config.owner,
         &CAPTURE_LIMITS,
         &config.exclude,
     )
     .map_err(IdentityFailure::Capture)?;
-    for unit in &mut units {
-        if let Some(bytes) = overrides.get(&unit.path) {
-            let token = unit_of(&unit.path).expect("a captured unit has a name");
-            unit.snapshot = snapshot_of(&config.owner, &token, unit.kind.grammar(), bytes);
-            unit.bytes.clone_from(bytes);
-        }
-    }
     let analysis = analysis::analyze(config, context, &units).map_err(|failure| match failure {
         AnalysisFailure::Blocked(diagnostics) => {
             let mut found = warnings(&units, &diagnostics);
@@ -316,10 +307,6 @@ mod tests {
         (dir, config)
     }
 
-    fn edited() -> BTreeMap<String, Vec<u8>> {
-        BTreeMap::from([("src/app.ts".to_owned(), EDITED.as_bytes().to_vec())])
-    }
-
     #[test]
     fn the_state_is_kept_below_the_project_root() {
         assert_eq!(
@@ -353,7 +340,7 @@ mod tests {
     fn only_a_blocking_diagnostic_is_listed_by_its_detail_or_its_code() {
         let (_dir, config) = project();
         let context = analysis::context_for(&config).unwrap();
-        let (units, _) = capture_and_analyze(&config, &context, &BTreeMap::new()).unwrap();
+        let (units, _) = capture_and_analyze(&config, &context).unwrap();
         let at = |origin, severity| {
             Diagnostic::new(
                 Stage::MessageAnalysis,
@@ -405,8 +392,7 @@ mod tests {
         )
         .unwrap();
         let context = analysis::context_for(&config).unwrap();
-        let Err(IdentityFailure::Blocked(items, warnings)) =
-            capture_and_analyze(&config, &context, &BTreeMap::new())
+        let Err(IdentityFailure::Blocked(items, warnings)) = capture_and_analyze(&config, &context)
         else {
             panic!("the value written to the heading blocks the analysis");
         };
@@ -431,7 +417,7 @@ mod tests {
     fn a_diagnostic_is_explained_by_whoever_defines_its_reason() {
         let (_dir, config) = project();
         let context = analysis::context_for(&config).unwrap();
-        let (units, _) = capture_and_analyze(&config, &context, &BTreeMap::new()).unwrap();
+        let (units, _) = capture_and_analyze(&config, &context).unwrap();
         let at = |origin| {
             Diagnostic::new(
                 Stage::MessageAnalysis,
@@ -519,7 +505,7 @@ mod tests {
     fn only_a_warning_is_listed_as_one_at_its_place() {
         let (_dir, config) = project();
         let context = analysis::context_for(&config).unwrap();
-        let (units, _) = capture_and_analyze(&config, &context, &BTreeMap::new()).unwrap();
+        let (units, _) = capture_and_analyze(&config, &context).unwrap();
         let source = units[0].snapshot.clone();
         let at = |severity, location| {
             Diagnostic::new(
@@ -555,19 +541,6 @@ mod tests {
     }
 
     #[test]
-    fn an_override_is_what_is_captured_and_analyzed() {
-        let (_dir, config) = project();
-        let context = analysis::context_for(&config).unwrap();
-        let (units, analysis) = capture_and_analyze(&config, &context, &edited()).unwrap();
-        let [unit] = &units[..] else {
-            panic!("one unit");
-        };
-        assert_eq!(unit.bytes, EDITED.as_bytes());
-        assert_eq!(unit.snapshot.byte_length(), EDITED.len() as u64);
-        assert!(String::from_utf8_lossy(&analysis.artifact).contains("Save now"));
-    }
-
-    #[test]
     fn an_unchanged_unit_is_retained_and_a_changed_one_is_an_edit() {
         let (_dir, config) = project();
         init(&config).unwrap();
@@ -576,12 +549,13 @@ mod tests {
         let context = analysis::context_for(&config).unwrap();
         assert!(restored(&context, &kept).unwrap().step.is_some());
 
-        let (units, _) = capture_and_analyze(&config, &context, &BTreeMap::new()).unwrap();
+        let (units, _) = capture_and_analyze(&config, &context).unwrap();
         let (edits, retained) = edits_from_kept(&kept, &units).unwrap();
         assert!(edits.is_empty());
         assert_eq!(retained.len(), 1);
 
-        let (units, _) = capture_and_analyze(&config, &context, &edited()).unwrap();
+        std::fs::write(config.root.join("src/app.ts"), EDITED).unwrap();
+        let (units, _) = capture_and_analyze(&config, &context).unwrap();
         let (edits, retained) = edits_from_kept(&kept, &units).unwrap();
         assert_eq!(edits.len(), 1);
         // The kept snapshot and the captured one, which the edit joins.

@@ -21,6 +21,8 @@
 //! - [`place`] says where a declaration is, for a reader.
 //! - [`build`] prepares a Web build without writing anything: the lowered
 //!   modules and each locale's generated module.
+//! - [`serving`] keeps one such build for all the modules a dev server
+//!   serves, and has it prepared again once the project changed.
 //! - [`release`] pins what a production build reads, gives its modules one
 //!   identity, makes its Release manifest, and checks an output against it.
 //! - [`translations`] says whether a build can use a translation the Store
@@ -61,6 +63,7 @@ mod replaced;
 mod report;
 mod sayings;
 pub mod scaffold;
+pub mod serving;
 pub mod sources;
 pub mod sync;
 mod table;

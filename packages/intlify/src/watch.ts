@@ -27,11 +27,18 @@ export type DevServer = {
     readonly logger: { info(message: string): void; warn(message: string): void }
     readonly server?: { readonly forwardConsole?: { readonly logLevels?: readonly string[] } }
   }
-  /** The modules the server has served. */
-  readonly moduleGraph: {
-    readonly idToModuleMap: ReadonlyMap<string, unknown>
-    invalidateModule(module: never): void
-  }
+  /** The modules the server has served, in each of its environments. */
+  readonly environments: Readonly<
+    Record<
+      string,
+      {
+        readonly moduleGraph: {
+          readonly idToModuleMap: ReadonlyMap<string, unknown>
+          invalidateModule(module: never): void
+        }
+      }
+    >
+  >
   /** The connection to the page. */
   readonly ws: {
     send(payload: { type: 'full-reload' }): void
@@ -411,9 +418,11 @@ export function schedule(pending: Pending, run: () => void): void {
  * @param config - The configuration file's path; its directory is the project root.
  */
 export function invalidateGenerated(server: DevServer, config: string): void {
-  for (const [id, module] of server.moduleGraph.idToModuleMap) {
-    if (id.startsWith(GENERATED) || unitPath(config, id) !== undefined) {
-      server.moduleGraph.invalidateModule(module as never)
+  for (const { moduleGraph } of Object.values(server.environments)) {
+    for (const [id, module] of moduleGraph.idToModuleMap) {
+      if (id.startsWith(GENERATED) || unitPath(config, id) !== undefined) {
+        moduleGraph.invalidateModule(module as never)
+      }
     }
   }
 }

@@ -1,0 +1,417 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! What a dev server serves the modules of a project from.
+//!
+//! Preparing a build reads and analyzes the whole project, so preparing one
+//! for each module would take a time that grows with the square of the
+//! project. One build serves every module instead, until the project is no
+//! longer as that build read it; the next module then has it prepared again.
+//!
+//! The server tells of the changes its watcher sees. A watcher may be late,
+//! may leave a file out, or may not run, so the server also has the files
+//! looked at where a page loads, where it makes a module of what no unit
+//! holds, and where the code of a unit is not what the build read. Whenever
+//! that finds a change, all it made of the project before is out of date.
+
+use std::path::PathBuf;
+
+use crate::build::{prepare_for, project_warnings, Build, BuildFailure, Mode};
+use crate::config::{read_config, ConfigFailure, ProjectConfig};
+use crate::identity::Warning;
+
+/// What a dev server serves the modules of one project from.
+#[derive(Debug)]
+pub struct Serving {
+    config: PathBuf,
+    profile: Option<String>,
+    build: Option<Build>,
+}
+
+/// Why a dev server has nothing to serve a module from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unserved {
+    /// The configuration cannot be read.
+    Configuration(ConfigFailure),
+    /// No build can be prepared.
+    Build(BuildFailure),
+}
+
+/// What a dev server warns of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warned {
+    /// The warnings.
+    pub warnings: Vec<Warning>,
+    /// Whether they are all of a development build. While something keeps
+    /// one from being made, only those of the project are known, and none of
+    /// how a translation formats a parameter.
+    pub whole: bool,
+}
+
+impl Serving {
+    /// Serve the project of the configuration file at `config`, under
+    /// `profile`. Nothing is read before a module is asked for.
+    #[must_use]
+    pub fn new(config: PathBuf, profile: Option<String>) -> Self {
+        Self {
+            config,
+            profile,
+            build: None,
+        }
+    }
+
+    /// The build that serves every module, prepared now when none does. Its
+    /// failure carries no warnings: the server logs those by itself, and
+    /// each module it serves would give them again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unserved`] while the project cannot be built, which the next
+    /// call finds out again.
+    pub fn build(&mut self) -> Result<&Build, Unserved> {
+        let build = match self.build.take() {
+            Some(build) => build,
+            None => prepare_for(&self.read()?, Mode::Development)
+                .map_err(|failure| Unserved::Build(failure.without_warnings()))?,
+        };
+        Ok(self.build.insert(build))
+    }
+
+    /// Whether the build that serves the modules read the unit at `path` as
+    /// `code`, or none serves them yet. Where it did not, something changed,
+    /// or `code` is not what the file holds, and a look tells which.
+    #[must_use]
+    pub fn holds(&self, path: &str, code: &str) -> bool {
+        self.build
+            .as_ref()
+            .is_none_or(|build| build.holds(path, code))
+    }
+
+    /// Have the next module served from a build prepared again, since a file
+    /// of the project changed.
+    pub fn changed(&mut self) {
+        self.build = None;
+    }
+
+    /// Look whether the project is still as the build that serves the modules
+    /// read it, and have the next one served from a build prepared again when
+    /// it is not. The files are read, and nothing is analyzed. Returns
+    /// whether something changed.
+    pub fn look_again(&mut self) -> bool {
+        let Some(build) = &self.build else {
+            return false;
+        };
+        let is_current = self.read().is_ok_and(|config| build.is_current(&config));
+        if !is_current {
+            self.changed();
+        }
+        !is_current
+    }
+
+    /// What the server warns of, which stops at none of it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unserved`] when the project's sources cannot be read either.
+    pub fn warnings(&mut self) -> Result<Warned, Unserved> {
+        if let Ok(build) = self.build() {
+            return Ok(Warned {
+                warnings: build.warnings().to_vec(),
+                whole: true,
+            });
+        }
+        let warnings = project_warnings(&self.read()?).map_err(Unserved::Build)?;
+        Ok(Warned {
+            warnings,
+            whole: false,
+        })
+    }
+
+    /// The configuration, as its file is now.
+    fn read(&self) -> Result<ProjectConfig, Unserved> {
+        read_config(&self.config, self.profile.as_deref()).map_err(Unserved::Configuration)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::*;
+    use crate::build::source_messages;
+    use crate::html::PAGE;
+    use crate::identity::{init, update};
+    use crate::test_support::CONFIG;
+
+    const APP: &str = "import { intent } from 'intlify'\nexport const save = intent('Save')\n";
+    const MENU: &str = "import { intent } from 'intlify'\nexport const open = intent('Open')\n";
+
+    /// A project of the units `src/app.ts` and `src/menu.ts` that requests
+    /// Japanese too, with its identity registry up to date, and what a dev
+    /// server serves it from.
+    fn served() -> (tempfile::TempDir, Serving) {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("intlify.config.json");
+        fs::write(&config, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/app.ts"), APP).unwrap();
+        fs::write(dir.path().join("src/menu.ts"), MENU).unwrap();
+        let project = read_config(&config, None).unwrap();
+        init(&project).unwrap();
+        update(&project).unwrap();
+        (dir, Serving::new(config, None))
+    }
+
+    /// Save `code` as the unit at `path`, and bring the registry up to date.
+    fn save(dir: &Path, path: &str, code: &str) {
+        fs::write(dir.join(path), code).unwrap();
+        update(&read_config(&dir.join("intlify.config.json"), None).unwrap()).unwrap();
+    }
+
+    /// Translate every message of the project into Japanese.
+    fn translate(dir: &Path) {
+        let config = read_config(&dir.join("intlify.config.json"), None).unwrap();
+        let translations: Vec<serde_json::Value> = source_messages(&config)
+            .unwrap()
+            .iter()
+            .map(|message| {
+                serde_json::json!({
+                    "intentId": message.intent_id,
+                    "intentRevision": message.revision,
+                    "definitionLocale": "ja",
+                    "mf2Source": "訳",
+                })
+            })
+            .collect();
+        fs::create_dir_all(dir.join(".intlify/store")).unwrap();
+        let store = serde_json::json!({
+            "format": "intlify-local-store",
+            "revision": "0",
+            "locale": "ja",
+            "translations": translations,
+        });
+        fs::write(dir.join(".intlify/store/ja.json"), store.to_string()).unwrap();
+    }
+
+    /// The code the unit at `path` is lowered to, from the code `code`, once
+    /// the files are looked at where the build did not read it so.
+    fn lowered(serving: &mut Serving, path: &str, code: &str) -> Option<String> {
+        if !serving.holds(path, code) {
+            serving.look_again();
+        }
+        serving.build().unwrap().transform(path, code).unwrap()
+    }
+
+    /// Write a page with a text that no code gives, which is warned of.
+    fn write_page(dir: &Path) {
+        fs::write(dir.join(PAGE), "<h1>Inbox</h1>\n").unwrap();
+    }
+
+    #[test]
+    fn one_build_serves_every_module() {
+        let (dir, mut serving) = served();
+        assert!(lowered(&mut serving, "src/app.ts", APP).is_some());
+        // Nothing of the project is read for the others.
+        fs::remove_dir_all(dir.path()).unwrap();
+        assert!(lowered(&mut serving, "src/menu.ts", MENU).is_some());
+        let build = serving.build().unwrap();
+        assert!(build.locale_module("ja").is_some());
+        assert_eq!(build.untranslated().len(), 2);
+        assert!(serving.warnings().unwrap().whole);
+    }
+
+    #[test]
+    fn the_profile_given_is_the_one_served() {
+        let (dir, _) = served();
+        let config = dir.path().join("intlify.config.json");
+        let mut declared: serde_json::Value =
+            serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+        let mut french = declared["profiles"]["web-app"].clone();
+        french["requestedLocales"] = serde_json::json!(["en", "fr"]);
+        declared["profiles"]["french"] = french;
+        fs::write(&config, declared.to_string()).unwrap();
+        for (profile, locale, other) in [("web-app", "ja", "fr"), ("french", "fr", "ja")] {
+            let mut serving = Serving::new(config.clone(), Some(profile.to_owned()));
+            let build = serving.build().unwrap();
+            assert!(build.locale_module(locale).is_some(), "{profile}");
+            assert!(build.locale_module(other).is_none(), "{profile}");
+        }
+    }
+
+    #[test]
+    fn a_change_the_server_tells_of_has_the_build_prepared_again() {
+        let (dir, mut serving) = served();
+        assert_eq!(serving.build().unwrap().untranslated().len(), 2);
+        translate(dir.path());
+        assert_eq!(serving.build().unwrap().untranslated().len(), 2);
+        serving.changed();
+        assert_eq!(serving.build().unwrap().untranslated().len(), 0);
+    }
+
+    #[test]
+    fn a_look_finds_a_change_to_each_file_the_build_read() {
+        type Edit = fn(&Path);
+        let edits: [(&str, Edit); 7] = [
+            ("a unit", |dir| {
+                save(dir, "src/app.ts", &APP.replace("Save", "Store"));
+            }),
+            ("a new unit", |dir| save(dir, "src/new.ts", "export {}\n")),
+            ("a deleted unit", |dir| {
+                fs::remove_file(dir.join("src/menu.ts")).unwrap();
+            }),
+            ("the registry", |dir| {
+                fs::write(dir.join(".intlify/registry/notes.json"), "{}").unwrap();
+            }),
+            ("the Store", translate),
+            ("the configuration", |dir| {
+                fs::write(dir.join("intlify.config.json"), CONFIG).unwrap();
+            }),
+            ("the page", write_page),
+        ];
+        for (what, edit) in edits {
+            let (dir, mut serving) = served();
+            serving.build().unwrap();
+            assert!(!serving.look_again(), "{what}");
+            edit(dir.path());
+            assert!(serving.look_again(), "{what}");
+            // The next look has nothing to compare before a build is asked for.
+            assert!(!serving.look_again(), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_look_that_finds_no_change_keeps_the_build() {
+        let (dir, mut serving) = served();
+        assert!(!serving.look_again());
+        write_page(dir.path());
+        serving.build().unwrap();
+        // Written again as it was, and beside what the build reads.
+        fs::write(dir.path().join("src/app.ts"), APP).unwrap();
+        fs::write(dir.path().join("README.md"), "# App\n").unwrap();
+        assert!(!serving.look_again());
+        assert!(serving.build.is_some());
+        serving.changed();
+        assert!(serving.build.is_none());
+    }
+
+    #[test]
+    fn a_registry_file_that_cannot_be_read_is_no_change_at_each_look() {
+        let (dir, mut serving) = served();
+        // One that no step of a build uses.
+        let notes = dir.path().join(".intlify/registry/notes.json");
+        let file = fs::File::create(&notes).unwrap();
+        file.set_len(crate::limits::STATE_LIMITS.file_bytes + 1)
+            .unwrap();
+        serving.build().unwrap();
+        assert!(!serving.look_again());
+        assert!(!serving.look_again());
+        // It hides no change to another file.
+        translate(dir.path());
+        assert!(serving.look_again());
+        serving.build().unwrap();
+        fs::remove_file(&notes).unwrap();
+        assert!(serving.look_again());
+    }
+
+    #[test]
+    fn a_unit_is_held_as_the_build_read_it() {
+        let (_dir, mut serving) = served();
+        // No build read any before the first module is asked for.
+        assert!(serving.holds("src/app.ts", ""));
+        serving.build().unwrap();
+        assert!(serving.holds("src/app.ts", APP));
+        assert!(!serving.holds("src/app.ts", MENU));
+        assert!(!serving.holds("src/none.ts", APP));
+    }
+
+    #[test]
+    fn a_configuration_that_cannot_be_read_any_more_is_a_change() {
+        let (dir, mut serving) = served();
+        serving.build().unwrap();
+        fs::remove_file(dir.path().join("intlify.config.json")).unwrap();
+        assert!(serving.look_again());
+        assert!(matches!(
+            serving.build(),
+            Err(Unserved::Configuration(ConfigFailure::Read(..)))
+        ));
+    }
+
+    #[test]
+    fn a_unit_saved_since_is_lowered_as_its_file_is() {
+        let (dir, mut serving) = served();
+        assert!(lowered(&mut serving, "src/app.ts", APP).is_some());
+        let edited = format!("{APP}export const close = intent('Close')\n");
+        save(dir.path(), "src/app.ts", &edited);
+        assert!(lowered(&mut serving, "src/app.ts", &edited).is_some());
+        assert_eq!(serving.build().unwrap().untranslated().len(), 3);
+    }
+
+    #[test]
+    fn a_unit_created_since_is_lowered() {
+        let (dir, mut serving) = served();
+        serving.build().unwrap();
+        let created = MENU.replace("Open", "Help");
+        save(dir.path(), "src/help.ts", &created);
+        assert!(lowered(&mut serving, "src/help.ts", &created).is_some());
+    }
+
+    #[test]
+    fn code_that_is_not_what_the_file_holds_prepares_nothing_again() {
+        let (_dir, mut serving) = served();
+        serving.build().unwrap();
+        let changed = format!("{APP}// another plugin wrote this\n");
+        assert!(!serving.look_again());
+        assert_eq!(
+            serving.build().unwrap().transform("src/app.ts", &changed),
+            Err(BuildFailure::Stale("src/app.ts".to_owned()))
+        );
+        // A module of a path that no file has is no unit.
+        assert_eq!(lowered(&mut serving, "src/made.ts", APP), None);
+        assert!(!serving.look_again());
+    }
+
+    #[test]
+    fn a_project_that_cannot_be_built_is_read_again_for_each_module() {
+        let (dir, mut serving) = served();
+        let added = format!("{APP}export const close = intent('Close')\n");
+        fs::write(dir.path().join("src/app.ts"), &added).unwrap();
+        for _ in 0..2 {
+            assert!(matches!(
+                serving.build(),
+                Err(Unserved::Build(BuildFailure::Unresolved(_)))
+            ));
+        }
+        save(dir.path(), "src/app.ts", &added);
+        assert!(serving.build().is_ok());
+    }
+
+    #[test]
+    fn a_failure_leaves_the_warnings_to_the_server() {
+        let (dir, mut serving) = served();
+        write_page(dir.path());
+        let app = "document.body.textContent = String(1)\n";
+        fs::write(dir.path().join("src/app.ts"), app).unwrap();
+        let Err(Unserved::Build(failure)) = serving.build() else {
+            panic!("the build cannot be prepared");
+        };
+        assert!(failure.place().is_some());
+        assert!(!failure.to_string().contains("page-text"), "{failure}");
+        let warned = serving.warnings().unwrap();
+        assert!(!warned.whole);
+        assert_eq!(warned.warnings.len(), 1);
+    }
+
+    #[test]
+    fn a_project_that_cannot_be_read_has_no_warnings_to_give() {
+        let (dir, mut serving) = served();
+        fs::remove_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src"), "").unwrap();
+        assert!(matches!(serving.warnings(), Err(Unserved::Build(_))));
+        fs::write(dir.path().join("intlify.config.json"), "").unwrap();
+        assert!(matches!(
+            serving.warnings(),
+            Err(Unserved::Configuration(ConfigFailure::NotJson(_)))
+        ));
+    }
+}

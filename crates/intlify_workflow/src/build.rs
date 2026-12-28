@@ -12,6 +12,11 @@
 //! checked against the first execution profile before any module is
 //! generated. A declaration the registry does not establish stops the build
 //! with what an identity update has to settle.
+//!
+//! What is prepared holds all that the modules are made from, so making one
+//! reads no file, and one preparation serves every module of a build.
+//! [`Build::unchanged`] reads the files again, to say whether the project is
+//! still as the build read it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
@@ -40,18 +45,20 @@ use intlify_target_web::{
 use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::describe;
+use crate::exclude::{Exclude, Pattern};
+use crate::html::{read_page, PageRead};
 use crate::identity::{also_warned, intlify_line, IdentityFailure, Warning};
 use crate::imports::resolve_unit;
 use crate::kept::{self, Kept};
-use crate::limits::identity_limits;
+use crate::limits::{identity_limits, CAPTURE_LIMITS};
 use crate::place::{place_in, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir, warned,
     warned_and_noted,
 };
 use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
-use crate::sources::{CapturedUnit, UnitKind};
-use crate::sync::{read_store, store_dir};
+use crate::sources::{capture_sources, CapturedUnit, UnitKind};
+use crate::sync::store_dir;
 use crate::translations::{
     fallback_line, translation_mends, tried_clause, usable, Judged, TranslationProblem,
 };
@@ -88,6 +95,13 @@ pub struct Build {
     /// How many of `warnings`, from the first, `intlify status` lists: the
     /// rest say how a translation the build links formats a parameter.
     listed: usize,
+    /// What the build read. The registry is as [`registry_found`] found it
+    /// where the build began.
+    basis: Basis,
+    /// The patterns of the files under `src` it did not read as source units.
+    exclude: Exclude,
+    /// The page, whose text `warnings` names.
+    page: PageRead,
     /// What a production build's outputs carry; a development build has
     /// none.
     release: Option<Release>,
@@ -435,20 +449,15 @@ pub(crate) struct Compiled {
     scope: Box<CompiledScope>,
 }
 
-/// Compile the project against its kept registry, with `overrides`
-/// replacing the captured bytes of units by their path below the project
-/// root. Nothing is written.
-pub(crate) fn compile_project(
-    config: &ProjectConfig,
-    overrides: &BTreeMap<String, Vec<u8>>,
-) -> Result<Compiled, BuildFailure> {
+/// Compile the project against its kept registry. Nothing is written.
+pub(crate) fn compile_project(config: &ProjectConfig) -> Result<Compiled, BuildFailure> {
     let kept = read_kept(&state_dir(&config.root)).map_err(BuildFailure::Identity)?;
     let context = analysis::context_for(config)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
     let generation = restored(&context, &kept).map_err(BuildFailure::Identity)?;
     fits(config, &generation).map_err(BuildFailure::Identity)?;
     let (units, analysis) =
-        capture_and_analyze(config, &context, overrides).map_err(BuildFailure::Identity)?;
+        capture_and_analyze(config, &context).map_err(BuildFailure::Identity)?;
     let (edits, retained) = edits_from_kept(&kept, &units).map_err(BuildFailure::Identity)?;
     let retained = RetainedSources::new(retained)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::RetainedSources(failure)))?;
@@ -503,7 +512,7 @@ fn uncompiled(failure: CompileFailure) -> BuildFailure {
 
 /// What synchronization needs of each compiled message, in Intent ID order.
 pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, BuildFailure> {
-    messages_of(config, &compile_project(config, &BTreeMap::new())?)
+    messages_of(config, &compile_project(config)?)
 }
 
 /// What `intlify status` shows of a project.
@@ -521,7 +530,7 @@ pub struct Listing<M> {
 /// the warnings their analysis gave, and what they keep as written, from one
 /// compilation: what `intlify status` shows. Nothing is written.
 pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFailure> {
-    let compiled = compile_project(config, &BTreeMap::new())?;
+    let compiled = compile_project(config)?;
     let mut found = config.warnings.clone();
     found.extend(warned_and_noted(
         config,
@@ -547,7 +556,7 @@ pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFai
 pub fn project_warnings(config: &ProjectConfig) -> Result<Vec<Warning>, BuildFailure> {
     let context = analysis::context_for(config)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
-    match capture_and_analyze(config, &context, &BTreeMap::new()) {
+    match capture_and_analyze(config, &context) {
         Ok((units, analysis)) => Ok(warnings_of(config, &units, &analysis)),
         Err(IdentityFailure::Blocked(_, found)) => {
             Ok(config.warnings.iter().cloned().chain(found).collect())
@@ -665,20 +674,16 @@ pub enum Mode {
     Development,
 }
 
-/// Prepare a production build of the project, with `overrides` replacing
-/// the captured bytes of units by their path below the project root.
-pub fn prepare(
-    config: &ProjectConfig,
-    overrides: &BTreeMap<String, Vec<u8>>,
-) -> Result<Build, BuildFailure> {
-    prepare_for(config, overrides, Mode::Production)
+/// Prepare a production build of the project.
+pub fn prepare(config: &ProjectConfig) -> Result<Build, BuildFailure> {
+    prepare_for(config, Mode::Production)
 }
 
 /// Begin a production build of the project: prepare it, or say why it cannot
 /// be, with the project's warnings, so that all there is to settle is said
 /// at once.
 pub fn begin(config: &ProjectConfig) -> Result<Build, Box<Unbegun>> {
-    prepare(config, &BTreeMap::new()).map_err(|failure| {
+    prepare(config).map_err(|failure| {
         Box::new(Unbegun {
             // Those of its own are among the project's.
             failure: failure.without_warnings(),
@@ -688,38 +693,16 @@ pub fn begin(config: &ProjectConfig) -> Result<Build, Box<Unbegun>> {
 }
 
 /// Prepare a build of the project in `mode`.
-pub fn prepare_for(
-    config: &ProjectConfig,
-    overrides: &BTreeMap<String, Vec<u8>>,
-    mode: Mode,
-) -> Result<Build, BuildFailure> {
-    prepare_with(config, overrides, mode, None)
-}
-
-/// Prepare a production build of the project from `pinned`, the basis the
-/// build began from: a build whose configuration, identity registry, Store,
-/// or sources are no longer that basis stops, naming what changed, so that
-/// the outputs of one build never mix two states of the project.
-pub fn prepare_pinned(config: &ProjectConfig, pinned: &Basis) -> Result<Build, BuildFailure> {
-    prepare_with(config, &BTreeMap::new(), Mode::Production, Some(pinned))
-}
-
-fn prepare_with(
-    config: &ProjectConfig,
-    overrides: &BTreeMap<String, Vec<u8>>,
-    mode: Mode,
-    pinned: Option<&Basis>,
-) -> Result<Build, BuildFailure> {
-    // The registry as a production build begins to read it.
-    let registry = match mode {
-        Mode::Production => Some(release::registry_digest(config).map_err(BuildFailure::Release)?),
-        Mode::Development => None,
-    };
+pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFailure> {
+    // Before the warnings are found in it, so that a change since is seen.
+    let page = read_page(&config.root);
+    // The registry as the build begins to read it.
+    let registry = registry_found(config, mode)?;
     let Compiled {
         units,
         analysis,
         scope,
-    } = compile_project(config, overrides)?;
+    } = compile_project(config)?;
     let inventory = analysis.inventory.inventory();
     let mut warnings = warnings_of(config, &units, &analysis);
     // These are the warnings `intlify status` lists, but for its notes; the
@@ -747,18 +730,12 @@ fn prepare_with(
                 .unwrap_or_default(),
         })
         .collect();
-    // A production build reads each Store file once, and makes both the
-    // Store and its basis from the same bytes.
-    let (store, basis) = match registry {
-        Some(registry) => {
-            let files = Store::read_files(&store_dir(&config.root), &config.requested_locales)
-                .map_err(BuildFailure::Store)?;
-            let store = Store::from_files(&config.owner, &files).map_err(BuildFailure::Store)?;
-            let basis = basis_read(config, &units, &files, &registry, pinned)?;
-            (store, Some(basis))
-        }
-        None => (read_store(config).map_err(BuildFailure::Store)?, None),
-    };
+    // Each Store file is read once, and both the Store and the basis are made
+    // from the same bytes.
+    let files = Store::read_files(&store_dir(&config.root), &config.requested_locales)
+        .map_err(BuildFailure::Store)?;
+    let store = Store::from_files(&config.owner, &files).map_err(BuildFailure::Store)?;
+    let basis = basis_read(config, mode, registry, &units, &files)?;
     // Where each message is declared, to name it for a reader.
     let located = Places::new(&units);
     let places: BTreeMap<String, Place> = intents
@@ -804,9 +781,10 @@ fn prepare_with(
     let linked = link.linked;
     let mut modules = locale_modules(&linked, &messages, &kinds, &places)?;
     warnings.extend(number_function_warnings(&linked, &messages, &places));
-    let release = basis
-        .map(|basis| released(basis, &linked, &messages, &mut modules))
-        .transpose()?;
+    let release = match mode {
+        Mode::Production => Some(released(basis.clone(), &linked, &messages, &mut modules)?),
+        Mode::Development => None,
+    };
     let mut units = sites_by_unit(&units, inventory, &handles)?;
     link_units(&mut units)?;
     Ok(Build {
@@ -819,29 +797,41 @@ fn prepare_with(
         places,
         warnings,
         listed,
+        basis,
+        exclude: config.exclude.clone(),
+        page,
         release,
     })
 }
 
-/// The basis of a production build that captured `units` and read `store`,
-/// the bytes of the Store files it made its Store from. The registry has to
-/// be as it was before the build read it, `registry`, and the whole basis
-/// has to be `pinned`, the basis the build began from, when it has one.
+/// What a build in `mode` finds the files of the registry to be: their
+/// digest. A file that cannot be read fails a production build. A development
+/// build, which goes on when it does not use the file, takes why it cannot
+/// for what the file holds, so that the registry is as it was while that and
+/// each other file are the same.
+fn registry_found(config: &ProjectConfig, mode: Mode) -> Result<String, BuildFailure> {
+    let unread = |unreadable| match mode {
+        Mode::Development => Ok(ReleaseFailure::Unreadable(unreadable).to_string()),
+        Mode::Production => Err(unreadable),
+    };
+    release::registry_digest(config, unread).map_err(BuildFailure::Release)
+}
+
+/// The basis of a build that began when the registry was `registry`, captured
+/// `units`, and read `store`, the bytes of the Store files it made its Store
+/// from. A production build fails when the registry changed since; the first
+/// look at a development build finds that it did.
 fn basis_read(
     config: &ProjectConfig,
+    mode: Mode,
+    registry: String,
     units: &[CapturedUnit],
     store: &[StoreFile],
-    registry: &str,
-    pinned: Option<&Basis>,
 ) -> Result<Basis, BuildFailure> {
-    let basis = release::basis_of(config, units, store).map_err(BuildFailure::Release)?;
-    if basis.registry != registry {
+    if mode == Mode::Production && registry_found(config, mode)? != registry {
         return Err(BuildFailure::Changed("identity registry"));
     }
-    match pinned.and_then(|pinned| basis.changed_from(pinned)) {
-        Some(part) => Err(BuildFailure::Changed(part)),
-        None => Ok(basis),
-    }
+    release::basis_of(config, registry, units, store).map_err(BuildFailure::Release)
 }
 
 /// The Release of a production build from `basis`: the definition each
@@ -1595,6 +1585,50 @@ impl Build {
         self.units.contains_key(path)
     }
 
+    /// Whether the build read the source unit at `path` as `code`.
+    pub fn holds(&self, path: &str, code: &str) -> bool {
+        self.units
+            .get(path)
+            .is_some_and(|unit| unit.bytes == code.as_bytes())
+    }
+
+    /// The pattern that excludes the file at `path`, below the project root,
+    /// from the source units, in the configuration as the build read it.
+    pub fn excluded_by(&self, path: &str) -> Option<&Pattern> {
+        self.exclude.excluded_by(path)
+    }
+
+    /// Whether the project is still as the build read it, as
+    /// [`Self::unchanged`] checks, and so is the page.
+    pub fn is_current(&self, config: &ProjectConfig) -> bool {
+        self.page == read_page(&config.root) && self.unchanged(config).is_ok()
+    }
+
+    /// Check that the project is still as the build read it, `config` being
+    /// its configuration as it is now. The files are read again, and nothing
+    /// is analyzed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildFailure::Changed`], naming the first part that is no
+    /// longer what the build read, and the failure to read a part that
+    /// cannot be read any more.
+    pub fn unchanged(&self, config: &ProjectConfig) -> Result<(), BuildFailure> {
+        let units = capture_sources(
+            &config.root,
+            &config.owner,
+            &CAPTURE_LIMITS,
+            &config.exclude,
+        )
+        .map_err(|failure| BuildFailure::Identity(IdentityFailure::Capture(failure)))?;
+        let store = Store::read_files(&store_dir(&config.root), &config.requested_locales)
+            .map_err(BuildFailure::Store)?;
+        release::basis_of(config, registry_found(config, self.mode)?, &units, &store)
+            .map_err(BuildFailure::Release)?
+            .changed_from(&self.basis)
+            .map_or(Ok(()), |part| Err(BuildFailure::Changed(part)))
+    }
+
     /// What the outputs of a production build carry and its manifest
     /// records; `None` for a development build.
     pub fn release(&self) -> Option<&Release> {
@@ -1808,7 +1842,7 @@ mod tests {
                     heading.title = labels.save\n}\n";
         fs::write(dir.path().join("src/page.ts"), page).unwrap();
         update(&config).unwrap();
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let lowered = build.transform("src/page.ts", page).unwrap().unwrap();
         assert!(
             lowered.contains("heading.textContent = (0, binding.instanceOf(unit).title)()"),
@@ -1857,7 +1891,7 @@ mod tests {
                        return intent(hi, { name })\n}\n";
         fs::write(dir.path().join("src/passing.ts"), passing).unwrap();
         update(&config).unwrap();
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
         let lowered = build.transform("src/page.ts", page).unwrap().unwrap();
         // The importing factory binds the declaration to its handle.
         assert!(lowered.starts_with("import './messages'\n"), "{lowered}");
@@ -1902,7 +1936,7 @@ mod tests {
                     document.body.append(intentNodes(guide, elements))\n}\n";
         fs::write(dir.path().join("src/help.ts"), help).unwrap();
         update(&config).unwrap();
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
         let lowered = build.transform("src/help.ts", help).unwrap().unwrap();
         // The object needs no Localizer, so the import stays as written.
         assert!(
@@ -2355,7 +2389,7 @@ mod tests {
             format!("{}{MAIN}", "// filler\n".repeat(5000)),
         )
         .unwrap();
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Production).unwrap();
+        let build = prepare_for(&config, Mode::Production).unwrap();
         assert!(build.locale_module("en").is_some());
     }
 
@@ -2376,7 +2410,7 @@ mod tests {
             let after = fs::read(artifacts.join(file)).unwrap();
             fs::write(artifacts.join(file), &before).unwrap();
             assert_eq!(
-                prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap_err(),
+                prepare_for(&config, Mode::Development).unwrap_err(),
                 BuildFailure::Identity(IdentityFailure::Restore(RestoreFailure::Step)),
                 "{file}"
             );
@@ -2416,7 +2450,7 @@ mod tests {
             "  save.textContent = 'Save'\n  save.title = intent('Read the {#b}docs{/b}')\n",
         );
         let (_dir, config) = project(&app);
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Production).unwrap();
+        let build = prepare_for(&config, Mode::Production).unwrap();
         let warnings: Vec<(String, &str)> = build
             .warnings()
             .iter()
@@ -2468,7 +2502,7 @@ mod tests {
     #[test]
     fn a_build_lowers_the_application_and_generates_each_locale() {
         let (dir, config) = project(APP);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert_eq!(build.locales(), ["en"]);
         let module = build.locale_module("en").unwrap();
         assert!(module.contains("export const locale = \"en\""));
@@ -2521,7 +2555,7 @@ mod tests {
                 "intent(pending ? greeting : farewell, { name })",
             );
         let (_dir, config) = project(&app);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let module = build.locale_module("en").unwrap();
         let saving = handle_of(module, "return \"Saving\"");
         let save = handle_of(module, "return \"Save\"");
@@ -2550,7 +2584,7 @@ mod tests {
         // Nothing is translated into ja.
         let (_dir, config) = with_ja(APP);
         assert!(matches!(
-            prepare(&config, &BTreeMap::new()),
+            prepare(&config),
             Err(BuildFailure::Translations(..))
         ));
         // When the greeting is outside the profile as well, that comes first:
@@ -2558,7 +2592,7 @@ mod tests {
         let (_dir, config) =
             with_ja(&APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!"));
         assert!(matches!(
-            prepare(&config, &BTreeMap::new()),
+            prepare(&config),
             Err(BuildFailure::Unsupported(message)) if message.locale == "en"
         ));
     }
@@ -2571,7 +2605,7 @@ mod tests {
              save.setAttribute('aria-label', 'Save now')\n",
         );
         let (_dir, config) = project(&app);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let module = build.locale_module("en").unwrap();
         let title = handle_of(module, "return \"Save the draft\"");
         let label = handle_of(module, "return \"Save now\"");
@@ -2595,7 +2629,7 @@ mod tests {
                 "intent(name ? greeting : count, { name })",
             );
         let (_dir, config) = project(&app);
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let place = failure.place().expect("the failure is placed");
         assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 13));
         assert_eq!(
@@ -2618,7 +2652,7 @@ mod tests {
                 "intent(name ? greeting : share, { name })",
             );
         let (_dir, config) = project(&app);
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert!(
             failure.to_string().ends_with(
                 "$name takes an amount in one message it may show and a number in another; \
@@ -2640,7 +2674,7 @@ mod tests {
                 "intent(name ? label : greeting, { name })",
             );
         let (_dir, config) = project(&app);
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert!(
             failure.to_string().ends_with(
                 "$name takes text or a number in one message it may show and text in another; \
@@ -2663,13 +2697,13 @@ mod tests {
                 "intent(name ? greeting : count, { name })",
             );
         let (_dir, config) = project(&app);
-        assert!(prepare(&config, &BTreeMap::new()).is_ok());
+        assert!(prepare(&config).is_ok());
     }
 
     #[test]
     fn handles_follow_the_intent_id_order() {
         let (_dir, config) = project(APP);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let module = build.locale_module("en").unwrap();
         let messages = source_messages(&config).unwrap();
         assert!(messages
@@ -2711,7 +2745,7 @@ mod tests {
         let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
         init(&config).unwrap();
         update(&config).unwrap();
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let note = handle_of(build.locale_module("en").unwrap(), "return \"Note\"");
         let app = build.transform("src/app.ts", APP).unwrap().unwrap();
         assert!(app.contains("first.textContent = format(greeting, 2, { name })"));
@@ -2728,14 +2762,14 @@ mod tests {
         let log = "console.log('intlify') // from 'intlify'\n";
         fs::write(dir.path().join("src/log.ts"), log).unwrap();
         update(&config).unwrap();
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert_eq!(build.transform("src/log.ts", log).unwrap(), None);
         // A unit that imports the intrinsics without using one is lowered,
         // so the import is removed.
         let unused = "import { intent } from 'intlify'\nexport function render() {}\n";
         fs::write(dir.path().join("src/unused.ts"), unused).unwrap();
         update(&config).unwrap();
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let lowered = build.transform("src/unused.ts", unused).unwrap().unwrap();
         assert!(!lowered.contains("from 'intlify'"));
         // One that names only types is left to the TypeScript compiler,
@@ -2744,17 +2778,17 @@ mod tests {
                      export type Params = MessageParameters\n";
         fs::write(dir.path().join("src/types.ts"), types).unwrap();
         update(&config).unwrap();
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert_eq!(build.transform("src/types.ts", types).unwrap(), None);
     }
 
     #[test]
     fn a_unit_lowers_only_from_the_code_of_its_file() {
         let (_dir, config) = project(APP);
-        let production = prepare(&config, &BTreeMap::new()).unwrap();
+        let production = prepare(&config).unwrap();
         assert!(production.transform("src/app.ts", APP).unwrap().is_some());
         let edited = APP.replace("'Save'", "'Save changes'");
-        let development = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let development = prepare_for(&config, Mode::Development).unwrap();
         assert_eq!(
             development.transform("src/app.ts", &edited),
             Err(BuildFailure::Stale("src/app.ts".to_owned()))
@@ -2765,8 +2799,8 @@ mod tests {
     fn a_build_from_edited_code_resolves_through_the_derived_edit() {
         let (_dir, config) = project(APP);
         let edited = APP.replace("'Save'", "'Save changes'");
-        let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.as_bytes().to_vec())]);
-        let build = prepare(&config, &overrides).unwrap();
+        std::fs::write(config.root.join("src/app.ts"), &edited).unwrap();
+        let build = prepare(&config).unwrap();
         assert!(build
             .locale_module("en")
             .unwrap()
@@ -2785,8 +2819,8 @@ mod tests {
             "  brand.textContent",
             "  save.title = intent('Save the draft')\n  brand.textContent",
         );
-        let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
-        let failure = prepare(&config, &overrides).unwrap_err();
+        std::fs::write(config.root.join("src/app.ts"), edited).unwrap();
+        let failure = prepare(&config).unwrap_err();
         let BuildFailure::Unresolved(items) = &failure else {
             panic!("the build is not refused for the new declaration");
         };
@@ -2815,8 +2849,8 @@ mod tests {
             "  brand.textContent",
             "  save.title = intent('Save the draft')\n  heading.title = intent('Welcome back')\n  brand.textContent",
         );
-        let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
-        let failure = prepare(&config, &overrides).unwrap_err();
+        std::fs::write(config.root.join("src/app.ts"), edited).unwrap();
+        let failure = prepare(&config).unwrap_err();
         assert!(matches!(&failure, BuildFailure::Unresolved(items) if items.len() == 2));
         assert_eq!(
             failure.place().map(Place::location),
@@ -2831,8 +2865,8 @@ mod tests {
             "  brand.textContent",
             "  save.title = intent('Hello {$name')\n  brand.textContent",
         );
-        let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
-        let failure = prepare(&config, &overrides).unwrap_err();
+        std::fs::write(config.root.join("src/app.ts"), edited).unwrap();
+        let failure = prepare(&config).unwrap_err();
         let BuildFailure::Identity(IdentityFailure::Blocked(items, _)) = &failure else {
             panic!("a blocked analysis: {failure}");
         };
@@ -2876,7 +2910,7 @@ mod tests {
         let page = "import { intent } from 'intlify'\nconst limit = 3\nlet label = intent('Hi')\nexport function show() { return label }\n";
         fs::write(dir.path().join("src/page.ts"), page).unwrap();
         update(&config).unwrap();
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let failure = build.transform("src/page.ts", page).unwrap_err();
         let place = failure.place().expect("a lowering failure is placed");
         assert_eq!(
@@ -2894,7 +2928,7 @@ mod tests {
         let last = "import { intent } from 'intlify'\nlet title = intent('Title')";
         fs::write(dir.path().join("src/last.ts"), last).unwrap();
         update(&config).unwrap();
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let failure = build.transform("src/last.ts", last).unwrap_err();
         let place = failure.place().expect("a lowering failure is placed");
         assert_eq!(place.text, "let title = intent('Title')");
@@ -2927,7 +2961,7 @@ mod tests {
     fn a_date_for_a_locale_intl_refuses_stops_the_build() {
         let app = APP.replace("Hello {$name}!", "Hello {$name :date}!");
         let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), &app);
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert!(
             failure.to_string().ends_with(
                 "it may format numbers, dates, or times, or select plural forms, for x-demo, which Intl does not accept as a locale"
@@ -2943,7 +2977,7 @@ mod tests {
             .replace("intent('Welcome')", "intent('{$n :number} new', { n: 2 })")
             .replace("Hello {$name}!", "Hello {$name :string}!");
         let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), &app);
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let place = failure.place().expect("the failure is placed");
         assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 11));
         let text = failure.to_string();
@@ -2961,15 +2995,12 @@ mod tests {
         // message that formats no number needs no locale service. A
         // placeholder without an annotation may format a number.
         let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"en-x-demo\""), &app);
-        assert!(prepare(&config, &BTreeMap::new()).is_ok());
+        assert!(prepare(&config).is_ok());
         let text = APP.replace("Hello {$name}!", "Hello {$name :string}!");
         let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), &text);
-        assert!(prepare(&config, &BTreeMap::new()).is_ok());
+        assert!(prepare(&config).is_ok());
         let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), APP);
-        assert!(matches!(
-            prepare(&config, &BTreeMap::new()),
-            Err(BuildFailure::Locale(_))
-        ));
+        assert!(matches!(prepare(&config), Err(BuildFailure::Locale(_))));
     }
 
     #[test]
@@ -3032,7 +3063,7 @@ mod tests {
         let app = APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!");
         let (_dir, config) = project(&app);
         assert!(matches!(
-            prepare(&config, &BTreeMap::new()),
+            prepare(&config),
             Err(BuildFailure::Unsupported(message)) if message.reason == Unsupported::Function("unit".to_owned())
         ));
     }
@@ -3041,7 +3072,7 @@ mod tests {
     fn a_message_outside_the_profile_is_placed_and_named() {
         let app = APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!");
         let (_dir, config) = project(&app);
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let place = failure.place().expect("the failure is placed");
         assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 3));
         let text = failure.to_string();
@@ -3092,7 +3123,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let (translation, why) = invalid(&failure);
         assert_eq!(translation.locale, "ja");
         assert_eq!(
@@ -3186,7 +3217,7 @@ mod tests {
         let greeting = (of(&messages, "Hello"), "Demo {$name}");
         let save = (of(&messages, "Save"), "Demo save");
         store_in(&dir, "x-demo", &[greeting, save]);
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert!(
             matches!(&failure, BuildFailure::Translations(unusable) if unusable.len() == 1
                 && unusable[0].problem == TranslationProblem::Missing),
@@ -3197,7 +3228,7 @@ mod tests {
             "x-demo",
             &[greeting, save, (of(&messages, "Welcome"), "Demo welcome")],
         );
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let place = failure.place().expect("the failure is placed");
         assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 3));
         assert_eq!(
@@ -3223,8 +3254,8 @@ mod tests {
                 (of(&messages, "Hello"), "{$name :number} さん"),
             ],
         );
-        assert!(prepare(&config, &BTreeMap::new()).is_err());
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        assert!(prepare(&config).is_err());
+        let build = prepare_for(&config, Mode::Development).unwrap();
         let module = build.locale_module("ja").unwrap();
         assert!(module.contains("return \"保存\""), "{module}");
         assert!(module.contains("return \"Hello \""), "{module}");
@@ -3255,7 +3286,7 @@ mod tests {
                     .to_owned()
             }
         });
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let (translation, why) = invalid(&failure);
         assert_eq!(translation.locale, "ja");
         assert_eq!(why, Unsupported::Ordinal("count".to_owned()).to_string());
@@ -3272,7 +3303,7 @@ mod tests {
                 "{$name :number} さん".to_owned()
             }
         });
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let warnings: Vec<(String, &str)> = build
             .warnings()
             .iter()
@@ -3306,7 +3337,7 @@ mod tests {
         let path = dir.path().join("intlify.config.json");
         fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
         let config = read_config(&path, None).unwrap();
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
         // Untranslated, the Japanese module formats the English source with
         // English rules, which the services module shares with the English
         // module. The greeting leaves its name unannotated, so a number
@@ -3345,7 +3376,7 @@ mod tests {
         let path = dir.path().join("intlify.config.json");
         fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
         let config = read_config(&path, None).unwrap();
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert!(matches!(
             &failure,
             BuildFailure::Translations(unusable) if unusable.len() == 3
@@ -3409,7 +3440,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert_eq!(
             failure.to_string(),
             concat!(
@@ -3425,7 +3456,7 @@ mod tests {
             )
         );
         // A development build shows each as its source text.
-        assert!(prepare_for(&config, &BTreeMap::new(), Mode::Development).is_ok());
+        assert!(prepare_for(&config, Mode::Development).is_ok());
     }
 
     #[test]
@@ -3472,7 +3503,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let BuildFailure::Translations(unusable) = &failure else {
             panic!("the translations are not refused: {failure}");
         };
@@ -3561,7 +3592,7 @@ mod tests {
             .collect();
         store_in(&dir, "ja", &translated);
         for mode in [Mode::Production, Mode::Development] {
-            let build = prepare_for(&config, &BTreeMap::new(), mode).unwrap();
+            let build = prepare_for(&config, mode).unwrap();
             let unused: Vec<&Warning> = build
                 .warnings()
                 .iter()
@@ -3635,7 +3666,7 @@ mod tests {
         let (dir, config, messages) = regional();
         store_in(&dir, "fr", &in_french(&messages));
         store_in(&dir, "fr-CA", &[(of(&messages, "Save"), "Sauvegarder")]);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let module = build.locale_module("fr-CA").unwrap();
         // Its own translation comes first, and French stands in for the rest.
         assert!(module.contains("return \"Sauvegarder\""), "{module}");
@@ -3672,7 +3703,7 @@ mod tests {
         let mut earlier = of(&messages, "Hello").clone();
         earlier.revision = format!("sha256:{}", "0".repeat(64));
         store_in(&dir, "fr-CA", &[(&earlier, "Allô {$name}")]);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert!(!build.locale_module("fr-CA").unwrap().contains("Allô"));
         assert_eq!(
             shown_in(&build, &messages, "fr-CA")[2],
@@ -3689,7 +3720,7 @@ mod tests {
                 (&earlier, "Bonjour {$name}"),
             ],
         );
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let BuildFailure::Translations(unusable) = &failure else {
             panic!("the translations are not refused: {failure}");
         };
@@ -3700,7 +3731,7 @@ mod tests {
         );
         // A development build shows the source for both, by its policy in one
         // and for want of a translation in the other.
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
         for locale in ["fr", "fr-CA"] {
             let module = build.locale_module(locale).unwrap();
             assert!(module.contains("return \"Hello \""), "{module}");
@@ -3726,7 +3757,7 @@ mod tests {
         assert_ne!(without_source, text);
         fs::write(&path, without_source).unwrap();
         let config = read_config(&path, Some(&config.profile)).unwrap();
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert_eq!(
             failure.to_string().lines().take(3).collect::<Vec<_>>(),
             [
@@ -3739,7 +3770,7 @@ mod tests {
         let messages = source_messages(&config).unwrap();
         store_in(&dir, "fr", &in_french(&messages)[1..]);
         store_in(&dir, "fr-CA", &[(of(&messages, "Save"), "{$")]);
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let lines: Vec<String> = failure.to_string().lines().map(str::to_owned).collect();
         assert_eq!(lines[0], "1 translation is missing and 1 is not valid.");
         assert_eq!(lines[1], "  src/app.ts:10:22  'Save'  in fr: missing");
@@ -3757,7 +3788,7 @@ mod tests {
         store_in(&dir, "fr", &in_french(&messages));
         // Canadian French names another parameter, which the import refuses.
         store_in(&dir, "fr-CA", &[(of(&messages, "Hello"), "Allô {$nom}")]);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert_eq!(
             shown_in(&build, &messages, "fr-CA")[2],
             ("mf2`Hello {$name}!`".to_owned(), "fr".to_owned())
@@ -3785,7 +3816,7 @@ mod tests {
                 (of(&messages, "Welcome"), "Demo welcome"),
             ],
         );
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert_eq!(
             shown_in(&build, &messages, "x-demo"),
             [
@@ -3823,7 +3854,7 @@ mod tests {
                 (of(&messages, "Welcome"), "Hi"),
             ],
         );
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert_eq!(
             shown_in(&build, &messages, "fr"),
             [
@@ -3861,7 +3892,7 @@ mod tests {
         }
         // No translation mends it, so none is asked for.
         assert_eq!(
-            prepare(&config, &BTreeMap::new()).unwrap_err().to_string(),
+            prepare(&config).unwrap_err().to_string(),
             "a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name}!`  in x-demo: it may format numbers, dates, or times, or select plural forms, for x-demo, which Intl does not accept as a locale"
         );
     }
@@ -3899,7 +3930,7 @@ mod tests {
         );
         // A translation into Japanese mends both, so both are named.
         assert_eq!(
-            prepare(&config, &BTreeMap::new())
+            prepare(&config)
                 .unwrap_err()
                 .to_string()
                 .lines()
@@ -3919,7 +3950,7 @@ mod tests {
         let mut french = in_french(&messages);
         french[2].1 = "Bonjour {$name :number}";
         store_in(&dir, "fr", &french);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let warned: Vec<&str> = build
             .warnings()
             .iter()
@@ -3933,13 +3964,7 @@ mod tests {
     fn the_basis_and_the_link_follow_what_may_stand_in() {
         let (dir, config, messages) = regional();
         store_in(&dir, "fr", &in_french(&messages));
-        let built = |config: &ProjectConfig| {
-            prepare(config, &BTreeMap::new())
-                .unwrap()
-                .release()
-                .unwrap()
-                .clone()
-        };
+        let built = |config: &ProjectConfig| prepare(config).unwrap().release().unwrap().clone();
         let first = built(&config);
         assert_eq!(built(&config), first);
         let path = dir.path().join("intlify.config.json");
@@ -3972,10 +3997,10 @@ mod tests {
         ));
         assert_ne!(french_only.basis.configuration, first.basis.configuration);
         assert_eq!(french_only.link, first.link);
-        // A build that began under other policies stops.
+        // A build that began under other policies names them.
         assert_eq!(
-            prepare_pinned(&source_first, &first.basis).unwrap_err(),
-            BuildFailure::Changed("configuration")
+            prepare(&config).unwrap().unchanged(&source_first),
+            Err(BuildFailure::Changed("configuration"))
         );
     }
 
@@ -3988,7 +4013,7 @@ mod tests {
         )
         .unwrap();
         for mode in [Mode::Production, Mode::Development] {
-            let build = prepare_for(&config, &BTreeMap::new(), mode).unwrap();
+            let build = prepare_for(&config, mode).unwrap();
             let page: Vec<String> = build
                 .warnings()
                 .iter()
@@ -4025,10 +4050,7 @@ mod tests {
         ];
         // A message has no ID yet.
         let (dir, config) = project_with_a_page(&app);
-        assert!(matches!(
-            prepare(&config, &BTreeMap::new()),
-            Err(BuildFailure::Unresolved(_))
-        ));
+        assert!(matches!(prepare(&config), Err(BuildFailure::Unresolved(_))));
         assert_eq!(warned(&project_warnings(&config).unwrap()), expected);
         // Nothing keeps it.
         update(&config).unwrap();
@@ -4038,7 +4060,7 @@ mod tests {
         let stopped = app.replace("intent('Welcome')", "String(1)");
         fs::write(dir.path().join("src/app.ts"), stopped).unwrap();
         assert!(matches!(
-            prepare(&config, &BTreeMap::new()),
+            prepare(&config),
             Err(BuildFailure::Identity(IdentityFailure::Blocked(..)))
         ));
         assert_eq!(warned(&project_warnings(&config).unwrap()), expected);
@@ -4198,7 +4220,7 @@ mod tests {
     #[test]
     fn a_failure_without_its_warnings_keeps_what_stopped_the_build() {
         let (_dir, config) = project_with_a_page(&APP.replace("intent('Welcome')", "String(1)"));
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert!(failure.to_string().contains("page-text"), "{failure}");
         // The dev server, which logs them, is not told of them there.
         let bare = failure.clone().without_warnings();
@@ -4220,7 +4242,7 @@ mod tests {
     #[test]
     fn a_build_says_which_files_it_read() {
         let (_dir, config) = project(APP);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert!(build.read("src/app.ts"));
         // A module of the unit's name in another case, one of no file, and
         // one that is no unit are none of the build's.
@@ -4254,7 +4276,7 @@ mod tests {
             ["text-kept-elsewhere", "message-repeated"]
         );
         for mode in [Mode::Production, Mode::Development] {
-            let build = prepare_for(&config, &BTreeMap::new(), mode).unwrap();
+            let build = prepare_for(&config, mode).unwrap();
             assert_eq!(reasons(build.warnings()), [""; 0], "{mode:?}");
         }
     }
@@ -4265,7 +4287,7 @@ mod tests {
         let path = dir.path().join("intlify.config.json");
         fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
         let config = read_config(&path, None).unwrap();
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let BuildFailure::Translations(unusable) = &failure else {
             panic!("the build is not refused for the missing translations");
         };
@@ -4281,8 +4303,8 @@ mod tests {
         let path = dir.path().join("intlify.config.json");
         fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
         let config = read_config(&path, None).unwrap();
-        assert!(prepare(&config, &BTreeMap::new()).is_err());
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        assert!(prepare(&config).is_err());
+        let build = prepare_for(&config, Mode::Development).unwrap();
         assert_eq!(build.untranslated().len(), 3);
         assert!(build
             .untranslated()
@@ -4300,13 +4322,13 @@ mod tests {
         );
         let module = build.locale_module("ja").unwrap();
         assert!(module.contains("return \"Save\""));
-        assert!(prepare_for(&config, &BTreeMap::new(), Mode::Production).is_err());
+        assert!(prepare_for(&config, Mode::Production).is_err());
     }
 
     #[test]
     fn a_development_build_throws_value_failures_and_a_production_build_reports_them() {
         let (_dir, config) = project(APP);
-        let production = prepare(&config, &BTreeMap::new()).unwrap();
+        let production = prepare(&config).unwrap();
         assert!(production.catalog_module().starts_with(&format!(
             concat!(
                 "// Generated by intlify. Do not edit.\n",
@@ -4316,7 +4338,7 @@ mod tests {
             ),
             production.release().unwrap().link
         )));
-        let development = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let development = prepare_for(&config, Mode::Development).unwrap();
         assert!(development
             .catalog_module()
             .contains("\nexport const errors = \"throw\"\nexport const release = null\n"));
@@ -4325,7 +4347,7 @@ mod tests {
     #[test]
     fn a_development_build_records_the_text_each_locale_gives() {
         let (_dir, config) = project(APP);
-        let development = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let development = prepare_for(&config, Mode::Development).unwrap();
         assert_eq!(
             development.catalog_module(),
             concat!(
@@ -4343,7 +4365,7 @@ mod tests {
     #[test]
     fn a_development_build_records_what_a_unit_keeps_as_written() {
         let (_dir, config) = project(APP);
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
         let lowered = build.transform("src/app.ts", APP).unwrap().unwrap();
         assert!(
             lowered.contains("  brand.textContent = kept('Intlify', true)\n"),
@@ -4358,7 +4380,7 @@ mod tests {
     #[test]
     fn a_script_that_is_no_module_records_nothing_and_so_imports_nothing() {
         let (_dir, config) = project(APP);
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
         let lowered = build.transform_script("src/app.ts", APP).unwrap().unwrap();
         assert!(
             lowered.contains("  brand.textContent = ('Intlify')\n"),
@@ -4370,7 +4392,7 @@ mod tests {
     #[test]
     fn a_production_build_lowers_a_script_as_it_does_a_module() {
         let (_dir, config) = project(APP);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let lowered = build.transform("src/app.ts", APP).unwrap();
         assert!(lowered.is_some());
         assert_eq!(build.transform_script("src/app.ts", APP).unwrap(), lowered);
@@ -4379,7 +4401,7 @@ mod tests {
     #[test]
     fn a_production_build_records_nothing() {
         let (_dir, config) = project(APP);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let catalog = build.catalog_module();
         assert!(
             catalog.contains("  \"en\": () => import(\"virtual:intlify/locale/en\"),\n"),
@@ -4409,7 +4431,7 @@ mod tests {
     fn a_production_build_gives_its_modules_and_units_one_link_identity() {
         let (dir, _config) = project(APP);
         let config = translated_into_ja(&dir, in_japanese);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let release = build.release().unwrap();
         let exported = format!("export const release = \"{}\"\n", release.link);
         assert!(build.catalog_module().contains(&exported));
@@ -4443,7 +4465,7 @@ mod tests {
     #[test]
     fn a_development_build_carries_no_link_identity() {
         let (_dir, config) = project(APP);
-        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
         assert!(build.release().is_none());
         assert!(!build
             .locale_module("en")
@@ -4457,7 +4479,7 @@ mod tests {
     fn the_link_identity_follows_the_messages_and_not_the_rest_of_the_sources() {
         let (dir, _config) = project(APP);
         let config = translated_into_ja(&dir, in_japanese);
-        let built = |config: &ProjectConfig| prepare(config, &BTreeMap::new()).unwrap();
+        let built = |config: &ProjectConfig| prepare(config).unwrap();
         let first = built(&config);
         fs::write(dir.path().join("src/main.ts"), format!("{MAIN}// end\n")).unwrap();
         let edited = built(&config);
@@ -4478,36 +4500,117 @@ mod tests {
     }
 
     #[test]
-    fn a_pinned_build_stops_naming_what_changed_since_the_build_began() {
-        let (dir, _config) = project(APP);
-        let config = translated_into_ja(&dir, in_japanese);
-        let pinned = prepare(&config, &BTreeMap::new())
-            .unwrap()
-            .release()
-            .unwrap()
-            .basis
-            .clone();
-        assert!(prepare_pinned(&config, &pinned).is_ok());
-        let changed = |config: &ProjectConfig| match prepare_pinned(config, &pinned) {
-            Err(BuildFailure::Changed(part)) => part,
-            other => panic!("the change is not named: {other:?}"),
-        };
-        translated_into_ja(&dir, |message| format!("{}!", in_japanese(message)));
-        assert_eq!(changed(&config), "Store");
-        translated_into_ja(&dir, in_japanese);
-        let main = dir.path().join("src/main.ts");
-        fs::write(&main, format!("{MAIN}// end\n")).unwrap();
-        assert_eq!(changed(&config), "sources");
-        fs::write(&main, MAIN).unwrap();
-        let mut other = config.clone();
-        other.default_requested_locale = "ja".to_owned();
-        assert_eq!(changed(&other), "configuration");
-        fs::write(dir.path().join(".intlify/registry/other.json"), "{}").unwrap();
-        assert_eq!(changed(&config), "identity registry");
+    fn a_build_names_what_changed_since_it_read_the_project() {
+        for mode in [Mode::Production, Mode::Development] {
+            let (dir, _config) = project(APP);
+            let config = translated_into_ja(&dir, in_japanese);
+            let build = prepare_for(&config, mode).unwrap();
+            let changed = |config: &ProjectConfig| match build.unchanged(config) {
+                Err(BuildFailure::Changed(part)) => part,
+                other => panic!("the change is not named: {other:?}"),
+            };
+            assert_eq!(build.unchanged(&config), Ok(()));
+            translated_into_ja(&dir, |message| format!("{}!", in_japanese(message)));
+            assert_eq!(changed(&config), "Store");
+            translated_into_ja(&dir, in_japanese);
+            let main = dir.path().join("src/main.ts");
+            fs::write(&main, format!("{MAIN}// end\n")).unwrap();
+            assert_eq!(changed(&config), "sources");
+            fs::write(&main, MAIN).unwrap();
+            let mut other = config.clone();
+            other.default_requested_locale = "ja".to_owned();
+            assert_eq!(changed(&other), "configuration");
+            // What is as it was again is no change.
+            assert_eq!(build.unchanged(&config), Ok(()));
+            fs::write(dir.path().join(".intlify/registry/other.json"), "{}").unwrap();
+            assert_eq!(changed(&config), "identity registry");
+            assert_eq!(
+                build.unchanged(&config).unwrap_err().to_string(),
+                "the identity registry changed during the build; build again from one state of the project"
+            );
+        }
+    }
+
+    #[test]
+    fn a_unit_that_comes_or_goes_is_a_change_of_the_sources() {
+        let (dir, config) = project(APP);
+        let build = prepare(&config).unwrap();
+        let added = dir.path().join("src/added.ts");
+        fs::write(&added, "export {}\n").unwrap();
         assert_eq!(
-            prepare_pinned(&config, &pinned).unwrap_err().to_string(),
-            "the identity registry changed during the build; build again from one state of the project"
+            build.unchanged(&config),
+            Err(BuildFailure::Changed("sources"))
         );
+        fs::remove_file(&added).unwrap();
+        assert_eq!(build.unchanged(&config), Ok(()));
+        fs::remove_file(dir.path().join("src/main.ts")).unwrap();
+        assert_eq!(
+            build.unchanged(&config),
+            Err(BuildFailure::Changed("sources"))
+        );
+    }
+
+    #[test]
+    fn a_file_the_configuration_excludes_is_no_change_of_the_sources() {
+        let (dir, mut config) = project(APP);
+        config.exclude = Exclude::new(vec![Pattern::parse("**/*.test.*").unwrap()]);
+        let build = prepare(&config).unwrap();
+        fs::write(dir.path().join("src/app.test.ts"), "export {}\n").unwrap();
+        assert_eq!(build.unchanged(&config), Ok(()));
+    }
+
+    #[test]
+    fn a_build_names_the_file_it_cannot_read_again() {
+        let (dir, config) = project(APP);
+        let build = prepare(&config).unwrap();
+        let store = dir.path().join(".intlify/store/en.json");
+        fs::create_dir_all(&store).unwrap();
+        assert!(matches!(
+            build.unchanged(&config),
+            Err(BuildFailure::Store(StoreFailure::Unreadable(path, _))) if path == store
+        ));
+        fs::remove_dir(&store).unwrap();
+        unreadable_registry_file(&dir);
+        assert_eq!(
+            build.unchanged(&config).unwrap_err().to_string(),
+            "cannot read .intlify/registry/notes.json: it is larger than a build reads"
+        );
+        fs::remove_file(dir.path().join(".intlify/registry/notes.json")).unwrap();
+        fs::remove_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src"), "").unwrap();
+        assert!(matches!(
+            build.unchanged(&config),
+            Err(BuildFailure::Identity(IdentityFailure::Capture(_)))
+        ));
+    }
+
+    #[test]
+    fn a_prepared_build_makes_every_module_without_reading_a_file() {
+        for mode in [Mode::Production, Mode::Development] {
+            let (dir, _config) = project(APP);
+            let config = translated_into_ja(&dir, in_japanese);
+            let made = |build: &Build| {
+                let units = [("src/app.ts", APP), ("src/main.ts", MAIN)]
+                    .map(|(path, code)| build.transform(path, code).unwrap());
+                let modules =
+                    ["en", "ja"].map(|locale| build.locale_module(locale).map(str::to_owned));
+                (units, modules, build.catalog_module())
+            };
+            let build = prepare_for(&config, mode).unwrap();
+            let before = made(&build);
+            assert!(before.0[0].is_some() && before.1.iter().all(Option::is_some));
+            fs::remove_dir_all(dir.path()).unwrap();
+            assert_eq!(made(&build), before);
+        }
+    }
+
+    #[test]
+    fn a_build_holds_a_unit_as_it_read_it() {
+        let (_dir, config) = project(APP);
+        let build = prepare(&config).unwrap();
+        assert!(build.holds("src/app.ts", APP));
+        assert!(!build.holds("src/app.ts", MAIN));
+        assert!(!build.holds("src/added.ts", APP));
     }
 
     #[test]
@@ -4517,7 +4620,7 @@ mod tests {
         fs::create_dir_all(dir.path().join("src")).unwrap();
         fs::write(dir.path().join("src/app.ts"), APP).unwrap();
         let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert!(
             matches!(
                 failure,
@@ -4531,7 +4634,7 @@ mod tests {
     fn a_production_build_names_a_store_file_it_cannot_read() {
         let (dir, config) = project(APP);
         fs::create_dir_all(dir.path().join(".intlify/store/en.json")).unwrap();
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         assert!(
             matches!(&failure, BuildFailure::Store(StoreFailure::Unreadable(path, _)) if path.ends_with(".intlify/store/en.json")),
             "{failure}"
@@ -4551,38 +4654,99 @@ mod tests {
     }
 
     #[test]
-    fn a_production_build_names_a_registry_file_it_cannot_read() {
-        let (dir, config) = project(APP);
-        fs::create_dir_all(dir.path().join(".intlify/registry/sources/src.app.ts")).ok();
-        let large = dir.path().join(".intlify/registry/notes.json");
-        fs::File::create(&large)
-            .unwrap()
-            .set_len(crate::limits::STATE_LIMITS.file_bytes + 1)
-            .unwrap();
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
-        assert_eq!(
-            failure.to_string(),
-            "cannot read .intlify/registry/notes.json: it is larger than a build reads"
-        );
+    fn the_patterns_of_a_build_are_those_it_read() {
+        let (_dir, mut config) = project(APP);
+        config.exclude = Exclude::new(vec![Pattern::parse("**/*.test.*").unwrap()]);
+        for mode in [Mode::Production, Mode::Development] {
+            let build = prepare_for(&config, mode).unwrap();
+            let by = |path: &str| build.excluded_by(path).map(Pattern::as_str);
+            assert_eq!(by("src/app.test.ts"), Some("**/*.test.*"));
+            assert_eq!(by("src/app.ts"), None);
+        }
     }
 
     #[test]
-    fn a_build_stops_when_the_registry_changed_while_it_read_it() {
+    fn a_production_build_names_a_registry_file_it_cannot_read() {
+        let (dir, config) = project(APP);
+        let begun = prepare(&config).unwrap();
+        unreadable_registry_file(&dir);
+        // Where it begins, and where one that began before looks again.
+        for failure in [
+            prepare(&config).unwrap_err(),
+            begun.unchanged(&config).unwrap_err(),
+        ] {
+            assert_eq!(
+                failure.to_string(),
+                "cannot read .intlify/registry/notes.json: it is larger than a build reads"
+            );
+        }
+    }
+
+    #[test]
+    fn a_development_build_goes_on_without_a_registry_file_it_does_not_use() {
+        let (dir, config) = project(APP);
+        unreadable_registry_file(&dir);
+        let build = prepare_for(&config, Mode::Development).unwrap();
+        assert!(build.transform("src/app.ts", APP).unwrap().is_some());
+        // That it cannot be read yet is no change, and hides none.
+        assert_eq!(build.unchanged(&config), Ok(()));
+        let app = dir.path().join("src/app.ts");
+        fs::write(&app, "").unwrap();
+        assert_eq!(
+            build.unchanged(&config),
+            Err(BuildFailure::Changed("sources"))
+        );
+        fs::write(&app, APP).unwrap();
+        // Nor one of the registry itself.
+        let copy = dir.path().join(".intlify/registry/sources/src.app.ts");
+        let kept = fs::read(&copy).unwrap();
+        fs::write(&copy, "").unwrap();
+        let changed = Err(BuildFailure::Changed("identity registry"));
+        assert_eq!(build.unchanged(&config), changed);
+        fs::write(&copy, kept).unwrap();
+        assert_eq!(build.unchanged(&config), Ok(()));
+        // That another cannot is one, and that all can be again.
+        let notes = dir.path().join(".intlify/registry/notes.json");
+        let other = notes.with_file_name("other.json");
+        fs::rename(notes, &other).unwrap();
+        assert_eq!(build.unchanged(&config), changed);
+        fs::remove_file(other).unwrap();
+        assert_eq!(build.unchanged(&config), changed);
+    }
+
+    /// Write a file into the registry of the project in `dir` that a build
+    /// refuses to read, and that no other step reads.
+    fn unreadable_registry_file(dir: &tempfile::TempDir) {
+        fs::File::create(dir.path().join(".intlify/registry/notes.json"))
+            .unwrap()
+            .set_len(crate::limits::STATE_LIMITS.file_bytes + 1)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_production_build_stops_when_the_registry_changed_while_it_read_it() {
         let (dir, _config) = project(APP);
         let config = translated_into_ja(&dir, in_japanese);
         let files = Store::read_files(&store_dir(&config.root), &config.requested_locales).unwrap();
-        let before = release::registry_digest(&config).unwrap();
+        let before = release::registry_digest(&config, Err).unwrap();
         fs::write(dir.path().join(".intlify/registry/notes.json"), "{}").unwrap();
         assert_eq!(
-            basis_read(&config, &[], &files, &before, None),
+            basis_read(&config, Mode::Production, before.clone(), &[], &files),
             Err(BuildFailure::Changed("identity registry"))
         );
+        // A development build goes on from what it began with, which the
+        // registry is no more.
+        let basis = basis_read(&config, Mode::Development, before.clone(), &[], &files).unwrap();
+        assert_eq!(basis.registry, before);
         // An unchanged registry gives the basis of the Store files read.
-        let now = release::registry_digest(&config).unwrap();
-        assert_eq!(
-            basis_read(&config, &[], &files, &now, None),
-            Ok(release::basis_of(&config, &[], &files).unwrap())
-        );
+        let now = release::registry_digest(&config, Err).unwrap();
+        let basis = release::basis_of(&config, now.clone(), &[], &files).unwrap();
+        for mode in [Mode::Production, Mode::Development] {
+            assert_eq!(
+                basis_read(&config, mode, now.clone(), &[], &files),
+                Ok(basis.clone())
+            );
+        }
     }
 
     #[test]
@@ -4640,7 +4804,7 @@ mod tests {
             "  const link = () => document.createElement('a')\n  document.body.append(intentNodes(help, { link }, { name }))\n",
         );
         let (_dir, config) = project(&app);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let module = build.locale_module("en").unwrap();
         // The help sentence has parts and no text function; the others
         // have text and no parts.
@@ -4679,7 +4843,7 @@ mod tests {
             "const help = mf2`Read the {#link}guide{/link}, {$name}.`\nconst other = mf2`See the {#link}guide{/link}, {$name}.`\n",
         );
         let (_dir, config) = project(&app);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let module = build.locale_module("en").unwrap();
         let line = module
             .lines()
@@ -4701,7 +4865,7 @@ mod tests {
     #[test]
     fn a_module_no_use_assembles_ships_no_parts() {
         let (_dir, config) = project(APP);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let module = build.locale_module("en").unwrap();
         assert!(!module.contains("export const parts"));
         let lowered = build.transform("src/app.ts", APP).unwrap().unwrap();
@@ -4713,7 +4877,7 @@ mod tests {
         // Declared and never used, the help sentence is an intent all the
         // same, which nothing formats to text or assembles.
         let (_dir, config) = project(&with_help(""));
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let module = build.locale_module("en").unwrap();
         let messages = module
             .lines()
@@ -4730,7 +4894,7 @@ mod tests {
         let unused = "import { intentNodes } from 'intlify/dom'\nexport function render() {}\n";
         fs::write(dir.path().join("src/unused.ts"), unused).unwrap();
         update(&config).unwrap();
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let lowered = build.transform("src/unused.ts", unused).unwrap().unwrap();
         assert!(!lowered.contains("from 'intlify/dom'"), "{lowered}");
     }
@@ -4741,7 +4905,7 @@ mod tests {
             "  const link = () => document.createElement('a')\n  save.title = intent(help, { name })\n  document.body.append(intentNodes(help, { link }, { name }))\n",
         );
         let (_dir, config) = project(&app);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         // The text use draws no warning once a use assembles the message.
         assert!(build.warnings().is_empty(), "{:?}", build.warnings());
         let module = build.locale_module("en").unwrap();
@@ -4758,7 +4922,7 @@ mod tests {
     fn a_message_with_markup_only_formatted_to_text_warns_at_its_declaration() {
         let app = with_help("  save.title = intent(help, { name })\n");
         let (_dir, config) = project(&app);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         let warnings: Vec<(String, &str)> = build
             .warnings()
             .iter()
@@ -4779,8 +4943,8 @@ mod tests {
         );
         let (_dir, config) = project(&assembling);
         let edited = assembling.replace("{ link }, { name }", "{ anchor: link }, { name }");
-        let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
-        let failure = prepare(&config, &overrides).unwrap_err();
+        std::fs::write(config.root.join("src/app.ts"), edited).unwrap();
+        let failure = prepare(&config).unwrap_err();
         let BuildFailure::Identity(IdentityFailure::Blocked(items, _)) = &failure else {
             panic!("a blocked analysis: {failure}");
         };
@@ -4810,21 +4974,21 @@ mod tests {
         // A text use shows no markup, so the translation builds.
         let (dir, _config) = project(&with_help("  save.title = intent(help, { name })\n"));
         let config = help_in_japanese(&dir, unnested);
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert!(build.locale_module("ja").unwrap().contains("ガイド"));
 
         let (dir, _config) = project(&with_help(
             "  const link = () => document.createElement('a')\n  document.body.append(intentNodes(help, { link }, { name }))\n",
         ));
         let config = help_in_japanese(&dir, unnested);
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let (translation, why) = invalid(&failure);
         assert_eq!(translation.locale, "ja");
         assert_eq!(why, Unsupported::MarkupUnnested.to_string());
         assert!(translation.place.is_some());
         // A translation that nests builds, with its link moved.
         let config = help_in_japanese(&dir, "{$name}さん、{#link}ガイド{/link}を読んでください。");
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         assert!(build
             .locale_module("ja")
             .unwrap()
@@ -4835,7 +4999,7 @@ mod tests {
     fn a_translation_that_drops_a_link_stops_the_build() {
         let (dir, _config) = project(&with_help("  save.title = intent(help, { name })\n"));
         let config = help_in_japanese(&dir, "{$name}さん、ガイドを読んでください。");
-        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let failure = prepare(&config).unwrap_err();
         let (_, why) = invalid(&failure);
         assert_eq!(why, Unsupported::MarkupMismatch(String::new()).to_string());
     }

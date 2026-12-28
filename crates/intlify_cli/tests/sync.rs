@@ -4,7 +4,6 @@
 //! The experimental `sync` and `import` commands, run on a copy of the
 //! example project with its kept registry and Store.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -42,7 +41,7 @@ fn work_set(dir: &Path) -> Value {
 
 fn locale_module(dir: &Path, locale: &str) -> String {
     let config = read_config(&dir.join("intlify.config.json"), None).unwrap();
-    prepare(&config, &BTreeMap::new())
+    prepare(&config)
         .unwrap()
         .locale_module(locale)
         .unwrap()
@@ -75,7 +74,7 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
 
     // The build refuses the new string until the identity is updated.
     let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
-    assert!(prepare(&config, &BTreeMap::new()).is_err());
+    assert!(prepare(&config).is_err());
     let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let allocated = update
@@ -90,7 +89,7 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
         .to_owned();
 
     // Now it links in en, and ja and ru are missing exactly it.
-    assert!(prepare(&config, &BTreeMap::new()).is_err());
+    assert!(prepare(&config).is_err());
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
     assert!(sync.stderr.starts_with("Wrote 2 items to translate"));

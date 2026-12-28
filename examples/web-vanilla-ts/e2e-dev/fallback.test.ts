@@ -184,3 +184,31 @@ describe('the dev server', () => {
     expect(logged.filter(message => message.includes('show their source text'))).toEqual([])
   })
 })
+
+describe('a dev server whose watcher tells of nothing', () => {
+  let server: ViteDevServer
+
+  beforeAll(async () => {
+    server = await createServer({
+      root,
+      configFile: false,
+      customLogger: keeping([]),
+      plugins: [intlify({ config })],
+      server: { middlewareMode: true, ws: false, watch: null },
+      appType: 'custom'
+    })
+  })
+
+  afterAll(async () => {
+    await server.close()
+  })
+
+  test('shows a translation as it is where the page loads', async () => {
+    // The first module has the project read.
+    await server.transformRequest('virtual:intlify/locale/ja')
+    writeFileSync(regional, readFileSync(regional, 'utf8').replace('保存する', '保存します'))
+    await server.transformIndexHtml('/', readFileSync(join(root, 'index.html'), 'utf8'))
+    const module = await server.transformRequest('virtual:intlify/locale/ja-JP')
+    expect(module?.code).toContain('保存します')
+  })
+})

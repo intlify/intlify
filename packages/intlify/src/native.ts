@@ -21,22 +21,6 @@ export interface FailurePlace {
 }
 
 /**
- * What a production build read, each part as a `sha256:` digest. Each call
- * of the build after {@link NativeBinding.buildStart} passes it back, and
- * fails, naming what changed, when the project is no longer in that state.
- */
-export interface BuildBasis {
-  /** The members of the configuration the build read. */
-  readonly configuration: string
-  /** The files of the identity registry. */
-  readonly registry: string
-  /** The Store file of each requested locale. */
-  readonly store: string
-  /** The bytes of each source unit. */
-  readonly sources: string
-}
-
-/**
  * One kind of warning.
  */
 export interface WarningKind {
@@ -57,18 +41,6 @@ export interface WarnedPlace {
   readonly shown: string
   /** The same without the line and the column, which an edit elsewhere in the file moves. */
   readonly subject: string
-}
-
-/**
- * How a production build begins: what it read, and what it warns of.
- */
-export interface BuildStart {
-  /** What the build read, which each later call of the build passes back. */
-  readonly basis: BuildBasis
-  /** The warnings a production build stops at: those that fail `intlify status --check`. */
-  readonly stopping: WarningKind[]
-  /** The warnings it goes on with. */
-  readonly passing: WarningKind[]
 }
 
 /**
@@ -128,6 +100,19 @@ export interface TransformedUnit {
 }
 
 /**
+ * The module that lists each requested locale's module, with what the build
+ * reports and does not stop at.
+ */
+export interface CatalogModule {
+  /** The module's code. */
+  readonly code: string
+  /** The build's warnings. */
+  readonly warnings: WarningKind[]
+  /** One line for each requested locale that shows messages in another, as the configuration allows. */
+  readonly fallbacks: string[]
+}
+
+/**
  * One file a production build wrote that holds a generated module or a
  * lowered unit.
  */
@@ -143,27 +128,145 @@ export interface ReleaseOutput {
 }
 
 /**
+ * What the modules of a project are made from: a build of the whole project,
+ * prepared once for all of them.
+ */
+export interface Build {
+  /**
+   * Lower one source unit.
+   *
+   * @param path - The unit's path below the project root, with `/` separators.
+   * @param code - The unit's code, which has to be what its file holds.
+   * @returns Whether the module is a unit, and its lowered code when it uses an intrinsic.
+   */
+  transformUnit(path: string, code: string): TransformedUnit
+  /**
+   * Generate one locale's module.
+   *
+   * @param locale - A requested locale.
+   * @returns The module's code. On a dev server, an untranslated message formats its source text.
+   */
+  localeModule(locale: string): string
+  /**
+   * Generate the module listing each locale's module, and list what the
+   * build reports and does not stop at.
+   *
+   * @returns The module's code, the warnings, and what falls back.
+   */
+  catalogModule(): CatalogModule
+}
+
+/**
+ * A production build, made from the project as it was where the build began.
+ */
+export interface ProductionBuild extends Build {
+  /**
+   * List the warnings the build stops at.
+   *
+   * @returns Those that fail `intlify status --check`.
+   */
+  stopping(): WarningKind[]
+  /**
+   * List the warnings the build goes on with.
+   *
+   * @returns The others.
+   */
+  passing(): WarningKind[]
+  /**
+   * Find the pattern that excludes a file from the source units, as
+   * {@link NativeBinding.excludedBy} does, in the configuration as the build
+   * read it.
+   *
+   * @param path - The file's path below the project root, with `/` separators.
+   * @returns The first pattern that does, or `null` when none does.
+   */
+  excludedBy(path: string): string | null
+  /**
+   * Read the project's files again. It throws, naming what changed, when they
+   * are not as they were where the build began.
+   */
+  check(): void
+  /**
+   * Make the Release manifest of the build. It throws as {@link check} does.
+   *
+   * @param outputs - The files the build wrote that hold its modules and units.
+   * @returns The manifest's text.
+   */
+  releaseManifest(outputs: readonly ReleaseOutput[]): string
+}
+
+/**
+ * What a dev server serves the modules from while it runs: one build at a
+ * time, prepared for the first module, and again for the next one once the
+ * project changed. Each call that needs the build throws while the project
+ * cannot be built.
+ */
+export interface DevelopmentBuild extends Build {
+  /**
+   * Have the next module made from a build prepared again, since a file of
+   * the project changed.
+   */
+  changed(): void
+  /**
+   * Look whether a file of the project changed, as a watcher may tell of it
+   * late or not at all, and do as {@link changed} does when one did.
+   *
+   * @returns Whether one did: each module made before is out of date then.
+   */
+  lookAgain(): boolean
+  /**
+   * Whether the build that serves the modules read a unit as it is given
+   * now. Where it did not, {@link lookAgain} finds what changed.
+   *
+   * @param path - The unit's path below the project root, with `/` separators.
+   * @param code - The unit's code.
+   * @returns Whether it did, or none serves them yet.
+   */
+  holds(path: string, code: string): boolean
+  /**
+   * Lower one source unit as a script that is no module, which can import
+   * nothing and so records nothing.
+   *
+   * @param path - The unit's path below the project root, with `/` separators.
+   * @param code - The unit's code, which has to be what its file holds.
+   * @returns What {@link Build.transformUnit} gives.
+   */
+  transformScript(path: string, code: string): TransformedUnit
+  /**
+   * List what is shown as source text.
+   *
+   * @returns One line per untranslated message and locale.
+   */
+  untranslated(): string[]
+  /**
+   * List what the dev server warns of, which stops at none of it.
+   *
+   * @returns The warnings of the build, and those of the project alone while something keeps one from being made.
+   */
+  warnings(): ProjectWarnings
+}
+
+/**
  * The functions of the experimental N-API binding.
  */
 export interface NativeBinding {
   /**
-   * Begin a production build: prepare it from the project's files, and say
-   * what it read and what it warns of. A build that cannot begin says the
-   * project's warnings too, in the error it throws.
+   * Begin a production build: prepare it from the project's files. One that
+   * cannot begin says the project's warnings too, in the error it throws.
    *
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
-   * @returns The basis each later call of the build passes, and the project's warnings.
+   * @returns The build, which every module of it is made from.
    */
-  buildStart(config: string, profile: string | null): BuildStart
+  buildStart(config: string, profile: string | null): ProductionBuild
   /**
-   * List what a dev server warns of, which stops at none of it.
+   * Begin to serve a project. Nothing is read before a module is asked for.
    *
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
-   * @returns The warnings of a development build, and those of the project alone while something keeps one from being made.
+   * @returns What the dev server serves the modules from.
    */
-  projectWarnings(config: string, profile: string | null): ProjectWarnings
+  serverStart(config: string, profile: string | null): DevelopmentBuild
   /**
    * Word as warnings what only the build tool finds: what each page it
    * serves besides `index.html` holds, and each module it bundles that no
@@ -176,7 +279,7 @@ export interface NativeBinding {
   outsideWarnings(pages: readonly ServedPage[], modules: readonly UnreadModule[]): WarningKind[]
   /**
    * Find the pattern of the configuration that excludes a file from the
-   * source units, as a test is.
+   * source units, as a test is, in the configuration as its file is now.
    *
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
@@ -193,106 +296,11 @@ export interface NativeBinding {
    */
   filesNamed(path: string, code: string): FilesNamed
   /**
-   * Lower one source unit.
-   *
-   * @param config - The configuration file's path.
-   * @param profile - The profile to use, or `null` when the file declares one.
-   * @param path - The unit's path below the project root, with `/` separators.
-   * @param code - The unit's current code.
-   * @param development - Whether this is a development build.
-   * @param basis - What the production build began from.
-   * @returns Whether the module is a unit, and its lowered code when it uses an intrinsic.
-   */
-  transformUnit(
-    config: string,
-    profile: string | null,
-    path: string,
-    code: string,
-    development: boolean,
-    basis?: BuildBasis
-  ): TransformedUnit
-  /**
-   * Lower one source unit in development, as a script that is no module,
-   * which can import nothing and so records nothing.
-   *
-   * @param config - The configuration file's path.
-   * @param profile - The profile to use, or `null` when the file declares one.
-   * @param path - The unit's path below the project root, with `/` separators.
-   * @param code - The unit's current code.
-   * @returns What {@link NativeBinding.transformUnit} gives.
-   */
-  transformScript(
-    config: string,
-    profile: string | null,
-    path: string,
-    code: string
-  ): TransformedUnit
-  /**
-   * Generate one locale's module.
-   *
-   * @param config - The configuration file's path.
-   * @param profile - The profile to use, or `null` when the file declares one.
-   * @param locale - A requested locale.
-   * @param development - Whether an untranslated message formats its source text.
-   * @param basis - What the production build began from.
-   * @returns The module's code.
-   */
-  localeModule(
-    config: string,
-    profile: string | null,
-    locale: string,
-    development: boolean,
-    basis?: BuildBasis
-  ): string
-  /**
    * Generate the module of the locale services the locale modules share.
    *
    * @returns The module's code, the same for every project.
    */
   servicesModule(): string
-  /**
-   * Generate the module listing each locale's module, and list what the
-   * build reports and does not stop at, from one preparation of the project.
-   *
-   * @param config - The configuration file's path.
-   * @param profile - The profile to use, or `null` when the file declares one.
-   * @param development - Whether this is a development build.
-   * @param basis - What the production build began from.
-   * @returns The module's code, the warnings, and one line for each requested locale that shows messages in another.
-   */
-  catalogModule(
-    config: string,
-    profile: string | null,
-    development: boolean,
-    basis?: BuildBasis
-  ): {
-    readonly code: string
-    readonly warnings: WarningKind[]
-    readonly fallbacks: string[]
-  }
-  /**
-   * Make the Release manifest of a production build.
-   *
-   * @param config - The configuration file's path.
-   * @param profile - The profile to use, or `null` when the file declares one.
-   * @param basis - What the build began from.
-   * @param outputs - The files it wrote that hold its modules and units.
-   * @returns The manifest's text.
-   */
-  releaseManifest(
-    config: string,
-    profile: string | null,
-    basis: BuildBasis,
-    outputs: readonly ReleaseOutput[]
-  ): string
-  /**
-   * List what a development build shows as source text.
-   *
-   * @param config - The configuration file's path.
-   * @param profile - The profile to use, or `null` when the file declares one.
-   * @returns One line per untranslated message and locale.
-   */
-  untranslated(config: string, profile: string | null): string[]
   /**
    * Write a command a reader of the build tool's output may run, with the
    * options that make it read the same configuration file and profile from

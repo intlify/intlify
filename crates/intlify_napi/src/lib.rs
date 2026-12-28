@@ -4,33 +4,35 @@
 //! The N-API binding of the experimental Web build, for the `intlify/vite`
 //! integration.
 //!
-//! Each call reads the project's configuration, kept registry and sources
-//! again and prepares the build from the files, so a lowered unit and the
-//! generated modules always come from the same sources: code the build tool
-//! supplies that differs from the unit's file is refused as stale. Nothing
-//! is cached between calls. Only `devUpdate` writes, and only the registry,
-//! as an update in an explicitly enabled development session.
+//! Preparing a build reads and analyzes the whole project, so it is done once
+//! for all the modules of a build, however many there are. `buildStart`
+//! prepares a production build and says what it warns of, and each module is
+//! made from it without reading a file: code the build tool supplies that
+//! differs from the unit's file is refused as stale. The files are read again
+//! where the build has made its modules, by `check`, and where it has written
+//! its outputs, by `releaseManifest`, which makes the Release manifest of
+//! them: a project that is no longer as the build read it fails there, naming
+//! what changed.
+//!
+//! `serverStart` gives what a dev server serves from while it runs, which is
+//! one build too. It is prepared for the first module, and again for the next
+//! one once the project changed, as the server tells it by `changed`, or as
+//! `lookAgain` finds.
 //!
 //! The build is prepared for the whole project, so a call about one unit
 //! fails for a declaration in another. Such a failure carries the place of
 //! the first declaration it names as `place`, for the build tool to show it
 //! there. On a dev server it says only what stopped the build: the project's
-//! warnings, which stop nothing there, are what `projectWarnings` gives.
+//! warnings, which stop nothing there, are what `warnings` gives.
 //!
-//! A production build begins with `buildStart`, which says what the build
-//! read and what it warns of, and passes that basis to each later call of
-//! the same build: a call that reads another state of the project fails,
-//! naming what changed. Its last call, `releaseManifest`, makes the Release
-//! manifest of the outputs the build tool wrote. What only the build tool
-//! finds, another page it serves and a module it bundles that no analysis
-//! reads, `outsideWarnings` words as the project's own warnings are.
+//! What only the build tool finds, another page it serves and a module it
+//! bundles that no analysis reads, `outsideWarnings` words as the project's
+//! own warnings are. Only `devUpdate` writes, and only the registry, as an
+//! update in an explicitly enabled development session.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use intlify_workflow::build::{
-    self, prepare_for, prepare_pinned, Build, BuildFailure, Mode, Unbegun,
-};
+use intlify_workflow::build::{self, Build, BuildFailure, Unbegun};
 use intlify_workflow::config::{read_config, ProjectConfig};
 use intlify_workflow::html::warnings_in_page;
 use intlify_workflow::identity::{
@@ -39,7 +41,8 @@ use intlify_workflow::identity::{
 };
 use intlify_workflow::imports::named_files;
 use intlify_workflow::place::Place;
-use intlify_workflow::release::{self, Basis, Output};
+use intlify_workflow::release::{self, Output};
+use intlify_workflow::serving::{Serving, Unserved};
 use intlify_workflow::sources::module_unread;
 use napi::bindgen_prelude::Uint8Array;
 use napi::{Env, Error, JsValue, Result};
@@ -54,42 +57,6 @@ pub struct FailurePlace {
     pub line: u32,
     /// The column in characters, from 1.
     pub column: u32,
-}
-
-/// What a production build read, each part as a `sha256:` digest. Each
-/// call of the build after `buildBasis` passes it back unchanged.
-#[napi(object)]
-pub struct BuildBasis {
-    /// The members of the configuration the build read.
-    pub configuration: String,
-    /// The files of the identity registry.
-    pub registry: String,
-    /// The Store file of each requested locale.
-    pub store: String,
-    /// The bytes of each source unit.
-    pub sources: String,
-}
-
-impl From<BuildBasis> for Basis {
-    fn from(basis: BuildBasis) -> Self {
-        Self {
-            configuration: basis.configuration,
-            registry: basis.registry,
-            store: basis.store,
-            sources: basis.sources,
-        }
-    }
-}
-
-impl From<&Basis> for BuildBasis {
-    fn from(basis: &Basis) -> Self {
-        Self {
-            configuration: basis.configuration.clone(),
-            registry: basis.registry.clone(),
-            store: basis.store.clone(),
-            sources: basis.sources.clone(),
-        }
-    }
 }
 
 /// One file a production build wrote that holds a generated module or a
@@ -123,34 +90,14 @@ fn options_here(config: &str, profile: Option<&str>) -> Vec<String> {
     options_from(&here(), Path::new(config), profile)
 }
 
-fn mode_of(development: Option<bool>) -> Mode {
-    if development.unwrap_or(false) {
-        Mode::Development
-    } else {
-        Mode::Production
+/// The error of a dev server that has nothing to serve a module from, with
+/// the options that make a command read the same configuration file and
+/// profile.
+fn unserved(env: &Env, failure: &Unserved, config: &str, profile: Option<&str>) -> Error {
+    match failure {
+        Unserved::Configuration(failure) => Error::from_reason(failure.in_a_build(&here())),
+        Unserved::Build(failure) => failed(env, failure, &options_here(config, profile)),
     }
-}
-
-/// The build of `config` in the mode `development` says; a production build
-/// with `basis` has to read that basis.
-fn prepared(
-    env: &Env,
-    config: &str,
-    profile: Option<&str>,
-    development: Option<bool>,
-    basis: Option<BuildBasis>,
-) -> Result<Build> {
-    let options = options_here(config, profile);
-    let config = config_of(config, profile)?;
-    match (mode_of(development), basis) {
-        (Mode::Production, Some(basis)) => prepare_pinned(&config, &basis.into()),
-        (Mode::Production, None) => prepare_for(&config, &BTreeMap::new(), Mode::Production),
-        // The dev server logs the warnings, and each module it serves would
-        // give them all again.
-        (Mode::Development, _) => prepare_for(&config, &BTreeMap::new(), Mode::Development)
-            .map_err(BuildFailure::without_warnings),
-    }
-    .map_err(|failure| failed(env, &failure, &options))
 }
 
 /// The error of a failed build, with the place of the first declaration it
@@ -218,36 +165,254 @@ fn warning_kinds<'a>(warnings: impl IntoIterator<Item = &'a Warning>) -> Vec<War
         .collect()
 }
 
-/// How a production build begins: what it read, and what it warns of.
-#[napi(object)]
-pub struct BuildStart {
-    /// What the build read, for each later call of the build to pass back.
-    pub basis: BuildBasis,
-    /// The warnings a production build stops at: those that fail
-    /// `intlify status --check`.
-    pub stopping: Vec<WarningKind>,
-    /// The warnings it goes on with.
-    pub passing: Vec<WarningKind>,
-}
-
-/// Begin a production build: prepare it from the project's files, and say
-/// what it read, for each later call of the build to pass back, and what it
-/// warns of. A build that cannot begin says the project's warnings too.
+/// Begin a production build: prepare it from the project's files. One that
+/// cannot begin says the project's warnings too.
 #[napi]
-pub fn build_start(env: Env, config: String, profile: Option<String>) -> Result<BuildStart> {
+pub fn build_start(env: Env, config: String, profile: Option<String>) -> Result<ProductionBuild> {
     let project = config_of(&config, profile.as_deref())?;
     let build = build::begin(&project).map_err(|unbegun: Box<Unbegun>| {
         let options = options_here(&config, profile.as_deref());
         placed_at(&env, &unbegun.report(&options), unbegun.failure.place())
     })?;
-    let release = build
-        .release()
-        .ok_or_else(|| Error::from_reason("a production build has no Release"))?;
-    Ok(BuildStart {
-        basis: BuildBasis::from(&release.basis),
-        stopping: warning_kinds(build.stopping()),
-        passing: warning_kinds(build.passing()),
+    Ok(ProductionBuild {
+        config,
+        profile,
+        build,
     })
+}
+
+/// A production build, from the project as it was where the build began.
+#[napi]
+pub struct ProductionBuild {
+    config: String,
+    profile: Option<String>,
+    build: Build,
+}
+
+#[napi]
+impl ProductionBuild {
+    /// The warnings the build stops at: those that fail
+    /// `intlify status --check`.
+    #[napi]
+    pub fn stopping(&self) -> Vec<WarningKind> {
+        warning_kinds(self.build.stopping())
+    }
+
+    /// The warnings it goes on with.
+    #[napi]
+    pub fn passing(&self) -> Vec<WarningKind> {
+        warning_kinds(self.build.passing())
+    }
+
+    /// The first pattern of the configuration that excludes `path`, a path
+    /// below the project root, from the source units, as the build read it.
+    #[napi]
+    pub fn excluded_by(&self, path: String) -> Option<String> {
+        let pattern = self.build.excluded_by(&path)?;
+        Some(pattern.as_str().to_owned())
+    }
+
+    /// Lower one source unit of the project for the Web target.
+    ///
+    /// `path` is the unit's path below the project root with `/` separators,
+    /// and `code` its code, which must be the unit's file as it was where the
+    /// build began.
+    #[napi]
+    pub fn transform_unit(&self, env: Env, path: String, code: String) -> Result<TransformedUnit> {
+        let lowered = self.build.transform(&path, &code);
+        if matches!(lowered, Err(BuildFailure::Stale(_))) {
+            // What changed is said as it is where the build ends.
+            self.check(env)?;
+        }
+        transformed(&env, &self.build, &path, lowered)
+    }
+
+    /// The generated module that formats the project's messages in `locale`.
+    #[napi]
+    pub fn locale_module(&self, locale: String) -> Result<String> {
+        module_of(&self.build, &locale)
+    }
+
+    /// The module that lists each requested locale's module, with what the
+    /// build reports and does not stop at.
+    #[napi]
+    pub fn catalog_module(&self) -> CatalogModule {
+        catalog_of(&self.build)
+    }
+
+    /// Read the project's files again, and fail, naming what changed, when
+    /// they are not as they were where the build began.
+    #[napi]
+    pub fn check(&self, env: Env) -> Result<()> {
+        self.checked(&env).map(drop)
+    }
+
+    /// The Release manifest of the build, which wrote `outputs`, as the text
+    /// to write beside them. It fails as `check` does.
+    #[napi]
+    pub fn release_manifest(&self, env: Env, outputs: Vec<ReleaseOutput>) -> Result<String> {
+        let project = self.checked(&env)?;
+        let release = self
+            .build
+            .release()
+            .ok_or_else(|| Error::from_reason("a production build has no Release"))?;
+        let outputs = outputs
+            .into_iter()
+            .map(|output| Output {
+                integrity: release::digest(&output.code),
+                file: output.file,
+                roles: output.roles,
+                locales: output.locales,
+            })
+            .collect();
+        let manifest = release::manifest(&project, release, outputs)
+            .map_err(|failure| Error::from_reason(failure.to_string()))?;
+        Ok(release::manifest_text(&manifest))
+    }
+}
+
+impl ProductionBuild {
+    /// The project's configuration, as its file is now, once the project is
+    /// found to be as it was where the build began.
+    fn checked(&self, env: &Env) -> Result<ProjectConfig> {
+        let project = config_of(&self.config, self.profile.as_deref())?;
+        self.build.unchanged(&project).map_err(|failure| {
+            failed(
+                env,
+                &failure,
+                &options_here(&self.config, self.profile.as_deref()),
+            )
+        })?;
+        Ok(project)
+    }
+}
+
+/// What a dev server serves the modules of the project of the configuration
+/// file at `config` from. Nothing is read before a module is asked for.
+#[napi]
+pub fn server_start(config: String, profile: Option<String>) -> DevelopmentBuild {
+    DevelopmentBuild {
+        serving: Serving::new(PathBuf::from(&config), profile.clone()),
+        config,
+        profile,
+    }
+}
+
+/// What a dev server serves the modules of the project from: one build,
+/// prepared again for the next module once the project changed.
+#[napi]
+pub struct DevelopmentBuild {
+    serving: Serving,
+    config: String,
+    profile: Option<String>,
+}
+
+#[napi]
+impl DevelopmentBuild {
+    /// Have the next module made from a build prepared again, since a file of
+    /// the project changed.
+    #[napi]
+    pub fn changed(&mut self) {
+        self.serving.changed();
+    }
+
+    /// Look whether a file of the project changed, as a watcher may tell of
+    /// it late or not at all, and do as `changed` does when one did. Returns
+    /// whether one did: each module made before is out of date then.
+    #[napi]
+    pub fn look_again(&mut self) -> bool {
+        self.serving.look_again()
+    }
+
+    /// Whether the build that serves the modules read the unit at `path` as
+    /// `code`, or none serves them yet. Where it did not, `lookAgain` finds
+    /// what changed.
+    #[napi]
+    pub fn holds(&self, path: String, code: String) -> bool {
+        self.serving.holds(&path, &code)
+    }
+
+    /// Lower one source unit of the project for the Web target.
+    ///
+    /// `path` is the unit's path below the project root with `/` separators,
+    /// and `code` its code, which must be the unit's file as it is.
+    #[napi]
+    pub fn transform_unit(
+        &mut self,
+        env: Env,
+        path: String,
+        code: String,
+    ) -> Result<TransformedUnit> {
+        let build = self.served(&env)?;
+        transformed(&env, build, &path, build.transform(&path, &code))
+    }
+
+    /// Lower one source unit as `transformUnit` does, for a script that is no
+    /// module, such as the worker a page starts without `type: 'module'`: it
+    /// records nothing, since it can import nothing.
+    #[napi]
+    pub fn transform_script(
+        &mut self,
+        env: Env,
+        path: String,
+        code: String,
+    ) -> Result<TransformedUnit> {
+        let build = self.served(&env)?;
+        transformed(&env, build, &path, build.transform_script(&path, &code))
+    }
+
+    /// The generated module that formats the project's messages in `locale`.
+    /// An untranslated message formats its source text.
+    #[napi]
+    pub fn locale_module(&mut self, env: Env, locale: String) -> Result<String> {
+        module_of(self.served(&env)?, &locale)
+    }
+
+    /// The module that lists each requested locale's module, with what the
+    /// build reports and does not stop at.
+    #[napi]
+    pub fn catalog_module(&mut self, env: Env) -> Result<CatalogModule> {
+        self.served(&env).map(catalog_of)
+    }
+
+    /// The messages shown as source text, one line each, named by the place
+    /// and text of their declaration.
+    #[napi]
+    pub fn untranslated(&mut self, env: Env) -> Result<Vec<String>> {
+        let build = self.served(&env)?;
+        Ok(build
+            .untranslated()
+            .iter()
+            .map(|requirement| match build.place_of(&requirement.intent_id) {
+                Some(place) => format!("{place}  in {}", requirement.locale),
+                None => format!("{} in {}", requirement.intent_id, requirement.locale),
+            })
+            .collect())
+    }
+
+    /// What the server warns of, which stops at none of it: the warnings of
+    /// the build, and of the project alone while something keeps one from
+    /// being made.
+    #[napi]
+    pub fn warnings(&mut self, env: Env) -> Result<ProjectWarnings> {
+        let warned = self
+            .serving
+            .warnings()
+            .map_err(|failure| unserved(&env, &failure, &self.config, self.profile.as_deref()))?;
+        Ok(ProjectWarnings {
+            kinds: warning_kinds(&warned.warnings),
+            whole: warned.whole,
+        })
+    }
+}
+
+impl DevelopmentBuild {
+    /// The build that serves every module.
+    fn served(&mut self, env: &Env) -> Result<&Build> {
+        self.serving
+            .build()
+            .map_err(|failure| unserved(env, &failure, &self.config, self.profile.as_deref()))
+    }
 }
 
 /// What a dev server warns of.
@@ -259,30 +424,6 @@ pub struct ProjectWarnings {
     /// one from being made, only those of the project are known, and none of
     /// how a translation formats a parameter.
     pub whole: bool,
-}
-
-/// What a dev server warns of, which stops at none of it: the warnings of a
-/// development build, and of the project alone while something keeps one
-/// from being made.
-#[napi]
-pub fn project_warnings(
-    env: Env,
-    config: String,
-    profile: Option<String>,
-) -> Result<ProjectWarnings> {
-    let project = config_of(&config, profile.as_deref())?;
-    if let Ok(build) = prepare_for(&project, &BTreeMap::new(), Mode::Development) {
-        return Ok(ProjectWarnings {
-            kinds: warning_kinds(build.warnings()),
-            whole: true,
-        });
-    }
-    build::project_warnings(&project)
-        .map(|warnings| ProjectWarnings {
-            kinds: warning_kinds(&warnings),
-            whole: false,
-        })
-        .map_err(|failure| failed(&env, &failure, &options_here(&config, profile.as_deref())))
 }
 
 /// A page the build tool serves besides the project's `index.html`.
@@ -337,39 +478,6 @@ pub struct TransformedUnit {
     pub code: Option<String>,
 }
 
-/// Lower one source unit of the project for the Web target.
-///
-/// `path` is the unit's path below the project root with `/` separators, and
-/// `code` its code, which must be the unit's file as it is.
-#[napi]
-pub fn transform_unit(
-    env: Env,
-    config: String,
-    profile: Option<String>,
-    path: String,
-    code: String,
-    development: Option<bool>,
-    basis: Option<BuildBasis>,
-) -> Result<TransformedUnit> {
-    let build = prepared(&env, &config, profile.as_deref(), development, basis)?;
-    transformed(&env, &build, &path, build.transform(&path, &code))
-}
-
-/// Lower one source unit as `transformUnit` does in development, for a
-/// script that is no module, such as the worker a page starts without
-/// `type: 'module'`: it records nothing, since it can import nothing.
-#[napi]
-pub fn transform_script(
-    env: Env,
-    config: String,
-    profile: Option<String>,
-    path: String,
-    code: String,
-) -> Result<TransformedUnit> {
-    let build = prepared(&env, &config, profile.as_deref(), Some(true), None)?;
-    transformed(&env, &build, &path, build.transform_script(&path, &code))
-}
-
 /// What `build` made of the module at `path`, which it lowered to `lowered`.
 fn transformed(
     env: &Env,
@@ -382,24 +490,6 @@ fn transformed(
         // What stops a lowering is in the module, and no command settles it.
         code: lowered.map_err(|failure| failed(env, &failure, &[]))?,
     })
-}
-
-/// The generated module that formats the project's messages in `locale`.
-/// In development, an untranslated message formats its source text.
-#[napi]
-pub fn locale_module(
-    env: Env,
-    config: String,
-    profile: Option<String>,
-    locale: String,
-    development: Option<bool>,
-    basis: Option<BuildBasis>,
-) -> Result<String> {
-    let build = prepared(&env, &config, profile.as_deref(), development, basis)?;
-    build
-        .locale_module(&locale)
-        .map(str::to_owned)
-        .ok_or_else(|| Error::from_reason(format!("the locale {locale} is not requested")))
 }
 
 /// The module of the locale services the locale modules share. It is the
@@ -423,57 +513,27 @@ pub struct CatalogModule {
     pub fallbacks: Vec<String>,
 }
 
-/// The module that lists each requested locale's module, and the warnings
-/// and fallbacks of the build that made it, from one preparation of the
-/// project.
-#[napi]
-pub fn catalog_module(
-    env: Env,
-    config: String,
-    profile: Option<String>,
-    development: Option<bool>,
-    basis: Option<BuildBasis>,
-) -> Result<CatalogModule> {
-    let build = prepared(&env, &config, profile.as_deref(), development, basis)?;
-    Ok(CatalogModule {
+/// The module of `locale` that `build` generated.
+fn module_of(build: &Build, locale: &str) -> Result<String> {
+    build
+        .locale_module(locale)
+        .map(str::to_owned)
+        .ok_or_else(|| Error::from_reason(format!("the locale {locale} is not requested")))
+}
+
+/// The module that lists each requested locale's module, and what `build`
+/// reports.
+fn catalog_of(build: &Build) -> CatalogModule {
+    CatalogModule {
         code: build.catalog_module(),
         warnings: warning_kinds(build.warnings()),
         fallbacks: build.fallbacks().to_vec(),
-    })
-}
-
-/// The Release manifest of the production build that began from `basis`
-/// and wrote `outputs`, as the text to write beside them.
-#[napi]
-pub fn release_manifest(
-    env: Env,
-    config: String,
-    profile: Option<String>,
-    basis: BuildBasis,
-    outputs: Vec<ReleaseOutput>,
-) -> Result<String> {
-    let project = config_of(&config, profile.as_deref())?;
-    let build = prepare_pinned(&project, &basis.into())
-        .map_err(|failure| failed(&env, &failure, &options_here(&config, profile.as_deref())))?;
-    let release = build
-        .release()
-        .ok_or_else(|| Error::from_reason("a production build has no Release"))?;
-    let outputs = outputs
-        .into_iter()
-        .map(|output| Output {
-            integrity: release::digest(&output.code),
-            file: output.file,
-            roles: output.roles,
-            locales: output.locales,
-        })
-        .collect();
-    let manifest = release::manifest(&project, release, outputs)
-        .map_err(|failure| Error::from_reason(failure.to_string()))?;
-    Ok(release::manifest_text(&manifest))
+    }
 }
 
 /// The first pattern of the configuration that excludes `path`, a path below
-/// the project root, from the source units, as a test is.
+/// the project root, from the source units, as a test is, in the
+/// configuration as its file is now.
 #[napi]
 pub fn excluded_by(
     config: String,
@@ -506,21 +566,6 @@ pub fn files_named(path: String, code: String) -> FilesNamed {
         imports: named.imports.into_iter().collect(),
         urls: named.urls.into_iter().collect(),
     }
-}
-
-/// The messages a development build shows as source text, one line each,
-/// named by the place and text of their declaration.
-#[napi]
-pub fn untranslated(env: Env, config: String, profile: Option<String>) -> Result<Vec<String>> {
-    let build = prepared(&env, &config, profile.as_deref(), Some(true), None)?;
-    Ok(build
-        .untranslated()
-        .iter()
-        .map(|requirement| match build.place_of(&requirement.intent_id) {
-            Some(place) => format!("{place}  in {}", requirement.locale),
-            None => format!("{} in {}", requirement.intent_id, requirement.locale),
-        })
-        .collect())
 }
 
 /// The command `words` of `intlify` as a line for a shell, with the options

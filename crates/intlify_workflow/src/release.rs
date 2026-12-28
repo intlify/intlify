@@ -3,11 +3,12 @@
 
 //! The Release of a production Web build.
 //!
-//! A production build pins one basis: the configuration it read, the
-//! identity registry, the Store, and the sources, each as a digest. Every
-//! later step of the same build is prepared from the files again and checks
-//! that it read the same basis, so that the modules of one build never mix
-//! two states of the project.
+//! A production build is prepared once, and its basis says from what: the
+//! configuration it read, the identity registry, the Store, and the sources,
+//! each as a digest. Every module of the build is made from that one
+//! preparation, so that a build writes one state of its project. The files
+//! are read again before the build writes its outputs and before its manifest
+//! names them, and the build stops where that is not the state they are in.
 //!
 //! The definition each requirement selected, the generated locale modules,
 //! and the revisions of the specifications give the link identity, which
@@ -303,34 +304,46 @@ pub fn digest(bytes: &[u8]) -> String {
     presented(digest_bytes(bytes))
 }
 
-/// The digest of the identity registry of `config`, as its files are now.
+/// The digest of the identity registry of `config`, as its files are now,
+/// with what `unread` gives for one that cannot be read in the place of the
+/// file's digest.
 ///
 /// # Errors
 ///
-/// Returns [`ReleaseFailure`] for a file of the registry that cannot be
-/// read.
-pub fn registry_digest(config: &ProjectConfig) -> Result<String, ReleaseFailure> {
-    let mut registry = Vec::new();
-    files_below(&config.root, Path::new(STATE_DIR), &mut registry)
-        .map_err(ReleaseFailure::Unreadable)?;
-    registry.sort_by(|left, right| left.0.cmp(&right.0));
-    let registry: Vec<Value> = registry
+/// Returns [`ReleaseFailure`] for a file that `unread` refuses.
+pub fn registry_digest(
+    config: &ProjectConfig,
+    unread: impl Fn(Unreadable) -> Result<String, Unreadable>,
+) -> Result<String, ReleaseFailure> {
+    let mut files = Vec::new();
+    files_below(&config.root, Path::new(STATE_DIR), &mut files);
+    files.sort_by(|left, right| left.0.cmp(&right.0));
+    let registry = files
         .into_iter()
-        .map(|(path, digest)| json!({ "path": path, "digest": digest }))
-        .collect();
+        .map(|(path, read)| {
+            let digest = read.or_else(|refusal| {
+                unread(Unreadable {
+                    path: path.clone(),
+                    refusal,
+                })
+            })?;
+            Ok(json!({ "path": path, "digest": digest }))
+        })
+        .collect::<Result<Vec<Value>, Unreadable>>()
+        .map_err(ReleaseFailure::Unreadable)?;
     hashed_list("web-release-registry", &registry)
 }
 
-/// The basis of a build of `config` from `units`, the sources it captured,
-/// and `store`, the bytes of the Store files the build reads its
-/// translations from.
+/// The basis of a build of `config` from `registry`, the digest of its
+/// registry, `units`, the sources it captured, and `store`, the bytes of the
+/// Store files the build reads its translations from.
 ///
 /// # Errors
 ///
-/// Returns [`ReleaseFailure`] for a file of the registry that cannot be
-/// read.
+/// Returns [`ReleaseFailure`] when a record cannot be digested.
 pub fn basis_of(
     config: &ProjectConfig,
+    registry: String,
     units: &[CapturedUnit],
     store: &[StoreFile],
 ) -> Result<Basis, ReleaseFailure> {
@@ -388,56 +401,56 @@ pub fn basis_of(
         .collect();
     Ok(Basis {
         configuration: hashed("web-release-configuration", &configuration)?,
-        registry: registry_digest(config)?,
+        registry,
         store: hashed_list("web-release-store", &store)?,
         sources: hashed_list("web-release-sources", &sources)?,
     })
 }
 
 /// Each file below `dir`, a path below `root`, with its path below `root`
-/// and its digest, read as the registry's reader reads a file: a regular
-/// file, never through a link, of at most the bytes it reads. A missing
-/// directory has none.
-fn files_below(
-    root: &Path,
-    dir: &Path,
-    found: &mut Vec<(String, String)>,
-) -> Result<(), Unreadable> {
-    let unreadable = |path: &Path, refusal: Refusal| Unreadable {
-        path: slashed(path),
-        refusal,
-    };
-    let io = |path: &Path, error: &io::Error| unreadable(path, Refusal::Io(error.kind()));
+/// and its digest, or why it cannot be read. A missing directory has none.
+fn files_below(root: &Path, dir: &Path, found: &mut Vec<(String, Result<String, Refusal>)>) {
     let entries = match fs::read_dir(root.join(dir)) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(io(dir, &error)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return,
+        Err(error) => return found.push((slashed(dir), Err(Refusal::Io(error.kind())))),
     };
     for entry in entries {
-        let entry = entry.map_err(|error| io(dir, &error))?;
-        let path = dir.join(entry.file_name());
-        let metadata = fs::symlink_metadata(root.join(&path)).map_err(|error| io(&path, &error))?;
-        if metadata.is_dir() {
-            files_below(root, &path, found)?;
-            continue;
-        }
-        if !metadata.is_file() {
-            return Err(unreadable(&path, Refusal::NotAFile));
-        }
-        let limit = STATE_LIMITS.file_bytes;
-        if metadata.len() > limit {
-            return Err(unreadable(&path, Refusal::TooLarge));
-        }
-        let mut bytes = Vec::new();
-        fs::File::open(root.join(&path))
-            .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
-            .map_err(|error| io(&path, &error))?;
-        if bytes.len() as u64 > limit {
-            return Err(unreadable(&path, Refusal::TooLarge));
-        }
-        found.push((slashed(&path), digest(&bytes)));
+        let path = match &entry {
+            Ok(entry) => dir.join(entry.file_name()),
+            Err(_) => dir.to_owned(),
+        };
+        let read = match entry.and_then(|entry| fs::symlink_metadata(entry.path())) {
+            Ok(metadata) if metadata.is_dir() => {
+                files_below(root, &path, found);
+                continue;
+            }
+            Ok(metadata) => file_digest(&root.join(&path), &metadata),
+            Err(error) => Err(Refusal::Io(error.kind())),
+        };
+        found.push((slashed(&path), read));
     }
-    Ok(())
+}
+
+/// The digest of the file at `path`, which `metadata` is of, read as the
+/// registry's reader reads a file: a regular file, never through a link, of
+/// at most the bytes it reads.
+fn file_digest(path: &Path, metadata: &fs::Metadata) -> Result<String, Refusal> {
+    let limit = STATE_LIMITS.file_bytes;
+    if !metadata.is_file() {
+        return Err(Refusal::NotAFile);
+    }
+    if metadata.len() > limit {
+        return Err(Refusal::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
+        .map_err(|error| Refusal::Io(error.kind()))?;
+    if bytes.len() as u64 > limit {
+        return Err(Refusal::TooLarge);
+    }
+    Ok(digest(&bytes))
 }
 
 fn slashed(path: &Path) -> String {
@@ -768,7 +781,12 @@ mod tests {
 
     /// The basis of `config` with no sources.
     fn basis(config: &ProjectConfig) -> Result<Basis, ReleaseFailure> {
-        basis_of(config, &[], &store_of(config))
+        basis_of(
+            config,
+            registry_digest(config, Err)?,
+            &[],
+            &store_of(config),
+        )
     }
 
     /// A project that also requests Japanese, with a registry of two files
@@ -908,8 +926,9 @@ mod tests {
         fs::write(&path, "B").unwrap();
         let changed = store_of(&config);
         fs::write(&path, "A").unwrap();
-        let from_read = basis_of(&config, &[], &read).unwrap();
-        let from_changed = basis_of(&config, &[], &changed).unwrap();
+        let registry = registry_digest(&config, Err).unwrap();
+        let from_read = basis_of(&config, registry.clone(), &[], &read).unwrap();
+        let from_changed = basis_of(&config, registry, &[], &changed).unwrap();
         assert_ne!(from_read.store, from_changed.store);
         assert_eq!(from_read, basis(&config).unwrap());
     }

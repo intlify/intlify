@@ -1515,7 +1515,7 @@ fn update_in(
     }
     grant(&host)?;
 
-    let (units, analysis) = capture_and_analyze(config, &context, &BTreeMap::new())?;
+    let (units, analysis) = capture_and_analyze(config, &context)?;
     let warnings = warned_and_noted(config, &units, &analysis);
 
     let (edits, retained) = edits_from_kept(&kept, &units)?;
@@ -3195,7 +3195,7 @@ mod tests {
     fn most_of(config: &ProjectConfig) -> Option<MostChanged> {
         let kept = read_kept(&state_dir(&config.root)).unwrap();
         let context = analysis::context_for(config).unwrap();
-        let (units, analysis) = capture_and_analyze(config, &context, &BTreeMap::new()).unwrap();
+        let (units, analysis) = capture_and_analyze(config, &context).unwrap();
         let (edits, _) = edits_from_kept(&kept, &units).unwrap();
         let base = restored(&context, &kept).unwrap().registry;
         let inventory = analysis.inventory.inventory();

@@ -11,13 +11,18 @@ import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
 import type { Plugin } from 'vite-plus'
 
 // Production builds of the example, each into a directory of its own, and
-// the Release manifest each writes beside its outputs. Three tests edit the
-// Japanese Store while they run and put it back.
+// the Release manifest each writes beside its outputs. Four tests edit the
+// Japanese Store while they run, one of them the configuration too, another
+// edits a source, and each puts them back.
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const store = join(root, '.intlify/store/ja.json')
 const translations = readFileSync(store, 'utf8')
 const retranslated = translations.replace('"変更を保存中"', '"変更を保存しています"')
+const unit = join(root, 'src/app.ts')
+const source = readFileSync(unit, 'utf8')
+const config = join(root, 'intlify.config.json')
+const configuration = readFileSync(config, 'utf8')
 const written: string[] = []
 
 type Manifest = {
@@ -66,6 +71,8 @@ beforeAll(async () => {
 
 afterAll(() => {
   writeFileSync(store, translations)
+  writeFileSync(unit, source)
+  writeFileSync(config, configuration)
   for (const dir of written.splice(0)) {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -215,11 +222,45 @@ describe('a production build', () => {
     }
   }, 60_000)
 
+  test('makes every module from the project as it was where the build began', async () => {
+    // While the modules are made, the Store holds something else, and the
+    // configuration excludes a source.
+    const excluding = configuration.replace(
+      '"web-app": {',
+      '"web-app": { "sources": { "exclude": ["src/*.ts"] },'
+    )
+    expect(excluding).not.toBe(configuration)
+    const editing: Plugin = {
+      name: 'edit-the-project-for-a-while',
+      buildStart() {
+        writeFileSync(store, retranslated)
+        writeFileSync(config, excluding)
+      },
+      buildEnd: {
+        order: 'pre',
+        handler() {
+          writeFileSync(store, translations)
+          writeFileSync(config, configuration)
+        }
+      }
+    }
+    try {
+      expect(manifestOf(await built([editing]))).toEqual(manifestOf(first))
+    } finally {
+      writeFileSync(store, translations)
+      writeFileSync(config, configuration)
+    }
+  }, 60_000)
+
   test('stops when the Store changes after the build began, naming it', async () => {
+    let isWriting = false
     const editing: Plugin = {
       name: 'edit-the-store',
       buildStart() {
         writeFileSync(store, retranslated)
+      },
+      renderStart() {
+        isWriting = true
       }
     }
     try {
@@ -232,10 +273,26 @@ describe('a production build', () => {
       expect(message).toContain(
         'the Store changed during the build; build again from one state of the project'
       )
-      // It stops at the first unit it lowers, not when the manifest is made.
-      expect(message).toMatch(/[\\/]src[\\/]\w+\.ts\b/)
+      // It stops once it has read its modules, not when the manifest is made.
+      expect(isWriting).toBe(false)
     } finally {
       writeFileSync(store, translations)
+    }
+  }, 60_000)
+
+  test('stops when a source changes before its module is made, naming the sources', async () => {
+    const editing: Plugin = {
+      name: 'edit-a-source',
+      buildStart() {
+        writeFileSync(unit, `${source}// edited\n`)
+      }
+    }
+    try {
+      await expect(built([editing])).rejects.toThrow(
+        'the sources changed during the build; build again from one state of the project'
+      )
+    } finally {
+      writeFileSync(unit, source)
     }
   }, 60_000)
 
