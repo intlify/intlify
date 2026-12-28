@@ -149,13 +149,20 @@ impl<'a> Source<'a> {
     ) -> BTreeMap<&'t str, Vec<Saying<'_>>> {
         let mut sayings: BTreeMap<&str, Vec<Saying<'_>>> =
             texts.map(|text| (text, Vec::new())).collect();
-        // A text may have more than two quotes. How many each has is known by
-        // what it says up to the second one.
-        let mut counts: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+        // A text may have more than two quotes. What it says up to the second
+        // one tells how many more to read, up to twice as many each time, so
+        // that no more is read of a place that goes on in another way.
+        let mut more: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
         for text in sayings.keys() {
             let ends: Vec<usize> = text.match_indices('\'').map(|(at, _)| at + 1).collect();
-            let start = ends.get(1).map_or(*text, |end| &text[..*end]);
-            counts.entry(start).or_default().insert(ends.len());
+            let mut count = 2;
+            while count < ends.len() {
+                let next = ends.len().min(2 * count);
+                more.entry(&text[..ends[count - 1]])
+                    .or_default()
+                    .insert(next);
+                count = next;
+            }
         }
         for (is_in, quotes) in self.quotes() {
             for (index, first) in quotes.iter().enumerate() {
@@ -164,13 +171,20 @@ impl<'a> Source<'a> {
                     let last = quotes.get(index + count - 1)?;
                     says(ByteRange::new(first.at, last.at + 1).ok()?)
                 };
-                let found: Vec<(ByteRange, String)> = if let Some(message) = first.message {
-                    says(message).into_iter().collect()
+                let mut found: Vec<(ByteRange, String)> = Vec::new();
+                if let Some(message) = first.message {
+                    found.extend(says(message));
                 } else {
-                    let counts = up_to(2).and_then(|(_, start)| counts.get(start.as_str()));
-                    let counts = counts.into_iter().flatten();
-                    counts.filter_map(|count| up_to(*count)).collect()
-                };
+                    let mut counts = vec![2];
+                    while let Some(count) = counts.pop() {
+                        // The part it is of may end before.
+                        let Some((range, said)) = up_to(count) else {
+                            continue;
+                        };
+                        counts.extend(more.get(said.as_str()).into_iter().flatten());
+                        found.push((range, said));
+                    }
+                }
                 for (range, said) in found {
                     if let Some(sayings) = sayings.get_mut(said.as_str()) {
                         let call = match is_in {
@@ -1193,6 +1207,25 @@ mod tests {
         for words in ["'It's open'", "'It's shut'", "'Save'"] {
             assert_eq!(names_of(text, &[], words), ["all"], "{words}");
         }
+    }
+
+    #[test]
+    fn a_text_is_found_beside_one_that_starts_as_it_does_and_goes_on() {
+        let text = "a(\"It's\")";
+        let texts = ["'It's'", "'It's 'a' or 'b''"];
+        let source = source_of(text);
+        let found = source.sayings(texts.into_iter());
+        assert_eq!(texts.map(|words| found[words].len()), [1, 0]);
+    }
+
+    #[test]
+    fn a_text_of_many_quotes_is_not_read_to_its_end_at_each_place_that_starts_like_it() {
+        // Read so, it would take minutes.
+        let words = format!("a'{}", "b'".repeat(20_000));
+        let text = format!("{}b(\"{words}\")", "'a', ".repeat(80_000));
+        let started = std::time::Instant::now();
+        assert_eq!(names_of(&text, &[], &format!("'{words}'")), ["b"]);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]
