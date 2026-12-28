@@ -123,12 +123,19 @@ impl<'a> Associations<'a> {
                     self.held(edit, after, declaration, BasisGap::EditAtBoundary)
                 }
                 (Some(after), RangeFate::Moved(range)) => {
-                    Occurrence::new(after.clone(), range, declaration.role())
+                    let itself = Occurrence::new(after.clone(), range, declaration.role())
                         .ok()
-                        .and_then(|target| position(self.current, &target))
-                        .map_or(Account::Unshown(BasisGap::MappedElsewhere), |index| {
-                            Account::Carried(edit, index)
-                        })
+                        .and_then(|itself| position(self.current, &itself));
+                    match itself {
+                        Some(index) => Account::Carried(edit, index),
+                        // Its bytes declare it no more, so it may only have
+                        // become what is declared on them.
+                        None => Account::Replaced(
+                            edit,
+                            meeting(self.current, after, range),
+                            BasisGap::MappedElsewhere,
+                        ),
+                    }
                 }
                 // Text at an end could be the declaration's, so only the one
                 // on its unchanged bytes that means the same continues it.
@@ -178,11 +185,7 @@ impl<'a> Associations<'a> {
             .collect();
         held.sort_unstable();
         held.dedup();
-        if held.is_empty() {
-            Account::Gone(Some(edit))
-        } else {
-            Account::Replaced(edit, held, gap)
-        }
+        Account::Replaced(edit, held, gap)
     }
 
     /// Return whether an old declaration and the current declaration at a
@@ -644,13 +647,16 @@ fn settle<'p>(
 pub(crate) enum Account<'a> {
     /// One edit carries it onto the declaration at this position.
     Carried(&'a SourceEdit, usize),
-    /// It may be gone: its unit left with no edit, or one edit removed it,
-    /// or replaced it with text that holds no declaration.
+    /// It may be gone: its unit left with no edit, or one edit removed the
+    /// whole unit.
     Gone(Option<&'a SourceEdit>),
     /// One edit's replacements met it, carried it nowhere, and put text that
-    /// holds or meets the current declarations at these positions: it may
-    /// have become any of them that takes no identity otherwise. The gap says
-    /// how the replacements met it.
+    /// holds or meets the current declarations at these positions, or the
+    /// edit carried its bytes to where these are declared on them: it may
+    /// have become any of them that takes no identity otherwise, and is gone
+    /// where there is none, as where its line was removed or commented out.
+    /// The gap says how the replacements met it, or that its bytes went
+    /// elsewhere.
     Replaced(&'a SourceEdit, Vec<usize>, BasisGap),
     /// A partial inventory leaves its unit out, so nothing shows where it
     /// went.
@@ -949,6 +955,107 @@ mod tests {
             explicit: &[],
         });
         assert_eq!(found.entries, [(id(A), unshown(BasisGap::MappedElsewhere))]);
+    }
+
+    /// The choice that `to` of `current` is a new message, with `value` as its
+    /// ID.
+    fn chosen_new(
+        base: &Base,
+        current: &AdmittedInventory,
+        to: Occurrence,
+        value: &str,
+    ) -> ExplicitDecision {
+        ExplicitDecision::new(
+            base.registry.reference(),
+            current.reference(),
+            IdentityDecision::allocation(id(value), to, AllocationBasis::Explicit(reason())),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_literal_written_as_two_is_gone_once_each_has_its_identity() {
+        // The edit only changes the inside of the literal, so it carries it
+        // to where two others are now.
+        let first = Unit::new("app.js", "1", "intent('One. Two.')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('One.'), intent('Two.')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let after = |chosen: &[(usize, &str)]| {
+            let explicit: Vec<ExplicitDecision> = chosen
+                .iter()
+                .map(|(index, value)| {
+                    chosen_new(
+                        &base,
+                        &current,
+                        declaration(&current, &second, *index),
+                        value,
+                    )
+                })
+                .collect();
+            edited(
+                &base,
+                &first,
+                &second,
+                &[(12, 13, "'), intent('")],
+                &explicit,
+            )
+        };
+        let open = DeclarationClass::Unresolved(BasisGap::NewUnproven);
+        let elsewhere = [(id(A), unshown(BasisGap::MappedElsewhere))];
+
+        let untold = after(&[]);
+        assert_eq!(untold.classes, [open.clone(), open.clone()]);
+        assert_eq!(untold.entries, elsewhere);
+        let half = after(&[(0, B)]);
+        assert_eq!(half.classes, [DeclarationClass::Explicit(id(B)), open]);
+        assert_eq!(half.entries, elsewhere);
+        let told = after(&[(0, B), (1, C)]);
+        assert_eq!(
+            told.classes,
+            [
+                DeclarationClass::Explicit(id(B)),
+                DeclarationClass::Explicit(id(C))
+            ]
+        );
+        assert_eq!(told.entries, [(id(A), EntryClass::Absent)]);
+        assert!(told.details.is_empty());
+    }
+
+    #[test]
+    fn a_literal_of_another_role_is_gone_once_the_one_on_its_bytes_has_its_identity() {
+        let first = Unit::new("app.js", "1", "intent('Save')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Save')\n");
+        let current = inventory_with_role(
+            &[&second],
+            Completeness::Complete,
+            OccurrenceRole::UiLiteral,
+        );
+        let to = declaration(&current, &second, 0);
+        let found = found(&Scene {
+            base: &base.registry,
+            previous: Some(base.previous()),
+            current: &current,
+            sources: &retained(&[&first, &second]),
+            edits: &[renamed(&first, &second)],
+            membership: &["app.js"],
+            explicit: &[chosen_new(&base, &current, to, B)],
+        });
+        assert_eq!(found.classes, [DeclarationClass::Explicit(id(B))]);
+        assert_eq!(found.entries, [(id(A), EntryClass::Absent)]);
+    }
+
+    #[test]
+    fn a_literal_whose_bytes_declare_nothing_any_more_is_gone() {
+        // The text stays where it was, and is no message there.
+        let first = Unit::new("app.js", "1", "intent('Save')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "log('Save')\n");
+        let found = edited(&base, &first, &second, &[(0, 6, "log")], &[]);
+        assert!(found.classes.is_empty());
+        assert_eq!(found.entries, [(id(A), EntryClass::Absent)]);
+        assert!(found.details.is_empty());
     }
 
     #[test]

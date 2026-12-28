@@ -40,10 +40,11 @@ use intlify_authoring::ReasonFamily;
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BinaryExpression,
-    BinaryOperator, BindingPattern, CallExpression, Class, ComputedMemberExpression, Directive,
-    ExportAllDeclaration, ExportNamedDeclaration, Expression, Function, ImportDeclaration,
-    ImportExpression, NewExpression, Program, PropertyKey, Statement, StringLiteral, SwitchCase,
-    TSEnumMember, TSImportEqualsDeclaration, TSModuleDeclaration, TSType, TaggedTemplateExpression,
+    BinaryOperator, BindingIdentifier, BindingPattern, CallExpression, Class,
+    ComputedMemberExpression, Directive, ExportAllDeclaration, ExportNamedDeclaration, Expression,
+    Function, ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, NewExpression,
+    Program, PropertyKey, Statement, StringLiteral, SwitchCase, TSEnumMember,
+    TSImportEqualsDeclaration, TSModuleDeclaration, TSType, TaggedTemplateExpression,
     TemplateElement, TemplateLiteral, VariableDeclarator,
 };
 use oxc_ast::AstKind;
@@ -59,7 +60,7 @@ use crate::parse::Parsed;
 use crate::producer::failure::ProducerFailure;
 use crate::producer::record::{Keeps, KeptStrings, KeptText};
 use crate::producer::report::Reporter;
-use crate::profile::{shown_attribute, sink_attribute, JsAuthoringProfile};
+use crate::profile::JsAuthoringProfile;
 use crate::span::{Ranges, SpanReporter};
 use crate::syntax::{static_string, transparent};
 
@@ -172,7 +173,7 @@ const QUIET_CALLS: [&str; 11] = [
 const FIRST_QUIET_CALLS: [&str; 2] = ["addEventListener", "removeEventListener"];
 
 /// The constructors each argument of which holds no text.
-const QUIET_CONSTRUCTORS: [&str; 17] = [
+const QUIET_CONSTRUCTORS: [&str; 19] = [
     "AggregateError",
     "DOMException",
     "Date",
@@ -184,12 +185,14 @@ const QUIET_CONSTRUCTORS: [&str; 17] = [
     "ReferenceError",
     "RegExp",
     "Request",
+    "SharedWorker",
     "SyntaxError",
     "TypeError",
     "URIError",
     "URL",
     "URLSearchParams",
     "WebSocket",
+    "Worker",
 ];
 
 /// The constructors of what `append()` puts a name and a value into.
@@ -227,6 +230,56 @@ const QUIET_PROPERTIES: [&str; 15] = [
 const QUIET_ATTRIBUTES: [&str; 15] = [
     "action", "class", "dir", "for", "href", "id", "lang", "method", "name", "rel", "role", "src",
     "style", "target", "type",
+];
+
+/// The `aria-` attributes whose value holds no text: a state, a number, a key
+/// to press, or the element it names. Any other is told to a reader, or is one
+/// of these or of those misspelt.
+const QUIET_ARIA: [&str; 44] = [
+    "aria-activedescendant",
+    "aria-atomic",
+    "aria-autocomplete",
+    "aria-busy",
+    "aria-checked",
+    "aria-colcount",
+    "aria-colindex",
+    "aria-colspan",
+    "aria-controls",
+    "aria-current",
+    "aria-describedby",
+    "aria-details",
+    "aria-disabled",
+    "aria-dropeffect",
+    "aria-errormessage",
+    "aria-expanded",
+    "aria-flowto",
+    "aria-grabbed",
+    "aria-haspopup",
+    "aria-hidden",
+    "aria-invalid",
+    "aria-keyshortcuts",
+    "aria-labelledby",
+    "aria-level",
+    "aria-live",
+    "aria-modal",
+    "aria-multiline",
+    "aria-multiselectable",
+    "aria-orientation",
+    "aria-owns",
+    "aria-posinset",
+    "aria-pressed",
+    "aria-readonly",
+    "aria-relevant",
+    "aria-required",
+    "aria-rowcount",
+    "aria-rowindex",
+    "aria-rowspan",
+    "aria-selected",
+    "aria-setsize",
+    "aria-sort",
+    "aria-valuemax",
+    "aria-valuemin",
+    "aria-valuenow",
 ];
 
 /// What is known of a unit before its strings are asked about.
@@ -322,6 +375,7 @@ where
     variables.visit_program(parsed.program);
     let mut asker = Asker {
         names,
+        profile: known.profile,
         intrinsics: known.intrinsics,
         silent: variables.silent,
         entries: variables.entries,
@@ -343,21 +397,18 @@ where
         return Err(failure);
     }
     let decided = Ranges::new(known.decided);
-    let mut strings = Vec::with_capacity(asker.strings.len());
-    for (statement, spans) in &asker.strings {
-        let mut ranges = spans
-            .iter()
+    let strings = known.kept.iter().map(|(statement, reason)| {
+        let spans = asker.strings.get(statement).into_iter().flatten();
+        let ranges = spans
             .filter(|span| !decided.hold(**span))
             .map(|span| reporter.range(*span));
-        if let Some(first) = ranges.next() {
-            strings.push(KeptStrings {
-                source: reporter.source().clone(),
-                first: first?,
-                others: ranges.collect::<Result<_, _>>()?,
-                reason: known.kept[statement].as_str().into(),
-            });
-        }
-    }
+        Ok(KeptStrings {
+            source: reporter.source().clone(),
+            strings: ranges.collect::<Result<_, _>>()?,
+            reason: reason.as_str().into(),
+        })
+    });
+    let strings = strings.collect::<Result<_, ProducerFailure>>()?;
     let texts = asker
         .texts
         .into_iter()
@@ -370,10 +421,7 @@ where
             })
         })
         .collect::<Result<_, ProducerFailure>>()?;
-    let keeps = Keeps {
-        strings: strings.into_boxed_slice(),
-        texts,
-    };
+    let keeps = Keeps { strings, texts };
     if !known.profile.asks() {
         return Ok((Undecided::default(), keeps));
     }
@@ -385,28 +433,8 @@ where
     Ok((Undecided::new(undecided, listed), keeps))
 }
 
-/// Put in `held` the variables `pattern` binds, for good, to the value it is
-/// given, or to a member of it, and not to a default, which may be bound in
-/// its place, nor to an item of a list, which a module is not.
-fn bound_to_value(pattern: &BindingPattern<'_>, scoping: &Scoping, held: &mut BTreeSet<SymbolId>) {
-    match pattern {
-        BindingPattern::BindingIdentifier(identifier) => {
-            let symbol = identifier.symbol_id.get();
-            held.extend(symbol.filter(|&symbol| !scoping.symbol_is_mutated(symbol)));
-        }
-        BindingPattern::ObjectPattern(object) => {
-            for property in &object.properties {
-                bound_to_value(&property.value, scoping, held);
-            }
-            if let Some(rest) = &object.rest {
-                bound_to_value(&rest.argument, scoping, held);
-            }
-        }
-        BindingPattern::ArrayPattern(_) | BindingPattern::AssignmentPattern(_) => {}
-    }
-}
-
-/// The bindings the unit imports from a module whose functions take no text.
+/// The bindings the unit imports from a module whose functions take no text,
+/// but for one by the name of an intrinsic, which is no function of that.
 fn imported_silent(program: &Program<'_>, profile: &JsAuthoringProfile) -> BTreeSet<SymbolId> {
     program
         .body
@@ -418,6 +446,12 @@ fn imported_silent(program: &Program<'_>, profile: &JsAuthoringProfile) -> BTree
             _ => None,
         })
         .flatten()
+        .filter(|specifier| {
+            let ImportDeclarationSpecifier::ImportSpecifier(named) = specifier else {
+                return true;
+            };
+            !profile.names_intrinsic(&named.imported.name())
+        })
         .filter_map(|specifier| specifier.local().symbol_id.get())
         .collect()
 }
@@ -449,6 +483,12 @@ impl Names<'_> {
         self.global(object)
             .is_some_and(|object| GLOBAL_OBJECTS.contains(&object))
             .then_some(name)
+    }
+
+    /// The variable `identifier` binds, unless another value is given to it.
+    fn for_good(self, identifier: &BindingIdentifier<'_>) -> Option<SymbolId> {
+        let symbol = identifier.symbol_id.get()?;
+        (!self.0.symbol_is_mutated(symbol)).then_some(symbol)
     }
 
     /// Whether `expression` makes a list of entries, which `append()` puts a
@@ -487,15 +527,41 @@ impl Variables<'_> {
                 if static_string(&import.source).is_some_and(|module| self.profile.is_silent(module))
         )
     }
+
+    /// Keep the variables `pattern` binds, for good, to a module whose
+    /// functions take no text, or to a member of it, but for one by the name of
+    /// an intrinsic. A default may be bound in the place of a member, and a
+    /// module is no list, whose items a pattern may bind too.
+    fn bind_silent(&mut self, pattern: &BindingPattern<'_>) {
+        match pattern {
+            BindingPattern::BindingIdentifier(identifier) => {
+                self.silent.extend(self.names.for_good(identifier));
+            }
+            BindingPattern::ObjectPattern(object) => {
+                for property in &object.properties {
+                    let name = property.key.static_name();
+                    if !name.is_some_and(|name| self.profile.names_intrinsic(&name)) {
+                        self.bind_silent(&property.value);
+                    }
+                }
+                if let Some(rest) = &object.rest {
+                    self.bind_silent(&rest.argument);
+                }
+            }
+            BindingPattern::ArrayPattern(_) | BindingPattern::AssignmentPattern(_) => {}
+        }
+    }
 }
 
 impl<'a> Visit<'a> for Variables<'_> {
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
         if let Some(init) = &declarator.init {
             if self.imports_silent(init) {
-                bound_to_value(&declarator.id, self.names.0, &mut self.silent);
-            } else if declarator.id.is_binding_identifier() && self.names.makes_entries(init) {
-                bound_to_value(&declarator.id, self.names.0, &mut self.entries);
+                self.bind_silent(&declarator.id);
+            } else if let BindingPattern::BindingIdentifier(identifier) = &declarator.id {
+                if self.names.makes_entries(init) {
+                    self.entries.extend(self.names.for_good(identifier));
+                }
             }
         }
         walk::walk_variable_declarator(self, declarator);
@@ -506,6 +572,7 @@ impl<'a> Visit<'a> for Variables<'_> {
 
 struct Asker<'s, C: ?Sized> {
     names: Names<'s>,
+    profile: &'s JsAuthoringProfile,
     intrinsics: &'s IntrinsicSymbols,
     /// The bindings of the modules whose functions take no text.
     silent: BTreeSet<SymbolId>,
@@ -772,7 +839,7 @@ where
         // `import.meta.hot` those and what a developer reads.
         if matches!(owner, Some("console" | "Intl"))
             || of_import_meta(object)
-            || self.is_silent(object)
+            || (self.is_silent(object) && !self.profile.names_intrinsic(name))
         {
             return ALL;
         }
@@ -794,6 +861,7 @@ where
             "append" if self.takes_entries(object) => 1,
             "assign" if owner == Some("location") => ALL,
             "define" | "whenDefined" if owner == Some("customElements") => 1,
+            "register" if is_named(object, &["serviceWorker"]) => ALL,
             "setAttribute" => named(1),
             "setAttributeNS" => named(2),
             name if CLASS_LIST_METHODS.contains(&name) && is_named(object, &["classList"]) => ALL,
@@ -849,14 +917,13 @@ where
     }
 }
 
-/// Whether the attribute `name` holds no text: one of the list, a `data-`
-/// attribute, or an `aria-` attribute that holds a state or names an element
-/// rather than being told to a reader.
+/// Whether the attribute `name` holds no text: one of the lists, or a `data-`
+/// attribute.
 fn quiet_attribute(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     QUIET_ATTRIBUTES.contains(&name.as_str())
+        || QUIET_ARIA.contains(&name.as_str())
         || name.starts_with("data-")
-        || (name.starts_with("aria-") && !shown_attribute(&name) && sink_attribute(&name).is_none())
 }
 
 /// Whether an assignment to `target` writes no text: a property of the list,
@@ -1246,7 +1313,8 @@ mod tests {
             "data-label",
             "Data-X",
             "aria-hidden",
-            "aria-labelledby",
+            "ARIA-LabelledBy",
+            "aria-keyshortcuts",
         ] {
             assert!(quiet_attribute(name), "{name}");
         }
@@ -1255,11 +1323,33 @@ mod tests {
             "aria-label",
             "ARIA-Description",
             "aria-valuetext",
+            // One nothing here knows, and one that is misspelt.
+            "aria-colindextext",
+            "aria-labl",
+            "aria-expand",
             "value",
             "x-label",
         ] {
             assert!(!quiet_attribute(name), "{name}");
         }
+    }
+
+    #[test]
+    fn each_attribute_of_aria_holds_no_text_or_is_told() {
+        // The states and properties of WAI-ARIA 1.2.
+        let names = "activedescendant atomic autocomplete busy checked colcount colindex colspan \
+                     controls current describedby details disabled dropeffect errormessage expanded \
+                     flowto grabbed haspopup hidden invalid keyshortcuts label labelledby level live \
+                     modal multiline multiselectable orientation owns placeholder posinset pressed \
+                     readonly relevant required roledescription rowcount rowindex rowspan selected \
+                     setsize sort valuemax valuemin valuenow valuetext";
+        let told = names
+            .split_whitespace()
+            .filter(|name| !quiet_attribute(&format!("aria-{name}")));
+        assert_eq!(
+            told.collect::<Vec<_>>(),
+            ["label", "placeholder", "roledescription", "valuetext"]
+        );
     }
 
     #[test]

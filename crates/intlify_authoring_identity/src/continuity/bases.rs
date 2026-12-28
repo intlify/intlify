@@ -25,7 +25,7 @@
 use std::collections::BTreeSet;
 
 use intlify_authoring::{
-    AdmittedInventory, AuthoringInventory, MessageIntentId, Occurrence, Token,
+    AdmittedInventory, AuthoringInventory, ByteRange, MessageIntentId, Occurrence, Token,
 };
 
 use super::edit::{fate, inserted, is_edit_replay_profile, texts_meeting, RangeFate, ReplayGap};
@@ -36,7 +36,7 @@ use crate::limits::{IdentityLimitKind, IdentityLimits};
 use crate::reconcile::position;
 use crate::registry::{
     apply, AdmittedRegistry, AdmittedUpdate, AllocationBasis, ContinuationBasis, IdentityDecision,
-    TransitionFailure, UpdateFailure,
+    SourceEdit, TransitionFailure, UpdateFailure,
 };
 
 /// Why a claimed basis is not shown.
@@ -446,15 +446,20 @@ impl Scene<'_> {
             }
             [(edit, Ok(()))] => {
                 let fate = fate(edit, from.range());
-                // Carried intact, it is wherever the edit carried it.
-                if matches!(fate, RangeFate::Moved(_)) {
-                    return BasisVerdict::Unproven(BasisGap::AbsenceUnproven);
-                }
-                // Text a replacement meeting it holds or meets may hold what
-                // it became, unless the update gives every declaration there
-                // its identity otherwise.
+                let texts = match fate {
+                    // Declared still where the edit carried it, it is not
+                    // gone.
+                    RangeFate::Moved(range) if self.carries(edit, from, range) => {
+                        return BasisVerdict::Unproven(BasisGap::AbsenceUnproven);
+                    }
+                    RangeFate::Moved(range) => vec![range],
+                    _ => texts_meeting(edit, from.range()),
+                };
+                // Its own bytes, or text a replacement meeting it holds or
+                // meets, may hold what it became, unless the update gives
+                // every declaration there its identity otherwise.
                 let covered = edit.after().is_none_or(|after| {
-                    texts_meeting(edit, from.range())
+                    texts
                         .into_iter()
                         .flat_map(|text| meeting(self.current, after, text))
                         .all(|index| self.covered(self.current.declarations()[index].occurrence()))
@@ -469,6 +474,15 @@ impl Scene<'_> {
             }
             _ => BasisVerdict::Unproven(BasisGap::Ambiguous),
         }
+    }
+
+    /// Whether the current inventory declares `from` at `range`, where the
+    /// edit carried its bytes.
+    fn carries(&self, edit: &SourceEdit, from: &Occurrence, range: ByteRange) -> bool {
+        edit.after().is_some_and(|after| {
+            Occurrence::new(after.clone(), range, from.role())
+                .is_ok_and(|itself| position(self.current, &itself).is_some())
+        })
     }
 
     /// Whether the update gives a current declaration its identity other
@@ -1824,6 +1838,93 @@ mod tests {
                 Some(base.previous())
             ),
             [PROVEN, BasisVerdict::Explicit]
+        );
+    }
+
+    #[test]
+    fn a_declaration_whose_bytes_declare_two_is_gone_once_each_has_its_identity() {
+        // Text put inside 'One. Two.' leaves its ends where they were, so the
+        // edit carries it to where 'One.' and 'Two.' are.
+        let first = Unit::new("app.js", "1", "intent('One. Two.')\n");
+        let base = Base::of(&[&first], &[ID_A]);
+        let second = Unit::new("app.js", "2", "intent('One.'), intent('Two.')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(&first, &second, &[(12, 13, "'), intent('")]);
+        let verdicts = |last| {
+            let chosen = AllocationBasis::Explicit(ExplicitBasis::new("A new message.").unwrap());
+            through(
+                &base,
+                &[&first, &second],
+                &current,
+                &edit,
+                vec![
+                    IdentityDecision::retirement(id(ID_A), declaration(&base.inventory, &first, 0)),
+                    IdentityDecision::allocation(
+                        id(ID_B),
+                        declaration(&current, &second, 0),
+                        chosen,
+                    ),
+                    IdentityDecision::allocation(id(ID_C), declaration(&current, &second, 1), last),
+                ],
+                Some(base.previous()),
+            )
+        };
+        let chosen = AllocationBasis::Explicit(ExplicitBasis::new("A new message.").unwrap());
+        assert_eq!(
+            verdicts(chosen),
+            [PROVEN, BasisVerdict::Explicit, BasisVerdict::Explicit]
+        );
+        // One labelled new is what it may have become.
+        assert_eq!(
+            verdicts(AllocationBasis::confirmed_new()),
+            [
+                gap(BasisGap::AbsenceUnproven),
+                BasisVerdict::Explicit,
+                gap(BasisGap::NewUnproven)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_declaration_is_gone_once_the_bytes_an_edit_carried_declare_it_no_more() {
+        let first = Unit::new("app.js", "1", "intent('Save')\n");
+        let base = Base::of(&[&first], &[ID_A]);
+        let retirement =
+            || IdentityDecision::retirement(id(ID_A), declaration(&base.inventory, &first, 0));
+        // The text stays where it was, and is no message there.
+        let logged = Unit::new("app.js", "2", "log('Save')\n");
+        assert_eq!(
+            through(
+                &base,
+                &[&first, &logged],
+                &inventory_of(&[&logged], Completeness::Complete),
+                &edit_of(&first, &logged, &[(0, 6, "log")]),
+                vec![retirement()],
+                Some(base.previous())
+            ),
+            [PROVEN]
+        );
+        // A new ID for the very declaration does not make the old one go.
+        let chosen = AllocationBasis::Explicit(ExplicitBasis::new("A new message.").unwrap());
+        let shifted = Unit::new("app.js", "2", "// actions\nintent('Save')\n");
+        let current = inventory_of(&[&shifted], Completeness::Complete);
+        assert_eq!(
+            through(
+                &base,
+                &[&first, &shifted],
+                &current,
+                &edit_of(&first, &shifted, &[(0, 0, "// actions\n")]),
+                vec![
+                    retirement(),
+                    IdentityDecision::allocation(
+                        id(ID_B),
+                        declaration(&current, &shifted, 0),
+                        chosen
+                    ),
+                ],
+                Some(base.previous())
+            ),
+            [gap(BasisGap::AbsenceUnproven), BasisVerdict::Explicit]
         );
     }
 

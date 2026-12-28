@@ -27,9 +27,10 @@ use std::path::{Path, PathBuf};
 
 use intlify_authoring::explanation::Explanation;
 use intlify_authoring::{IntegrityDigest, OwnerIdentity, SourceSnapshot, Token};
-use intlify_authoring_js::Grammar;
+use intlify_authoring_js::{Grammar, JsLimitKind};
 use intlify_shared_json::encoding::digest_bytes;
 
+use crate::describe;
 use crate::exclude::Exclude;
 use crate::identity::{About, Warning};
 use crate::place::Place;
@@ -41,8 +42,8 @@ pub const SOURCE_DIR: &str = "src";
 /// means, and what to do about it.
 pub const MODULE_UNREAD: Explanation = Explanation {
     code: "module-unread",
-    meaning: "A module the build bundles is not a source file Intlify reads, so its text is shown as written in every locale.",
-    fix: "Move the module to a `.ts`, `.mts`, `.js` or `.mjs` file under `src`, outside a hidden directory, that no pattern of `sources.exclude` matches, import it by the name of that file, and write its UI text with `intent()`.",
+    meaning: "A module the application loads is not a source file Intlify reads, so its text is shown as written in every locale.",
+    fix: "Move the module to a `.ts`, `.mts`, `.js` or `.mjs` file under `src` beside the configuration file, outside a hidden directory, that no pattern of `sources.exclude` matches, import it by the name of that file, and write its UI text with `intent()` from `intlify`, in its functions.",
 };
 
 /// The warning that the module at `path`, below the project root, is
@@ -122,8 +123,12 @@ pub enum CaptureFailure {
     UnitName(String),
     /// Two paths that give one unit identity.
     SameUnit(String, String),
-    /// More units or bytes than the bounds allow.
-    TooLarge,
+    /// More units than the bound allows, which is this many.
+    TooMany(usize),
+    /// The unit at this path is larger than the bound allows, in bytes.
+    UnitTooLarge(String, u64),
+    /// The units are together larger than the bound allows, in bytes.
+    AllTooLarge(u64),
 }
 
 impl fmt::Display for CaptureFailure {
@@ -139,7 +144,37 @@ impl fmt::Display for CaptureFailure {
             Self::SameUnit(first, second) => {
                 write!(f, "{first} and {second} would be the same source unit")
             }
-            Self::TooLarge => f.write_str("the sources are larger than the bounds allow"),
+            Self::TooMany(units) => write!(
+                f,
+                "there are more than {units} source files, the most a project may have; {}",
+                describe::way_past(JsLimitKind::Units)
+            ),
+            Self::UnitTooLarge(path, bytes) => write!(
+                f,
+                "{path} is larger than {}, the most a source file may be; {}",
+                Bytes(*bytes),
+                describe::way_past(JsLimitKind::UnitBytes)
+            ),
+            Self::AllTooLarge(bytes) => write!(
+                f,
+                "the source files are together larger than {}, the most they may be; {}",
+                Bytes(*bytes),
+                describe::way_past(JsLimitKind::TotalBytes)
+            ),
+        }
+    }
+}
+
+/// A number of bytes as a person reads it.
+struct Bytes(u64);
+
+impl fmt::Display for Bytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const MEBIBYTE: u64 = 1024 * 1024;
+        if self.0 > 0 && self.0.is_multiple_of(MEBIBYTE) {
+            write!(f, "{} MiB", self.0 / MEBIBYTE)
+        } else {
+            write!(f, "{} bytes", self.0)
         }
     }
 }
@@ -171,13 +206,15 @@ pub fn capture_sources(
     let mut total = 0_u64;
     for (path, kind) in files {
         if units.len() == limits.units {
-            return Err(CaptureFailure::TooLarge);
+            return Err(CaptureFailure::TooMany(limits.units));
         }
         let unit = unit_of(&path)?;
-        let bytes = read_bounded(&root.join(&path), limits.unit_bytes)?;
+        let Some(bytes) = read_bounded(&root.join(&path), limits.unit_bytes)? else {
+            return Err(CaptureFailure::UnitTooLarge(path, limits.unit_bytes));
+        };
         total += bytes.len() as u64;
         if total > limits.total_bytes {
-            return Err(CaptureFailure::TooLarge);
+            return Err(CaptureFailure::AllTooLarge(limits.total_bytes));
         }
         let snapshot = snapshot_of(owner, &unit, kind.grammar(), &bytes);
         units.push(CapturedUnit {
@@ -286,15 +323,13 @@ pub(crate) fn kind_of(name: &str) -> Option<UnitKind> {
     }
 }
 
-fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, CaptureFailure> {
+/// The bytes of the file at `path`, unless it is larger than `max`.
+fn read_bounded(path: &Path, max: u64) -> Result<Option<Vec<u8>>, CaptureFailure> {
     let mut bytes = Vec::new();
     fs::File::open(path)
         .and_then(|file| file.take(max.saturating_add(1)).read_to_end(&mut bytes))
         .map_err(|error| CaptureFailure::Io(path.to_owned(), error.kind()))?;
-    if bytes.len() as u64 > max {
-        return Err(CaptureFailure::TooLarge);
-    }
-    Ok(bytes)
+    Ok((bytes.len() as u64 <= max).then_some(bytes))
 }
 
 #[cfg(test)]
@@ -582,33 +617,78 @@ mod tests {
         );
     }
 
-    #[test]
-    fn capturing_stays_within_its_bounds() {
+    /// What capturing `files` under `src` gives, each of so many bytes.
+    fn sized(files: &[(&str, usize)]) -> Result<usize, CaptureFailure> {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "src/a.ts", &"x".repeat(1025));
-        assert_eq!(
-            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
-            Err(CaptureFailure::TooLarge)
-        );
-        let dir = tempfile::tempdir().unwrap();
-        for index in 0..5 {
-            write(dir.path(), &format!("src/u{index}.ts"), &"x".repeat(1000));
+        for (name, bytes) in files {
+            write(dir.path(), &format!("src/{name}"), &"x".repeat(*bytes));
         }
+        capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()).map(|units| units.len())
+    }
+
+    #[test]
+    fn a_source_file_larger_than_the_bound_is_named() {
+        assert_eq!(sized(&[("a.ts", 1024)]), Ok(1));
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
-            Err(CaptureFailure::TooLarge)
+            sized(&[("a.ts", 10), ("b.ts", 1025)]),
+            Err(CaptureFailure::UnitTooLarge("src/b.ts".to_owned(), 1024))
         );
-        // The largest bounds read every unit whole instead of overflowing.
+    }
+
+    #[test]
+    fn the_source_files_are_bounded_together() {
+        let each = [("a.ts", 1024), ("b.ts", 1024), ("c.ts", 1024)];
+        assert_eq!(sized(&[&each[..], &[("d.ts", 1024)]].concat()), Ok(4));
+        assert_eq!(
+            sized(&[&each[..], &[("d.ts", 1023), ("e.ts", 2)]].concat()),
+            Err(CaptureFailure::AllTooLarge(4096))
+        );
+    }
+
+    #[test]
+    fn there_are_so_many_source_files_at_most() {
+        let names: Vec<String> = (0..17).map(|index| format!("u{index}.ts")).collect();
+        let files: Vec<(&str, usize)> = names.iter().map(|name| (name.as_str(), 1)).collect();
+        assert_eq!(sized(&files[..16]), Ok(16));
+        assert_eq!(sized(&files), Err(CaptureFailure::TooMany(16)));
+    }
+
+    #[test]
+    fn the_largest_bounds_read_each_source_file_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "src/a.ts", &"x".repeat(1000));
         let largest = CaptureLimits {
             units: 16,
             unit_bytes: u64::MAX,
             total_bytes: u64::MAX,
         };
+        let units = capture_sources(dir.path(), &owner(), &largest, &Exclude::default()).unwrap();
+        assert_eq!(units[0].bytes.len(), 1000);
+    }
+
+    #[test]
+    fn a_bound_that_is_reached_is_said_in_full() {
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &largest, &Exclude::default())
-                .unwrap()
-                .len(),
-            5
+            CaptureFailure::TooMany(256).to_string(),
+            "there are more than 256 source files, the most a project may have; put small modules together in one file, and leave out with `sources.exclude` the files that never reach the page, such as tests"
+        );
+        assert_eq!(
+            CaptureFailure::UnitTooLarge("src/data.ts".to_owned(), 1024 * 1024).to_string(),
+            "src/data.ts is larger than 1 MiB, the most a source file may be; split the file, or keep the data in it that no reader sees in a JSON file, which the analysis does not read"
+        );
+        assert_eq!(
+            CaptureFailure::AllTooLarge(16 * 1024 * 1024).to_string(),
+            "the source files are together larger than 16 MiB, the most they may be; keep data that no reader sees in JSON files, which the analysis does not read, and leave out with `sources.exclude` the files that never reach the page, such as tests"
+        );
+    }
+
+    #[test]
+    fn a_number_of_bytes_is_said_in_mebibytes_where_it_is_whole() {
+        let said = [0, 1024, 1024 * 1024, 1024 * 1024 + 1, 3 * 1024 * 1024]
+            .map(|bytes| Bytes(bytes).to_string());
+        assert_eq!(
+            said,
+            ["0 bytes", "1024 bytes", "1 MiB", "1048577 bytes", "3 MiB"]
         );
     }
 

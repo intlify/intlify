@@ -53,12 +53,12 @@ pub const DETAILS: [Explanation; 15] = [
     explained(
         "markup-not-assembled",
         "The message has markup, but it is only formatted to text, so the markup is never shown.",
-        "Assemble the message into nodes with `intentNodes()` from `intlify/dom`, or remove the markup.",
+        "Assemble the message into nodes with `intentNodes()` from `intlify/dom`, and put them into the element with `replaceChildren()`, or remove the markup.",
     ),
     explained(
         "parameter-extra",
         "The call passes a parameter that the message does not use.",
-        "Remove it from the parameters, or use it in the message as a placeholder.",
+        "Use it in the message as a placeholder, such as `{$name}`, since `{name}` is the word itself, or remove it from the parameters. Where `intent()` chooses between messages, give each its own parameters, such as `count > 0 ? intent(some, { count }) : intent(none)`.",
     ),
     explained(
         "parameter-duplicate",
@@ -157,7 +157,7 @@ pub const FAMILIES: [Explanation; 11] = [
     explained(
         "authoring-identity-update-required",
         "A new or moved message has no ID in the registry yet.",
-        "Run `intlify registry update`, or start the dev server with `devUpdates`.",
+        "Run `intlify registry update`. With `devUpdates`, the dev server updates the registry at the next change of a source file.",
     ),
     explained(
         "authoring-identity-conflict",
@@ -173,11 +173,11 @@ pub const FAMILIES: [Explanation; 11] = [
 
 /// What to do about a message that is not valid MF2.
 pub const MF2_SYNTAX_FIX: &str =
-    "Correct the message's MF2 syntax at this place, as the MF2 specification and the README describe it.";
+    "Correct the message's MF2 syntax at this place: a value is `{$name}`, and a brace or a backslash to show has a backslash before it, such as `\\{`, which a JavaScript string writes as `\\\\{`. A choice by a number starts with `.input {$count :number}` and `.match $count`; ICU's `{count, plural, ...}` is not MF2.";
 
 /// What to do about a message whose MF2 is valid but inconsistent.
 pub const MF2_SEMANTIC_FIX: &str =
-    "Correct the message so that its declarations, selectors and variants fit together, as the MF2 specification describes it.";
+    "Correct the message so that its declarations, selectors and variants fit together: a name after `.match` is declared before it with a function, such as `.input {$count :number}`, each variant has one key for each name, and one variant has only `*`.";
 
 /// The explanation of one detail this crate defines; `None` for any other
 /// detail, which its host producer explains.

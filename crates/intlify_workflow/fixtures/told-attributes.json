@@ -50,5 +50,16 @@
   { "html": "<p title=\"&copy; 2024\"></p>", "told": null },
   { "html": "<p title></p>", "told": null },
   { "html": "<meta property=\"description\" content=\"About us\">", "told": null },
-  { "html": "<meta name=\"og:title\" content=\"Inbox\">", "told": null }
+  { "html": "<meta name=\"og:title\" content=\"Inbox\">", "told": null },
+  { "html": "<input :placeholder=\"hint\">", "told": null },
+  { "html": "<button @title=\"open\"></button>", "told": null },
+  { "html": "<p .title=\"hint\"></p>", "told": null },
+  { "html": "<p [title]=\"hint\"></p>", "told": null },
+  { "html": "<p _title=\"hint\"></p>", "told": null },
+  { "html": "<p =title=\"hint\"></p>", "told": null },
+  { "html": "<p a:title=\"hint\"></p>", "told": null },
+  { "html": "<p :class=\"hint\" title=\"Hint\"></p>", "told": "Hint" },
+  { "html": "<p class=\"a\"title=\"Hint\"></p>", "told": "Hint" },
+  { "html": "<p / title=\"Hint\"></p>", "told": "Hint" },
+  { "html": "<img/alt=\"Logo\"/>", "told": "Logo" }
 ]

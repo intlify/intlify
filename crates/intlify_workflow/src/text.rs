@@ -17,8 +17,8 @@ use crate::report::{Failure, Next};
 /// How many items of a list a reader sees before the rest is counted.
 pub(crate) const SHOWN: usize = 5;
 
-/// How many commands that recover from a failure a reader sees; the JSON
-/// error document has them all.
+/// How many ways to recover from a failure a reader sees, each with its
+/// commands; the JSON error document has them all.
 const OPTIONS: usize = 2;
 
 /// `count` items of a noun, `one` when there is one and `many` otherwise:
@@ -63,13 +63,18 @@ pub(crate) fn shown(items: &[String], all: &[String]) -> String {
     out
 }
 
-/// What to run next: each command after what it does, at most `limit` of
-/// them. A placeholder, such as `<PLACE>`, is written as it is, to be
-/// replaced, as in the `command` of a JSON document.
+/// What to run next: each command after what it does, at most `limit`
+/// times. The commands that follow one another under the same words are run
+/// in that order, and are shown together. A placeholder, such as `<PLACE>`,
+/// is written as it is, to be replaced, as in the `command` of a JSON
+/// document.
 pub(crate) fn steps(next: &[Next], limit: usize) -> String {
     let mut out = String::new();
-    for next in next.iter().take(limit) {
-        let _ = writeln!(out, "{}, run:\n    {}", next.when, next.line());
+    for together in next.chunk_by(|a, b| a.when == b.when).take(limit) {
+        let _ = writeln!(out, "{}, run:", together[0].when);
+        for next in together {
+            let _ = writeln!(out, "    {}", next.line());
+        }
     }
     out
 }
@@ -229,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn an_error_has_its_headline_details_and_two_commands_at_most() {
+    fn an_error_has_its_headline_details_and_two_ways_on_at_most() {
         let mut failure = Failure::new(&reason::CONFIG_MISSING, "Couldn't find the file.");
         failure.details = vec!["one".to_owned()];
         failure.next = vec![
@@ -266,6 +271,22 @@ mod tests {
         let shown = error(&failure, &words("intlify registry update --json"));
         assert!(shown.contains("  code-7: It is wrong.\n  fix: Fix it.\n    src/a.ts:7:1  'a'\n"));
         assert!(!shown.contains("more; to see them all"), "{shown}");
+    }
+
+    #[test]
+    fn commands_run_one_after_another_are_shown_together() {
+        let anew = "After removing it";
+        let next = [
+            Next::of("status", &[], "Once it is back"),
+            Next::of("registry init", &[], anew),
+            Next::of("registry update", &[], anew),
+            Next::of("sync", &[], "Once it is back"),
+        ];
+        assert_eq!(
+            steps(&next, 2),
+            "Once it is back, run:\n    intlify status\nAfter removing it, run:\n    intlify registry init\n    intlify registry update\n"
+        );
+        assert!(steps(&next, 3).ends_with("Once it is back, run:\n    intlify sync\n"));
     }
 
     #[test]

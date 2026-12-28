@@ -75,6 +75,7 @@ reasons! {
     REGISTRY_MISSING = "registry_missing", MissingInput;
     IDENTITY_UPDATE_REQUIRED = "identity_update_required", MissingInput;
     IDENTITY_CHOICE_REQUIRED = "identity_choice_required", MissingInput;
+    DECLARATION_MISSING = "declaration_missing", MissingInput;
     WORK_SET_MISSING = "work_set_missing", MissingInput;
     UNKNOWN_PLACE = "unknown_place", MissingInput;
     RELEASE_MISSING = "release_missing", MissingInput;

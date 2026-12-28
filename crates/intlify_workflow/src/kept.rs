@@ -56,7 +56,9 @@ pub struct Kept {
     /// What keeps it.
     pub by: KeptBy,
     /// Where it is: the call, the first string of the statement, or the text
-    /// of the page.
+    /// of the page. Its text is whole, as that of each of [`Self::others`]: a
+    /// call may keep a template of many lines, and text a reader would want
+    /// in their own language may be on any of them.
     pub place: Place,
     /// Where each other string an annotation keeps is, in source order.
     pub others: Vec<Place>,
@@ -81,19 +83,22 @@ pub(crate) fn of_units(
     let places = Places::new(units);
     let calls = inventory.exclusions().iter().map(|exclusion| Kept {
         by: KeptBy::NoIntent,
-        place: places.of(exclusion.occurrence()),
+        place: places.whole(
+            exclusion.occurrence().source(),
+            exclusion.occurrence().range(),
+        ),
         others: Vec::new(),
         reason: Some(exclusion.reason().to_owned()),
     });
-    let statements = kept.iter().map(|kept| Kept {
-        by: KeptBy::Annotation,
-        place: places.at(kept.source(), Some(kept.first())),
-        others: kept
-            .others()
-            .iter()
-            .map(|range| places.at(kept.source(), Some(*range)))
-            .collect(),
-        reason: Some(kept.reason().to_owned()),
+    let statements = kept.iter().filter_map(|kept| {
+        let strings = kept.strings().iter();
+        let mut strings = strings.map(|range| places.whole(kept.source(), *range));
+        Some(Kept {
+            by: KeptBy::Annotation,
+            place: strings.next()?,
+            others: strings.collect(),
+            reason: Some(kept.reason().to_owned()),
+        })
     });
     calls.chain(statements).collect()
 }

@@ -22,7 +22,7 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::{Scoping, SymbolId};
 
-use super::{Held, FORMATTERS, MAP};
+use super::{formatter_takes, Held, MAP};
 use crate::syntax::{static_string, transparent};
 
 /// The methods of a list that leave it as it is, and give it to nothing but
@@ -97,7 +97,10 @@ impl Use {
         let only_calls =
             |is_known: &dyn Fn(&str) -> bool| self.called.iter().all(|name| is_known(name));
         match held {
-            Held::List(_) | Held::Object(_) if self.is_shared => Held::Other,
+            // It is an object still, so what it has is no method of a list, a
+            // number, or a date.
+            Held::Object(_) if self.is_shared => Held::object(BTreeMap::new()),
+            Held::List(_) if self.is_shared => Held::Other,
             Held::List(_) if !self.is_exported && only_calls(&|name| READERS.contains(&name)) => {
                 held.clone()
             }
@@ -112,7 +115,8 @@ impl Use {
                 let functions = functions.map(|(name, held)| (name.clone(), held.clone()));
                 Held::object(functions.collect())
             }
-            Held::List(_) | Held::Object(_) => Held::Other,
+            Held::Object(_) => Held::object(BTreeMap::new()),
+            Held::List(_) => Held::Other,
             // Nothing changes a text or a function.
             _ => held.clone(),
         }
@@ -140,7 +144,8 @@ impl Use {
 #[derive(Debug, Default)]
 pub(crate) struct Uses {
     pub(super) names: BTreeMap<SymbolId, Use>,
-    /// Those of the [`FORMATTERS`] that it has methods of its own under.
+    /// Those of the names of the platform's methods that format a value that
+    /// it has methods of its own under.
     pub(crate) methods: BTreeSet<String>,
     /// The specifiers of the units it loads when they are used.
     pub(crate) loaded: BTreeSet<String>,
@@ -234,7 +239,7 @@ impl Survey<'_> {
     /// `value` it is given there is a literal.
     fn own(&mut self, key: Option<&str>, value: Option<&Expression<'_>>) {
         let is_method = !value.is_some_and(Expression::is_literal);
-        if let Some(name) = key.filter(|name| is_method && FORMATTERS.contains(name)) {
+        if let Some(name) = key.filter(|name| is_method && formatter_takes(name).is_some()) {
             self.uses.methods.insert(name.to_owned());
         }
     }
@@ -620,11 +625,14 @@ mod tests {
         assert_eq!(other, used);
         used.share();
         other.join(&used);
-        assert_eq!(other.keeps(&written(function.clone())), Held::Other);
+        let nothing = Held::object(BTreeMap::new());
+        assert_eq!(other.keeps(&written(function.clone())), nothing);
+        assert_eq!(other.keeps(&list), Held::Other);
         assert_eq!(other.keeps(&function), function);
         let mut other = Use::default();
         other.join(&self::used("cart.none()"));
-        assert_eq!(other.keeps(&written(function)), Held::Other);
+        assert_eq!(other.keeps(&written(function)), nothing);
+        assert_eq!(other.keeps(&list), Held::Other);
     }
 
     #[test]

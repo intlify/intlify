@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import intlify from 'intlify/vite'
 import { build, createLogger } from 'vite-plus'
 import { afterAll, describe, expect, test } from 'vite-plus/test'
 
@@ -117,6 +118,27 @@ afterAll(() => {
 })
 
 describe('a production build', () => {
+  test('says how to name the configuration when Vite has another root', async () => {
+    const failure = await build({
+      root: join(root, 'src'),
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [intlify()],
+      build: { write: false, rollupOptions: { input: join(root, 'src/main.ts') } }
+    }).then(
+      () => undefined,
+      (error: unknown) => error
+    )
+    expect(failure).toBeInstanceOf(Error)
+    const message = (failure as Error).message
+    expect(message).toContain(
+      'create it with `intlify init --config src/intlify.config.json --target-locale <LOCALE>`'
+    )
+    expect(message).toContain(
+      "give the plugin its path from the root of Vite, such as `intlify({ config: '../intlify.config.json' })`"
+    )
+  }, 60_000)
+
   test('names each translation it cannot use, by what is wrong', async () => {
     // In Japanese, the welcome is missing, the save button is translated
     // only in an earlier revision, and the greeting names another parameter.
@@ -153,8 +175,8 @@ describe('a production build', () => {
     expect(message).toContain(
       "in ja: not valid, as its parameters ($nom) are not the message's ($name)"
     )
-    expect(message).toContain('    intlify sync\n')
-    expect(message).toContain('    intlify import')
+    expect(message).toContain('    intlify sync --profile web-app\n')
+    expect(message).toContain('    intlify import --profile web-app')
   }, 60_000)
 
   test('warns of an order for a locale that may not fall back', async () => {

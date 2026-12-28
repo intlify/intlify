@@ -4,7 +4,7 @@
 //! What the build stops when a unit of the example project uses what needs
 //! a Localizer at its top level, where the module runs once: the identity
 //! update takes the edit, and lowering the unit stops at the place it
-//! names, saying where to receive what needs a Localizer from.
+//! names, saying where such code goes.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -79,7 +79,7 @@ fn an_entry_that_calls_an_imported_function_at_its_top_level_is_stopped() {
         &source,
         "src/main.ts",
         "renderApp('Ada')",
-        "this statement runs once, when the module is evaluated, and reads `renderApp`, which needs a Localizer: move it into a function, and receive what needs a Localizer from `localizer.instantiate(module)`",
+        "this statement runs once, when the module is evaluated, and reads `renderApp`, which needs a Localizer: move it into a function that another module calls through a Localizer, such as `localizer.instantiate(page).render()`",
     );
 }
 
@@ -95,7 +95,7 @@ fn an_entry_that_keeps_what_an_imported_function_formats_at_its_top_level_is_sto
         &source,
         "src/main.ts",
         "countLabel(3)",
-        "a top-level declaration that needs a Localizer may not call anything but `noIntent()` and an `intent()` without a parameter object: move the call into a function, and receive the function from `localizer.instantiate(module)`",
+        "a top-level declaration that needs a Localizer may not call anything but `noIntent()` and an `intent()` without a parameter object: move the call into a function, and call that inside one that another module calls through a Localizer, such as `localizer.instantiate(page).render()`",
     );
 }
 
@@ -110,7 +110,7 @@ fn a_top_level_statement_that_formats_is_stopped() {
         &source,
         "src/app.ts",
         "console.info(intent('Loaded'))",
-        "this statement runs once, when the module is evaluated, and formats a message: move it into a function, and receive the function from `localizer.instantiate(module)`",
+        "this statement runs once, when the module is evaluated, and formats a message: move it into a function that another module calls through a Localizer, such as `localizer.instantiate(page).render()`",
     );
 }
 
@@ -125,6 +125,6 @@ fn a_top_level_const_that_gives_intent_parameters_is_stopped() {
         &source,
         "src/app.ts",
         "intent('Hi, {$name}!', { name: 'Ada' })",
-        "an `intent()` with a parameter object, an `intent()` choosing among declarations, or an `intentNodes()` may not be in a top-level declaration, where it would run for each Localizer: move it into a function, and receive the function from `localizer.instantiate(module)`",
+        "an `intent()` with a parameter object, an `intent()` choosing among declarations, or an `intentNodes()` may not be in a top-level declaration, where it would run for each Localizer: move it into a function, and call that inside one that another module calls through a Localizer, such as `localizer.instantiate(page).render()`",
     );
 }

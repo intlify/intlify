@@ -29,9 +29,11 @@ use serde_json::{Map, Value};
 
 use crate::coverage::{self, Unused};
 use crate::exclude::{Exclude, Pattern};
-use crate::identity::Warning;
+use crate::identity::{options_from, Warning};
 use crate::place::Place;
 use crate::reason;
+use crate::report::Next;
+use crate::sources::SOURCE_DIR;
 
 /// The largest configuration file read.
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
@@ -141,6 +143,42 @@ impl fmt::Display for ConfigFailure {
             ),
         }
     }
+}
+
+impl ConfigFailure {
+    /// The failure for the reader of a build, where the options of the plugin
+    /// name the file and the profile, not those of a command. The command that
+    /// creates the file creates it where the build looks for it, when it is
+    /// run in the directory `from`.
+    #[must_use]
+    pub fn in_a_build(&self, from: &Path) -> String {
+        match self {
+            Self::Read(path, io::ErrorKind::NotFound) => format!(
+                "cannot find the configuration file {}, which belongs beside the `{SOURCE_DIR}` directory that holds the sources; create it with `{}`, or, when it is elsewhere, give the plugin its path from the root of Vite, such as `intlify({{ config: '../intlify.config.json' }})`",
+                path.display(),
+                Next::of("init", &options_from(from, path, None), "To create it")
+                    .word("--target-locale")
+                    .placeholder("<LOCALE>")
+                    .line()
+            ),
+            Self::ProfileRequired(ids) => format!(
+                "the configuration declares several profiles ({}); give the plugin one, such as {}",
+                ids.join(", "),
+                plugin_with(ids.first())
+            ),
+            Self::UnknownProfile(id, ids) => format!(
+                "{self}; give the plugin one it declares, such as {}, or declare `{id}` under `profiles`",
+                plugin_with(ids.first())
+            ),
+            other => other.to_string(),
+        }
+    }
+}
+
+/// The call of the plugin that names `profile`, whatever signs its name has.
+fn plugin_with(profile: Option<&String>) -> String {
+    let profile = profile.map_or("app", String::as_str);
+    format!("`intlify({{ profile: {} }})`", Value::from(profile))
 }
 
 /// Read the configuration file at `path` and select a profile from it.
@@ -1426,6 +1464,52 @@ mod tests {
             fields(&config(&json!({ "app": missing }))),
             ["profiles.app.requestedLocales"]
         );
+    }
+
+    #[test]
+    fn a_build_says_what_to_give_its_plugin() {
+        let path = PathBuf::from("web/intlify.config.json");
+        let missing = |from: &str| {
+            ConfigFailure::Read(path.clone(), io::ErrorKind::NotFound).in_a_build(Path::new(from))
+        };
+        let said = missing("web");
+        assert!(
+            said.starts_with("cannot find the configuration file ")
+                && said.contains(", which belongs beside the `src` directory that holds the sources; create it with `intlify init --target-locale <LOCALE>`, or,")
+                && said.ends_with("such as `intlify({ config: '../intlify.config.json' })`"),
+            "{said}"
+        );
+        // The file is created where the build looks for it.
+        let elsewhere = "; create it with `intlify init --config web/intlify.config.json --target-locale <LOCALE>`, or,";
+        assert!(missing("").contains(elsewhere), "{}", missing(""));
+        assert_eq!(
+            ConfigFailure::ProfileRequired(vec!["app".to_owned(), "admin".to_owned()])
+                .in_a_build(Path::new("")),
+            "the configuration declares several profiles (app, admin); give the plugin one, such as `intlify({ profile: \"app\" })`"
+        );
+        assert_eq!(
+            ConfigFailure::UnknownProfile("web".to_owned(), vec!["app".to_owned(), "admin".to_owned()])
+                .in_a_build(Path::new("")),
+            "the configuration declares no profile `web` (declared: app, admin); give the plugin one it declares, such as `intlify({ profile: \"app\" })`, or declare `web` under `profiles`"
+        );
+        // The example is code, whatever signs the name of the profile has.
+        for (name, written) in [("admin's", "\"admin's\""), ("team\\web", "\"team\\\\web\"")] {
+            for failure in [
+                ConfigFailure::ProfileRequired(vec![name.to_owned()]),
+                ConfigFailure::UnknownProfile("web".to_owned(), vec![name.to_owned()]),
+            ] {
+                let said = failure.in_a_build(Path::new(""));
+                let example = format!("such as `intlify({{ profile: {written} }})`");
+                assert!(said.contains(&example), "{said}");
+            }
+        }
+        // Any other failure is said as a command says it.
+        for other in [
+            ConfigFailure::Read(path.clone(), io::ErrorKind::PermissionDenied),
+            ConfigFailure::NotJson(path),
+        ] {
+            assert_eq!(other.in_a_build(Path::new("")), other.to_string());
+        }
     }
 
     #[test]

@@ -10,10 +10,8 @@
 
 mod support;
 
-use intlify_authoring::{Location, OccurrenceRole, Severity, UnitOutcome};
-use intlify_authoring_js::{
-    Grammar, JsAuthoringLimits, JsAuthoringProfile, KeptStrings, UnitAnalysis,
-};
+use intlify_authoring::{ByteRange, Location, OccurrenceRole, Severity, UnitOutcome};
+use intlify_authoring_js::{Grammar, JsAuthoringLimits, JsAuthoringProfile, UnitAnalysis};
 use support::{declared, dom_profile, limits, source, try_analyze};
 
 /// Analyze `text` with each string asked about.
@@ -592,12 +590,15 @@ fn a_class_and_an_attribute_that_holds_no_text_are_no_text() {
         ("el.setAttribute('ROLE', 'button')", &[]),
         ("el.setAttribute('data-mode', 'dark')", &[]),
         ("el.setAttribute('aria-expanded', 'true')", &[]),
+        ("el.setAttribute('aria-labelledby', 'title')", &[]),
         ("el.setAttributeNS('ns', 'xlink:href', x)", &[]),
         ("el.setAttributeNS('ns', 'class', 'one')", &[]),
         ("el.setAttributeNS('ns', 'label', 'Shown')", &["'Shown'"]),
         ("el.setAttributeNS('class', x, 'Shown')", &["'Shown'"]),
-        // Another attribute, or one named at run time, may hold text.
+        // Another attribute, one that is misspelt, or one named at run time,
+        // may hold text.
         ("el.setAttribute('label', 'Shown')", &["'Shown'"]),
+        ("el.setAttribute('aria-labl', 'Shown')", &["'Shown'"]),
         ("el.setAttribute(x, 'Shown')", &["'Shown'"]),
         // `add` of anything but a class list.
         ("x.add('Shown')", &["'Shown'"]),
@@ -664,6 +665,16 @@ fn a_url_a_format_and_what_only_a_developer_reads_are_no_text() {
         ("throw new AggregateError([], 'not reached')", &[]),
         ("new Headers({ accept: 'text/html' })", &[]),
         ("new EventSource('/events')", &[]),
+        (
+            "new Worker(new URL('./count.ts', x), { type: 'module' })",
+            &[],
+        ),
+        ("new SharedWorker('/count.js', 'count')", &[]),
+        (
+            "navigator.serviceWorker.register('/sw.js', { type: 'module' })",
+            &[],
+        ),
+        ("x.register('/sw.js')", &["'/sw.js'"]),
         ("x.toLocaleLowerCase('tr')", &[]),
         // A function given to one holds code of its own.
         ("fetch('/api', { body: () => 'Shown' })", &["'Shown'"]),
@@ -825,6 +836,19 @@ fn a_module_that_takes_no_text_is_known_however_it_is_read() {
     ] {
         assert_eq!(silent(text), Vec::<String>::new(), "{text}");
     }
+    // The name of an intrinsic is no function of it, and is given text.
+    for text in [
+        "import { intent } from 'fixture-runtime'\nintent('Shown')\n",
+        "import { create, intent as show } from 'fixture-runtime'\ncreate('en')\nshow('Shown')\n",
+        "import { 'mf2' as show } from 'fixture-runtime'\nshow('Shown')\n",
+        "import * as runtime from 'fixture-runtime'\nruntime.create('en')\nruntime.intent('Shown')\n",
+        "import runtime from 'fixture-runtime'\nruntime['noIntent']('Shown')\n",
+        "const { create, intent } = await import('fixture-runtime')\ncreate('en')\nintent('Shown')\n",
+        "const { 'intent': show } = await import('fixture-runtime')\nshow('Shown')\n",
+        "const runtime = await import('fixture-runtime')\nruntime.intent('Shown')\n",
+    ] {
+        assert_eq!(silent(text), ["'Shown'"], "{text}");
+    }
     for text in [
         "const { create } = await import('elsewhere')\ncreate('Shown')\n",
         "const { create } = import('fixture-runtime')\ncreate('Shown')\n",
@@ -872,13 +896,15 @@ fn an_annotation_keeps_the_strings_of_its_statement_alone() {
     );
 }
 
-/// Each string of `text` that `kept` holds, in source order.
-fn strings_of<'t>(kept: &KeptStrings, text: &'t str) -> Vec<&'t str> {
+/// The part of `text` at `range`.
+fn part_of(text: &str, range: ByteRange) -> &str {
     let at = |offset| usize::try_from(offset).expect("a small unit");
-    std::iter::once(kept.first())
-        .chain(kept.others().iter().copied())
-        .map(|range| &text[at(range.start())..at(range.end())])
-        .collect()
+    &text[at(range.start())..at(range.end())]
+}
+
+/// The parts of `text` at `ranges`.
+fn parts_of<'t>(text: &'t str, ranges: &[ByteRange]) -> Vec<&'t str> {
+    ranges.iter().map(|range| part_of(text, *range)).collect()
 }
 
 #[test]
@@ -887,7 +913,9 @@ fn what_each_annotation_keeps_is_said_with_its_reason() {
         "/* @intlify { \"noIntent\": \"Names of modes\" } */\n\
          const MODES = { a: 'dark', b: '#', c: 'light', d: () => 'In a function' }\n\
          /* @intlify { \"noIntent\": \"An icon\" } */\n\
-         const save = { icon: 'disk', label: intent('Save') }\n\
+         const save = { icon: 'disk', label: intent('Save'), hint: mf2`Save it` }\n\
+         /* @intlify { \"noIntent\": \"The size\" } */\n\
+         const size = { ['size']: intent('Small'), more: () => intent('In a function') }\n\
          /* @intlify { \"noIntent\": \"Nothing here\" } */\n\
          const none = document.querySelector('main')\n",
     );
@@ -898,13 +926,16 @@ fn what_each_annotation_keeps_is_said_with_its_reason() {
         let kept: Vec<(Vec<&str>, &str)> = analysis
             .kept()
             .iter()
-            .map(|kept| (strings_of(kept, &text), kept.reason()))
+            .map(|kept| (parts_of(&text, kept.strings()), kept.reason()))
             .collect();
         assert_eq!(
             kept,
             [
                 (vec!["'dark'", "'light'"], "Names of modes"),
                 (vec!["'disk'"], "An icon"),
+                // They keep no string that is asked about, and are there.
+                (vec![], "The size"),
+                (vec![], "Nothing here"),
             ]
         );
         assert_eq!(analysis.diagnostics().len(), usize::from(asks));
@@ -1092,7 +1123,7 @@ fn a_string_that_stops_the_analysis_is_not_kept_with_the_others() {
     let [kept] = analysis.kept() else {
         panic!("one annotation keeps strings: {:?}", analysis.kept());
     };
-    assert_eq!(strings_of(kept, &text), ["'dark'", "'light'"]);
+    assert_eq!(parts_of(&text, kept.strings()), ["'dark'", "'light'"]);
     let texts: Vec<String> = kept_texts(&text, true)
         .into_iter()
         .map(|(kept, _)| kept)

@@ -1,6 +1,16 @@
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { add, holds, isMadeOf, noTexts, readMarkup, RECENT } from '../src/texts.ts'
+import {
+  add,
+  holdMessage,
+  holds,
+  isMadeOf,
+  LONG,
+  noTexts,
+  ownOf,
+  readMarkup,
+  RECENT
+} from '../src/texts.ts'
 
 import type { Texts } from '../src/texts.ts'
 
@@ -14,12 +24,68 @@ beforeEach(() => {
 })
 
 /**
- * Give the page a text with a value in it.
+ * Give the page a text of a message that shows none of the values it is given
+ * as it is given.
  *
  * @param text - The text.
  */
 function give(text: string): void {
-  add(texts, text, false)
+  write(text, [])
+}
+
+/**
+ * Give the page a text a message writes.
+ *
+ * @param text - The text, with each value between {@link marked | the marks}.
+ * @param values - What the message is given.
+ */
+function write(text: string, values: readonly unknown[]): void {
+  const own = ownOf(texts, text, values)
+  add(texts, text, false, own)
+  holdMessage(texts, text, own)
+}
+
+/**
+ * Give the page a text that is all of a value, as an option of a markup is
+ * that a message was given.
+ *
+ * @param value - The value.
+ */
+function giveValue(value: string): void {
+  add(texts, value, false, '')
+}
+
+/**
+ * A value as a message shows it.
+ *
+ * @param value - The value.
+ * @returns The value between the marks that keep its direction apart.
+ */
+function marked(value: string): string {
+  return `\u2068${value}\u2069`
+}
+
+/**
+ * Whether a line is known as one of the values the texts were made with.
+ *
+ * @param line - The line.
+ * @returns Whether it is.
+ */
+function isValue(line: string): boolean {
+  return isMadeOf(line, [texts], one => holds(texts, -one))
+}
+
+/**
+ * Whether a line is known itself, and not by what it is made of.
+ *
+ * @param line - The line.
+ * @param sign - Less than zero to ask for one of the values the texts were made with.
+ * @returns Whether it is.
+ */
+function isHeld(line: string, sign = 1): boolean {
+  const asked: number[] = []
+  isMadeOf(line, [texts], one => asked.push(one) > 0)
+  return holds(texts, sign * asked[0])
 }
 
 /**
@@ -83,7 +149,7 @@ describe('one line', () => {
   test('a text without a letter is none to be made of', () => {
     give('12')
     give('')
-    expect(texts).toEqual(noTexts())
+    expect([texts.recent.size, texts.lengths.size]).toEqual([0, 0])
   })
 
   test('every way to split a text is tried', () => {
@@ -118,24 +184,114 @@ describe('one line', () => {
   })
 
   test('one that is a value the text was made with is held as that, by the number less than zero', () => {
-    add(texts, 'Saved by \u2068Ada\u2069', false, ['Ada'])
-    add(texts, '\u2068Ada\u2069', false, ['Ada'])
+    write(`Saved by ${marked('Ada')}`, ['Ada'])
+    write(marked('Ada'), ['Ada'])
     const [saved, ada] = texts.recent
     expect([saved > 0, ada < 0]).toEqual([true, true])
     expect(passes('Saved by Ada')).toBe(true)
     expect(passes('Ada')).toBe(false)
-    expect(isMadeOf('Ada', [texts], line => holds(texts, -line))).toBe(true)
+    expect(isValue('Ada')).toBe(true)
   })
 
-  test('one that is a value with isolates and spaces of its own is held as that too', () => {
-    const value = ' Saved by \u2068Ada\u2069 '
-    add(texts, `\u2068${value}\u2069`, false, [value])
-    expect(passes('Saved by Ada')).toBe(false)
-    expect(isMadeOf('Saved by Ada', [texts], line => holds(texts, -line))).toBe(true)
+  test.each([
+    { text: `${marked('Ada')} ${marked('Bea')}`, line: 'Ada Bea' },
+    { text: `${marked('Bea')}, ${marked('Ada')}`, line: 'Bea, Ada' },
+    { text: `(${marked('Ada')})`, line: '(Ada)' },
+    { text: `@${marked('Ada')}: ${marked('5')}`, line: '@Ada: 5' },
+    { text: '\u2066Ada\u2069 · \u2067Bea\u2069', line: 'Ada · Bea' }
+  ])('one with no letter or digit but those of values is held as one: $line', ({ text, line }) => {
+    write(text, ['Ada', 'Bea', 5])
+    expect([passes(line), isValue(line)]).toEqual([false, true])
   })
+
+  test.each([
+    { text: `${marked('Ada')} & co ${marked('Bea')}`, line: 'Ada & co Bea' },
+    { text: `Ada ${marked('Bea')}`, line: 'Ada Bea' },
+    // Such as one chosen by a value that is spelled as it is.
+    { text: 'Ada', line: 'Ada' },
+    // What starts or ends as a value does is none.
+    { text: marked('Ada!'), line: 'Ada!' },
+    { text: marked('@Ada'), line: '@Ada' },
+    // A date or an amount, which the message writes as its locale does.
+    { text: marked('May 5'), line: 'May 5' },
+    { text: `${marked('Ada')}, ${marked('5/7/26')}`, line: 'Ada, 5/7/26' },
+    { text: `${marked('Ada')}: ${marked('$5.00')}`, line: 'Ada: $5.00' }
+  ])('one with a letter or a digit that is of none is its own: $line', ({ text, line }) => {
+    write(text, ['Ada', 'Bea', 5])
+    expect([passes(line), isValue(line)]).toEqual([true, false])
+  })
+
+  test.each([
+    { text: `${marked('Status')}: ${marked('Ada')}`, line: 'Status: Ada' },
+    { text: `${marked('Ada')} (${marked(`Seen by ${marked('Bea')}`)})`, line: 'Ada (Seen by Bea)' }
+  ])('one with a text of a message among its values is its own: $line', ({ text, line }) => {
+    const seen = `Seen by ${marked('Bea')}`
+    give('Status')
+    write(seen, ['Bea'])
+    write(text, ['Ada', 'Status', seen])
+    expect([passes(line), isValue(line)]).toEqual([true, false])
+    expect(passes('Ada')).toBe(false)
+  })
+
+  test.each([
+    { name: 'a text', user: 'Ada' },
+    { name: 'a text as long as the shortest long one', user: 'A'.repeat(LONG - 12) },
+    { name: 'a long text', user: `Ada${' or Bea'.repeat(200)}` }
+  ])(
+    'one with $name of a message is its own but for the lines that are values there',
+    ({ user }) => {
+      // A line with no letter is no one's.
+      const seen = `Seen by\n—\n${marked(user)}`
+      write(seen, [user])
+      write(`(${marked(seen)})`, [seen])
+      expect([isHeld('(Seen by'), isHeld('(Seen by', -1)]).toEqual([true, false])
+      expect([isHeld(`${user})`), isHeld(`${user})`, -1)]).toEqual([false, true])
+    }
+  )
+
+  test('one of a value that no message gave is held as one, though one gave this line of it', () => {
+    give('Status')
+    write(`(${marked('Status\nAda')})`, ['Status\nAda'])
+    // `Status`, and then `(Status` and `Ada)`.
+    expect([...texts.recent].map(Math.sign)).toEqual([1, -1, -1])
+  })
+
+  test.each([
+    { name: 'spaces and marks of its own', value: ` Saved by ${marked('Ada')} ` },
+    { name: 'a mark that closes none', value: 'Saved by\u2069 Ada' },
+    { name: 'a mark that is not closed', value: 'Saved by \u2068Ada' }
+  ])('one that is a value with $name is held as that too', ({ value }) => {
+    write(marked(value), [value])
+    expect([passes('Saved by Ada'), isValue('Saved by Ada')]).toEqual([false, true])
+  })
+
+  test('one of a value that shows another is held as one, whichever is given first', () => {
+    const value = `Saved by ${marked('Ada')}`
+    write(`${marked(value)} ${marked('Ada')}`, ['Ada', value])
+    expect([passes('Saved by Ada Ada'), isValue('Saved by Ada Ada')]).toEqual([false, true])
+  })
+
+  test('one of a text that is all of a value is held as one', () => {
+    giveValue('Saved by Ada')
+    expect([passes('Saved by Ada'), isValue('Saved by Ada')]).toEqual([false, true])
+  })
+
+  test.each([
+    { name: 'a number', given: 2, line: '2 × Ada' },
+    { name: 'digits', given: '2', line: '2 × Ada' },
+    { name: 'a date', given: '5/7/26', line: '5/7/26 × Ada' }
+  ])(
+    'one with $name is held as one of values, though a message gave the same',
+    ({ given, line }) => {
+      // Such as the part of a text in a markup, or a number written alone.
+      give(String(given))
+      write(`${marked(String(given))} × ${marked('Ada')}`, [given, 'Ada'])
+      expect([passes(line), isValue(line)]).toEqual([false, true])
+    }
+  )
 
   test('one that is a text of its own too is held as both', () => {
-    add(texts, '\u2068Ada\u2069', false, ['Ada'])
+    write(marked('Ada'), ['Ada'])
     give('Ada')
     expect(texts.recent.size).toBe(2)
     expect(passes('Ada')).toBe(true)
@@ -293,60 +449,192 @@ describe('a text that may be HTML', () => {
   })
 
   test('a value in it that is shown as it is written is held as one', () => {
-    add(texts, '<xmp><b>Ada</b></xmp>', false, ['<b>Ada</b>'])
+    write(`<xmp>${marked('<b>Ada</b>')}</xmp>`, ['<b>Ada</b>'])
     readMarkup(texts)
-    expect(passes('<b>Ada</b>')).toBe(false)
-    expect(isMadeOf('<b>Ada</b>', [texts], line => holds(texts, -line))).toBe(true)
+    expect([passes('<b>Ada</b>'), isValue('<b>Ada</b>')]).toEqual([false, true])
   })
 
   test.each([
-    { name: 'no value, then as one', made: [[], ['<b>Ada</b>']], isValue: false },
-    { name: 'a value, then with none', made: [['<b>Ada</b>'], []], isValue: false },
-    { name: 'another value, then as one', made: [['b'], ['<b>Ada</b>']], isValue: false },
-    { name: 'a value, then with another', made: [['<b>Ada</b>'], ['b']], isValue: false },
-    { name: 'a value both times', made: [['<b>Ada</b>', 'b'], ['<b>Ada</b>']], isValue: true },
-    { name: 'a value in it, then as one', made: [['Ada'], ['<b>Ada</b>']], isValue: true },
-    { name: 'a value, then with one in it', made: [['<b>Ada</b>'], ['Ada']], isValue: true },
-    { name: 'another value between', made: [['Ada'], ['b'], ['<b>Ada</b>']], isValue: false },
     {
-      name: 'one of two values changed',
-      made: [
-        ['Ada', 'b'],
-        ['Bea', 'b']
-      ],
-      isValue: false
+      text: `<p>${marked('<b>Ada</b> <i>Bea</i>')} said</p>`,
+      own: ['said'],
+      values: ['Ada', 'Bea']
+    },
+    { text: `<a title="${marked('Ada')}">Open</a>`, own: ['Open'], values: ['Ada'] },
+    { text: `<p>Saved by\n${marked('Ada')}</p>`, own: ['Saved by'], values: ['Ada'] },
+    { text: `<b>${marked('Ada')} and ${marked('Bea')}</b>`, own: ['Ada and Bea'], values: [] },
+    // The name of a sign holds letters, and the sign none.
+    { text: `<b>${marked('Ada')} &amp; ${marked('Bea')}</b>`, own: [], values: ['Ada & Bea'] }
+  ])('a text in it is its own where a letter of it is no value: $text', ({ text, own, values }) => {
+    write(text, ['Ada', 'Bea', '<b>Ada</b> <i>Bea</i>'])
+    readMarkup(texts)
+    const lines = [...own, ...values]
+    expect(lines.filter(line => passes(line))).toEqual(own)
+    expect(lines.filter(isValue)).toEqual(values)
+  })
+
+  test.each([
+    { seen: `<b>${marked('Ada')}</b>`, own: [], values: ['Ada'] },
+    { seen: '<b>\u2066Ada\u2069 \u2067Ada\u2069</b>', own: [], values: ['Ada Ada'] },
+    { seen: `<b>${marked(`${marked('Ada')} Bea`)}</b>`, own: [], values: ['Ada Bea'] },
+    { seen: `<b>${marked('Ada\nBea')}</b>`, own: [], values: ['Ada', 'Bea'] },
+    { seen: `<b>${marked('Ada')} left</b>`, own: ['Ada left'], values: [] },
+    { seen: `Seen by <b>${marked('Ada')}</b>`, own: ['(Seen by'], values: ['Ada'] },
+    { seen: `<a title="${marked('Ada')}">Open</a>`, own: ['Open'], values: ['Ada'] },
+    { seen: `<i title="Seen by ${marked('Ada')}"></i>`, own: ['Seen by Ada'], values: [] },
+    { seen: `<p\ntitle="${marked('Ada')}"\n>Open</p>`, own: ['Open'], values: ['Ada'] },
+    // The name of a sign holds letters, and the sign none.
+    { seen: `${marked('Ada')} &amp; ${marked('Ada')}`, own: [], values: ['(Ada & Ada)'] },
+    { seen: `${marked('Ada')} &amp; open`, own: ['(Ada & open)'], values: [] },
+    // Where Safari may part a text, though no tag starts there.
+    { seen: `${marked('Ada')} < open`, own: ['open)'], values: ['(Ada'] },
+    { seen: `Due\n${marked('May 5')}, ${marked('Ada')}`, own: ['May 5, Ada)'], values: [] },
+    // What the message wrote as its locale does is, and no name beside it.
+    { seen: `${marked('May 5')}<br>${marked('Ada')}`, own: ['(May 5'], values: ['Ada)'] },
+    { seen: `${marked('May 5')}, ${marked('Ada<br>Bea')}`, own: ['(May 5, Ada'], values: ['Bea)'] },
+    // A tag may be on several lines, and have a name in each.
+    {
+      seen: `<i title="${marked('Ada\nBea')}"> ${marked('May 5')}</i>`,
+      own: ['May 5'],
+      values: ['Ada', 'Bea']
     }
   ])(
-    'one that is made again, with $name, is a value only where it is each time',
-    ({ made, isValue }) => {
-      for (const values of made) {
-        add(texts, '<b>Ada</b>', values.length === 0, values)
-      }
+    'a text of a message in it is its own where it is so there: $seen',
+    ({ seen, own, values }) => {
+      write(seen, ['Ada', `${marked('Ada')} Bea`, 'Ada\nBea', 'Ada<br>Bea'])
+      write(`<li>(${marked(seen)})</li>`, [seen])
       readMarkup(texts)
-      expect(passes('Ada')).toBe(!isValue)
-      expect(isMadeOf('Ada', [texts], line => holds(texts, -line))).toBe(isValue)
+      const known = [...own, ...values].map(line => [line, isHeld(line), isHeld(line, -1)])
+      expect(known.filter(([, isOwn]) => isOwn).map(([line]) => line)).toEqual(own)
+      expect(known.filter(([, isOwn, isValue]) => !isOwn && isValue).map(([line]) => line)).toEqual(
+        values
+      )
     }
   )
 
-  describe('that is made with other values each time', () => {
-    test('it is read once it was with as many as may wait', () => {
-      for (let count = 0; count < 1000; count++) {
-        add(texts, '<b>Ada</b>', false, [`${count}`])
-        add(texts, '<b>Ada</b>', false, [`${count}`])
-      }
-      expect([...texts.unread.values()].at(0)?.values).toHaveLength(1000)
-      add(texts, '<b>Ada</b>', false, ['1000'])
-      expect(texts.unread.size).toBe(0)
+  test('a text of a message that shows another is its own where that is', () => {
+    const seen = `Seen by ${marked('Ada<br>Bea')}`
+    write(seen, ['Ada<br>Bea'])
+    write(`(${marked(seen)})`, [seen])
+    write(`<li>"${marked(`(${marked(seen)})`)}"</li>`, [`(${marked(seen)})`])
+    readMarkup(texts)
+    expect([isHeld('"(Seen by Ada'), isHeld('Bea)"')]).toEqual([true, false])
+    expect(isHeld('Bea)"', -1)).toBe(true)
+  })
+
+  test.each([
+    {
+      name: 'took its marks out of',
+      change: (text: string) => text.replace(/[\u2066-\u2069]/gu, '')
+    },
+    { name: 'put with another', change: (text: string) => text.repeat(2) }
+  ])('a text of a message that the code $name is a value where another shows it', ({ change }) => {
+    const seen = `<b>${marked('Ada')}</b> left`
+    write(seen, ['Ada'])
+    write(`<li>(${marked(change(seen))})</li>`, [change(seen)])
+    readMarkup(texts)
+    const lines = ['Ada', 'left)']
+    expect(lines.map(line => [isHeld(line), isHeld(line, -1)])).toEqual(
+      lines.map(() => [false, true])
+    )
+  })
+
+  test.each([
+    { name: 'a text', user: 'Ada' },
+    { name: 'a long text', user: `Ada${' or Bea'.repeat(200)}` }
+  ])(
+    'that $name was all of a value tells nothing of what it is where another shows it',
+    ({ user }) => {
+      const seen = `Seen by ${marked(user)}`
+      const shown = (): string => ownOf(texts, marked(seen), [seen])
+      giveValue(seen)
+      expect(shown().trim()).toBe(marked(' '.repeat(seen.length)))
+      write(seen, [user])
+      const own = marked(`Seen by ${marked(' '.repeat(user.length))}`)
+      expect(shown()).toBe(own)
+      giveValue(seen)
+      expect(shown()).toBe(own)
+    }
+  )
+
+  test('a value in a text that another shows is one there, whatever marks it has', () => {
+    const name = 'Ada\u2069 (\u2068admin'
+    const seen = `<b>${marked(name)}</b> left`
+    write(seen, [name])
+    write(`<li>${marked(seen)}</li>`, [seen])
+    readMarkup(texts)
+    expect(['Ada (admin', 'left'].map(line => isHeld(line))).toEqual([false, true])
+  })
+
+  test('a list that is shown again in each longer one is its own but for the values', () => {
+    const names = Array.from({ length: 100 }, (_, index) => `Ada ${index}`)
+    let list = ''
+    for (const name of names) {
+      const longer = `${marked(list)}<li>${marked(name)}<i>is in</i></li>\n`
+      write(longer, [list, name])
+      list = longer
+    }
+    readMarkup(texts)
+    expect(list.length).toBeGreaterThan(1000)
+    expect(names.filter(name => isHeld(name))).toEqual([])
+    expect(names.filter(name => !isHeld(name, -1))).toEqual([])
+    // The last one is so where it goes on, and where it is read as HTML at once.
+    write(`${marked(list)}and ${marked('Bea')}`, [list, 'Bea'])
+    write(`<ul>${marked(list)}</ul>`, [list])
+    readMarkup(texts)
+    expect(['is in', 'and Bea', 'Ada 99', 'Bea'].map(line => isHeld(line))).toEqual([
+      true,
+      true,
+      false,
+      false
+    ])
+  })
+
+  test.each([
+    { name: 'the message ended a line of it with', start: '' },
+    { name: 'the message ended a line of it with, after an empty one', start: '\n' }
+  ])('an answer that grows in it is a value, though it has a tag $name', ({ start }) => {
+    for (const answer of ['<p>Ada', '<p>Ada</p>\n<p>Bea', '<p>Ada</p>\n<p>Bea</p>']) {
+      // Shown alone too, which each message does that is given it.
+      write(marked(start + answer), [start + answer])
+      write(`<p>${marked(start + answer)}</p>`, [start + answer])
+    }
+    readMarkup(texts)
+    const lines = ['Ada', 'Bea']
+    expect(lines.map(line => [passes(line), isValue(line)])).toEqual(lines.map(() => [false, true]))
+  })
+
+  describe('that is made again', () => {
+    const text = `<b>${marked('Ada')}</b>`
+
+    const [ofAda, ofNone, asOne] = [ownOf(noTexts(), text, ['Ada']), text, '']
+
+    test.each([
+      { name: 'with a value in it, then as one', made: [ofAda, asOne], isOwn: false },
+      { name: 'as a value, then with one in it', made: [asOne, ofAda], isOwn: false },
+      { name: 'with no value, then as one', made: [ofNone, asOne], isOwn: true },
+      { name: 'as a value, then with none', made: [asOne, ofNone], isOwn: true },
+      { name: 'with no value in between', made: [ofAda, ofNone, asOne], isOwn: true }
+    ])('$name, it is a value only where it is each time', ({ made, isOwn }) => {
+      made.forEach(own => add(texts, text, own === ofNone, own))
+      readMarkup(texts)
+      expect([passes('Ada'), isValue('Ada')]).toEqual([isOwn, !isOwn])
     })
 
-    test('it is read once there is much to read of those', () => {
-      const much = 'Acme '.repeat(1 << 16)
-      for (const value of ['b', 'c', 'd', 'e']) {
-        add(texts, '<b>Ada</b>', false, [value, value + much])
+    test('with another value each time, each is its own where it was once', () => {
+      const names = `<b>${marked('Ada')}</b> <i>${marked('Bea')}</i> <u>${marked('Cid')}</u>`
+      write(names, ['Bea', 'Cid'])
+      write(names, ['Ada', 'Cid'])
+      readMarkup(texts)
+      expect(['Ada', 'Bea', 'Cid'].map(name => passes(name))).toEqual([true, true, false])
+      expect(isValue('Cid')).toBe(true)
+    })
+
+    test('it waits once, however many times that is', () => {
+      for (let count = 0; count < 2000; count++) {
+        write(text, ['Ada', `${count}`])
       }
-      expect(texts.unread.size).toBe(1)
-      add(texts, '<b>Ada</b>', false, ['f', `f${much}`])
-      expect(texts.unread.size).toBe(0)
+      expect([...texts.unread.keys()]).toEqual([text])
     })
   })
 
@@ -416,6 +704,28 @@ describe('a text that may be HTML', () => {
       expect(missed(['Ada', 'Ada and Bea'])).toEqual(['Ada'])
     })
 
+    test('what a value ended in before is one too', () => {
+      giveValue(`${start}Ada`)
+      giveValue(`${start}Ada and Bea`)
+      expect(lengths()).toHaveLength(1)
+      readMarkup(texts)
+      expect(['Ada', 'Ada and Bea'].filter(isValue)).toEqual(['Ada', 'Ada and Bea'])
+      expect(['Ada', 'Ada and Bea'].filter(line => passes(line))).toEqual([])
+    })
+
+    test.each([
+      { name: 'one that was no value', before: [give] },
+      { name: 'one that was both', before: [give, giveValue] }
+    ])('a value waits beside $name, and is none of it', ({ before }) => {
+      before.forEach(giveIt => giveIt(`${start}Ada`))
+      const longer = `${start}Ada and Bea`
+      giveValue(longer)
+      expect([...texts.unread.keys()]).toEqual([`${start}Ada`, longer])
+      readMarkup(texts)
+      expect([passes('Ada'), passes('Ada and Bea')]).toEqual([true, false])
+      expect(isValue('Ada and Bea')).toBe(true)
+    })
+
     test('a line it had before is not read again', () => {
       const much = `${'Acme '.repeat(1 << 13)}\n`
       for (let count = 1; count <= 20; count++) {
@@ -441,14 +751,38 @@ describe('several lines', () => {
     }
   )
 
-  test('each line that is one of a value the text was made with is held as that', () => {
-    const [name, address] = ['Ada', 'Main Street 1\nLondon']
-    add(texts, `To ${name}\n${address}\n${name}`, false, [name, address])
-    const shown = ['To Ada', 'Main Street 1', 'London', 'Ada']
-    expect(shown.filter(line => passes(line))).toEqual(['To Ada'])
-    expect(shown.filter(line => isMadeOf(line, [texts], one => holds(texts, -one)))).toEqual(
-      shown.slice(1)
-    )
+  test.each(['\n', '\r', '\r\n'])(
+    'each line that is one of a value the text was made with is held as that, after %j',
+    end => {
+      const [name, address] = ['Ada', `Main Street 1${end}London`]
+      const lines = [
+        `To ${marked(name)}`,
+        marked(address),
+        marked(name),
+        'Bye',
+        marked(address),
+        'Bye'
+      ]
+      write(lines.join(end), [name, address])
+      const shown = ['To Ada', 'Main Street 1', 'London', 'Ada', 'Bye']
+      expect(shown.filter(line => passes(line))).toEqual(['To Ada', 'Bye'])
+      expect(shown.filter(isValue)).toEqual(['Main Street 1', 'London', 'Ada'])
+    }
+  )
+
+  test('a line that a value starts or ends in is its own where it goes on with a letter', () => {
+    const value = 'Main Street 1\nLondon\nUK'
+    write(`To ${marked(value)} (${marked('Ada')})`, [value, 'Ada'])
+    const shown = ['To Main Street 1', 'London', 'UK (Ada)']
+    expect(shown.filter(line => passes(line))).toEqual(['To Main Street 1'])
+    expect(shown.filter(isValue)).toEqual(['London', 'UK (Ada)'])
+  })
+
+  test('a value may be a line of some millions of letters', () => {
+    const page = '頁'.repeat(1 << 23)
+    const own = ownOf(texts, `See\n${marked(page)}`, [page])
+    expect(own).toHaveLength(page.length + 6)
+    expect(own.replaceAll(' ', '')).toBe('See\n\u2068\u2069')
   })
 
   test('a line may be made of several texts', () => {
@@ -478,6 +812,49 @@ describe('the texts given last', () => {
     // One that was forgotten is no part of a longer text either.
     expect(passes('Row 0, Save')).toBe(false)
     expect(passes('Row a, Save')).toBe(true)
+  })
+
+  test('one is known where another shows it for as long as it is one of them, or is shown', () => {
+    const [shown, left] = ['Main Street 1\nLondon', 'Baker Street 2\nLondon']
+    give(shown)
+    give(left)
+    const own = (value: string): string => ownOf(texts, marked(value), [value])
+    for (let index = 0; index < 1 << 13; index++) {
+      give(`Row ${index}`)
+      if (index % 1000 === 0) {
+        own(shown)
+      }
+    }
+    expect(own(shown)).toBe(marked(shown))
+    expect(own(left)).toBe(marked('              \n      '))
+    expect(texts.short.size).toBe(1 << 12)
+  })
+
+  test('a long one is known so too', () => {
+    const text = (name: string): string => `${name}\n${'and so on '.repeat(100)}`
+    give(text('Shown'))
+    give(text('Left'))
+    const own = (value: string): string => ownOf(texts, marked(value), [value])
+    for (let index = 0; index < 20; index++) {
+      give(text(`Row ${index}`))
+      own(text('Shown'))
+    }
+    expect(own(text('Shown'))).toBe(marked(text('Shown')))
+    expect(own(text('Left'))).toBe(marked(text('Left').replace(/./gu, ' ')))
+    expect(texts.long).toHaveLength(8)
+    // It is held as a long one alone, however short it is for one.
+    give('A'.repeat(LONG))
+    expect(texts.short.size).toBe(0)
+  })
+
+  test('one with no letter of its own takes the place of none, nor does one that is no message', () => {
+    add(texts, 'Open', false)
+    give('2')
+    write(marked('Ada'), ['Ada'])
+    write(`${marked('Ada')}: 2`, ['Ada'])
+    expect(texts.short.size).toBe(0)
+    give('Save')
+    expect([...texts.short.keys()]).toEqual(['Save'])
   })
 
   test('no fewer of them are known at any moment than at least', () => {
@@ -538,20 +915,45 @@ describe('a text that grows', () => {
     }
   })
 
-  test('only what is new of a value in it is looked at, and held as one', () => {
-    const start = 'The log\n'
+  test('only what is new of one that is a value is looked at, and held as one', () => {
     const log = lines(1000)
-    add(texts, start + log, false, [log])
+    giveValue(log)
     const longer = `${log}Wait`
-    expect(lookedAt(() => add(texts, start + longer, false, [longer]))).toBeLessThan(20)
-    expect(lookedAt(() => add(texts, start + longer, false, [longer]))).toBeLessThan(20)
-    // Given again with nothing new.
-    add(texts, `${start}${longer}\n`, false, [`${longer}\n`])
-    expect(lookedAt(() => add(texts, `${start}${longer}\n`, false, [`${longer}\n`]))).toBeLessThan(
-      20
-    )
-    expect(passes('Wait')).toBe(false)
-    expect(isMadeOf('Wait', [texts], line => holds(texts, -line))).toBe(true)
+    const often = (text: string): number => lookedAt(() => giveValue(text))
+    expect(often(longer)).toBe('Wait'.length)
+    expect(often(longer)).toBe('Wait'.length)
+    expect(often(`${longer}\n`)).toBe('Wait\n'.length)
+    expect(often(`${longer}\n`)).toBe(0)
+    expect([passes('Wait'), isValue('Wait')]).toEqual([false, true])
+  })
+
+  test('one that is a value has nothing of another that is longer', () => {
+    giveValue(lines(100))
+    giveValue(`Stop here.\n${'Wait here.\n'.repeat(500)}`)
+    expect([line(99), 'Stop here.'].filter(isValue)).toEqual([line(99), 'Stop here.'])
+  })
+
+  test('what is new of one that has a value in it is told from one', () => {
+    const log = lines(100)
+    write(`${marked(log)}Sent`, [log])
+    write(`${marked(log)}Sent\n${marked('Ada')}\nBye`, [log, 'Ada'])
+    const shown = [line(99), 'Sent', 'Ada', 'Bye']
+    expect(shown.filter(one => passes(one))).toEqual(['Sent', 'Bye'])
+    expect(shown.filter(isValue)).toEqual([line(99), 'Ada'])
+  })
+
+  test.each([
+    { name: 'no value, then as one', ways: [give, giveValue] },
+    { name: 'a value, then as none', ways: [giveValue, give] }
+  ])('one given as $name is known as both, in each of its lines', ({ ways }) => {
+    const log = lines(100)
+    for (const giveIt of ways) {
+      giveIt(log)
+      giveIt(`${log}Stop\nWait`)
+    }
+    const shown = [line(0), line(99), 'Stop', 'Wait']
+    expect(missed(shown)).toEqual([])
+    expect(shown.filter(isValue)).toEqual(shown)
   })
 
   test('a text is known by the lines it had before it grew', () => {

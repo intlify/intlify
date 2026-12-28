@@ -99,6 +99,9 @@ function plugin(
     ),
     filesNamed: vi.fn<NativeBinding['filesNamed']>(() => ({ imports: [], urls: [] })),
     untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
+    commandHere: vi.fn<NativeBinding['commandHere']>(
+      (words, _config, profile) => `intlify ${words} --profile ${profile}`
+    ),
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
   const instance = intlify({ profile: 'web-app', ...options }, () => native)
@@ -1649,7 +1652,7 @@ describe('load', () => {
     hook('load')('\0virtual:intlify/locale/ja')
     hook('load')('\0virtual:intlify/locale/ja')
     expect(logged).toEqual([
-      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`):\n  a in ja'
+      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync --profile web-app`):\n  a in ja'
     ])
   })
 
@@ -1659,8 +1662,8 @@ describe('load', () => {
     native.untranslated.mockImplementation(() => ['a in ja', 'b in ja'])
     hook('load')('\0virtual:intlify/locale/ja')
     expect(logged).toEqual([
-      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`):\n  a in ja',
-      'warn [intlify] 2 message(s) show their source text until translated (run `intlify sync`):\n  a in ja\n  b in ja'
+      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync --profile web-app`):\n  a in ja',
+      'warn [intlify] 2 message(s) show their source text until translated (run `intlify sync --profile web-app`):\n  a in ja\n  b in ja'
     ])
   })
 
@@ -1701,7 +1704,7 @@ describe('load', () => {
     const build = context()
     hook('load').call(build, '\0virtual:intlify/locales')
     expect(build.said).toEqual([
-      'info fr-CA falls back to fr for 3 messages\n  de-AT falls back to de for 1 message\n  `intlify status` shows each'
+      'info fr-CA falls back to fr for 3 messages\n  de-AT falls back to de for 1 message\n  `intlify status --profile web-app` shows each'
     ])
   })
 
@@ -1728,8 +1731,8 @@ describe('load', () => {
     // Nothing falls back any more, which is nothing to say.
     fallingBack([])
     expect(logged).toEqual([
-      'info [intlify] fr-CA falls back to fr for 2 messages\n  `intlify status` shows each',
-      'info [intlify] fr-CA falls back to fr for 1 message\n  `intlify status` shows each'
+      'info [intlify] fr-CA falls back to fr for 2 messages\n  `intlify status --profile web-app` shows each',
+      'info [intlify] fr-CA falls back to fr for 1 message\n  `intlify status --profile web-app` shows each'
     ])
   })
 
@@ -2534,28 +2537,30 @@ describe('isWatchedChange', () => {
 })
 
 describe('reportUntranslated', () => {
+  const sync = 'intlify sync --config web.json'
+
   test('a list is warned with one message per line, and becomes the reported list', () => {
     const { server, logged } = devServer()
-    expect(reportUntranslated(server, ['a in ja', 'b in ja'], '')).toBe('a in ja\n  b in ja')
+    expect(reportUntranslated(server, ['a in ja', 'b in ja'], '', sync)).toBe('a in ja\n  b in ja')
     expect(logged).toEqual([
-      'warn [intlify] 2 message(s) show their source text until translated (run `intlify sync`):\n  a in ja\n  b in ja'
+      'warn [intlify] 2 message(s) show their source text until translated (run `intlify sync --config web.json`):\n  a in ja\n  b in ja'
     ])
   })
 
   test('the list already reported is not warned again', () => {
     const { server, logged } = devServer()
-    expect(reportUntranslated(server, ['a in ja'], 'a in ja')).toBe('a in ja')
+    expect(reportUntranslated(server, ['a in ja'], 'a in ja', sync)).toBe('a in ja')
     expect(logged).toEqual([])
   })
 
   test('an empty list becomes the reported list without a warning', () => {
     const { server, logged } = devServer()
-    expect(reportUntranslated(server, [], 'a in ja')).toBe('')
+    expect(reportUntranslated(server, [], 'a in ja', sync)).toBe('')
     expect(logged).toEqual([])
   })
 
   test('before the dev server is configured, nothing is reported', () => {
-    expect(reportUntranslated(undefined, ['a in ja'], '')).toBe('')
+    expect(reportUntranslated(undefined, ['a in ja'], '', sync)).toBe('')
   })
 })
 

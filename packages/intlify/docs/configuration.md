@@ -23,19 +23,30 @@
 | Member | What it holds |
 | --- | --- |
 | `schemaVersion` | The string `"0"`. |
-| `profiles` | One profile under each ID. A command reads the only one, or the one `--profile` names. |
+| `profiles` | One profile under each ID. A command reads the only one, or the one `--profile` names. They share the registry and the Store beside the file, so they describe one project: `projectId`, `selectionScope`, and `defaultSourceLocale` are the same in each. |
 | `projectId` | The project's ID, an identity: lowercase letters, digits, `.`, `_`, and `-`, starting and ending with a letter or a digit. The registry belongs to it. |
 | `selectionScope` | The part of the project the registry covers, an identity such as `mail.web`. |
-| `requestedLocales` | The locales the application is built for, each named once, the source locale among them. |
+| `requestedLocales` | The locales the application is built for, each named once. The source locale is one of them, unless the application is never shown as it is written. |
 | `defaultRequestedLocale` | One of `requestedLocales`. Nothing else reads it yet. |
 | `defaultSourceLocale` | The locale UI text is written in. |
 | `messageFallback` | The locales to try, in order, in the place of a requested locale. Left out, there are none. |
 | `coverage` | Which requested locales may fall back to those. Left out, none may. |
-| `sources` | `exclude`: the files under `src` that are no source files, such as tests. Left out, every `.ts`, `.mts`, `.js`, and `.mjs` file under `src` is one, but for declaration files, such as `types.d.ts`, and what is in a hidden directory or in `node_modules`. `textCheck`: whether each string nothing decides about is asked about, `"warn"`, as when it is left out, or not, `"off"`. |
+| `sources` | `exclude`: the files under `src` that are no source files, such as tests. Left out, every `.ts`, `.mts`, `.js`, and `.mjs` file under `src` [is one](#which-files-are-source-files). `textCheck`: whether each string nothing decides about is asked about, `"warn"`, as when it is left out, or not, `"off"`. |
 
 A profile needs the five from `projectId` to `defaultSourceLocale`; `messageFallback` and `coverage` are about [falling back to another locale](#falling-back-to-another-locale), and `sources` about [the files that are no source files](#files-that-are-no-source-files) and [asking about every string](#asking-about-every-string). It may also declare `policies`, `targetProfiles`, `deploymentGroups`, `delivery`, and `localeNegotiation`, which nothing reads yet; any other member is refused. Every problem of the file is reported at once. A locale is checked for its form only, so `jp` is taken as written.
 
-The registry keeps `projectId` and `selectionScope` from when it is made, and `defaultSourceLocale` from its first update, which `intlify init` makes unless it is run with `--no-register`: changing one after that stops the commands until the old value is back. Otherwise remove `.intlify/registry` beside the configuration file and run `intlify registry init` and then `intlify registry update`, each with the `--config` and `--profile` you give the other commands; they give every message a new ID, so no translation in `.intlify/store` applies any more. A locale may be added to `requestedLocales` at any time: `intlify sync` then lists every message to translate into it.
+The registry keeps `projectId` and `selectionScope` from when it is made, and `defaultSourceLocale` from its first update, which `intlify init` makes unless the sources stop it or it is run with `--no-register`: changing one after that stops the commands until the old value is back. Otherwise remove `.intlify/registry` beside the configuration file and run `intlify registry init` and then `intlify registry update`, each with the `--config` and `--profile` you give the other commands; they give every message a new ID, so no translation in `.intlify/store` applies any more. A locale may be added to `requestedLocales` at any time: `intlify sync` then lists every message to translate into it.
+
+## Which files are source files
+
+Each `.ts`, `.mts`, `.js`, and `.mjs` file under `src` is a source file, but for a declaration file, such as `types.d.ts`, one in a hidden directory or in `node_modules`, and one a pattern of `exclude` matches. Every command, the dev server, and a build stop, and say why, where they cannot take them all, whether the file they stop at has UI text or not:
+
+- A path holds only lowercase letters from `a` to `z`, digits, `.`, `_`, and `-`, and the `/` between its directories. Rename a file such as `src/Header.ts`, `src/[id].ts`, or `src/+page.ts`.
+- No two paths are the same with a `.` for each `/`, as `src/user/store.ts` and `src/user.store.ts` are.
+- No file or directory under `src` is a symbolic link.
+- There are at most 256 source files, each of at most 1 MiB, and together of at most 16 MiB.
+
+What the registry holds of the messages has a bound as well: it takes 6,000 short ones, but not 7,000, and fewer where they take values, such as 3,900 that take two each. These are the bounds for now.
 
 ## Files that are no source files
 

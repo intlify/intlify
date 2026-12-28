@@ -46,7 +46,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 
 use self::edit::{apply_ranges, check_nesting, Edit, Part};
 use self::map::{Links, UnitMap};
-use self::split::{Placement, Split};
+use self::split::{Placement, Split, FACTORY};
 
 mod boundary;
 mod edit;
@@ -226,6 +226,8 @@ fn lower(
     calls.visit_program(&program);
     let mut names = Names::new(source, semantic.scoping());
     let (binding, handles) = (names.fresh("binding"), names.fresh("handles"));
+    // The unit may use the name for something else.
+    let factory = names.fresh(FACTORY);
     // Each of the binding's entries is bound only where a use calls it: the
     // formatting entry where a use formats to text, and the assembling one
     // where a use assembles.
@@ -277,6 +279,7 @@ fn lower(
     check_nesting(&mut edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
     boundary::keep_apart(&mut edits, &boundary::statement_starts(&program));
     let mut opening = prologue(
+        &factory,
         &binding,
         format.as_deref(),
         nodes.as_deref(),
@@ -287,7 +290,15 @@ fn lower(
     for (local, handle) in &bound {
         let _ = writeln!(opening, "  const {local} = {handles}[{handle}]");
     }
-    let mut lowered = assemble(source, &map, &placements, &edits, &opening, &returned)?;
+    let mut lowered = assemble(
+        source,
+        &map,
+        &placements,
+        &edits,
+        &factory,
+        &opening,
+        &returned,
+    )?;
     if let Some((kept, record)) = recorded {
         // At the end, so that every line before it keeps its number.
         if !lowered.ends_with('\n') {
@@ -303,16 +314,17 @@ fn lower(
 }
 
 /// The module with every edit applied: what stays, in its order, and then
-/// the factory, which opens with `prologue`, holds what moves, in its order,
-/// and returns `returned`. A statement's leading text, from the end of the
-/// line of the one before, goes with it, except the first statement's,
-/// which is the module's own. Without anything that moves or is returned,
-/// the module has no factory.
+/// the factory `name`, which opens with `prologue`, holds what moves, in
+/// its order, and returns `returned`. A statement's leading text, from the
+/// end of the line of the one before, goes with it, except the first
+/// statement's, which is the module's own. Without anything that moves or
+/// is returned, the module has no factory.
 fn assemble(
     source: &str,
     map: &UnitMap,
     placements: &[Placement],
     edits: &[Edit],
+    name: &str,
     prologue: &str,
     returned: &[String],
 ) -> Result<String, LoweringFailure> {
@@ -379,6 +391,9 @@ fn assemble(
     out.push_str(prologue);
     out.push_str(&factory);
     let _ = write!(out, "  return {{ {} }}\n}}\n", returned.join(", "));
+    if name != FACTORY {
+        let _ = writeln!(out, "export {{ {name} as {FACTORY} }}");
+    }
     Ok(out)
 }
 
@@ -604,7 +619,10 @@ fn imports_a_value(import: &ImportDeclaration<'_>) -> bool {
         })
 }
 
+/// How the factory `name` opens, which is exported where it is declared if it
+/// has the name it is exported by.
 fn prologue(
+    name: &str,
     binding: &str,
     format: Option<&str>,
     nodes: Option<&str>,
@@ -623,8 +641,9 @@ fn prologue(
             quoted(admission.unit)
         )
     });
+    let export = if name == FACTORY { "export " } else { "" };
     format!(
-        "export function createApplication({binding}) {{\n{admitted}{}{}  const {handles} = {binding}.handles\n",
+        "{export}function {name}({binding}) {{\n{admitted}{}{}  const {handles} = {binding}.handles\n",
         entry(format, "format"),
         entry(nodes, "nodes")
     )
@@ -1015,6 +1034,36 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_has_its_own_by_the_name_of_the_factory() {
+        let imported = "import { createApplication } from './app'\n";
+        for own in [
+            imported,
+            "function createApplication() {}\n",
+            // Its text says the name with an escape.
+            "import { \\u0063reateApplication } from './app'\n",
+        ] {
+            let source = format!(
+                "import {{ intent }} from 'intlify'\n{own}export function save() {{\n  return intent('Save')\n}}\n"
+            );
+            let sites = [Site::InlineIntent {
+                call: range(&source, "intent('Save')"),
+                handle: 0,
+                use_index: 0,
+                assembles: false,
+            }];
+            let ts = SourceType::ts();
+            let lowered =
+                lower_module(&source, ts, &["intlify"], &sites, &Links::default()).unwrap();
+            assert_eq!(
+                lowered,
+                format!(
+                    "{own}function createApplication1(binding) {{\n  const format = binding.format\n  const handles = binding.handles\nfunction save() {{\n  return format(handles[0], 0)\n}}\n  return {{ save }}\n}}\nexport {{ createApplication1 as createApplication }}\n"
+                )
+            );
+        }
+    }
+
+    #[test]
     fn generated_names_capture_nothing_the_module_spells() {
         generated_names_capture_no("const format = 1");
     }
@@ -1309,7 +1358,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_that_asks_for_a_function_says_where_the_function_is_received() {
+    fn a_stop_that_asks_for_a_function_says_who_calls_it() {
         let inline = |source: &str, call: &str| Site::InlineIntent {
             call: range(source, call),
             handle: 0,
@@ -1342,6 +1391,11 @@ mod tests {
                 "const label = intent('Hi {$n}', { n: 1 })\n",
                 "intent('Hi {$n}', { n: 1 })",
             ),
+            (
+                "a custom element",
+                "class Card extends HTMLElement {\n  label = intent('Hi')\n}\n",
+                "intent('Hi')",
+            ),
         ] {
             let failure = lower_module(
                 source,
@@ -1352,9 +1406,9 @@ mod tests {
             )
             .unwrap_err();
             assert!(
-                failure
-                    .reason
-                    .ends_with(" from `localizer.instantiate(module)`"),
+                failure.reason.ends_with(
+                    " that another module calls through a Localizer, such as `localizer.instantiate(page).render()`"
+                ),
                 "{label}: {failure}"
             );
         }
@@ -2218,37 +2272,246 @@ mod tests {
         );
     }
 
+    /// A function that runs `statement`, beside the namespace `inbox` of a unit
+    /// whose `label`, default export, and `the label` need a Localizer.
+    fn with_namespace(statement: &str) -> Result<String, LoweringFailure> {
+        lower_linked(
+            &format!(
+                "import * as inbox from './inbox'\nexport async function show(name: string, other: any) {{\n  {statement}\n}}\n"
+            ),
+            &[("./inbox", &["label", "default", "the label"])],
+        )
+    }
+
+    /// Each of `statements` is refused with `reason`, given the namespace.
+    fn refused_with_namespace(statements: &[&str], reason: &str) {
+        for statement in statements {
+            let failure = with_namespace(statement).expect_err(statement);
+            assert!(failure.reason.contains(reason), "{statement}: {failure}");
+        }
+    }
+
+    const LABEL_BY_NAME: &str =
+        "`label` needs a Localizer: import it by name, `import { label } from './inbox'`, ";
+
     #[test]
     fn a_name_that_needs_a_localizer_read_from_a_namespace_is_refused() {
-        let failure = lower_linked(
-            "import * as inbox from './inbox'\nexport function show() { return inbox.label() }\n",
-            &[("./inbox", &["label"])],
-        )
-        .unwrap_err();
-        assert!(
-            failure
-                .reason
-                .starts_with("`label` needs a Localizer: import it by name"),
-            "{failure}"
+        refused_with_namespace(
+            &["return inbox.label()", "other(inbox.label)"],
+            LABEL_BY_NAME,
         );
-        let failure = lower_linked(
-            "import * as inbox from './inbox'\nexport function show(name: string) { return inbox[name] }\n",
-            &[("./inbox", &["label"])],
-        )
-        .unwrap_err();
-        assert!(
-            failure
-                .reason
-                .contains("may not be read by a computed name"),
-            "{failure}"
+    }
+
+    #[test]
+    fn a_name_that_needs_a_localizer_taken_out_of_a_namespace_is_refused() {
+        refused_with_namespace(
+            &[
+                "const { label } = inbox",
+                "const { LIMIT, label: text } = inbox",
+                "const { 'label': text } = inbox",
+                "for (const { label } = inbox; ;) {}",
+            ],
+            LABEL_BY_NAME,
         );
-        // A name that needs none, and the namespace passed whole or as a
-        // key, are read.
-        assert!(lower_linked(
-            "import * as inbox from './inbox'\nexport function show(f: (x: unknown) => void, t: any) { f(inbox); t[inbox]; return inbox.LIMIT }\n",
-            &[("./inbox", &["label"])],
-        )
-        .is_ok());
+    }
+
+    #[test]
+    fn a_name_taken_out_of_a_namespace_is_refused_where_it_is_written() {
+        let before = "import * as inbox from './inbox'\nexport async function show(name: string, other: any) {\n  ";
+        for (statement, written) in [
+            ("const { LIMIT, label } = inbox", "const { LIMIT, "),
+            (
+                "({ LIMIT: other, label: other } = inbox)",
+                "({ LIMIT: other, ",
+            ),
+            ("const { LIMIT, ...rest } = inbox", "const { LIMIT, "),
+            ("({ LIMIT: other, ...other } = inbox)", "({ LIMIT: other, "),
+            ("other((inbox as any).label)", "other(("),
+            ("other({ LIMIT: 1, ...inbox })", "other({ LIMIT: 1, ..."),
+        ] {
+            let failure = with_namespace(statement).expect_err(statement);
+            assert_eq!(failure.at, before.len() + written.len(), "{statement}");
+        }
+    }
+
+    #[test]
+    fn a_name_assigned_out_of_a_namespace_is_refused() {
+        refused_with_namespace(
+            &[
+                "let label; ({ label } = inbox)",
+                "({ LIMIT: other, label: other } = inbox)",
+                "({ 'label': other } = inbox)",
+                "other(({ LIMIT: other } = inbox).label)",
+                "other((other = inbox).label)",
+            ],
+            LABEL_BY_NAME,
+        );
+    }
+
+    #[test]
+    fn a_name_a_default_takes_out_of_a_namespace_is_refused() {
+        refused_with_namespace(
+            &[
+                "function open({ label } = inbox) { return label() }",
+                "other(({ label } = inbox) => label())",
+                "const { page: { label } = inbox } = other",
+                "const [{ label } = inbox] = other",
+                "({ page: { label: other } = inbox } = other)",
+            ],
+            LABEL_BY_NAME,
+        );
+    }
+
+    #[test]
+    fn a_name_that_needs_a_localizer_is_refused_through_what_gives_the_namespace_on() {
+        refused_with_namespace(
+            &[
+                "inbox?.label()",
+                "inbox!.label()",
+                "(inbox).label()",
+                "(inbox as any).label()",
+                "(<any>inbox).label()",
+                "(inbox satisfies object).label()",
+                "(inbox ?? other).label()",
+                "(name ? inbox : other).label()",
+                "(0, inbox).label()",
+                "(other && inbox).label()",
+                "(inbox || other).label()",
+                "(await inbox).label()",
+                "const { label } = inbox as any",
+                "const { label } = await inbox",
+                "({ label: other } = inbox!)",
+            ],
+            LABEL_BY_NAME,
+        );
+    }
+
+    #[test]
+    fn what_a_namespace_is_only_asked_before_is_not_taken_out_of_it() {
+        for statement in [
+            "(inbox && other).label()",
+            "(inbox ? other : name).label()",
+            "(inbox, other).label()",
+            "const { label } = inbox && other",
+            "const all = { ...(inbox && other) }",
+            "for (const name in other) other(inbox)",
+        ] {
+            assert!(with_namespace(statement).is_ok(), "{statement}");
+        }
+    }
+
+    #[test]
+    fn a_name_a_namespace_is_asked_for_is_refused() {
+        refused_with_namespace(
+            &[
+                "return 'label' in inbox",
+                "return `label` in (inbox as any)",
+                "return ('label' as string) in inbox",
+            ],
+            LABEL_BY_NAME,
+        );
+        refused_with_namespace(
+            &["return name in inbox", "return `${name}` in inbox"],
+            "may not be read by a computed name",
+        );
+        for statement in [
+            "return 'LIMIT' in inbox",
+            "return inbox in other",
+            "return other === inbox",
+            "return other instanceof inbox",
+        ] {
+            assert!(with_namespace(statement).is_ok(), "{statement}");
+        }
+    }
+
+    #[test]
+    fn the_names_of_a_namespace_are_not_listed() {
+        refused_with_namespace(
+            &[
+                "for (const key in inbox) other(key)",
+                "for (other in inbox) other()",
+            ],
+            "may not be taken together",
+        );
+    }
+
+    #[test]
+    fn a_name_an_alias_takes_out_of_a_namespace_is_refused() {
+        let aliased = |alias: &str| {
+            lower_linked(
+                &format!("import * as inbox from './inbox'\n{alias}\nexport const LIMIT = 1\n"),
+                &[("./inbox", &["label"])],
+            )
+        };
+        let failure = aliased("import label = inbox.label").unwrap_err();
+        assert!(failure.reason.contains(LABEL_BY_NAME), "{failure}");
+        for alias in [
+            "import limit = inbox.LIMIT",
+            "type Label = typeof inbox.label",
+            "type Label = inbox.label",
+        ] {
+            assert!(aliased(alias).is_ok(), "{alias}");
+        }
+    }
+
+    #[test]
+    fn a_name_written_as_a_key_of_a_namespace_is_read_by_its_name() {
+        refused_with_namespace(&["inbox['label']()", "inbox[`label`]()"], LABEL_BY_NAME);
+        assert!(with_namespace("return inbox['LIMIT']").is_ok());
+    }
+
+    #[test]
+    fn a_name_no_import_can_bind_is_imported_as_another() {
+        refused_with_namespace(
+            &["inbox.default()", "const { default: open } = inbox"],
+            "`default` needs a Localizer: import it by name, `import name from './inbox'`, ",
+        );
+        refused_with_namespace(
+            &["inbox['the label']()"],
+            "by name, `import { \"the label\" as name } from './inbox'`, ",
+        );
+    }
+
+    #[test]
+    fn a_name_computed_in_what_takes_a_namespace_apart_is_refused() {
+        refused_with_namespace(
+            &[
+                "inbox[name]()",
+                "const { [name]: text } = inbox",
+                "({ [name]: other } = inbox)",
+            ],
+            "`inbox` names a unit with names that need a Localizer, so its members may not be read by a computed name",
+        );
+    }
+
+    #[test]
+    fn the_other_names_of_a_namespace_are_not_taken_together() {
+        refused_with_namespace(
+            &[
+                "const { LIMIT, ...rest } = inbox",
+                "({ LIMIT: other, ...other } = inbox)",
+                "const settings = { ...inbox }",
+                "const settings = { ...(inbox as any) }",
+            ],
+            "`inbox` names a unit with names that need a Localizer, so its members may not be taken together: take each by its name",
+        );
+    }
+
+    #[test]
+    fn a_namespace_is_given_whole_and_a_name_that_needs_none_is_taken_out_of_it() {
+        for statement in [
+            "other(inbox)",
+            "const pages = { inbox, others: [inbox] }",
+            "const whole = inbox",
+            "other[inbox]",
+            "const { LIMIT } = inbox",
+            "const { LIMIT: limit = 3 } = inbox",
+            "({ LIMIT: other } = inbox)",
+            "const [first] = other[inbox.LIMIT]",
+            "return (inbox as any).LIMIT",
+        ] {
+            assert!(with_namespace(statement).is_ok(), "{statement}");
+        }
     }
 
     #[test]

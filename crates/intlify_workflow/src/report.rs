@@ -16,6 +16,7 @@
 use std::io;
 use std::path::Path;
 
+use intlify_store::StoreFailure;
 use serde_json::{json, Map, Value};
 
 use crate::args::Misuse;
@@ -23,10 +24,11 @@ use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
-    grouped, option_words, settlement, shell_line, About, Blocking, Choice, Explained,
-    IdentityFailure, Settle, Unestablished, Warning,
+    grouped, intlify_line, option_words, settlement, shell_line_but, too_many_choices,
+    uncomment_first, About, Blocking, Choice, ChoiceFailure, Explained, IdentityFailure, Settle,
+    Undeclared, Unestablished, Warning, BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY,
+    OF_SEVERAL,
 };
-use crate::limits::CONFIRMATIONS;
 use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
@@ -146,18 +148,7 @@ impl Next {
     /// shell would split it, and each placeholder as it is, to be replaced.
     /// A word given as a value is quoted even when it reads as one.
     pub(crate) fn line(&self) -> String {
-        self.argv
-            .iter()
-            .enumerate()
-            .map(|(index, word)| {
-                if self.placeholders.contains(&index) {
-                    word.clone()
-                } else {
-                    shell_line(std::slice::from_ref(word))
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
+        shell_line_but(&self.argv, &self.placeholders)
     }
 
     /// The command as an entry of `next`: as one line for a shell, as its
@@ -658,16 +649,20 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
         ConfigFailure::Read(path, io::ErrorKind::NotFound) => Failure::new(
             &reason::CONFIG_MISSING,
             &format!(
-                "Couldn't find the configuration file {}.",
+                "Couldn't find the configuration file {}. Run the command in the directory that holds it, or name it with --cwd or --config.",
                 context.path(path)
             ),
         )
         .with("path", context.path(path))
-        .then(Next::of(
-            "init",
-            context.located,
-            "To create the configuration file and the identity registry",
-        )),
+        .then(
+            Next::of(
+                "init",
+                context.located,
+                "For a project without one, to create it and the identity registry",
+            )
+            .word("--target-locale")
+            .placeholder("<LOCALE>"),
+        ),
         ConfigFailure::Read(path, kind) => Failure::new(
             &reason::IO_FAILED,
             &format!(
@@ -739,26 +734,28 @@ pub(crate) fn identity_failure(
     choices: &[Choice],
 ) -> Failure {
     let remade = |failure: Failure, members: &str| {
-        let when = format!(
-            "Only when {members} did not change, after removing the registry: every message gets a new ID, which no translation applies to"
-        );
-        failure
-            .then(Next::of("registry init", context.options, &when))
-            .then(Next::of("registry update", context.options, &when))
-            .noting(&format!(
-                "If {members} changed since the registry was made, put the old value back."
-            ))
+        let back = format!("After giving each profile the {members} the registry was made with");
+        made_anew(
+            failure.then(Next::of("registry update", context.options, &back)),
+            &format!("{members} did not change"),
+            context,
+        )
     };
-    match failure {
+    let said = match failure {
         IdentityFailure::Uninitialized(dir) => Failure::new(
             &reason::REGISTRY_MISSING,
             &format!("Couldn't find the identity registry in {}.", context.path(dir)),
         )
         .with("path", context.path(dir))
         .then(Next::of(
+            "registry update",
+            context.options,
+            "If the project had one, after putting .intlify back, such as from version control, so that each message keeps its ID and its translations",
+        ))
+        .then(Next::of(
             "registry init",
             context.options,
-            "To create an empty identity registry",
+            "Only if it never had one, as every message then gets a new ID",
         )),
         IdentityFailure::AlreadyInitialized(dir) => Failure::new(
             &reason::REGISTRY_EXISTS,
@@ -807,7 +804,7 @@ pub(crate) fn identity_failure(
             let failure = Failure::new(
                 &reason::INVENTORY_NOT_ADMITTED,
                 &format!(
-                    "Failed to admit what the sources declare: {}.",
+                    "Failed to admit what the identity registry keeps of the sources: {}.",
                     clause(&describe::admission(admission))
                 ),
             );
@@ -872,23 +869,96 @@ pub(crate) fn identity_failure(
             failure.warned.clone_from(warnings);
             failure
         }
-        IdentityFailure::Derive(..) | IdentityFailure::Host(_) => Failure::new(
-            if matches!(failure, IdentityFailure::Host(_)) {
-                &reason::HOST_REFUSED
-            } else {
+        IdentityFailure::TooMuchChanged(most) => {
+            let part = most
+                .as_ref()
+                .map_or_else(String::new, |most| format!(", {most}"));
+            let failure = Failure::new(
+                &reason::HOST_REFUSED,
+                &format!("Couldn't update the identity registry. Too much changed since the last update for one update to record{part}: update after each part of the change."),
+            )
+            // Putting it back may move the places a choice named.
+            .then(Next::of("registry update", context.options, PART_BACK));
+            match most {
+                Some(most) => failure.with("path", most.unit.as_str()),
+                None => failure,
+            }
+        }
+        IdentityFailure::Undeclared(messages) => {
+            let one = messages.len() == 1;
+            let mut failure = Failure::new(
+                &reason::DECLARATION_MISSING,
+                &format!(
+                    "Couldn't update the identity registry. {} declared no more, but {} text is still there.",
+                    if one {
+                        "1 message is".to_owned()
+                    } else {
+                        format!("{} messages are", messages.len())
+                    },
+                    if one { "its" } else { "their" }
+                ),
+            )
+            .with("messages", undeclared(messages))
+            // Mending it may move the places a choice named.
+            .then(Next::of("registry update", context.options, "After mending what broke each, such as a misspelt import or property, so that it is declared as it was and keeps its ID and translations, or after keeping its text as written wherever it is named here, with noIntent() or an annotation whose reason is new to the file, or removing it"));
+            failure.details = messages
+                .iter()
+                .map(|message| {
+                    let others = message.about_others();
+                    let others = others.map_or_else(String::new, |others| format!("\n  {others}"));
+                    format!("{}\n  {}{others}", message.place, message.id)
+                })
+                .collect();
+            failure
+        }
+        // Only a session of a dev server leaves messages to a command.
+        IdentityFailure::Derive(..)
+        | IdentityFailure::CommentedOut(_)
+        | IdentityFailure::Host(_) => Failure::new(
+            if matches!(failure, IdentityFailure::Derive(..)) {
                 &reason::EDIT_NOT_DERIVED
+            } else {
+                &reason::HOST_REFUSED
             },
             &format!(
                 "Failed to update the identity registry: {}.",
                 clause(&failure.to_string())
             ),
         ),
+        IdentityFailure::Choice(ChoiceFailure::TooMany(_)) => Failure::new(
+            &reason::CHOICE_NOT_TAKEN,
+            &format!("Can't take the choices: {}.", clause(&failure.to_string())),
+        )
+        .then(Next::of("registry update", context.options, PART_BACK)),
         IdentityFailure::Choice(_) => Failure::new(
             &reason::CHOICE_NOT_TAKEN,
             &format!("Can't take the choice: {}.", clause(&failure.to_string())),
         ),
-        IdentityFailure::Unresolved(items) => unresolved(items, context.options, choices),
+        IdentityFailure::Unresolved(items, commented) => {
+            unresolved(items, commented, context.options, choices)
+        }
+    };
+    if failure.is_damaged() {
+        let when = format!("After putting .intlify {BEFORE_IT_BROKE}, which loses {MADE_SINCE}");
+        made_anew(
+            said.then(Next::of("registry update", context.options, &when)),
+            NO_COPY,
+            context,
+        )
+    } else {
+        said
     }
+}
+
+/// `failure`, with the commands that make the registry anew, for `only`
+/// when that is so.
+fn made_anew(failure: Failure, only: &str, context: &Context<'_>) -> Failure {
+    let when = format!(
+        "Only when {only}, after removing {STATE_DIR}: every message gets a new ID, which no translation applies to"
+    );
+    failure
+        .then(Next::of("registry init", context.options, &when))
+        .then(Next::of("registry update", context.options, &when))
 }
 
 /// Why the update that `intlify init` runs last stopped, in the context of
@@ -903,9 +973,39 @@ pub(crate) fn unregistered(failure: &IdentityFailure, update: &Context<'_>) -> F
     }
 }
 
-/// What a stopped update did not establish, and the commands that settle
-/// it, each run when what it says applies.
-fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -> Failure {
+/// When to run an update again that stopped because too much changed.
+const PART_BACK: &str =
+    "After putting part of the change back as it was, to bring in again after the update";
+
+/// Each of `messages`, an ID with the place of its text, and with the others
+/// that may be that instead.
+fn undeclared(messages: &[Undeclared]) -> Vec<Value> {
+    let others = |message: &Undeclared| message.others.iter().map(place).collect::<Vec<_>>();
+    messages
+        .iter()
+        .map(|message| {
+            json!({ "id": message.id, "place": place(&message.place), "others": others(message) })
+        })
+        .collect()
+}
+
+/// Each of `messages`, an ID with the place of its text.
+fn placed(messages: &[(Place, String)]) -> Vec<Value> {
+    messages
+        .iter()
+        .map(|(at, id)| json!({ "id": id, "place": place(at) }))
+        .collect()
+}
+
+/// What a stopped update did not establish, the messages that are
+/// `commented` out, and the commands that settle it, each run when what it
+/// says applies.
+fn unresolved(
+    items: &[Unestablished],
+    commented: &[(Place, String)],
+    options: &[String],
+    choices: &[Choice],
+) -> Failure {
     let declarations: Vec<Value> = items
         .iter()
         .filter_map(|item| match item {
@@ -931,7 +1031,8 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
             Unestablished::Declaration(..) => None,
         })
         .collect();
-    let message = match declarations.len() {
+    let steps = settlement(items, options, choices);
+    let mut message = match declarations.len() {
         0 => format!(
             "Couldn't update the identity registry. {} lost {} in a way the update cannot settle.",
             count(ids.len(), "ID", "IDs"),
@@ -946,10 +1047,24 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
             format!("Couldn't update the identity registry. {many} declarations need an ID chosen.")
         }
     };
-    let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message);
-    failure.details = items.iter().map(detail).collect();
+    for step in steps.iter().flatten() {
+        if let Settle::TooMany { count, .. } = step {
+            message.push(' ');
+            message.push_str(&too_many_choices(*count));
+        }
+    }
+    if let Some(first) = uncomment_first(commented) {
+        message.push(' ');
+        message.push_str(&first);
+    }
+    let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message)
+        .with("commentedOut", placed(commented));
+    failure.details = items
+        .iter()
+        .map(|item| detail(&item.told(options)))
+        .collect();
     let mut refused = Vec::new();
-    let Some(steps) = settlement(items, options, choices) else {
+    let Some(steps) = steps else {
         return failure
             .with("declarations", declarations)
             .with("ids", ids)
@@ -965,12 +1080,9 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
                 refused.push(place);
                 continue;
             }
-            Settle::TooMany(count) => {
-                failure.details.push(format!(
-                    "Choosing for every declaration takes {count} choices, more than the {CONFIRMATIONS} one update confirms; make the edits in smaller steps, updating after each"
-                ));
+            Settle::TooMany { count, update } => {
                 failure = failure.with("tooManyChoices", count);
-                continue;
+                Next::words(update, PART_BACK)
             }
             Settle::Update(command) => {
                 Next::words(command, "To update without the choices that were not taken")
@@ -978,22 +1090,29 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
             Settle::ConfirmOthers(command) => {
                 Next::words(command, "To confirm the choices that were taken")
             }
-            Settle::Keep { command, allocates } => Next::words(
+            Settle::Keep {
                 command,
-                if allocates {
-                    "To keep each candidate ID, which keeps its translations, and give the other declarations new IDs"
+                allocates,
+                of_several,
+            } => {
+                let which = if of_several { OF_SEVERAL } else { "" };
+                let rest = if allocates {
+                    ", and give the other declarations new IDs"
                 } else {
-                    "To keep each candidate ID, which keeps its translations"
-                },
-            ),
-            Settle::Choose(command) => Next::words(
-                command,
-                "To keep a candidate ID, which keeps its translations, give --continue <PLACE> --from <ID> for each declaration",
-            )
-            .word("--continue")
-            .placeholder("<PLACE>")
-            .word("--from")
-            .placeholder("<ID>"),
+                    ""
+                };
+                Next::words(
+                    command,
+                    &format!("To keep each candidate ID{which}, which keeps its translations{rest}"),
+                )
+            }
+            Settle::Choose { command, ids } => Next {
+                placeholders: ids,
+                ..Next::words(
+                    command,
+                    "To keep candidate IDs, which keeps their translations, with one in place of each <ID>, or with --allocate <PLACE> for a declaration that keeps none",
+                )
+            },
             Settle::Allocate { command, .. } => Next::words(
                 command,
                 "To give each declaration a new ID, which starts without translations",
@@ -1223,13 +1342,32 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
             &reason::BUILD_FAILED,
             &format!("Failed to build the project: {}.", clause(&build.to_string())),
         ),
-        SyncError::Store(store) => Failure::new(
-            &reason::STORE_UNUSABLE,
-            &format!(
-                "Couldn't use the Store in {STORE_DIR}: {}.",
-                clause(&store.to_string())
-            ),
-        ),
+        SyncError::Store(store) => {
+            let failure = Failure::new(
+                &reason::STORE_UNUSABLE,
+                &format!(
+                    "Couldn't use the Store in {STORE_DIR}: {}.",
+                    clause(&store.to_string())
+                ),
+            );
+            if let StoreFailure::Unreadable(path, _) = store {
+                failure
+                    .then(context.again(
+                        context.options,
+                        &format!(
+                            "After putting {} {BEFORE_IT_BROKE}, which loses {IMPORTED_SINCE}",
+                            context.path(path)
+                        ),
+                    ))
+                    .then(Next::of(
+                        "sync",
+                        context.options,
+                        &format!("Only when {NO_COPY}, after removing it, to translate into its locale anew"),
+                    ))
+            } else {
+                failure
+            }
+        }
         SyncError::NoMessage(place) => Failure::new(
             &reason::UNKNOWN_PLACE,
             &format!(
@@ -1272,7 +1410,15 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
             ),
         )
         .with("path", context.path(path))
-        .noting("Fix it to read as the work set the sync wrote; nothing in it is replaced while it cannot be read."),
+        .then(context.again(
+            context.options,
+            "After fixing it to read as the work set the sync wrote",
+        ))
+        .then(Next::of(
+            "sync",
+            context.options,
+            "After removing it, to write it anew without what was filled in",
+        )),
         SyncError::Sync(intlify_sync::SyncFailure::TooLarge(path)) => Failure::new(
             &reason::WORK_SET_TOO_LARGE,
             &format!(
@@ -1280,7 +1426,12 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
                 context.path(path)
             ),
         )
-        .with("path", context.path(path)),
+        .with("path", context.path(path))
+        .then(Next::of(
+            "sync",
+            context.options,
+            "After leaving some locales out of `requestedLocales`, to put back once the others are imported",
+        )),
         SyncError::Sync(intlify_sync::SyncFailure::Rejected(rejections)) => {
             let mut failure = Failure::new(
                 &reason::CANDIDATES_REJECTED,
@@ -1412,26 +1563,41 @@ fn rejected(rejection: &intlify_sync::Rejection) -> Value {
     }
 }
 
-/// What to do about a translation that is the same as its source.
-pub(crate) const UNCHANGED_FIX: &str = "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.";
+/// What to do about a translation that formats as a number what its source
+/// leaves as text; the command it names is given `options`.
+pub(crate) fn number_fix(options: &[String]) -> String {
+    format!(
+        "If the value is always a number, annotate it with `:number` or `:integer` in the source, such as `{{$count :number}}`; otherwise run `{} --revise` with its place, and write the translation without a numeric function on it.",
+        intlify_line("sync", options)
+    )
+}
+
+/// What to do about a translation that is the same as its source; the
+/// command it names is given `options`.
+pub(crate) fn unchanged_fix(options: &[String]) -> String {
+    format!(
+        "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `{} --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead.",
+        intlify_line("sync", options)
+    )
+}
 
 /// A warning an import gave about one translation: what it asks of a call
 /// that its source does not, or that it is the same as its source. It has
-/// what a diagnostic has, and names the item as an issue does.
+/// what a diagnostic has, and names the item as an issue does; the command
+/// its fix names is given `options`.
 pub(crate) fn import_warning(
     subject: &intlify_sync::Subject,
     warning: &intlify_store::CandidateWarning,
+    options: &[String],
 ) -> Value {
     let (reason, about, fix) = match warning {
         intlify_store::CandidateWarning::NumberFunction(name) => (
             reason::NUMBER_FUNCTION_ON_TEXT,
             Some(format!("${name}")),
-            format!(
-                "If ${name} is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
-            ),
+            number_fix(options),
         ),
         intlify_store::CandidateWarning::Unchanged => {
-            (reason::CANDIDATE_UNCHANGED, None, UNCHANGED_FIX.to_owned())
+            (reason::CANDIDATE_UNCHANGED, None, unchanged_fix(options))
         }
     };
     let mut warned = item(subject, reason, &warning.to_string());
@@ -1447,6 +1613,7 @@ mod tests {
     use super::*;
     use crate::config::Problem;
     use crate::identity::{Candidate, ChoiceKind};
+    use crate::text::SHOWN;
 
     fn at() -> Place {
         Place {
@@ -1958,7 +2125,7 @@ mod tests {
             // The file `init` writes has one profile, so it is not named.
             assert_eq!(
                 commands(&missing),
-                ["intlify init --cwd app --config web.json"]
+                ["intlify init --cwd app --config web.json --target-locale <LOCALE>"]
             );
             for (failure, name) in [
                 (
@@ -2051,10 +2218,19 @@ mod tests {
                 (missing.reason.name, missing.data["path"].clone()),
                 ("registry_missing", json!(".intlify/registry"))
             );
+            // The one there was comes first: a new one gives every message a
+            // new ID, which no translation applies to.
             assert_eq!(
                 commands(&missing),
-                ["intlify registry init --cwd app --config web.json --profile web"]
+                [
+                    "intlify registry update --cwd app --config web.json --profile web",
+                    "intlify registry init --cwd app --config web.json --profile web",
+                ]
             );
+            assert!(missing.next[0].when.starts_with(
+                "If the project had one, after putting .intlify back, such as from version control"
+            ));
+            assert!(missing.next[1].when.starts_with("Only if it never had one"));
             let exists = identity_failure(
                 &IdentityFailure::AlreadyInitialized(dir.clone()),
                 context,
@@ -2068,9 +2244,7 @@ mod tests {
             for (failure, name) in [
                 (IdentityFailure::Occupied(dir.clone()), "registry_occupied"),
                 (
-                    IdentityFailure::Choice(crate::identity::ChoiceFailure::NoEntry(
-                        "0a1b".to_owned(),
-                    )),
+                    IdentityFailure::Choice(ChoiceFailure::NoEntry("0a1b".to_owned())),
                     "choice_not_taken",
                 ),
                 (
@@ -2092,22 +2266,34 @@ mod tests {
                 context,
                 &[],
             );
+            // The one that loses nothing comes first.
             assert_eq!(
                 commands(&mismatch),
                 [
+                    "intlify registry update --cwd app --config web.json --profile web",
                     "intlify registry init --cwd app --config web.json --profile web",
                     "intlify registry update --cwd app --config web.json --profile web",
                 ]
             );
-            assert!(mismatch.next[0]
+            assert_eq!(
+                mismatch.next[0].when,
+                "After giving each profile the `projectId` and `defaultSourceLocale` the registry was made with"
+            );
+            assert!(mismatch.next[1]
                 .when
                 .starts_with("Only when `projectId` and `defaultSourceLocale` did not change"));
+            assert_eq!(mismatch.next[2].when, mismatch.next[1].when);
+            assert_eq!(mismatch.note, None);
             let other = identity_failure(
                 &IdentityFailure::Restore(intlify_local_host::host::RestoreFailure::OtherBinding),
                 context,
                 &[],
             );
             assert_eq!(other.reason.name, "registry_does_not_fit");
+            assert_eq!(
+                other.next[0].when,
+                "After giving each profile the `projectId` and `selectionScope` the registry was made with"
+            );
             assert!(other.next[1]
                 .when
                 .starts_with("Only when `projectId` and `selectionScope` did not change"));
@@ -2123,13 +2309,7 @@ mod tests {
                     "registry_unreadable",
                 ),
                 (
-                    IdentityFailure::RetainedSources(
-                        intlify_authoring_identity::RetainedSourceFailure::Duplicate,
-                    ),
-                    "sources_not_retained",
-                ),
-                (
-                    IdentityFailure::Capture(crate::sources::CaptureFailure::TooLarge),
+                    IdentityFailure::Capture(crate::sources::CaptureFailure::TooMany(256)),
                     "sources_not_captured",
                 ),
                 (
@@ -2150,6 +2330,129 @@ mod tests {
                     (name, 1, 0)
                 );
             }
+        });
+    }
+
+    #[test]
+    fn a_registry_that_is_not_as_intlify_wrote_it_is_put_back() {
+        use intlify_authoring::AdmissionFailure;
+        use intlify_authoring_identity::RetainedSourceFailure;
+        use intlify_local_host::host::{RestoreFailure, StateFailure};
+
+        let at = root().join(STATE_DIR);
+        within("status", |context| {
+            for (failure, name) in [
+                (
+                    IdentityFailure::State(StateFailure::Unreadable(at.clone(), "a merge")),
+                    "registry_unreadable",
+                ),
+                (
+                    IdentityFailure::Inventory(AdmissionFailure::Integrity),
+                    "inventory_not_admitted",
+                ),
+                (
+                    IdentityFailure::RetainedSources(RetainedSourceFailure::Duplicate),
+                    "sources_not_retained",
+                ),
+                (
+                    IdentityFailure::Restore(RestoreFailure::Step),
+                    "registry_does_not_fit",
+                ),
+            ] {
+                let failure = identity_failure(&failure, context, &[]);
+                assert_eq!((failure.reason.name, failure.exit_code()), (name, 1));
+                assert_eq!(
+                    commands(&failure),
+                    [
+                        "intlify registry update --cwd app --config web.json --profile web",
+                        "intlify registry init --cwd app --config web.json --profile web",
+                        "intlify registry update --cwd app --config web.json --profile web"
+                    ],
+                    "{name}"
+                );
+                assert_eq!(
+                    failure.next[0].when,
+                    "After putting .intlify back as it was before a merge, an editor, or a formatter broke it, such as from version control, which loses the IDs and translations made since, and those of the other side of a merge"
+                );
+                let anew = "Only when no copy from before is left, after removing .intlify/registry: every message gets a new ID, which no translation applies to";
+                assert_eq!(
+                    (&*failure.next[1].when, &*failure.next[2].when),
+                    (anew, anew)
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn more_choices_than_one_update_confirms_are_made_after_a_part_of_the_change() {
+        within("registry confirm", |context| {
+            let failure = identity_failure(
+                &IdentityFailure::Choice(ChoiceFailure::TooMany(300)),
+                context,
+                &[],
+            );
+            assert_eq!(
+                (failure.reason.name, &*failure.message),
+                (
+                    "choice_not_taken",
+                    "Can't take the choices: 300 choices are named, more than the 256 one update confirms, so nothing was updated."
+                )
+            );
+            assert_eq!(
+                commands(&failure),
+                ["intlify registry update --cwd app --config web.json --profile web"]
+            );
+            assert_eq!(failure.next[0].when, PART_BACK);
+        });
+    }
+
+    #[test]
+    fn an_update_of_too_much_is_run_again_after_a_part_of_it() {
+        within("registry update", |context| {
+            let failure = identity_failure(&IdentityFailure::TooMuchChanged(None), context, &[]);
+            assert_eq!(
+                (failure.reason.name, failure.exit_code()),
+                ("host_refused", 1)
+            );
+            assert!(failure.message.ends_with(
+                "Too much changed since the last update for one update to record: update after each part of the change."
+            ));
+            assert!(failure.data.is_empty());
+            let most = crate::identity::MostChanged {
+                unit: "src/app.ts".to_owned(),
+                places: 400,
+            };
+            let named =
+                identity_failure(&IdentityFailure::TooMuchChanged(Some(most)), context, &[]);
+            assert!(named.message.ends_with(
+                "Too much changed since the last update for one update to record, the most of it in src/app.ts, where 400 places changed: update after each part of the change."
+            ));
+            assert_eq!(named.data["path"], "src/app.ts");
+            assert_eq!(commands(&named), commands(&failure));
+            assert_eq!(
+                commands(&failure),
+                ["intlify registry update --cwd app --config web.json --profile web"]
+            );
+            assert!(failure.next[0]
+                .when
+                .starts_with("After putting part of the change back"));
+        });
+    }
+
+    #[test]
+    fn a_choice_is_not_named_again_after_a_part_of_too_much_is_put_back() {
+        // The part may be above the place it names.
+        let own = ["--allocate", "src/app.ts:4:14"].map(str::to_owned);
+        within("registry confirm", |context| {
+            let context = Context {
+                own: &own,
+                ..*context
+            };
+            let failure = identity_failure(&IdentityFailure::TooMuchChanged(None), &context, &[]);
+            assert_eq!(
+                commands(&failure),
+                ["intlify registry update --cwd app --config web.json --profile web"]
+            );
         });
     }
 
@@ -2293,10 +2596,158 @@ mod tests {
     }
 
     #[test]
+    fn messages_declared_no_more_are_named_with_what_to_mend() {
+        let context = Context {
+            words: "registry update",
+            root: &root(),
+            config: &root().join("web.json"),
+            options: &["--profile".to_owned(), "web".to_owned()],
+            located: &[],
+            own: &[],
+        };
+        let message = |id: &str| Undeclared {
+            id: id.to_owned(),
+            place: at(),
+            others: Vec::new(),
+        };
+        let failed = |messages: Vec<Undeclared>| {
+            identity_failure(&IdentityFailure::Undeclared(messages), &context, &[])
+        };
+        let undeclared = |ids: &[&str]| failed(ids.iter().map(|id| message(id)).collect());
+        let one = undeclared(&["0a1b"]);
+        assert_eq!(one.reason.name, "declaration_missing");
+        assert_eq!(one.exit_code(), 2);
+        assert_eq!(
+            one.message,
+            "Couldn't update the identity registry. 1 message is declared no more, but its text is still there."
+        );
+        assert_eq!(one.details, ["src/app.ts:3:25  'Team inbox'\n  0a1b"]);
+        assert_eq!(
+            one.data["messages"],
+            json!([{ "id": "0a1b", "place": place(&at()), "others": [] }])
+        );
+        // Its text may be what another string holds.
+        let several = failed(vec![Undeclared {
+            others: vec![at(), at()],
+            ..message("0a1b")
+        }]);
+        assert_eq!(several.message, one.message);
+        assert_eq!(
+            several.details,
+            ["src/app.ts:3:25  'Team inbox'\n  0a1b\n  or at src/app.ts:3:25 and src/app.ts:3:25"]
+        );
+        assert_eq!(
+            several.data["messages"][0]["others"],
+            json!([place(&at()), place(&at())])
+        );
+        assert_eq!(commands(&one), ["intlify registry update --profile web"]);
+        assert!(one.next[0]
+            .when
+            .starts_with("After mending what broke each, "));
+        // No choice is named again, whose place mending may move.
+        let choices = ["--allocate".to_owned(), "src/app.ts:9:3".to_owned()];
+        let confirmed = identity_failure(
+            &IdentityFailure::Undeclared(vec![message("0a1b")]),
+            &Context {
+                words: "registry confirm",
+                own: &choices,
+                ..context
+            },
+            &[],
+        );
+        assert_eq!(commands(&confirmed), commands(&one));
+        assert_eq!(
+            undeclared(&["0a1b", "2c3d"]).message,
+            "Couldn't update the identity registry. 2 messages are declared no more, but their text is still there."
+        );
+        // A reader is shown the first of many, and a script all of them.
+        let many = undeclared(&["a", "b", "c", "d", "e", "f", "g"]);
+        let shown = crate::text::error(&many, &["intlify".to_owned(), "--json".to_owned()]);
+        assert_eq!(
+            shown.matches("  src/app.ts:3:25  'Team inbox'\n").count(),
+            SHOWN
+        );
+        assert!(
+            shown.contains("\n    e\n  and 2 more; to see them all, run:\n    intlify --json\n"),
+            "{shown}"
+        );
+        assert_eq!(many.data["messages"].as_array().map(Vec::len), Some(7));
+    }
+
+    #[test]
+    fn an_update_stopped_at_a_choice_says_what_is_commented_out() {
+        let context = Context {
+            words: "registry update",
+            root: &root(),
+            config: &root().join("web.json"),
+            options: &[],
+            located: &[],
+            own: &[],
+        };
+        let stopped = |commented: Vec<(Place, String)>| {
+            let item = Unestablished::Declaration(at(), "why".to_owned(), vec![]);
+            identity_failure(
+                &IdentityFailure::Unresolved(vec![item], commented),
+                &context,
+                &[],
+            )
+        };
+        let failure = stopped(vec![(at(), "0a1b".to_owned())]);
+        assert_eq!(
+            failure.message,
+            "Couldn't update the identity registry. 1 declaration needs an ID chosen. 1 message is commented out, at src/app.ts:3:25: if it is to come back, uncomment it first, which keeps its ID and its translations."
+        );
+        assert_eq!(
+            failure.data["commentedOut"],
+            json!([{ "id": "0a1b", "place": place(&at()) }])
+        );
+        assert_eq!(stopped(Vec::new()).data["commentedOut"], json!([]));
+    }
+
+    #[test]
+    fn the_command_that_takes_one_of_several_candidates_says_which() {
+        let candidate = |id: &str, text: &str| Candidate {
+            id: id.to_owned(),
+            text: text.to_owned(),
+            same: text == at().text,
+            removed: None,
+        };
+        let several = vec![
+            candidate("0a1b", "'Team inbox'"),
+            candidate("2c3d", "'Archive'"),
+        ];
+        let items = vec![
+            Unestablished::Declaration(at(), "why".to_owned(), several),
+            Unestablished::Declaration(Place { line: 9, ..at() }, "why".to_owned(), vec![]),
+        ];
+        let failure = identity_failure(
+            &IdentityFailure::Unresolved(items, Vec::new()),
+            &Context {
+                words: "registry update",
+                root: &root(),
+                config: &root().join("web.json"),
+                options: &[],
+                located: &[],
+                own: &[],
+            },
+            &[],
+        );
+        assert_eq!(
+            commands(&failure)[0],
+            "intlify registry confirm --continue src/app.ts:3:25 --from 0a1b --allocate src/app.ts:9:25"
+        );
+        assert_eq!(
+            failure.next[0].when,
+            "To keep each candidate ID (where there are several, the one with the same text, or else the only one left), which keeps its translations, and give the other declarations new IDs"
+        );
+    }
+
+    #[test]
     fn a_stopped_update_lists_each_command_that_settles_it() {
         let candidate = |id: &str, removed: Option<&str>| Candidate {
             id: id.to_owned(),
             text: "'Team inbox'".to_owned(),
+            same: true,
             removed: removed.map(str::to_owned),
         };
         let items = vec![
@@ -2308,7 +2759,7 @@ mod tests {
             Unestablished::Entry("0a1b".to_owned(), "moved".to_owned()),
         ];
         let failure = identity_failure(
-            &IdentityFailure::Unresolved(items),
+            &IdentityFailure::Unresolved(items, Vec::new()),
             &Context {
                 words: "registry update",
                 root: &root(),
@@ -2357,7 +2808,8 @@ mod tests {
             failure.next[1].when,
             "To give each declaration a new ID, which starts without translations"
         );
-        // Several candidates: one is chosen for each declaration.
+        // Several candidates: the command has the place of each declaration,
+        // and the ID to keep is chosen for each.
         let several = vec![Unestablished::Declaration(
             at(),
             "replaced".to_owned(),
@@ -2366,7 +2818,7 @@ mod tests {
         let options = ["--profile".to_owned(), "web".to_owned()];
         let choose = |choices: &[Choice]| {
             identity_failure(
-                &IdentityFailure::Unresolved(several.clone()),
+                &IdentityFailure::Unresolved(several.clone(), Vec::new()),
                 &Context {
                     words: "registry update",
                     root: &root(),
@@ -2388,7 +2840,7 @@ mod tests {
                 "--profile",
                 "web",
                 "--continue",
-                "<PLACE>",
+                "src/app.ts:3:25",
                 "--from",
                 "<ID>"
             ]
@@ -2396,9 +2848,12 @@ mod tests {
         // Each placeholder is written as it is, to be replaced.
         assert_eq!(
             commands(&chosen)[0],
-            "intlify registry confirm --profile web --continue <PLACE> --from <ID>"
+            "intlify registry confirm --profile web --continue src/app.ts:3:25 --from <ID>"
         );
-        assert!(chosen.next[0].when.ends_with("for each declaration"));
+        assert_eq!(
+            chosen.next[0].when,
+            "To keep candidate IDs, which keeps their translations, with one in place of each <ID>, or with --allocate <PLACE> for a declaration that keeps none"
+        );
         // A refused choice is named, and the update runs without it.
         let refused = choose(&[Choice {
             place: "src/app.ts:3:25".to_owned(),
@@ -2425,7 +2880,7 @@ mod tests {
             })
             .collect();
         let crowded = identity_failure(
-            &IdentityFailure::Unresolved(many),
+            &IdentityFailure::Unresolved(many, Vec::new()),
             &Context {
                 words: "registry update",
                 root: &root(),
@@ -2440,6 +2895,15 @@ mod tests {
             crowded.data["tooManyChoices"],
             json!(crate::limits::CONFIRMATIONS + 1)
         );
+        assert_eq!(
+            crowded.message,
+            "Couldn't update the identity registry. 257 declarations need an ID chosen. Choosing for each takes 257 choices, more than the 256 one update confirms."
+        );
+        assert_eq!(commands(&crowded), ["intlify registry update"]);
+        assert_eq!(
+            crowded.next[0].when,
+            "After putting part of the change back as it was, to bring in again after the update"
+        );
     }
 
     #[test]
@@ -2450,6 +2914,7 @@ mod tests {
                     ids.iter()
                         .map(|id| Unestablished::Entry((*id).to_owned(), "why".to_owned()))
                         .collect(),
+                    Vec::new(),
                 ),
                 &Context {
                     words: "registry update",
@@ -2741,12 +3206,8 @@ mod tests {
             ] {
                 let failure = sync_failure(&SyncError::Sync(failure), context);
                 assert_eq!(
-                    (
-                        failure.reason.name,
-                        failure.data["path"].clone(),
-                        failure.next.len()
-                    ),
-                    (name, json!(".intlify/work-set.json"), 0)
+                    (failure.reason.name, failure.data["path"].clone()),
+                    (name, json!(".intlify/work-set.json"))
                 );
             }
             let update = sync_failure(
@@ -2779,7 +3240,7 @@ mod tests {
                 )),
                 context,
             );
-            assert_eq!(store.reason.name, "store_unusable");
+            assert_eq!((store.reason.name, store.next.len()), ("store_unusable", 0));
             let build = sync_failure(
                 &SyncError::Build(BuildFailure::Stale("src/app.ts".to_owned())),
                 context,
@@ -2792,6 +3253,77 @@ mod tests {
                 context,
             );
             assert_eq!(registry.reason.name, "registry_missing");
+        });
+    }
+
+    #[test]
+    fn a_work_set_that_cannot_be_read_is_mended_or_written_anew() {
+        let path = root().join(".intlify").join("work-set.json");
+        within("import", |context| {
+            let failure = sync_failure(
+                &SyncError::Sync(intlify_sync::SyncFailure::Unreadable(
+                    path.clone(),
+                    "not JSON".to_owned(),
+                )),
+                context,
+            );
+            assert_eq!(
+                commands(&failure),
+                [
+                    "intlify import --cwd app --config web.json --profile web",
+                    "intlify sync --cwd app --config web.json --profile web",
+                ]
+            );
+            assert_eq!(
+                failure.next[1].when,
+                "After removing it, to write it anew without what was filled in"
+            );
+        });
+    }
+
+    #[test]
+    fn a_work_set_that_is_too_large_is_written_for_fewer_locales() {
+        let path = root().join(".intlify").join("work-set.json");
+        within("sync", |context| {
+            let failure = sync_failure(
+                &SyncError::Sync(intlify_sync::SyncFailure::TooLarge(path.clone())),
+                context,
+            );
+            assert_eq!(
+                commands(&failure),
+                ["intlify sync --cwd app --config web.json --profile web"]
+            );
+            assert!(failure.next[0]
+                .when
+                .starts_with("After leaving some locales out of `requestedLocales`"));
+        });
+    }
+
+    #[test]
+    fn a_store_that_is_not_as_intlify_wrote_it_is_put_back() {
+        within("status", |context| {
+            let failure = sync_failure(
+                &SyncError::Store(StoreFailure::Unreadable(
+                    root().join(STORE_DIR).join("ja.json"),
+                    "expected value at line 1 column 1".to_owned(),
+                )),
+                context,
+            );
+            assert_eq!(failure.reason.name, "store_unusable");
+            assert_eq!(
+                commands(&failure),
+                [
+                    "intlify status --cwd app --config web.json --profile web",
+                    "intlify sync --cwd app --config web.json --profile web"
+                ]
+            );
+            assert_eq!(
+                failure.next.iter().map(|next| &*next.when).collect::<Vec<_>>(),
+                [
+                    "After putting .intlify/store/ja.json back as it was before a merge, an editor, or a formatter broke it, such as from version control, which loses the translations imported since, and those of the other side of a merge",
+                    "Only when no copy from before is left, after removing it, to translate into its locale anew"
+                ]
+            );
         });
     }
 
@@ -2920,9 +3452,11 @@ mod tests {
         assert!(replaced.details[0]
             .ends_with("in ja: its translation changed since the entry was written"));
         assert!(replaced.details[1].ends_with("in ja: it has a translation already"));
+        let options = ["--profile".to_owned(), "web".to_owned()];
         let warned = import_warning(
             &subject("src/app.ts:2:9"),
             &intlify_store::CandidateWarning::NumberFunction("count".to_owned()),
+            &options,
         );
         assert_eq!(
             (warned["reason"].clone(), warned["field"].clone()),
@@ -2931,11 +3465,12 @@ mod tests {
         assert_eq!(warned["about"], "$count");
         assert_eq!(
             warned["fix"],
-            "If $count is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
+            "If the value is always a number, annotate it with `:number` or `:integer` in the source, such as `{$count :number}`; otherwise run `intlify sync --profile web --revise` with its place, and write the translation without a numeric function on it."
         );
         let unchanged = import_warning(
             &subject("src/app.ts:2:9"),
             &intlify_store::CandidateWarning::Unchanged,
+            &options,
         );
         assert_eq!(unchanged["reason"], "candidate_unchanged");
         assert_eq!(unchanged["about"], Value::Null);
@@ -2943,6 +3478,9 @@ mod tests {
             unchanged["message"],
             "the candidate is the same as its source, so the message shows untranslated in this locale"
         );
-        assert_eq!(unchanged["fix"], UNCHANGED_FIX);
+        assert_eq!(
+            unchanged["fix"],
+            "If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --profile web --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead."
+        );
     }
 }

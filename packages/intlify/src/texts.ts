@@ -9,22 +9,22 @@
  *
  * A text is known by its lines, which `innerText` puts in a text node each,
  * and a line by a number made from its characters, so that the texts of a
- * page left open take no more of it than a word each. Only a few long ones
- * are held whole: one that grows, such as a log or an answer that is given
- * again at each part of it, is added from where it was before, and not from
- * its start each time.
+ * page left open take no more of it than a word each. Only those given last
+ * are held whole, to tell them where another text shows them. So a long one
+ * that grows, such as a log or an answer that is given again at each part of
+ * it, is added from where it was before, and not from its start each time.
  *
  * @module
  */
 
-import { heldOf, mayBeMarkup } from './markup.ts'
+import { blank, heldOf, mayBeMarkup } from './markup.ts'
 import { hasLetter } from './shown.ts'
 import { countUpTo } from './sorted.ts'
 
+import type { Made } from './markup.ts'
+
 /** A long text, held whole. */
-type Long = {
-  /** The text. */
-  readonly text: string
+type Long = Made & {
   /**
    * For one that is not of a fixed number, the {@link Texts.recent | lines
    * given last} when it was given. As long as these are the ones, no line of
@@ -37,8 +37,8 @@ type Long = {
 type Unread = {
   /** Whether it is one of a fixed number. */
   lasts: boolean
-  /** The values it was made with, for each time but those that had all of another's. */
-  values: (readonly string[])[]
+  /** What of it is its own, any time it was given. */
+  own: string
   /** How long each text was that it grew from while it waits, the shortest first. */
   readonly lengths: number[]
   /** How much there is to read of it at most, in UTF-16 code units. */
@@ -49,8 +49,8 @@ type Unread = {
  * The texts one locale's messages gave, or those `noIntent()` keeps.
  *
  * Each line is held by its {@link numberOf | number}: less than zero, that of
- * one that is a value the text was made with, such as a name, and no text of
- * its own.
+ * one that has only the values the text was made with, such as a name, and so
+ * is no text of its own.
  */
 export type Texts = {
   /** The lines of those that are of a fixed number. */
@@ -67,6 +67,11 @@ export type Texts = {
   readonly lengths: Map<string, number[]>
   /** The long texts given last, the last one at the end. */
   readonly long: Long[]
+  /**
+   * The others that a message was last, the last one at the end, each with
+   * what of it is {@link Made.own | its own}, if that has a letter.
+   */
+  readonly short: Map<string, string>
   /**
    * The texts that may be HTML. They are read as it once a text of the page
    * is no other text, since most are shown as they are.
@@ -94,6 +99,9 @@ export const LONG = 1000
 /** How many long texts are held whole. */
 const HELD = 8
 
+/** How many of the others are. */
+const HELD_SHORT = 1 << 12
+
 /** How many texts that may be HTML wait to be read as it, and how much there is to read of them. */
 const WAITING = { texts: 1000, units: 1 << 20 }
 
@@ -113,6 +121,13 @@ const FACTORS = [0x9e3779b1, 0x85ebca77] as const
  */
 const ISOLATES = /[\u2066-\u2069]/gu
 
+/** Those a message opens the place of a value with, by its direction, and the one that closes it. */
+const OPENING = ['\u2066', '\u2067', '\u2068']
+const CLOSING = '\u2069'
+
+/** What a message says by itself has one of these: a letter, or a digit, as a date has that it writes. */
+const SAID = /[\p{Alphabetic}\p{N}]/u
+
 /** What ends a line. */
 const BREAK = /\r\n|\r|\n/u
 
@@ -128,6 +143,7 @@ export function noTexts(): Texts {
     before: new Set(),
     lengths: new Map(),
     long: [],
+    short: new Map(),
     unread: new Map(),
     takesTags: false
   }
@@ -139,25 +155,81 @@ export function noTexts(): Texts {
  * @param texts - The texts.
  * @param text - The text.
  * @param lasts - Whether it is one of a fixed number, which is known for good.
- * @param values - The values it was made with.
+ * @param own - What of it is {@link Made.own | its own}, which is all of it for one made with no value, or empty for one that is all of a value.
  */
-export function add(
-  texts: Texts,
-  text: string,
-  lasts: boolean,
-  values: readonly string[] = []
-): void {
+export function add(texts: Texts, text: string, lasts: boolean, own = text): void {
   const lines = lasts ? undefined : texts.recent
-  const from = text.length < LONG ? undefined : hold(texts.long, { text, lines })
+  const from = text.length < LONG ? undefined : hold(texts.long, { text, own, lines })
   const grown = from !== undefined && from.lines === lines ? from.text : ''
   // The last line of what it grew from may go on.
-  const added = text.slice(grown.lastIndexOf('\n') + 1)
-  // What is new of a value in it is at the end of the value too.
-  const ends = values.map(value => value.slice(-added.length - 1))
-  addLines(texts, added, lasts, linesOf(ends))
+  const start = grown.lastIndexOf('\n') + 1
+  addLines(texts, { text: text.slice(start), own: own.slice(start) }, lasts)
   if (mayBeMarkup(text)) {
-    wait(texts, text, { lasts, values, grown })
+    wait(texts, text, { lasts, own, grown })
   }
+}
+
+/**
+ * Hold the whole text of a message, besides {@link add | adding} it: the code
+ * may give it to another one as a value, as it does no part of a text in a
+ * markup, no option, and no text that is no message's.
+ *
+ * @param texts - What the messages of its locale gave.
+ * @param text - The text.
+ * @param own - What of it is {@link Made.own | its own}. With no letter, as a number has none, the same may be of anything, and it is not held.
+ */
+export function holdMessage(texts: Texts, text: string, own: string): void {
+  // A long one is held already.
+  if (text.length < LONG && hasLetter(own)) {
+    holdShort(texts.short, text, own)
+  }
+}
+
+/**
+ * What of a text a message wrote is {@link Made.own | its own}: all of it, but
+ * for the values it shows as they are given. It shows each between two marks,
+ * and so tells it from one of its own that reads the same.
+ *
+ * @param texts - What the messages of its locale gave. Where a value is one of these, what was that one's own is so here too.
+ * @param text - The text.
+ * @param values - What the message was given.
+ * @returns The text with spaces for what is not its own, each line where it was.
+ */
+export function ownOf(texts: Texts, text: string, values: readonly unknown[]): string {
+  // The longest first, since one may show another.
+  const shown = values
+    .filter(value => typeof value === 'string' || typeof value === 'number')
+    .map(String)
+    .sort((one, other) => other.length - one.length)
+  return shown.reduce((all, value) => {
+    const placed = value + CLOSING
+    const own = ownIn(texts, value) + CLOSING
+    return all.replaceAll(placed, (_, at: number) => (OPENING.includes(all[at - 1]) ? own : placed))
+  }, text)
+}
+
+/**
+ * What of a value is a message's own: what was so of the text, where the value
+ * is one of those that a message was last, and nothing of any other value.
+ *
+ * @param texts - What the messages gave.
+ * @param value - The value.
+ * @returns The value with spaces for what is no message's own.
+ */
+function ownIn({ long, short }: Texts, value: string): string {
+  // One that others show again and again is held for as long as they do.
+  if (value.length >= LONG) {
+    const one = long.find(({ text, own }) => text === value && hasLetter(own))
+    if (one !== undefined) {
+      hold(long, one)
+    }
+    return one?.own ?? blank(value)
+  }
+  const own = short.get(value)
+  if (own !== undefined) {
+    holdShort(short, value, own)
+  }
+  return own ?? blank(value)
 }
 
 /**
@@ -186,6 +258,23 @@ export function isMadeOf(
 }
 
 /**
+ * Hold a text that is no long one whole, in place of the one given longest ago
+ * once there are too many.
+ *
+ * @param held - The texts held, the last one at the end.
+ * @param text - The text.
+ * @param own - What of it is its own.
+ */
+function holdShort(held: Map<string, string>, text: string, own: string): void {
+  held.delete(text)
+  held.set(text, own)
+  if (held.size > HELD_SHORT) {
+    const [oldest] = held.keys()
+    held.delete(oldest)
+  }
+}
+
+/**
  * Hold a long text whole, in place of one it grew from.
  *
  * @param held - The texts held, the last one at the end.
@@ -197,7 +286,11 @@ function hold(held: Long[], one: Long): Long | undefined {
   for (const before of held) {
     const { length } = before.text
     // Many times as fast as `startsWith()` for a text of this length.
-    if (length > (from?.text.length ?? 0) && one.text.slice(0, length) === before.text) {
+    if (
+      length > (from?.text.length ?? 0) &&
+      one.text.slice(0, length) === before.text &&
+      one.own.slice(0, length) === before.own
+    ) {
       from = before
     }
   }
@@ -217,43 +310,36 @@ function hold(held: Long[], one: Long): Long | undefined {
  *
  * @param texts - The texts.
  * @param text - The text.
- * @param how - Whether it is of a fixed number, the values it was made with, and the text it grew from, or an empty one.
+ * @param how - Whether it is of a fixed number, what of it is its own, and the text it grew from, or an empty one.
  */
 function wait(
   texts: Texts,
   text: string,
-  {
-    lasts,
-    values,
-    grown
-  }: { readonly lasts: boolean; readonly values: readonly string[]; readonly grown: string }
+  { lasts, own, grown }: Pick<Unread, 'lasts' | 'own'> & { readonly grown: string }
 ): void {
   const { unread } = texts
   const from = unread.get(grown)
   let one = unread.get(text)
-  if (one === undefined && from !== undefined && !from.lasts) {
+  const isSame = from !== undefined && own.slice(0, grown.length) === from.own
+  if (one === undefined && isSame && !from.lasts) {
     unread.delete(grown)
     from.lengths.push(grown.length)
     // At most the last line of what it was is read again.
     from.units += text.length - (grown.lastIndexOf('\n') + 1)
-    // The values of this one are those it had, which grew too.
-    from.values = []
+    from.own = own
     one = from
   }
-  one ??= { lasts, values: [], lengths: [], units: text.length }
+  one ??= { lasts, own, lengths: [], units: text.length }
   one.lasts ||= lasts
-  // With all the values of a time before, it takes none of those away.
-  if (!one.values.some(made => made.every(value => values.includes(value)))) {
-    if (one.values.length > 0) {
-      // What is read of the first is in the text, as a rule.
-      one.units += values.reduce((units, value) => units + value.length, 0)
-    }
-    one.values.push(values)
+  if (one.own === '') {
+    one.own = own
+  } else if (own !== '' && own !== one.own) {
+    one.own = one.own.replace(/ /gu, (_, at: number) => own[at])
   }
   unread.set(text, one)
   let [count, units] = [0, 0]
   for (const waiting of unread.values()) {
-    count += waiting.values.length + waiting.lengths.length
+    count += 1 + waiting.lengths.length
     units += waiting.units
   }
   if (count > WAITING.texts || units > WAITING.units) {
@@ -270,45 +356,26 @@ function wait(
 export function readMarkup(texts: Texts): boolean {
   const unread = [...texts.unread]
   texts.unread.clear()
-  for (const [source, { lasts, values, lengths }] of unread) {
-    // A value in it is shown as it is, or as HTML too.
-    const [given, ...others] = values.map(made =>
-      linesOf([...made, ...made.flatMap(value => heldOf(value).texts)])
-    )
-    // A line that was no value another time is a text of its own.
-    for (const line of given) {
-      if (!others.every(lines => lines.has(line))) {
-        given.delete(line)
-      }
-    }
-    const held = heldOf(source, lengths)
-    held.texts.forEach(text => addLines(texts, text, lasts, given))
-    held.ends.forEach(text => addLines(texts, text, false, given))
+  for (const [source, { lasts, own, lengths }] of unread) {
+    const held = heldOf(source, lengths, own)
+    held.texts.forEach(made => addLines(texts, made, lasts))
+    held.ends.forEach(made => addLines(texts, made, false))
     texts.takesTags ||= held.takesTags
   }
   return unread.length > 0
 }
 
 /**
- * The lines of several texts, each as it is {@link compared}.
- *
- * @param texts - The texts.
- * @returns The lines.
- */
-function linesOf(texts: readonly string[]): Set<string> {
-  return new Set(texts.flatMap(text => text.split(BREAK).map(compared)))
-}
-
-/**
  * Add each line of a text that holds a letter.
  *
  * @param texts - The texts.
- * @param text - The text.
+ * @param made - The text, and what of it is its own.
  * @param lasts - Whether it is known for good.
- * @param values - The lines of the values it was made with.
  */
-function addLines(texts: Texts, text: string, lasts: boolean, values: ReadonlySet<string>): void {
-  for (const one of text.split(BREAK)) {
+function addLines(texts: Texts, { text, own }: Made, lasts: boolean): void {
+  // Most texts are made with no value.
+  const owned = own === text ? undefined : own.split(BREAK)
+  for (const [index, one] of text.split(BREAK).entries()) {
     const line = compared(one)
     if (hasLetter(line)) {
       const lengths = texts.lengths.get(line[0]) ?? []
@@ -318,8 +385,8 @@ function addLines(texts: Texts, text: string, lasts: boolean, values: ReadonlySe
         texts.lengths.set(line[0], lengths)
       }
       const number = numberOf(line)
-      // Most texts are made with no value, or have many more lines.
-      addNumber(texts, values.size > 0 && values.has(line) ? -number : number, lasts)
+      const isOwn = owned === undefined || SAID.test(owned[index]?.trim() ?? '')
+      addNumber(texts, isOwn ? number : -number, lasts)
     }
   }
 }

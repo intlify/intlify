@@ -179,7 +179,7 @@ const ITEM_SCOPE: [&str; 59] = [
 pub const PAGE_TEXT: Explanation = Explanation {
     code: "page-text",
     meaning: "Text in an HTML page, or in an attribute of it a reader is told, such as `alt` or `placeholder`, is not read, so it is shown as written in every locale.",
-    fix: "Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate=\"no\"`, unless code writes to its element too: leave that element empty.",
+    fix: "Take the text out of the page, and write it with `intent()` from `intlify` in a function of a source file, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate=\"no\"`, unless code writes to its element too: leave that element empty.",
 };
 
 /// What the warning of a page that is there and not read means, and what
@@ -243,9 +243,12 @@ pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
 pub(crate) fn page_kept(root: &Path) -> Vec<Kept> {
     runs_kept(root)
         .into_iter()
-        .map(|(_, place)| Kept {
+        .map(|(run, place)| Kept {
             by: KeptBy::Translate,
-            place,
+            place: Place {
+                text: format!("'{}'", collapsed(&run.read)),
+                ..place
+            },
             others: Vec::new(),
             reason: None,
         })
@@ -693,10 +696,14 @@ fn start_tag(source: &str, from: usize) -> StartTag {
                     attributes,
                 }
             }
-            byte if byte.is_ascii_alphabetic() => {
-                let name_end = source[index..]
-                    .find(|ch: char| ch.is_whitespace() || matches!(ch, '=' | '>' | '/'))
-                    .map_or(bytes.len(), |end| index + end);
+            byte if byte == b'/' || byte.is_ascii_whitespace() => index += 1,
+            // Whatever else is there is in a name, a `=` that starts one too:
+            // `:title` is another attribute than `title`.
+            _ => {
+                let name_end = bytes[index + 1..]
+                    .iter()
+                    .position(|byte| byte.is_ascii_whitespace() || b"=>/".contains(byte))
+                    .map_or(bytes.len(), |end| index + 1 + end);
                 let name = source[index..name_end].to_ascii_lowercase();
                 let mut at = index;
                 index = name_end;
@@ -719,7 +726,6 @@ fn start_tag(source: &str, from: usize) -> StartTag {
                 }
                 attributes.push(Attribute { name, value, at });
             }
-            _ => index += 1,
         }
     }
     StartTag {
@@ -813,7 +819,7 @@ fn attribute_value(source: &str, from: usize) -> (String, usize, usize) {
         }
     }
     let end = rest
-        .find(|ch: char| ch.is_whitespace() || ch == '>')
+        .find(|ch: char| ch.is_ascii_whitespace() || ch == '>')
         .unwrap_or(rest.len());
     (rest[..end].to_owned(), from, from + end)
 }
@@ -824,10 +830,9 @@ fn collect_value(attribute: &Attribute, translated: bool, found: &mut Vec<Run>) 
     if !read.chars().any(char::is_alphabetic) {
         return;
     }
-    let first = attribute.value.len() - attribute.value.trim_start().len();
     found.push(Run {
-        at: attribute.at + first,
-        text: words(&read),
+        at: attribute.at + space_before(&attribute.value),
+        text: collapsed(&read),
         read,
         kept: !translated,
         whole: true,
@@ -841,10 +846,9 @@ fn run(source: &str, start: usize, end: usize, translated: bool) -> Option<Run> 
     if !read.chars().any(char::is_alphabetic) {
         return None;
     }
-    let first = text.len() - text.trim_start().len();
     Some(Run {
-        at: start + first,
-        text: words(text),
+        at: start + space_before(text),
+        text: collapsed(text),
         read,
         kept: !translated,
         whole: true,
@@ -855,6 +859,18 @@ fn run(source: &str, start: usize, end: usize, translated: bool) -> Option<Run> 
 /// text has there.
 pub(crate) fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `text` with each run of white space as one space, and none around it, as a
+/// page shows it. What a page takes for white space is ASCII: a wide space, or
+/// one that does not break, is a character of the text.
+pub(crate) fn collapsed(text: &str) -> String {
+    text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// How many bytes of white space `text` starts with.
+fn space_before(text: &str) -> usize {
+    text.len() - text.trim_ascii_start().len()
 }
 
 /// `text` with each character reference, such as `&nbsp;`, `&#169;`, or
@@ -1062,6 +1078,30 @@ mod tests {
     }
 
     #[test]
+    fn only_ascii_white_space_ends_a_name_or_a_value() {
+        for (page, texts) in [
+            // A wide space, as a Japanese text has it.
+            (
+                "<p title=\u{691c}\u{7d22}\u{3000}\u{8a9e}>",
+                vec!["\u{691c}\u{7d22}\u{3000}\u{8a9e}"],
+            ),
+            ("<p title=Hint\u{a0}here>", vec!["Hint\u{a0}here"]),
+            ("<p title=Hint\u{c}here>", vec!["Hint"]),
+            ("<p \u{3000}title=Hint>", vec![]),
+            ("<p a\u{a0}title=Hint>", vec![]),
+            ("<p \u{691c}=a title=Hint>", vec!["Hint"]),
+        ] {
+            assert_eq!(shown(page), texts, "{page}");
+        }
+    }
+
+    #[test]
+    fn a_slash_ends_the_name_of_an_attribute() {
+        assert_eq!(shown("<p a/title=Hint>"), ["Hint"]);
+        assert!(shown("<p title/a=Hint>").is_empty());
+    }
+
+    #[test]
     fn an_attribute_is_read_where_it_is_written_and_kept_by_its_element() {
         let page = "<p title=\" Hint\n  here \">Text</p><img alt=Logo>\n\
                     <div translate=\"no\" title=\"Brand\"><img alt=\"Acme\">\
@@ -1220,6 +1260,10 @@ mod tests {
             .map(|(text, _)| text)
             .collect();
         assert_eq!(read, [" &lt;b&gt;\n for bold", " &lt;b&gt;\n for bold"]);
+        // So it is where the text is listed, on one line.
+        let kept = page_kept(dir.path());
+        let listed: Vec<&str> = kept.iter().map(|kept| kept.place.text.as_str()).collect();
+        assert_eq!(listed, ["'&lt;b&gt; for bold'", "'&lt;b&gt; for bold'"]);
     }
 
     #[test]
@@ -1304,6 +1348,64 @@ mod tests {
                 assert_eq!(kept, held_in(&page).runs.len(), "{page}");
             }
         }
+    }
+
+    #[test]
+    fn all_of_a_text_the_page_keeps_is_given_as_a_reader_sees_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let long = "Acme Mail, the mail of the people who make everything at ";
+        fs::write(
+            dir.path().join(PAGE),
+            format!("<title translate=\"no\">{long}\n  Tom &amp; Co</title>"),
+        )
+        .unwrap();
+        let kept = page_kept(dir.path());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].place.location(), "index.html:1:23");
+        assert_eq!(kept[0].place.text, format!("'{long}Tom & Co'"));
+    }
+
+    /// The whole of each text the page `source` keeps.
+    fn kept_whole(source: &str) -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(PAGE), source).unwrap();
+        page_kept(dir.path())
+            .into_iter()
+            .map(|kept| kept.place.text)
+            .collect()
+    }
+
+    #[test]
+    fn a_space_that_is_a_character_of_a_kept_text_stays_in_it() {
+        assert_eq!(
+            kept_whole(concat!(
+                "<p translate=\"no\">\n  \u{3000}お問い合わせ\u{3000}窓口</p>",
+                "<img translate=\"no\" alt=\"\tNo.&nbsp;5\r\n  of\u{c}six\">",
+            )),
+            ["'\u{3000}お問い合わせ\u{3000}窓口'", "'No.\u{a0}5 of six'"]
+        );
+    }
+
+    #[test]
+    fn the_value_of_an_attribute_is_shown_as_a_reader_is_told_it() {
+        assert_eq!(
+            told_of("<img alt=\"Tom &amp; Co\"><p>Tom &amp; Co</p>"),
+            [
+                "page-text a.html:1:11  'Tom & Co'",
+                "page-text a.html:1:28  'Tom &amp; Co'",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_that_starts_with_a_wide_space_is_placed_at_it() {
+        assert_eq!(
+            told_of("<p> \u{3000}窓口</p><img alt=\" \u{3000}Desk\">"),
+            [
+                "page-text a.html:1:5  '\u{3000}窓口'",
+                "page-text a.html:1:23  '\u{3000}Desk'",
+            ]
+        );
     }
 
     #[test]

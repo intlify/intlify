@@ -533,10 +533,11 @@ export default function intlify(
             // A test run is told of what the application it loads warns of.
             told = reportWarnings(devServer, warnings, told)
           }
+          const status = native().commandHere('status', config, profile)
           if (development) {
-            fellBack = reportFallbacks(devServer, fallbacks, fellBack)
+            fellBack = reportFallbacks(devServer, fallbacks, fellBack, status)
           } else if (fallbacks.length > 0) {
-            this.info(fallingBack(fallbacks))
+            this.info(fallingBack(fallbacks, status))
           }
           return code
         })
@@ -559,7 +560,8 @@ export default function intlify(
             reported = reportUntranslated(
               devServer,
               native().untranslated(config, profile),
-              reported
+              reported,
+              native().commandHere('sync', config, profile)
             )
           }
           return code

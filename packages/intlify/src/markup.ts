@@ -46,7 +46,7 @@ const TAG = /<(\/?)([A-Za-z])|<!\[CDATA\[|\]\]>|<\/>|<(!--|[!?]|\/[^A-Za-z>])?/g
  * What parts two texts where happy-dom reads HTML, as it does in tests: a `<`
  * before most signs starts a tag there, and a `>` that ends none ends a text.
  */
-const HAPPY_DOM_TAG = /<[^\s/!>?]+|<\/[^\s/!>?]+\s*>|<[!?]|--!?>|>/u
+const HAPPY_DOM_TAG = /<[^\s/!>?]+|<\/[^\s/!>?]+\s*>|<[!?]|--!?>|>/gu
 
 /** What ends a comment, and what a page takes for one. */
 const COMMENT_END = /--!?>|-?>(?<=<!---?>)/gu
@@ -131,12 +131,23 @@ type Part = {
 /** How a page reads a reference to a character: in a text, and in the value of an attribute. */
 type Read = Readonly<Record<'text' | 'value', string>>
 
+/** A text, and what of it is its own. */
+export type Made = {
+  /** The text. */
+  readonly text: string
+  /**
+   * The text with spaces for the values it was made with, such as a name, in
+   * as many lines, or nothing where all of it is one.
+   */
+  readonly own: string
+}
+
 /** What a page holds of HTML that may not be whole, as an answer is not that is still coming. */
 type Held = {
   /** The texts. */
-  readonly texts: readonly string[]
+  readonly texts: readonly Made[]
   /** The last line of each start of it that a page held before, which may have gone on since. */
-  readonly ends: readonly string[]
+  readonly ends: readonly Made[]
   /**
    * Whether a tag the page writes after it, or after one of those starts, may
    * be text: it stops in a tag, a value of which may go on with that, or in
@@ -153,6 +164,19 @@ let policy: HTMLPolicy | undefined
 
 /** The page that refused to have one read, which is not asked again; none where there is no page. */
 let refused: Document | undefined
+
+/**
+ * What {@link Made.own} has for a value: as many spaces as that has code
+ * units, in as many lines.
+ *
+ * @param value - The value.
+ * @returns The spaces.
+ */
+export function blank(value: string): string {
+  // A part of a line at a time: a pattern that takes all of a line fails on
+  // one of some millions, such as a picture in a URL.
+  return value.replace(/[^\r\n]{1,1000}/gu, part => ' '.repeat(part.length))
+}
 
 /**
  * Whether a text may be HTML, so that it reads otherwise when it is set as it.
@@ -197,30 +221,38 @@ export function mayHoldTag({ element, attribute }: Shown): boolean {
  *
  * @param source - The HTML.
  * @param lengths - How long the starts of it are that a page held before, the shortest first.
+ * @param own - What of it is its own, each part where it is in the HTML.
  * @returns The texts, and whether a tag after them may be text.
  */
-export function heldOf(source: string, lengths: readonly number[] = []): Held {
-  const [texts, ends]: string[][] = [[], []]
+export function heldOf(source: string, lengths: readonly number[] = [], own = source): Held {
+  const [texts, ends]: Made[][] = [[], []]
   const stops = [...lengths, source.length]
   let takesTags = false
+  const madeOf = (from: number, end: number, kind: 'raw' | 'text' | 'value'): Made[] =>
+    asHeld({ text: source.slice(from, end), own: own.slice(from, end) }, kind).filter(({ text }) =>
+      hasLetter(text)
+    )
   for (const { kind, from, written } of partsOf(source)) {
     const end = from + written.length
     if (kind === 'open') {
       takesTags ||= countUpTo(stops, end) > countUpTo(stops, from - 1)
     } else {
-      texts.push(...asHeld(written, kind))
+      texts.push(...madeOf(from, end, kind))
       for (const length of lengths.slice(countUpTo(lengths, from), countUpTo(lengths, end))) {
-        const start = written.slice(0, length - from)
-        ends.push(...asHeld(start.slice(start.lastIndexOf('\n') + 1), kind))
+        const start = written.slice(0, length - from).lastIndexOf('\n') + 1
+        ends.push(...madeOf(from + start, length, kind))
       }
     }
   }
-  const more = isHappyDOM() ? source.split(HAPPY_DOM_TAG) : []
-  return {
-    texts: [...texts, ...more.flatMap(text => asHeld(text, 'text'))].filter(hasLetter),
-    ends: ends.filter(hasLetter),
-    takesTags
+  if (isHappyDOM()) {
+    let from = 0
+    for (const { index, 0: tag } of source.matchAll(HAPPY_DOM_TAG)) {
+      texts.push(...madeOf(from, index, 'text'))
+      from = index + tag.length
+    }
+    texts.push(...madeOf(from, source.length, 'text'))
   }
+  return { texts, ends, takesTags }
 }
 
 /**
@@ -357,8 +389,8 @@ function* valuesIn(source: string, name: string, from: number): Generator<Part, 
   }
   if (values.size > 0) {
     const read = (attribute: string): string | undefined => {
-      const value = values.get(attribute)
-      return value && asHeld(value.written, 'value')[0]
+      const text = values.get(attribute)?.written
+      return text && asHeld({ text, own: text }, 'value')[0].text
     }
     // A page makes an `<img>` of an `<image>`.
     const told = name.includes('-')
@@ -412,19 +444,29 @@ function placeAfter(end: RegExp, source: string, from: number): number {
  * @param kind - What it is.
  * @returns The part as it is held, in each way a page may read it.
  */
-function asHeld(written: string, kind: 'raw' | 'text' | 'value'): string[] {
-  if (kind === 'raw' || !written.includes('&')) {
+function asHeld(written: Made, kind: 'raw' | 'text' | 'value'): Made[] {
+  if (kind === 'raw' || !written.text.includes('&')) {
     return [written]
   }
-  const readAs = (way: keyof Read): string =>
-    written.replace(
-      REFERENCE,
-      (reference, hex?: string, decimal?: string) =>
+  const references = [...written.text.matchAll(REFERENCE)]
+  const readAs = (way: keyof Read): Made => {
+    let [text, own, from] = ['', '', 0]
+    for (const { 0: reference, 1: hex, 2: decimal, index } of references) {
+      const character =
         characterOf(hex === undefined ? Number(decimal) : Number.parseInt(hex, 16)) ??
         referenceOf(reference)[way]
-    )
+      // One in a value is none of its own, but it may end a line there.
+      const isOwn = written.own.startsWith(reference, index)
+      text += written.text.slice(from, index) + character
+      own += written.own.slice(from, index) + (isOwn ? character : blank(character))
+      from = index + reference.length
+    }
+    return { text: text + written.text.slice(from), own: own + written.own.slice(from) }
+  }
+  const held = readAs('text')
   // Chromium reads a value as it does a text in some HTML, that of a few simple elements.
-  return kind === 'text' ? [readAs('text')] : [...new Set([readAs('value'), readAs('text')])]
+  const value = kind === 'value' ? readAs('value') : held
+  return value.text === held.text ? [held] : [value, held]
 }
 
 /**

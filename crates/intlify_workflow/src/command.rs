@@ -36,11 +36,12 @@ use crate::identity::{
     UpdateOutcome, UpdateReport, Warning,
 };
 use crate::kept::{self, Kept};
-use crate::place::on_one_line;
+use crate::place::{excerpt, on_one_line};
 use crate::project::STATE_DIR;
 use crate::release::{self, Verification, MANIFEST_FILE};
 use crate::report::{self, next_json, Context, Failure, InitAgain, Next};
 use crate::scaffold::{self, Request, SectionChange, AGENTS_FILE, CLAUDE_FILE, CLAUDE_IMPORT};
+use crate::sources::SOURCE_DIR;
 use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
 use crate::table::{self, Command};
 use crate::text;
@@ -640,6 +641,13 @@ fn initialized(
         out.push_str(&text::shown(&given, &intlify_words("status", options)));
     } else {
         let _ = writeln!(out, "Created an empty identity registry in {STATE_DIR}");
+        if !written.config.root.join(SOURCE_DIR).is_dir() {
+            let _ = writeln!(
+                out,
+                "Found no {SOURCE_DIR} directory beside {}, where Intlify reads sources",
+                config.display()
+            );
+        }
     }
     if !warnings.is_empty() {
         out.push('\n');
@@ -746,7 +754,7 @@ fn steps_after_init(config: &Path, warnings: &[Warning], options: &[String]) -> 
     }
     steps.extend([
         (
-            "Add the plugin to the Vite configuration (Vite and Vite+ only for now)".to_owned(),
+            "Add the plugin in vite.config.ts (Vite and Vite+ only for now)".to_owned(),
             vec![
                 "import intlify from 'intlify/vite'".to_owned(),
                 format!("plugins: [{}]", plugin_call(config)),
@@ -979,7 +987,7 @@ fn execute(
             Ok(imported) => receipted(
                 terminal,
                 (imported.count > 0).then_some(STORE_DIR),
-                imported_text(&imported),
+                imported_text(&imported, options),
             ),
             Err(failure) => sync_failed(&failure),
         },
@@ -992,8 +1000,9 @@ fn execute(
 
 /// What an import took into the Store, what it left, and each translation
 /// its author is told something of, those told the same together: all of
-/// them, as the import cannot be run again to show the rest.
-fn imported_text(imported: &sync::Imported) -> String {
+/// them, as the import cannot be run again to show the rest. A command it
+/// names is given `options`.
+fn imported_text(imported: &sync::Imported, options: &[String]) -> String {
     let left = text::count(imported.left, "optional item", "optional items");
     if imported.count == 0 {
         let rest = if imported.left > 0 {
@@ -1018,32 +1027,32 @@ fn imported_text(imported: &sync::Imported) -> String {
             CandidateWarning::Unchanged => unchanged.push(subject.to_string()),
         }
     }
-    let translations = |items: &[String]| text::count(items.len(), "translation", "translations");
-    if !asking.is_empty() {
+    let mut warn = |items: &[String], one: &str, many: &str, fix: &str| {
+        if items.is_empty() {
+            return;
+        }
         let _ = writeln!(
             receipt,
-            "\nWarning: {} {} something of a call that its source does not",
-            text::sentence(&translations(&asking)),
-            if asking.len() == 1 { "asks" } else { "ask" }
+            "\nWarning: {} {}\n  fix: {fix}",
+            text::count(items.len(), "translation", "translations"),
+            if items.len() == 1 { one } else { many },
         );
-        receipt.push_str(&text::indented(&asking));
-    }
-    if !unchanged.is_empty() {
-        let _ = writeln!(
-            receipt,
-            "\nWarning: {} {} source\n  fix: {}",
-            text::sentence(&translations(&unchanged)),
-            if unchanged.len() == 1 {
-                "is the same as its"
-            } else {
-                "are the same as their"
-            },
-            report::UNCHANGED_FIX,
-        );
-        for item in &unchanged {
+        for item in items {
             let _ = writeln!(receipt, "    {item}");
         }
-    }
+    };
+    warn(
+        &asking,
+        "asks something of a call that its source does not",
+        "ask something of a call that their source does not",
+        &report::number_fix(options),
+    );
+    warn(
+        &unchanged,
+        "is the same as its source",
+        "are the same as their source",
+        &report::unchanged_fix(options),
+    );
     receipt
 }
 
@@ -1142,18 +1151,19 @@ fn kept_table(kept: &[Kept], terminal: bool) -> String {
     text::table(&header, &rows, terminal)
 }
 
-/// The texts `kept` keeps, as a table shows them: the first, each after it
-/// while they fit, and how many more there are.
+/// The texts `kept` keeps, as a table shows them: the start of the first,
+/// that of each after it while they fit, and how many more there are.
 fn kept_texts(kept: &Kept) -> String {
     /// The most characters of two texts or more.
     const FIT: usize = 60;
-    let mut out = kept.place.text.clone();
+    let mut out = excerpt(&kept.place.text);
     let mut shown = 0;
     for place in &kept.others {
-        if out.chars().count() + ", ".len() + place.text.chars().count() > FIT {
+        let text = excerpt(&place.text);
+        if out.chars().count() + ", ".len() + text.chars().count() > FIT {
             break;
         }
-        let _ = write!(out, ", {}", place.text);
+        let _ = write!(out, ", {text}");
         shown += 1;
     }
     let more = kept.others.len() - shown;
@@ -1435,7 +1445,9 @@ fn execute_json(
                 "warnings": imported
                     .warnings
                     .iter()
-                    .map(|(subject, warning)| report::import_warning(subject, warning))
+                    .map(|(subject, warning)| {
+                        report::import_warning(subject, warning, options)
+                    })
                     .collect::<Vec<_>>(),
                 "next": [],
             })),
@@ -1638,7 +1650,7 @@ fn registry_json(report: &UpdateReport) -> serde_json::Value {
 }
 
 /// Each ID an update continued, allocated, restored or retired, with the
-/// place of its declaration.
+/// place of its declaration, or where that was and its text.
 fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
     let UpdateReport::Updated(changes) = report else {
         return Vec::new();
@@ -1651,12 +1663,15 @@ fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
     let mut results = placed("continued", &changes.continued);
     results.extend(placed("allocated", &changes.allocated));
     results.extend(placed("restored", &changes.restored));
-    results.extend(
-        changes
-            .retired
-            .iter()
-            .map(|id| json!({ "change": "retired", "id": id, "place": null })),
-    );
+    results.extend(changes.retired.iter().map(|(id, was)| {
+        json!({
+            "change": "retired",
+            "id": id,
+            "place": null,
+            "removedFrom": was.location(),
+            "text": was.text,
+        })
+    }));
     results
 }
 
@@ -1714,10 +1729,14 @@ fn reported(report: &UpdateReport, options: &[String]) -> String {
                         .map(|(id, place)| format!("{label}  {id}  {place}")),
                 );
             }
-            items.extend(changes.retired.iter().map(|id| format!("retired    {id}")));
             if !items.is_empty() {
                 out.push('\n');
                 out.push_str(&text::shown(&items, &intlify_words("status", options)));
+            }
+            let retired = changes.retirements();
+            if !retired.is_empty() {
+                out.push('\n');
+                out.push_str(&text::indented(&retired));
             }
             out
         }
@@ -2142,7 +2161,15 @@ mod tests {
             (json!("action_required"), json!("config_missing"))
         );
         assert_eq!(error["data"]["path"], "intlify.config.json");
-        assert_eq!(error["next"][0]["argv"], json!(["intlify", "init"]));
+        // The command may have been run beside a project that has one.
+        assert_eq!(
+            error["message"],
+            "Couldn't find the configuration file intlify.config.json. Run the command in the directory that holds it, or name it with --cwd or --config."
+        );
+        assert_eq!(
+            error["next"][0]["argv"],
+            json!(["intlify", "init", "--target-locale", "<LOCALE>"])
+        );
         // The file `init` writes has one profile, which it does not name;
         // a path is relative to the configuration file's directory.
         let error = error_of(
@@ -2155,7 +2182,14 @@ mod tests {
         assert_eq!(error["data"]["path"], "intlify.json");
         assert_eq!(
             error["next"][0]["argv"],
-            json!(["intlify", "init", "--config", "conf/intlify.json"])
+            json!([
+                "intlify",
+                "init",
+                "--config",
+                "conf/intlify.json",
+                "--target-locale",
+                "<LOCALE>"
+            ])
         );
         assert!(!dir.path().join(".intlify").exists());
     }
@@ -2356,9 +2390,10 @@ mod tests {
                 "                          **/__mocks__/**\n",
                 "Created AGENTS.md with the Intlify section for coding agents\n",
                 "Created an empty identity registry in .intlify/registry\n",
+                "Found no src directory beside intlify.config.json, where Intlify reads sources\n",
                 "\n",
                 "Next steps:\n",
-                "  Add the plugin to the Vite configuration (Vite and Vite+ only for now):\n",
+                "  Add the plugin in vite.config.ts (Vite and Vite+ only for now):\n",
                 "    import intlify from 'intlify/vite'\n",
                 "    plugins: [intlify({ devUpdates: true })]\n",
                 "  Write UI text in the source, as \"Getting started\" in this file shows:\n",
@@ -2382,6 +2417,29 @@ mod tests {
         );
         let update = run(&args("registry update"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    }
+
+    #[test]
+    fn init_says_when_no_sources_are_beside_the_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::create_dir(dir.path().join("conf")).unwrap();
+        let said = |options: &str| {
+            let words = args(&format!("init --project mail --no-agents {options}"));
+            let output = run(&words, dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            output.stderr
+        };
+        let beside = said("--config web.json");
+        assert!(!beside.contains("Found no src directory"), "{beside}");
+        // The src of the directory it runs in is not the one it reads.
+        let away = said("--config conf/web.json --no-register");
+        assert!(
+            away.contains(
+                "\nCreated an empty identity registry in .intlify/registry\nFound no src directory beside conf"
+            ),
+            "{away}"
+        );
     }
 
     #[test]
@@ -3081,7 +3139,7 @@ mod tests {
         assert_eq!(error["reason"], "registry_missing");
         assert_eq!(error["data"]["path"], ".intlify/registry");
         assert_eq!(
-            error["next"][0]["argv"],
+            error["next"][1]["argv"],
             json!(["intlify", "registry", "init"])
         );
         let made = run(&args("registry init --json"), dir.path()).unwrap();
@@ -3118,7 +3176,7 @@ mod tests {
             continued: vec![("c".to_owned(), at(1))],
             allocated: vec![("a".to_owned(), at(2))],
             restored: vec![("r".to_owned(), at(3))],
-            retired: vec!["x".to_owned()],
+            retired: vec![("x".to_owned(), at(4))],
         });
         let outcome = |report: &UpdateReport| UpdateOutcome {
             report: report.clone(),
@@ -3144,7 +3202,13 @@ mod tests {
                 json!({ "change": "continued", "id": "c", "place": place(1) }),
                 json!({ "change": "allocated", "id": "a", "place": place(2) }),
                 json!({ "change": "restored", "id": "r", "place": place(3) }),
-                json!({ "change": "retired", "id": "x", "place": null }),
+                json!({
+                    "change": "retired",
+                    "id": "x",
+                    "place": null,
+                    "removedFrom": "src/app.ts:4:3",
+                    "text": "'a'",
+                }),
             ]
         );
         assert!(changes(&UpdateReport::Unchanged).is_empty());
@@ -3752,6 +3816,19 @@ mod tests {
     }
 
     #[test]
+    fn a_row_shows_the_start_of_a_long_text_and_a_document_all_of_it() {
+        let long = format!("`<p>\n{}</p>`", "a".repeat(60));
+        let after_a_short_one = kept(KeptBy::Annotation, 1, &["'b'", &long], None);
+        let kept = kept(KeptBy::Annotation, 1, &[&long, &long, "'b'"], None);
+        let start = format!("`<p>\\n{}…", "a".repeat(43));
+        assert_eq!(kept_texts(&kept), format!("{start} and 2 more"));
+        assert_eq!(kept_texts(&after_a_short_one), format!("'b', {start}"));
+        let places = &kept_json(std::slice::from_ref(&kept))[0]["places"];
+        assert_eq!(places[0]["text"], long);
+        assert_eq!(places[1]["text"], long);
+    }
+
+    #[test]
     fn a_reason_changes_nothing_of_how_a_terminal_shows_it() {
         let kept = [kept(
             KeptBy::Annotation,
@@ -4130,8 +4207,8 @@ mod tests {
         assert_eq!(output("registry update --config web.json").exit_code, 0);
         assert_eq!(output("sync --config web.json").exit_code, 0);
 
-        // Without a registry, each names the command that makes one for
-        // the configuration it read.
+        // Without a registry, each says to put back the one there was, and
+        // names the command that makes one for the configuration it read.
         std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
         for line in [
             "registry update --config web.json",
@@ -4143,7 +4220,14 @@ mod tests {
             assert_eq!(stopped.exit_code, 2, "{line}");
             assert!(
                 stopped.stderr.starts_with(
-                    "Error: Couldn't find the identity registry in .intlify/registry.\n\nTo create an empty identity registry, run:\n    intlify registry init --config web.json\n"
+                    concat!(
+                        "Error: Couldn't find the identity registry in .intlify/registry.\n",
+                        "\n",
+                        "If the project had one, after putting .intlify back, such as from version control, so that each message keeps its ID and its translations, run:\n",
+                        "    intlify registry update --config web.json\n",
+                        "Only if it never had one, as every message then gets a new ID, run:\n",
+                        "    intlify registry init --config web.json\n",
+                    )
                 ),
                 "{line}: {}",
                 stopped.stderr
@@ -4192,13 +4276,10 @@ mod tests {
                     .stderr
                     .starts_with("Error: Can't use the identity registry for this project: ")
                     && stopped.stderr.contains(
-                        "    intlify registry init --config web.json\n"
-                    )
-                    && stopped.stderr.contains(
-                        "    intlify registry update --config web.json\n"
+                        "\nAfter giving each profile the `projectId` and `selectionScope` the registry was made with, run:\n    intlify registry update --config web.json\nOnly when "
                     )
                     && stopped.stderr.ends_with(
-                        "If `projectId` and `selectionScope` changed since the registry was made, put the old value back.\n"
+                        ", run:\n    intlify registry init --config web.json\n    intlify registry update --config web.json\n"
                     ),
                 "{line}: {}",
                 stopped.stderr
@@ -4219,6 +4300,7 @@ mod tests {
             assert_eq!(
                 commands,
                 [
+                    "intlify registry update --config web.json",
                     "intlify registry init --config web.json",
                     "intlify registry update --config web.json"
                 ],
@@ -4242,12 +4324,11 @@ mod tests {
             let stopped = output(line);
             assert_eq!(stopped.exit_code, 1, "{line}");
             assert!(
-                stopped
+                stopped.stderr.starts_with(
+                    "Error: Failed to admit what the identity registry keeps of the sources: "
+                ) && stopped
                     .stderr
-                    .starts_with("Error: Failed to admit what the sources declare: ")
-                    && stopped
-                        .stderr
-                        .contains("    intlify registry init --config web.json\n")
+                    .contains("    intlify registry init --config web.json\n")
                     && stopped
                         .stderr
                         .contains("    intlify registry update --config web.json\n"),
@@ -4795,7 +4876,7 @@ mod tests {
                 .collect(),
         };
         assert_eq!(
-            imported_text(&imported(1, 0)),
+            imported_text(&imported(1, 0), &[]),
             "Imported 1 translation into .intlify/store\n"
         );
         // What it left empty is counted, and an import of nothing says so.
@@ -4804,34 +4885,37 @@ mod tests {
             ..imported(count, 0)
         };
         assert_eq!(
-            imported_text(&left(3, 2)),
+            imported_text(&left(3, 2), &[]),
             "Imported 3 translations into .intlify/store\nLeft 2 optional items empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 1)),
+            imported_text(&left(0, 1), &[]),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported; 1 optional item may stay empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 0)),
+            imported_text(&left(0, 0), &[]),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported\n"
         );
-        let one = imported_text(&imported(2, 1));
+        let one = imported_text(&imported(2, 1), &[]);
         assert!(
             one.starts_with(
-                "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  src/app.ts:1:9"
+                "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  fix: If the value is always a number, annotate it"
             ),
             "{one}"
         );
         // The work set is gone, so no other run could show the sixth.
-        let six = imported_text(&imported(6, 6));
+        let six = imported_text(&imported(6, 6), &[]);
         let (_, warned) = six
             .split_once(
-                "\nWarning: 6 translations ask something of a call that its source does not\n",
+                "\nWarning: 6 translations ask something of a call that their source does not\n  fix: ",
             )
             .unwrap();
-        assert_eq!(warned.lines().count(), 6, "{six}");
+        let listed: Vec<&str> = warned.lines().skip(1).collect();
+        assert_eq!(listed.len(), 6, "{six}");
         assert!(
-            warned.lines().all(|line| line.starts_with("  src/app.ts:")),
+            listed
+                .iter()
+                .all(|line| line.starts_with("    src/app.ts:")),
             "{six}"
         );
     }
@@ -4839,7 +4923,7 @@ mod tests {
     #[test]
     fn an_import_lists_what_is_the_same_as_its_source_with_what_to_do() {
         let warned = |warnings: &[(usize, CandidateWarning)]| {
-            imported_text(&sync::Imported {
+            let imported = sync::Imported {
                 count: 4,
                 left: 0,
                 warnings: warnings
@@ -4857,7 +4941,8 @@ mod tests {
                         (subject, warning.clone())
                     })
                     .collect(),
-            })
+            };
+            imported_text(&imported, &args("--profile web"))
         };
         assert_eq!(
             warned(&[(3, CandidateWarning::Unchanged)]),
@@ -4865,7 +4950,7 @@ mod tests {
                 "Imported 4 translations into .intlify/store\n",
                 "\n",
                 "Warning: 1 translation is the same as its source\n",
-                "  fix: If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --revise` with its place. If it must read the same in every locale, such as a brand name, write it with `noIntent(text, reason)` in the source instead.\n",
+                "  fix: If the language writes it as the source does, such as `Name` in German, leave it. To translate it, run `intlify sync --profile web --revise` with its place. If it must read the same in every locale, such as a brand name, and has no placeholders, write it with `noIntent(text, reason)` in the source instead.\n",
                 "    src/app.ts:3:9  'Save'  in ja\n",
             )
         );
@@ -4885,15 +4970,21 @@ mod tests {
                 "Imported 4 translations into .intlify/store",
                 "",
                 "Warning: 1 translation asks something of a call that its source does not",
-                "  src/app.ts:2:9  'Save'  in ja",
+                lines[3],
+                "    src/app.ts:2:9  'Save'  in ja",
                 "",
                 "Warning: 2 translations are the same as their source",
-                lines[6],
+                lines[7],
                 "    src/app.ts:1:9  'Save'  in ja",
                 "    src/app.ts:3:9  'Save'  in ja",
             ]
         );
-        assert!(lines[6].starts_with("  fix: If the language"), "{both}");
+        assert!(
+            lines[3].starts_with("  fix: If the value is always a number, annotate it")
+                && lines[3].contains("; otherwise run `intlify sync --profile web --revise` with"),
+            "{both}"
+        );
+        assert!(lines[7].starts_with("  fix: If the language"), "{both}");
     }
 
     #[test]
@@ -5022,23 +5113,34 @@ mod tests {
             counts
         );
         changes.restored.push(("0a1b".to_owned(), at(2)));
-        changes.retired.push("2c3d".to_owned());
+        changes.retired.push(("2c3d".to_owned(), at(7)));
         assert_eq!(
             reported(&UpdateReport::Updated(changes.clone()), &[]),
             counts
                 .replace("restored   0", "restored   1")
                 .replace("retired    0", "retired    1")
-                + "\n  restored   0a1b  src/app.ts:2:9  'Save'\n  retired    2c3d\n"
+                + "\n  restored   0a1b  src/app.ts:2:9  'Save'\n\n  retired    2c3d  was at src/app.ts:7:9  'Save'\n"
         );
         // The command that shows each is given the options of the update.
-        changes.allocated = (1..=5)
-            .map(|line| (format!("{line:032x}"), at(line)))
-            .collect();
+        // None shows an ID that is retired, so all of those are here.
+        let five = |what: &str| -> Vec<(String, Place)> {
+            (1..=5)
+                .map(|line| (format!("{what}{line}"), at(line)))
+                .collect()
+        };
+        changes.allocated = five("a");
+        changes.retired.extend(five("b"));
         let options = ["--config", "web.json"].map(str::to_owned);
         let cut = reported(&UpdateReport::Updated(changes), &options);
         assert!(
+            cut.contains(
+                "\n  and 1 more; to see them all, run:\n    intlify status --config web.json\n\n  retired    2c3d  was at "
+            ),
+            "{cut}"
+        );
+        assert!(
             cut.ends_with(
-                "  and 2 more; to see them all, run:\n    intlify status --config web.json\n"
+                "  retired    b4  was at src/app.ts:4:9  'Save'\n  retired    b5  was at src/app.ts:5:9  'Save'\n"
             ),
             "{cut}"
         );

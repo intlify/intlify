@@ -63,7 +63,7 @@ impl CliError {
         Self {
             kind: "unsupported",
             code: "unknown_command",
-            message: format!("Unknown command: {command}"),
+            message: format!("Unknown command: {command} (`intlify --help` lists the commands)"),
             details: Some(json!({ "command": command })),
         }
     }

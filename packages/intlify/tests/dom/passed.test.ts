@@ -235,6 +235,72 @@ describe('kept', () => {
       expect(hasPassed('Hello', 'ja')).toBe(false)
     })
 
+    test.each<{ what: string; write: NonNullable<LocaleModule['messages'][number]>; line: string }>(
+      [
+        {
+          what: 'two values',
+          write: slots => `${valueOf(slots)} ${valueOf(slots.slice(1))}`,
+          line: 'Ada Bea'
+        },
+        {
+          what: 'two values in an element',
+          write: slots => `<b>${valueOf(slots)} ${valueOf(slots.slice(1))}</b>`,
+          line: 'Ada Bea'
+        },
+        { what: 'a value and signs', write: slots => `(@${valueOf(slots)})`, line: '(@Ada)' }
+      ]
+    )('a line it makes of $what alone stays as written', ({ write, line }) => {
+      const module = { ...en, parameters: [['first', 'last']], messages: [write], parts: [null] }
+      recorded(module).messages[0]?.(['Ada', 'Bea'], context)
+      kept(line)
+      expect(hasPassed(line, 'ja')).toBe(true)
+    })
+
+    test.each<{ as: string; write: (text: string) => Partial<LocaleModule> }>([
+      { as: 'one text', write: text => ({ messages: [() => 'Status', () => text] }) },
+      {
+        as: 'a part of one that is made into nodes',
+        write: text => ({ messages: [() => 'Status', null], parts: [null, () => [text]] })
+      }
+    ])('a line it makes of the texts of others is of their locale, as $as', ({ write }) => {
+      const parameters = [[], ['label', 'name']]
+      const text = `${valueOf(['Status'])}: ${valueOf(['Ada'])}`
+      const { messages, parts } = recorded({ ...en, parameters, ...write(text) })
+      const slots = [messages[0]?.([], context), 'Ada']
+      messages[1]?.(slots, context)
+      parts?.[1]?.(slots, context)
+      kept('Status: Ada')
+      expect(hasPassed('Status: Ada')).toBe(true)
+      expect(hasPassed('Status: Ada', 'ja')).toBe(false)
+    })
+
+    test('a text of it that is spelled as the value it is chosen by is no value', () => {
+      const messages: LocaleModule['messages'] = [
+        ([status]) => (status === 'active' ? 'active' : 'inactive')
+      ]
+      recorded({ ...en, parameters: [['status']], messages, parts: [null] }).messages[0]?.(
+        ['active'],
+        context
+      )
+      kept('active')
+      expect(hasPassed('active', 'ja')).toBe(false)
+    })
+
+    test('each line of an answer stays as written, given to a markup as it grows', () => {
+      const { parts } = recorded({
+        ...en,
+        parameters: [['html']],
+        messages: [null],
+        parts: [([html]) => [[2, 'tip', ['html', html as string]]]]
+      })
+      const start = `${'<p>Read this first.</p>'.repeat(100)}<p>`
+      for (const line of ['Ada', 'Ada and Bea']) {
+        parts?.[0]?.([start + line], context)
+        kept(line)
+      }
+      expect(missed(['Ada', 'Ada and Bea'], 'ja')).toEqual([])
+    })
+
     test('what a value it shows as it is given grows by stays as written too', () => {
       const log = Array.from({ length: 100 }, (_, index) => `Row ${index} was added\n`).join('')
       for (const value of [log, `${log}Do`, `${log}Done`]) {
@@ -259,6 +325,14 @@ describe('kept', () => {
       expect(hasPassed('Ada', 'ja')).toBe(true)
     })
 
+    test('a line that a reference in a value ends stays as written, and the next one does not', () => {
+      const html = (value: string): string => `<p>${value} left</p>`
+      give(html, 'Ada&#10;Bea')
+      kept(html('Ada&#10;Bea'))
+      expect(hasPassed('Ada', 'ja')).toBe(true)
+      expect(hasPassed('Bea left', 'ja')).toBe(false)
+    })
+
     test('one that is a value of another message too is still of its locale', () => {
       const text = recorded(en).messages[0]?.([], context) ?? ''
       recorded(en).parts?.[2]?.([text], context)
@@ -267,6 +341,33 @@ describe('kept', () => {
       expect(hasPassed('Save', 'en')).toBe(true)
       expect(hasPassed('Save', 'ja')).toBe(false)
     })
+
+    test('a value of a message that another one shows is still a value', () => {
+      const messages: LocaleModule['messages'] = [slots => `Hello,\n${valueOf(slots)}`, valueOf]
+      const module = recorded({ ...en, parameters: [['name'], ['text']], messages })
+      const hello = module.messages[0]?.(['Ada'], context) ?? ''
+      kept(module.messages[1]?.([hello], context) ?? '')
+      expect(hasPassed('Hello,', 'ja')).toBe(false)
+      expect(hasPassed('Ada', 'ja')).toBe(true)
+    })
+
+    test.each([
+      { what: 'a message', value: 'Save', isLeft: true },
+      { what: 'a part of one', value: 'guide', isLeft: false },
+      { what: 'an option of one', value: 'Open it', isLeft: false }
+    ])(
+      'a value beside another that is the same as $what is of its locale: $isLeft',
+      ({ value, isLeft }) => {
+        const both: LocaleModule['messages'][number] = ([name, role]) =>
+          `${valueOf([name])} (${valueOf([role])})`
+        const module = recorded({ ...en, messages: [() => 'Save', both, null] })
+        module.messages[0]?.([], context)
+        module.parts?.[2]?.(['Bea'], context)
+        const text = module.messages[1]?.(['Ada', value], context) ?? ''
+        kept(text)
+        expect(hasPassed(text, 'ja')).toBe(!isLeft)
+      }
+    )
 
     test.each([
       { order: 'before it is one', calls: ['a text', 'an option'] },
