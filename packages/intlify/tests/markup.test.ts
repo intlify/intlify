@@ -482,6 +482,18 @@ describe('heldOf', () => {
       expect(ends).toEqual([{ text: 'Ada', own: '   ' }])
     })
 
+    test('a reference in a value is none of it, though the HTML has the same one', () => {
+      const source = '<b title="Q&amp;A &amp; more">'
+      const own = `<b title="${' '.repeat(7)} &amp; more">`
+      expect(heldOf(source, [], own).texts).toEqual([{ text: 'Q&A & more', own: '    & more' }])
+    })
+
+    test('a reference in a value ends a line of it, as it does one of the text', () => {
+      const [source, own] = ['<p>Ada&#10;Bea&#xD; left</p>', `<p>${' '.repeat(16)} left</p>`]
+      const held = { text: 'Ada\nBea\r left', own: '   \n   \r left' }
+      expect(heldOf(source, [], own).texts).toEqual([held])
+    })
+
     test('it is nothing, where all of the HTML is a value', () => {
       const { texts, ends } = heldOf('<b title="Open">Ada</b>', [18], '')
       expect(texts).toEqual([

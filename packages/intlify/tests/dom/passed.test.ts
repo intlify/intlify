@@ -325,6 +325,14 @@ describe('kept', () => {
       expect(hasPassed('Ada', 'ja')).toBe(true)
     })
 
+    test('a line that a reference in a value ends stays as written, and the next one does not', () => {
+      const html = (value: string): string => `<p>${value} left</p>`
+      give(html, 'Ada&#10;Bea')
+      kept(html('Ada&#10;Bea'))
+      expect(hasPassed('Ada', 'ja')).toBe(true)
+      expect(hasPassed('Bea left', 'ja')).toBe(false)
+    })
+
     test('one that is a value of another message too is still of its locale', () => {
       const text = recorded(en).messages[0]?.([], context) ?? ''
       recorded(en).parts?.[2]?.([text], context)

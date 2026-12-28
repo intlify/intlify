@@ -166,6 +166,19 @@ let policy: HTMLPolicy | undefined
 let refused: Document | undefined
 
 /**
+ * What {@link Made.own} has for a value: as many spaces as that has code
+ * units, in as many lines.
+ *
+ * @param value - The value.
+ * @returns The spaces.
+ */
+export function blank(value: string): string {
+  // A part of a line at a time: a pattern that takes all of a line fails on
+  // one of some millions, such as a picture in a URL.
+  return value.replace(/[^\r\n]{1,1000}/gu, part => ' '.repeat(part.length))
+}
+
+/**
  * Whether a text may be HTML, so that it reads otherwise when it is set as it.
  *
  * @param text - The text.
@@ -215,12 +228,10 @@ export function heldOf(source: string, lengths: readonly number[] = [], own = so
   const [texts, ends]: Made[][] = [[], []]
   const stops = [...lengths, source.length]
   let takesTags = false
-  const madeOf = (from: number, end: number, kind: 'raw' | 'text' | 'value'): Made[] => {
-    const [ownText] = asHeld(own.slice(from, end), kind)
-    return asHeld(source.slice(from, end), kind)
-      .filter(hasLetter)
-      .map(text => ({ text, own: ownText }))
-  }
+  const madeOf = (from: number, end: number, kind: 'raw' | 'text' | 'value'): Made[] =>
+    asHeld({ text: source.slice(from, end), own: own.slice(from, end) }, kind).filter(({ text }) =>
+      hasLetter(text)
+    )
   for (const { kind, from, written } of partsOf(source)) {
     const end = from + written.length
     if (kind === 'open') {
@@ -378,8 +389,8 @@ function* valuesIn(source: string, name: string, from: number): Generator<Part, 
   }
   if (values.size > 0) {
     const read = (attribute: string): string | undefined => {
-      const value = values.get(attribute)
-      return value && asHeld(value.written, 'value')[0]
+      const text = values.get(attribute)?.written
+      return text && asHeld({ text, own: text }, 'value')[0].text
     }
     // A page makes an `<img>` of an `<image>`.
     const told = name.includes('-')
@@ -433,19 +444,29 @@ function placeAfter(end: RegExp, source: string, from: number): number {
  * @param kind - What it is.
  * @returns The part as it is held, in each way a page may read it.
  */
-function asHeld(written: string, kind: 'raw' | 'text' | 'value'): string[] {
-  if (kind === 'raw' || !written.includes('&')) {
+function asHeld(written: Made, kind: 'raw' | 'text' | 'value'): Made[] {
+  if (kind === 'raw' || !written.text.includes('&')) {
     return [written]
   }
-  const readAs = (way: keyof Read): string =>
-    written.replace(
-      REFERENCE,
-      (reference, hex?: string, decimal?: string) =>
+  const references = [...written.text.matchAll(REFERENCE)]
+  const readAs = (way: keyof Read): Made => {
+    let [text, own, from] = ['', '', 0]
+    for (const { 0: reference, 1: hex, 2: decimal, index } of references) {
+      const character =
         characterOf(hex === undefined ? Number(decimal) : Number.parseInt(hex, 16)) ??
         referenceOf(reference)[way]
-    )
+      // One in a value is none of its own, but it may end a line there.
+      const isOwn = written.own.startsWith(reference, index)
+      text += written.text.slice(from, index) + character
+      own += written.own.slice(from, index) + (isOwn ? character : blank(character))
+      from = index + reference.length
+    }
+    return { text: text + written.text.slice(from), own: own + written.own.slice(from) }
+  }
+  const held = readAs('text')
   // Chromium reads a value as it does a text in some HTML, that of a few simple elements.
-  return kind === 'text' ? [readAs('text')] : [...new Set([readAs('value'), readAs('text')])]
+  const value = kind === 'value' ? readAs('value') : held
+  return value.text === held.text ? [held] : [value, held]
 }
 
 /**

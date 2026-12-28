@@ -17,7 +17,7 @@
  * @module
  */
 
-import { heldOf, mayBeMarkup } from './markup.ts'
+import { blank, heldOf, mayBeMarkup } from './markup.ts'
 import { hasLetter } from './shown.ts'
 import { countUpTo } from './sorted.ts'
 
@@ -230,18 +230,6 @@ function ownIn({ long, short }: Texts, value: string): string {
     holdShort(short, value, own)
   }
   return own ?? blank(value)
-}
-
-/**
- * As many spaces as a text has code units, in as many lines.
- *
- * @param text - The text.
- * @returns The spaces.
- */
-function blank(text: string): string {
-  // A part of a line at a time: a pattern that takes all of a line fails on
-  // one of some millions, such as a picture in a URL.
-  return text.replace(/[^\r\n]{1,1000}/gu, part => ' '.repeat(part.length))
 }
 
 /**
