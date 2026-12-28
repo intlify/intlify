@@ -90,6 +90,7 @@ import {
   fallingBack,
   fileOf,
   forwardsWarnings,
+  GENERATED,
   invalidateGenerated,
   isConnected,
   isOutside,
@@ -188,6 +189,20 @@ type Building = {
   warn(message: string): void
 }
 
+/**
+ * What Vitest hands a plugin for each project it tests, as far as this one
+ * asks for it. A version that cannot keep the modules it transformed has
+ * neither.
+ */
+type VitestContext = {
+  /** The run, which forgets what it holds of a file once told to. */
+  readonly vitest: { invalidateFile(file: string): void }
+  /** Have `keyOf` say what else a module's code follows from, or `false` to keep none of it. */
+  defineCacheKeyGenerator?(keyOf: (module: { readonly id: string }) => false | undefined): void
+  /** The same, as an earlier version names it. A later one warns of the name. */
+  experimental_defineCacheKeyGenerator?: VitestContext['defineCacheKeyGenerator']
+}
+
 /** What a hook asks where an import leads. */
 type Resolving = {
   resolve(
@@ -269,6 +284,9 @@ export default function intlify(
       Object.values<unknown>(server.environments).includes(environment)
     )
   }
+  // The scripts under `src` that a test runner was told it may keep, as the
+  // patterns exclude them, each with what has it forget the script.
+  const kept = new Map<string, () => void>()
   const reload: Pending = { timer: undefined }
   const log: Pending = { timer: undefined }
   // The texts the pages of the dev server reported since a source changed.
@@ -394,6 +412,12 @@ export default function intlify(
     for (const server of servers) {
       invalidateGenerated(server, config)
     }
+    for (const [path, forget] of kept) {
+      if (excludedBy(undefined, path) === undefined) {
+        kept.delete(path)
+        forget()
+      }
+    }
   }
   // Once a file of the project changed, have each module made of it made
   // again, and what there is to say of it said again.
@@ -431,7 +455,7 @@ export default function intlify(
   // it goes on with the project as it was when one loaded last.
   const servedOpen = (context: unknown): DevelopmentBuild =>
     testing || canReload(serverOf(context)) ? servedNow() : served()
-  return {
+  const plugin: Plugin & { configureVitest(context: VitestContext): void } = {
     name: 'intlify',
     enforce: 'pre',
     config() {
@@ -794,8 +818,29 @@ export default function intlify(
       }
       reloadSoon()
       return []
+    },
+    configureVitest(context) {
+      // Vitest keeps each module it transformed on the disk, for as long as
+      // the module's own code is the same. What is made of a unit follows
+      // from others too: it numbers the messages of the whole project, and a
+      // unit without one is written anew once what it imports has one. What
+      // is generated follows from them all.
+      const define = context.defineCacheKeyGenerator ?? context.experimental_defineCacheKeyGenerator
+      define?.(({ id }) => {
+        const path = unitPath(config, id)
+        if (path === undefined) {
+          return id.startsWith(GENERATED) ? false : undefined
+        }
+        if (excludedBy(undefined, path) === undefined) {
+          return false
+        }
+        // It asks once for each module, and the patterns may take it in later.
+        kept.set(path, () => context.vitest.invalidateFile(fileOf(id) ?? id))
+        return undefined
+      })
     }
   }
+  return plugin
 }
 
 /**
