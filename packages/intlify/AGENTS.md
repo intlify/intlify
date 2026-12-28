@@ -72,6 +72,6 @@ Run them from the directory of `intlify.config.json`, or name that directory wit
 ## Do not
 
 - Make a check pass by turning it off: with `noIntent()` on UI text, by excluding a module the application ships, or with `textCheck`, `stopOnWarnings`, or `devCheck`.
-- Edit anything under `.intlify/registry/` or `.intlify/store/` by hand, format it, or merge it. Where a merge conflicts there, take all of `.intlify/` from one side, as [the README](./README.md#what-a-project-keeps) shows, and run `intlify registry update`.
+- Edit anything under `.intlify/registry/` or `.intlify/store/` by hand, format it, or merge it. Where a merge conflicts there, take all of `.intlify/` from one side, run `intlify registry update`, and revise again each translation the other side revised, which nothing asks for, as [the README](./README.md#what-a-project-keeps) shows.
 - Change `projectId`, `selectionScope`, or `defaultSourceLocale` in the configuration after the registry is made.
 - Commit `.intlify/work-set.json`; name it in `.gitignore`. Commit the configuration, `.intlify/registry/`, and `.intlify/store/`.

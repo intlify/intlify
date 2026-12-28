@@ -173,13 +173,16 @@ fn no_example_shows_text_nobody_decided_about() {
         written += 1;
     }
     assert!(written > 20, "{written} examples were read");
-    let mut said = said(&init(dir.path(), &["--json"]));
+    let result = init(dir.path(), &["--json"]);
+    let mut said = said(&result);
     // Two examples may show the same text, each a project of its own.
     said.retain(|item| !item.starts_with("message-repeated "));
     assert_eq!(
         said, [""; 0],
         "each file is named by its line of the README"
     );
+    // One that reads no source names nothing.
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
 }
 
 #[test]

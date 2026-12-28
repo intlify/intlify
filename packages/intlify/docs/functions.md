@@ -2,7 +2,7 @@
 
 A message formats a value with a function, as in `{$count :number}`, and an option says how, as in `{$year :number useGrouping=never}`. A declaration takes the same, as in `.input {$count :integer signDisplay=always}`. [The README](../README.md#numbers-and-plural-forms) shows the functions in use; this page lists every option each takes, and its values. An option or a value that is not here stops the build. Where an option is not written, the first of its values applies, unless its row says otherwise.
 
-A value of letters, digits, `-`, `.`, and `_` is written bare, and any other is quoted: `timeZone=UTC`, `timeZone=|Asia/Tokyo|`. A variable gives an option its value too, as in `minimumFractionDigits=$digits`, but for `select`, `fields`, `length`, `precision`, and `timeZoneStyle`, which take only a literal.
+A value of letters, digits, `-`, `.`, and `_` is written bare, and any other is quoted: `timeZone=UTC`, `timeZone=|Asia/Tokyo|`. A variable gives an option its value too, as in `minimumFractionDigits=$digits`, but for `select`, `fields`, `dateFields`, `length`, `dateLength`, `precision`, `timePrecision`, and `timeZoneStyle`, which take only a literal.
 
 ## Numbers
 
@@ -14,8 +14,8 @@ A value of letters, digits, `-`, `.`, and `_` is written bare, and any other is 
 | `minimumIntegerDigits` | `:number`, `:integer`, `:currency` | 1 to 21 | At least so many digits before the decimal separator, with zeros in front: `07` with 2. |
 | `minimumFractionDigits` | `:number`, `:percent` | 0 to 99 | At least so many digits after it, with zeros at the end. |
 | `maximumFractionDigits` | `:number`, `:percent` | 0 to 99 | At most so many digits after it, rounding the value. `:number` writes 3 at most without it, and `:percent` none. |
-| `minimumSignificantDigits` | `:number`, `:percent`, `:currency` | 1 to 21 | At least so many digits from the first that is not zero. |
-| `maximumSignificantDigits` | `:number`, `:integer`, `:percent`, `:currency` | 1 to 21 | At most so many digits from the first that is not zero, rounding the value. |
+| `minimumSignificantDigits` | `:number`, `:percent`, `:currency` | 1 to 21 | At least so many digits from the first that is not zero, with zeros at the end. Without it, 1 where `maximumSignificantDigits` is written; without either, only the digits on each side of the decimal separator are counted. |
+| `maximumSignificantDigits` | `:number`, `:integer`, `:percent`, `:currency` | 1 to 21 | At most so many digits from the first that is not zero, rounding the value. Without it, 21 where `minimumSignificantDigits` is written. |
 | `trailingZeroDisplay` | `:number`, `:percent`, `:currency` | `auto`, `stripIfInteger` | Whether a whole number keeps the zeros the other options ask for after the decimal separator, or loses them. |
 | `roundingPriority` | `:number`, `:percent`, `:currency` | `auto`, `morePrecision`, `lessPrecision` | Where both fraction and significant digits are given: which of them counts, the significant ones, those that keep more, or those that keep less. |
 | `roundingIncrement` | `:number`, `:currency` | 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000 | Rounds the last digits to a multiple of this, as a price to 5 cents. |

@@ -674,11 +674,11 @@ mod tests {
         );
         assert_eq!(
             CaptureFailure::UnitTooLarge("src/data.ts".to_owned(), 1024 * 1024).to_string(),
-            "src/data.ts is larger than 1 MiB, the most a source file may be; split the file, or keep the data in it in a JSON file, which the analysis does not read"
+            "src/data.ts is larger than 1 MiB, the most a source file may be; split the file, or keep the data in it that no reader sees in a JSON file, which the analysis does not read"
         );
         assert_eq!(
             CaptureFailure::AllTooLarge(16 * 1024 * 1024).to_string(),
-            "the source files are together larger than 16 MiB, the most they may be; keep data in JSON files, which the analysis does not read, and leave out with `sources.exclude` the files that never reach the page, such as tests"
+            "the source files are together larger than 16 MiB, the most they may be; keep data that no reader sees in JSON files, which the analysis does not read, and leave out with `sources.exclude` the files that never reach the page, such as tests"
         );
     }
 

@@ -256,12 +256,12 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "unit-bytes",
         "A source file is larger than the analysis reads.",
-        "Split the file, or keep the data in it in a JSON file, which the analysis does not read.",
+        "Split the file, or keep the data in it that no reader sees in a JSON file, which the analysis does not read.",
     ),
     explained(
         "total-bytes",
         "The source files together are larger than the analysis reads at once.",
-        "Keep data in JSON files, which the analysis does not read, and leave out with `sources.exclude` the files that never reach the page, such as tests.",
+        "Keep data that no reader sees in JSON files, which the analysis does not read, and leave out with `sources.exclude` the files that never reach the page, such as tests.",
     ),
     explained(
         "ast-nodes",

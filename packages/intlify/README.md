@@ -315,6 +315,8 @@ intlify registry update
 
 `HEAD` is the side the merge started from, and `MERGE_HEAD` the other; once the merge is committed, they are `HEAD^1` and `HEAD^2`. A message only the side left out had gets a new ID, so `intlify sync` asks for its translation again, which that side still has: `git show MERGE_HEAD:./.intlify/store/ja.json` shows its translations into Japanese.
 
+Where that side revised the translation of a message both have, nothing says so, and the one of `HEAD` stays. `git diff HEAD...MERGE_HEAD -- .intlify/store` shows what that side changed since the two parted, with the ID of each message, which `intlify status` shows beside its place. To keep one, revise it here too, with `intlify sync --revise <PLACE>` and `intlify import`.
+
 ## A small application
 
 One page that shows a count, a price, a date, and a sentence with a link, in English and Japanese. `index.html` keeps its title, a brand name, as written:

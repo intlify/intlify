@@ -1095,9 +1095,10 @@ fn taken_from<'a>(nodes: &AstNodes<'a>, given: NodeId) -> Vec<(Taken<'a>, u32)> 
 }
 
 /// Whether the value of `user` may be the namespace that its part at `given`
-/// is. A namespace is an object, and no promise, so `await` gives it as it
-/// is, what follows it is the value of an `&&`, and a condition only asks
-/// whether it is there.
+/// is. A namespace is an object, so what follows it is the value of an `&&`,
+/// and a condition only asks whether it is there. It is no promise either, so
+/// `await` gives it as it is, unless the module exports a function `then`,
+/// which would keep an `import()` from giving the module too.
 fn gives_on(user: AstKind<'_>, given: Span) -> bool {
     match user {
         AstKind::ParenthesizedExpression(_)

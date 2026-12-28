@@ -1164,14 +1164,35 @@ mod tests {
         }
     }
 
-    /// The rows of the table of `packages/intlify/docs/functions.md` that
-    /// starts with `header`, each as its cells.
-    fn documented(header: &str) -> Vec<Vec<String>> {
-        let document = std::fs::read_to_string(concat!(
+    /// The functions the first table of the package's document is of.
+    const NUMERIC: [Function; 5] = [
+        Function::Number,
+        Function::Integer,
+        Function::Percent,
+        Function::Offset,
+        Function::Currency,
+    ];
+
+    /// Those its second table has a column for each of, in their order.
+    const DATES: [DateFunction; 3] = [
+        DateFunction::Date,
+        DateFunction::Time,
+        DateFunction::DateTime,
+    ];
+
+    /// `packages/intlify/docs/functions.md`.
+    fn document() -> String {
+        std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/intlify/docs/functions.md"
         ))
-        .expect("the package's document of functions is readable");
+        .expect("the package's document of functions is readable")
+    }
+
+    /// The rows of the table of the document that starts with `header`, each as
+    /// its cells.
+    fn documented(header: &str) -> Vec<Vec<String>> {
+        let document = document();
         let start = document.find(header).expect("the document has the table");
         document[start..]
             .lines()
@@ -1240,13 +1261,7 @@ mod tests {
     #[test]
     fn the_package_documents_every_option_a_numeric_function_takes() {
         let rows = documented("| Option | Of | Values |");
-        for function in [
-            Function::Number,
-            Function::Integer,
-            Function::Percent,
-            Function::Offset,
-            Function::Currency,
-        ] {
+        for function in NUMERIC {
             let written = format!(":{}", function.as_str());
             let mut listed: Vec<&str> = rows
                 .iter()
@@ -1266,22 +1281,51 @@ mod tests {
     }
 
     #[test]
+    fn the_package_names_every_option_that_takes_only_a_literal() {
+        let document = document();
+        let (before, _) = document
+            .split_once(", which take only a literal")
+            .expect("the document says so");
+        let (_, named) = before.rsplit_once(", but for ").expect("it names them");
+        let given = |name: &str| Opt {
+            name: name.to_owned(),
+            value: Value::Variable(VariableValue {
+                kind: VariableTag::Value,
+                name: "given".to_owned(),
+            }),
+        };
+        let numbers = documented("| Option | Of | Values |");
+        let numbers = numbers.iter().flat_map(|row| quoted(&row[0]));
+        let refused = |name: &&str| {
+            let mut of = NUMERIC
+                .into_iter()
+                .filter(|function| takes(*function, name));
+            of.all(|function| number_options(function, &[given(name)]).is_err())
+        };
+        let mut refusing: Vec<&str> = numbers.filter(refused).collect();
+        let dates = documented("| Of `:date` | Of `:time` | Of `:datetime` | Values |");
+        for (column, date) in DATES.into_iter().enumerate() {
+            let names = dates.iter().flat_map(|row| quoted(&row[column]));
+            refusing.extend(names.filter(|name| date_options(date, &[given(name)]).is_err()));
+        }
+        refusing.sort_unstable();
+        refusing.dedup();
+        let mut named = quoted(named);
+        named.sort_unstable();
+        assert_eq!(named, refusing);
+    }
+
+    #[test]
     fn the_package_documents_every_value_an_option_of_a_number_takes() {
         for row in documented("| Option | Of | Values |") {
             for name in quoted(&row[0]) {
                 let values = quoted(&row[2]);
-                let functions: Vec<Function> = [
-                    Function::Number,
-                    Function::Integer,
-                    Function::Percent,
-                    Function::Offset,
-                    Function::Currency,
-                ]
-                .into_iter()
-                .filter(|function| {
-                    quoted(&row[1]).contains(&format!(":{}", function.as_str()).as_str())
-                })
-                .collect();
+                let functions: Vec<Function> = NUMERIC
+                    .into_iter()
+                    .filter(|function| {
+                        quoted(&row[1]).contains(&format!(":{}", function.as_str()).as_str())
+                    })
+                    .collect();
                 let taken = |value: &str| {
                     functions.iter().all(|function| {
                         set_option(&mut NumberOptions::default(), *function, name, value).is_ok()
@@ -1334,14 +1378,7 @@ mod tests {
             "hour12",
             "calendar",
         ];
-        for (column, date) in [
-            DateFunction::Date,
-            DateFunction::Time,
-            DateFunction::DateTime,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (column, date) in DATES.into_iter().enumerate() {
             let mut listed = Vec::new();
             for row in &rows {
                 for name in quoted(&row[column]) {
