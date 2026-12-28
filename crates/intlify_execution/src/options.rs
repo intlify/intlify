@@ -1295,24 +1295,28 @@ mod tests {
             }),
         };
         let numbers = documented("| Option | Of | Values |");
-        let numbers = numbers.iter().flat_map(|row| quoted(&row[0]));
-        let refused = |name: &&str| {
-            let mut of = NUMERIC
-                .into_iter()
-                .filter(|function| takes(*function, name));
-            of.all(|function| number_options(function, &[given(name)]).is_err())
-        };
-        let mut refusing: Vec<&str> = numbers.filter(refused).collect();
         let dates = documented("| Of `:date` | Of `:time` | Of `:datetime` | Values |");
-        for (column, date) in DATES.into_iter().enumerate() {
-            let names = dates.iter().flat_map(|row| quoted(&row[column]));
-            refusing.extend(names.filter(|name| date_options(date, &[given(name)]).is_err()));
+        // Each option of each function, and whether that refuses a variable.
+        let mut options: Vec<(&str, &str, bool)> = Vec::new();
+        for name in numbers.iter().flat_map(|row| quoted(&row[0])) {
+            for function in NUMERIC.into_iter().filter(|of| takes(*of, name)) {
+                let is_refused = number_options(function, &[given(name)]).is_err();
+                options.push((function.as_str(), name, is_refused));
+            }
         }
-        refusing.sort_unstable();
-        refusing.dedup();
-        let mut named = quoted(named);
-        named.sort_unstable();
-        assert_eq!(named, refusing);
+        for (column, date) in DATES.into_iter().enumerate() {
+            for name in dates.iter().flat_map(|row| quoted(&row[column])) {
+                let is_refused = date_options(date, &[given(name)]).is_err();
+                options.push((date.as_str(), name, is_refused));
+            }
+        }
+        let named = quoted(named);
+        for (function, name, is_refused) in &options {
+            assert_eq!(*is_refused, named.contains(name), "{name} of :{function}");
+        }
+        for name in named {
+            assert!(options.iter().any(|option| option.1 == name), "{name}");
+        }
     }
 
     #[test]
@@ -1326,10 +1330,14 @@ mod tests {
                         quoted(&row[1]).contains(&format!(":{}", function.as_str()).as_str())
                     })
                     .collect();
+                // The functions of a row take the same values.
                 let taken = |value: &str| {
-                    functions.iter().all(|function| {
+                    let mut each = functions.iter().map(|function| {
                         set_option(&mut NumberOptions::default(), *function, name, value).is_ok()
-                    })
+                    });
+                    let is_taken = each.next().expect("the option is of a function");
+                    assert!(each.all(|other| other == is_taken), "{name}={value}");
+                    is_taken
                 };
                 for value in &values {
                     assert!(taken(value), "{name}={value}");
