@@ -85,11 +85,13 @@ import { nativeBinding } from './native.ts'
 import { isPageReport, keyOf, PAGE_REPORT, said } from './report.ts'
 import { merged, stopped, warned } from './warnings.ts'
 import {
+  canReload,
   configPath,
   fallingBack,
   fileOf,
   forwardsWarnings,
   invalidateGenerated,
+  isConnected,
   isOutside,
   isRemade,
   isWatchedChange,
@@ -239,10 +241,6 @@ export default function intlify(
   // Whether a test runner serves the project. It serves the tests and pages
   // of its own beside the application, and neither is what a build bundles.
   let testing = false
-  // Whether the pages of the dev server can tell it anything, and whether it
-  // can have them loaded again.
-  let isConnected = true
-  let canReload = true
   // Whether this bundles a worker, which is a build within the application's.
   let inWorker = false
   let reported = ''
@@ -264,6 +262,13 @@ export default function intlify(
   let devServer: DevServer | undefined
   // Each that is open. A program may start another with the same plugin.
   const servers = new Set<DevServer>()
+  // The one whose environment a hook is called for.
+  const serverOf = (context: unknown): DevServer | undefined => {
+    const { environment } = (context ?? {}) as { readonly environment?: unknown }
+    return [...servers].find(server =>
+      Object.values<unknown>(server.environments).includes(environment)
+    )
+  }
   const reload: Pending = { timer: undefined }
   const log: Pending = { timer: undefined }
   // The texts the pages of the dev server reported since a source changed.
@@ -424,7 +429,8 @@ export default function intlify(
   // What it makes the catalog and the module of a locale from, which a page
   // may ask for long after it loaded. Where that page cannot be loaded again,
   // it goes on with the project as it was when one loaded last.
-  const servedOpen = (): DevelopmentBuild => (canReload || testing ? servedNow() : served())
+  const servedOpen = (context: unknown): DevelopmentBuild =>
+    testing || canReload(serverOf(context)) ? servedNow() : served()
   return {
     name: 'intlify',
     enforce: 'pre',
@@ -441,8 +447,6 @@ export default function intlify(
       // Vite runs a plugin that was given no name too.
       const plugins = resolved.plugins as readonly { readonly name?: string }[]
       testing = plugins.some(({ name }) => name?.startsWith('vitest'))
-      isConnected = resolved.server.ws !== false
-      canReload = isConnected && resolved.server.hmr !== false
       // A test asks for `intlify/dev` by its URL, which the dev server
       // serves from where this package is, linked from elsewhere or not.
       resolved.server.fs.allow.push(dirname(besideThis('dev.js')))
@@ -534,11 +538,9 @@ export default function intlify(
     },
     buildEnd(error) {
       if (development) {
-        // The server of this environment closes.
-        for (const server of servers) {
-          if (Object.values<unknown>(server.environments).includes(this.environment)) {
-            servers.delete(server)
-          }
+        const closing = serverOf(this)
+        if (closing !== undefined) {
+          servers.delete(closing)
         }
         if (servers.size === 0) {
           clearTimeout(log.timer)
@@ -625,7 +627,7 @@ export default function intlify(
     load(id) {
       if (id === RESOLVED + CATALOG) {
         return built(() => {
-          const build: Build = development ? servedOpen() : buildOf(this)
+          const build: Build = development ? servedOpen(this) : buildOf(this)
           const { code, warnings, fallbacks } = build.catalogModule()
           if (testing) {
             // A test run is told of what the application it loads warns of.
@@ -642,7 +644,7 @@ export default function intlify(
       }
       if (id === RESOLVED + OWN_PAGE || id === RESOLVED + OTHER_PAGE) {
         const own = id === RESOLVED + OWN_PAGE
-        const checked = `checkPage(${isConnected ? `${own}, import.meta.hot` : own})`
+        const checked = `checkPage(${isConnected(serverOf(this)) ? `${own}, import.meta.hot` : own})`
         return `import { checkPage, passPage } from ${JSON.stringify(PAGE_CHECK)}\n${devCheck ? checked : 'passPage()'}\n`
       }
       if (id === RESOLVED + SERVICES) {
@@ -655,7 +657,7 @@ export default function intlify(
           if (!development) {
             return buildOf(this).localeModule(locale)
           }
-          const build = servedOpen()
+          const build = servedOpen(this)
           const code = build.localeModule(locale)
           reported = reportUntranslated(
             devServer,
@@ -780,7 +782,7 @@ export default function intlify(
           )
         }
       }
-      if (!canReload) {
+      if (!canReload(dev)) {
         // Its open pages cannot be told, and go on with the project as it was,
         // until one loads.
         return []

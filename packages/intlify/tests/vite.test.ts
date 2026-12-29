@@ -122,8 +122,6 @@ function plugin(
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
   const instance = intlify({ profile: 'web-app', ...options }, () => native)
-  // Every hook is called for one environment, unless a test says otherwise.
-  const usual = context()
   const hook = (name: string) => {
     const value = (instance as unknown as Record<string, unknown>)[name]
     const handler = (
@@ -143,7 +141,7 @@ function plugin(
         info: (message: string) => logged.push(`info ${message}`),
         warn: (message: string) => logged.push(`warn ${message}`)
       },
-      server: { forwardConsole: { logLevels: ['error'] } }
+      server: { forwardConsole: { logLevels: ['error'] }, ...resolved.server }
     },
     environments: {
       client: {
@@ -164,6 +162,9 @@ function plugin(
       on: (event: string, listener: (data: unknown) => void) => listeners.set(event, listener)
     }
   }
+  // Every hook is called for one environment, unless a test says otherwise:
+  // the page's, for a dev server.
+  const usual = context(command === 'serve' ? { environment: server.environments.client } : {})
   const allow = [at]
   hook('configResolved')({
     root: at,
@@ -344,9 +345,10 @@ afterEach(() => {
 /**
  * A dev server that records what it was told.
  *
+ * @param connection - What of its connection to the pages is turned off.
  * @returns The server, and what it logged, invalidated and sent.
  */
-function devServer() {
+function devServer(connection: { ws?: false; hmr?: false } = {}) {
   const logged: string[] = []
   const invalidated: unknown[] = []
   const sent: unknown[] = []
@@ -361,7 +363,8 @@ function devServer() {
       logger: {
         info: (message: string) => logged.push(`info ${message}`),
         warn: (message: string) => logged.push(`warn ${message}`)
-      }
+      },
+      server: connection
     },
     environments: {
       client: served([
@@ -1520,6 +1523,15 @@ describe('transformIndexHtml', () => {
     expect(scriptOf(hook, other[0])).toBe(doing('checkPage(false)'))
   })
 
+  test('a page is given the connection of its own dev server, whatever another has', () => {
+    const { hook } = plugin({}, 'serve')
+    const { server } = devServer({ ws: false })
+    hook('configureServer')(server)
+    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, import.meta.hot)'))
+    const page = context({ environment: server.environments.client })
+    expect(hook('load').call(page, '\0virtual:intlify/page/own')).toBe(doing('checkPage(true)'))
+  })
+
   test('with devCheck off, only what a page of another program holds is told apart', () => {
     const { hook } = plugin({ devCheck: false }, 'serve')
     expect(own.map(page => scriptOf(hook, page))).toEqual([undefined, undefined])
@@ -2404,6 +2416,37 @@ describe('what the dev server serves from', () => {
         expect(development.changed).not.toHaveBeenCalled()
         expect(invalidated).toEqual([])
         expect(sent).toEqual([])
+      })
+
+      test('a change has the pages of another server loaded again', () => {
+        const { hook, update, invalidated, sent } = serving()
+        hook('configureServer')(devServer(connection).server)
+        invalidated.splice(0)
+        update(app)
+        vi.advanceTimersByTime(100)
+        expect(invalidated).toEqual(all)
+        expect(sent).toEqual([reload])
+      })
+
+      test('a change is told to none of its pages, though another server could', () => {
+        const { hook, update, invalidated, sent } = serving({}, [], connection)
+        hook('configureServer')(devServer().server)
+        invalidated.splice(0)
+        expect(update(app)).toEqual([])
+        vi.advanceTimersByTime(100)
+        expect(invalidated).toEqual([])
+        expect(sent).toEqual([])
+      })
+
+      test('an open page of another server is given the project as it is', () => {
+        const { development, hook } = serving()
+        const { server } = devServer(connection)
+        hook('configureServer')(server)
+        const page = context({ environment: server.environments.client })
+        hook('load').call(page, '\0virtual:intlify/locale/ja')
+        expect(development.lookAgain).not.toHaveBeenCalled()
+        hook('load')('\0virtual:intlify/locale/ja')
+        expect(development.lookAgain).toHaveBeenCalledOnce()
       })
 
       test('a page that loads is given the project as it is', () => {
