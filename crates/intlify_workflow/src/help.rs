@@ -380,7 +380,7 @@ mod tests {
                 "\n",
                 "Examples:\n",
                 "    intlify init --target-locale ja\n",
-                "    intlify init --source-locale en --target-locale ja,fr --no-agents\n",
+                "    intlify init --source-locale en --target-locale \"ja,fr\" --no-agents\n",
                 "\n",
                 "Notes:\n",
                 "  Writes the configuration file, and beside it an identity registry in\n",

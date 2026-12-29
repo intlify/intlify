@@ -1384,14 +1384,20 @@ const NOT_IN_DOUBLE_QUOTES: [char; 7] = ['"', '“', '”', '„', '$', '`', '!'
 /// Where neither will do for the whole of it, what ends single quotes is in
 /// double ones of its own. The start of it that is safe as it is stays without
 /// any then, as PowerShell ends a word that starts with a quote where that
-/// text ends.
+/// text ends. So PowerShell alone reads more than one word in one that has no
+/// such start, or a lone `.` as that. It does in one such as `-out.d` too: a
+/// parameter up to the `.`, and the rest.
 pub(crate) fn shell_word(word: &str) -> Cow<'_, str> {
     let (plain, mut rest) = word.split_at(plain_start(word));
     if !plain.is_empty() && rest.is_empty() {
         return Cow::Borrowed(word);
     }
-    let is_replaced =
-        word.contains(NOT_IN_DOUBLE_QUOTES) || word.contains(r"\\") || word.ends_with('\\');
+    // A `\` is not left as it is before another, the end of a line, or the
+    // quote that ends the text.
+    let is_replaced = word.contains(NOT_IN_DOUBLE_QUOTES)
+        || word.contains(r"\\")
+        || word.contains("\\\n")
+        || word.ends_with('\\');
     if !is_replaced {
         return Cow::Owned(format!("\"{word}\""));
     }
@@ -1441,11 +1447,12 @@ pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
     }
     match create_state(&dir, &first, &STATE_LIMITS) {
         Ok(()) => Ok(dir.display().to_string()),
+        // Where what is there is no registry, the failure says what it is.
         Err(StateFailure::Exists) => Err(match read_state(&dir, &STATE_LIMITS) {
-            // What is there is no registry, and the failure says what it is.
             Err(failure) => IdentityFailure::State(failure),
             Ok(_) => IdentityFailure::AlreadyInitialized(dir),
         }),
+        Err(failure @ StateFailure::Unreadable(..)) => Err(IdentityFailure::State(failure)),
         Err(failure) => Err(IdentityFailure::Unsaved(failure)),
     }
 }
@@ -3471,6 +3478,14 @@ mod tests {
         assert_eq!(shell_word(r#"say "it""#), r#"'say "it"'"#);
         assert_eq!(shell_word(r"\\host\apps"), r"'\\host\apps'");
         assert_eq!(shell_word(r"C:\apps\"), r"'C:\apps\'");
+        assert_eq!(shell_word("a\\\nb"), "'a\\\nb'");
+    }
+
+    #[test]
+    fn each_character_a_shell_reads_by_itself_is_quoted() {
+        for c in " \n\r\t,;&|<>()[]{}*?~#^".chars() {
+            assert_eq!(shell_word(&format!("a{c}b")), format!("\"a{c}b\""));
+        }
     }
 
     #[test]
@@ -3486,6 +3501,13 @@ mod tests {
         assert_eq!(shell_word("src/what’s.ts"), "\"src/what’s.ts\"");
         assert_eq!(shell_word("src/“a”.ts"), "'src/“a”.ts'");
         assert_eq!(shell_word("src/what’s “a”.ts"), r#"src/what"’"'s “a”.ts'"#);
+        for quote in ['\'', '‘', '’', '‚', '‛'] {
+            let quoted = shell_word(&format!("a{quote}b$")).into_owned();
+            assert_eq!(quoted, format!("a\"{quote}\"'b$'"));
+        }
+        for quote in ['"', '“', '”', '„'] {
+            assert_eq!(shell_word(&format!("a{quote}b")), format!("'a{quote}b'"));
+        }
     }
 
     #[test]
@@ -3504,11 +3526,11 @@ mod tests {
     #[cfg(unix)]
     fn read_by_the_shell(line: &str) -> Vec<String> {
         let read = std::process::Command::new("sh")
-            .args(["-c", &format!("printf '%s\\n' {line}")])
+            .args(["-c", &format!("printf '%s\\0' {line}")])
             .output()
             .unwrap();
         let read = String::from_utf8(read.stdout).unwrap();
-        read.lines().map(str::to_owned).collect()
+        read.split_terminator('\0').map(str::to_owned).collect()
     }
 
     /// The words the shell of this system reads in `line`. It writes each as
@@ -3550,6 +3572,7 @@ mod tests {
             "@app/page.ts",
             "=app.ts",
             r"C:\my app\a.json",
+            "in \\\n two lines",
         ];
         let line = words.map(shell_word).join(" ");
         assert_eq!(read_by_the_shell(&line), words, "{line}");
@@ -3675,6 +3698,46 @@ mod tests {
             "{failure:?}"
         );
         assert!(dir.path().join(".intlify").is_file());
+    }
+
+    #[test]
+    fn init_tells_what_is_in_the_place_of_a_registry() {
+        for place in ["", "/artifacts", "/sources"] {
+            let (dir, config, _) = project();
+            std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
+            let at = dir.path().join(format!("{STATE_DIR}{place}"));
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(&at, "").unwrap();
+            assert_eq!(
+                init(&config),
+                Err(IdentityFailure::State(StateFailure::Unreadable(
+                    at.clone(),
+                    "not a directory"
+                )))
+            );
+            assert!(at.is_file(), "{}", at.display());
+        }
+    }
+
+    /// As Git has it open while it looks for changes.
+    #[test]
+    #[cfg(windows)]
+    fn a_registry_another_program_has_open_for_a_moment_is_updated_after_it() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let (dir, config) = project_of(1);
+        std::fs::write(dir.path().join("src/app.ts"), lines_of(2)).unwrap();
+        let current = dir.path().join(STATE_DIR).join("current.json");
+        let open = std::fs::File::options()
+            .read(true)
+            .share_mode(0)
+            .open(current)
+            .unwrap();
+        std::thread::scope(|scope| {
+            let updated = scope.spawn(|| update(&config).is_ok());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(open);
+            assert!(updated.join().unwrap());
+        });
     }
 
     #[test]

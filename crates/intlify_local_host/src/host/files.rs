@@ -787,9 +787,11 @@ fn remove(
 /// Do `what` to the file at `path`, one that version control may change in
 /// `dir` too, where `kept` is what is named there, or nothing.
 ///
-/// Where it is denied, what has the file open may be version control on its
-/// way to put another state there. So what is named is looked at again before
-/// it is done again.
+/// Where it is denied, what has the file open may be version control, which
+/// puts another state there. So what is named is looked at again before it is
+/// done again. That tells of the other state once `current.json` is replaced.
+/// Git may write the artifacts before that, and a state that is only on its way
+/// there is not told of yet.
 fn change(
     dir: &Path,
     kept: Option<&Pointer>,
@@ -806,10 +808,11 @@ fn change(
             if is_kept.is_err() {
                 return Ok(());
             }
+        } else {
+            is_again = true;
+            #[cfg(test)]
+            tests::denied()?;
         }
-        is_again = true;
-        #[cfg(test)]
-        tests::denied()?;
         what()
     })
     .map_err(|error| io_failure(path, &error))?;
@@ -878,7 +881,8 @@ mod tests {
         static DENIED: RefCell<Option<(usize, PathBuf, Files)>> = const { RefCell::new(None) };
     }
 
-    /// Deny the change that is about to be made, when that is its turn.
+    /// Deny the change that is about to be made, when that is its turn. It is
+    /// asked once for each change, however often the system denies that too.
     pub(super) fn denied() -> io::Result<()> {
         let turn = DENIED.with_borrow_mut(|denied| {
             if let Some((left @ 1.., ..)) = denied {

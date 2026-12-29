@@ -349,20 +349,20 @@ fn items(given: &mut Given, opt: &'static Opt, value: &str) -> Result<(), Misuse
 /// A word that names nothing to `command`: a command below it, if it has
 /// any, or else an argument it does not take.
 fn unexpected(command: &'static Command, word: &str) -> Misuse {
-    let word = shell_word(word);
+    let quoted = shell_word(word);
     if command.children().next().is_none() {
         return Misuse::new(
             command,
-            format!("Unexpected argument {word} for {}.", command.name()),
+            format!("Unexpected argument {quoted} for {}.", command.name()),
         );
     }
     let mut misuse = Misuse::new(
         command,
-        format!("Unknown command {word} for {}.", command.name()),
+        format!("Unknown command {quoted} for {}.", command.name()),
     );
     misuse.reason = &reason::UNKNOWN_COMMAND;
     let names = command.children().map(|child| *child.path.last().unwrap());
-    if let Some(close) = closest(&word, names) {
+    if let Some(close) = closest(word, names) {
         let _ = write!(misuse.message, " Did you mean {close}?");
         misuse.suggestion = Some(close);
     }
@@ -410,16 +410,18 @@ fn unknown(command: &'static Command, option: &str) -> Misuse {
 /// it. The first of the nearest wins.
 fn closest<S: AsRef<str>>(typed: &str, names: impl Iterator<Item = S>) -> Option<String> {
     let names: Vec<String> = names.map(|name| name.as_ref().to_owned()).collect();
+    // In characters, as the edits are.
+    let length = typed.chars().count();
     let near = names
         .iter()
         .map(|name| (distance(typed, name), name))
-        .filter(|(edits, name)| *edits <= (typed.len().max(name.len()) / 3).max(1))
+        .filter(|(edits, name)| *edits <= (length.max(name.len()) / 3).max(1))
         .min_by_key(|(edits, _)| *edits)
         .map(|(_, name)| name.clone());
     near.or_else(|| {
         let mut starting = names
             .iter()
-            .filter(|name| typed.len() >= 2 && name.starts_with(typed));
+            .filter(|name| length >= 2 && name.starts_with(typed));
         match (starting.next(), starting.next()) {
             (Some(name), None) => Some(name.clone()),
             _ => None,
@@ -791,6 +793,14 @@ mod tests {
                 "registry conf",
                 "Unknown command conf for intlify registry. Did you mean confirm?",
             ),
+            (
+                "registry init,",
+                "Unknown command \"init,\" for intlify registry. Did you mean init?",
+            ),
+            (
+                "registry 更新する",
+                "Unknown command \"更新する\" for intlify registry.",
+            ),
             ("sync -", "Unexpected argument - for intlify sync."),
         ] {
             assert_eq!(misuse(line), message, "{line}");
@@ -898,6 +908,11 @@ mod tests {
         assert_eq!(closest("locale", names.iter()), None);
         assert_eq!(closest("t", names.iter()), None);
         assert_eq!(closest("xyz", names.iter()), None);
+        // Within a third of the longer of the two.
+        assert_eq!(closest("projc", names.iter()), Some("project".to_owned()));
+        assert_eq!(closest("prxyzct", names.iter()), None);
+        // How near is told in characters, not in their bytes.
+        assert_eq!(closest("初期設定", ["cwd"].iter()), None);
         // The first of the nearest wins.
         assert_eq!(closest("ab", ["ac", "ad"].iter()), Some("ac".to_owned()));
         // A start two names share suggests neither.
