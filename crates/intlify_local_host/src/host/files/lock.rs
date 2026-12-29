@@ -70,19 +70,21 @@ impl Lock {
     fn try_take(dir: &Path) -> io::Result<Option<Self>> {
         use std::os::windows::fs::OpenOptionsExt;
 
+        use super::denied::once_allowed;
+
         /// `FILE_FLAG_DELETE_ON_CLOSE`.
         const DELETE_ON_CLOSE: u32 = 0x0400_0000;
         /// `ERROR_SHARING_VIOLATION`: it is open elsewhere.
         const IN_USE: i32 = 32;
 
-        let opened = File::options()
+        let mut options = File::options();
+        options
             .write(true)
             .create(true)
             .truncate(false)
             .share_mode(0)
-            .custom_flags(DELETE_ON_CLOSE)
-            .open(dir.join(LOCK));
-        match opened {
+            .custom_flags(DELETE_ON_CLOSE);
+        match once_allowed(|| options.open(dir.join(LOCK))) {
             Ok(file) => Ok(Some(Self { _held: Some(file) })),
             Err(error) if error.raw_os_error() == Some(IN_USE) => Ok(None),
             Err(error) => Err(error),

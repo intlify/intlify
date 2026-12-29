@@ -25,6 +25,7 @@
 //! made from. A reader takes no lock. Where a write replaces the files while
 //! they are read, their digests tell, and the new state is read instead.
 
+mod denied;
 mod lines;
 mod lock;
 
@@ -37,6 +38,7 @@ use intlify_authoring::{IntegrityDigest, SourceSnapshot, UnitName};
 use intlify_shared_json::encoding::digest_bytes;
 use serde::{Deserialize, Serialize};
 
+use self::denied::once_allowed;
 use self::lines::{laid_out, sealed};
 use self::lock::{Lock, LOCK};
 
@@ -53,6 +55,9 @@ const REVISION: &str = "0";
 const COPY_DIGITS: usize = 32;
 /// How many times a state is read anew because a write replaced it meanwhile.
 const READS: usize = 16;
+/// How many times in a row the files of one state are looked for before one of
+/// them is told as missing.
+const LOOKS: usize = 3;
 
 /// The host state as bytes: what the caller admits before resuming a host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,7 +260,7 @@ impl StoredState {
 
 /// Read the state kept in `dir`.
 pub fn read_state(dir: &Path, limits: &StateLimits) -> Result<StateRead, StateFailure> {
-    match fs::symlink_metadata(dir) {
+    match once_allowed(|| fs::symlink_metadata(dir)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StateRead::Absent),
         Err(error) => return Err(io_failure(dir, &error)),
         Ok(metadata) if !metadata.is_dir() => {
@@ -263,25 +268,46 @@ pub fn read_state(dir: &Path, limits: &StateLimits) -> Result<StateRead, StateFa
         }
         Ok(_) => {}
     }
-    let mut kept = read_pointer(dir, limits)?;
+    let state = read_whole(
+        || read_pointer(dir, limits),
+        |pointer| read_named(dir, pointer, limits),
+    )?;
+    match state {
+        Some(state) => Ok(StateRead::Present(state)),
+        None if holds_no_state(dir)? => Ok(StateRead::Absent),
+        None => Err(StateFailure::Unreadable(
+            dir.join(POINTER),
+            "files without current.json",
+        )),
+    }
+}
+
+/// Read what `named` finds of the state `pointer` says is kept, whatever
+/// replaces it meanwhile, or nothing where none is kept.
+fn read_whole(
+    mut pointer: impl FnMut() -> Result<Option<Pointer>, StateFailure>,
+    mut named: impl FnMut(&Pointer) -> Result<StoredState, StateFailure>,
+) -> Result<Option<StoredState>, StateFailure> {
+    let mut kept = pointer()?;
+    let mut looks = 0;
     for _ in 0..READS {
-        let Some(pointer) = kept else {
-            return if holds_no_state(dir)? {
-                Ok(StateRead::Absent)
-            } else {
-                Err(StateFailure::Unreadable(
-                    dir.join(POINTER),
-                    "files without current.json",
-                ))
-            };
+        let Some(looked_for) = kept else {
+            return Ok(None);
         };
-        let read = read_named(dir, &pointer, limits);
-        if let Ok(state) = read {
-            return Ok(StateRead::Present(state));
+        let read = named(&looked_for);
+        if read.is_ok() {
+            return read.map(Some);
         }
-        kept = read_pointer(dir, limits)?;
-        if kept.as_ref() == Some(&pointer) {
-            return read.map(StateRead::Present);
+        kept = pointer()?;
+        // That the same is kept does not tell that it was all along: another
+        // may have been, for a moment in which a file was looked for.
+        looks = if kept.as_ref() == Some(&looked_for) {
+            looks + 1
+        } else {
+            0
+        };
+        if looks == LOOKS {
+            return read.map(Some);
         }
     }
     Err(StateFailure::Overtaken)
@@ -367,7 +393,7 @@ fn lock(dir: &Path) -> Result<Lock, StateFailure> {
 /// Whether `dir` holds nothing, but for what a first write that was stopped
 /// left there and the lock.
 fn holds_no_state(dir: &Path) -> Result<bool, StateFailure> {
-    for entry in fs::read_dir(dir).map_err(|error| io_failure(dir, &error))? {
+    for entry in once_allowed(|| fs::read_dir(dir)).map_err(|error| io_failure(dir, &error))? {
         let entry = entry.map_err(|error| io_failure(dir, &error))?;
         if ![PENDING, LOCK]
             .iter()
@@ -541,7 +567,9 @@ fn settle(dir: &Path, pointer: &Pointer, limits: &StateLimits) -> Result<(), Sta
     }
     let mut others = vec![UPDATE.to_owned(), INVENTORY.to_owned()];
     let copies = dir.join(SOURCES);
-    for entry in fs::read_dir(&copies).map_err(|error| io_failure(&copies, &error))? {
+    let kept =
+        once_allowed(|| fs::read_dir(&copies)).map_err(|error| io_failure(&copies, &error))?;
+    for entry in kept {
         let name = entry
             .map_err(|error| io_failure(&copies, &error))?
             .file_name();
@@ -583,7 +611,7 @@ fn is_copy_name(name: &str) -> bool {
 
 /// Read the regular file at `path`, or nothing where there is none.
 fn read_file(path: &Path, limits: &StateLimits) -> Result<Option<Vec<u8>>, StateFailure> {
-    let metadata = match fs::symlink_metadata(path) {
+    let metadata = match once_allowed(|| fs::symlink_metadata(path)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(io_failure(path, &error)),
         Ok(metadata) => metadata,
@@ -594,7 +622,7 @@ fn read_file(path: &Path, limits: &StateLimits) -> Result<Option<Vec<u8>>, State
             "not a regular file",
         ));
     }
-    let file = match fs::File::open(path) {
+    let file = match once_allowed(|| fs::File::open(path)) {
         // A write that goes on moved it to its place.
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(io_failure(path, &error)),
@@ -611,7 +639,7 @@ fn read_file(path: &Path, limits: &StateLimits) -> Result<Option<Vec<u8>>, State
 }
 
 fn exists(path: &Path) -> Result<bool, StateFailure> {
-    match fs::symlink_metadata(path) {
+    match once_allowed(|| fs::symlink_metadata(path)) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(io_failure(path, &error)),
@@ -624,7 +652,7 @@ fn write_file(path: &Path, bytes: &[u8], limits: &StateLimits) -> Result<(), Sta
         return Err(StateFailure::TooLarge(path.to_owned()));
     }
     before(path, bytes);
-    fs::File::create_new(path)
+    once_allowed(|| fs::File::create_new(path))
         .and_then(|mut file| {
             file.write_all(bytes)?;
             // What this waits for, the disk, no test looks at.
@@ -639,19 +667,19 @@ fn write_file(path: &Path, bytes: &[u8], limits: &StateLimits) -> Result<(), Sta
 
 fn create_dir(dir: &Path) -> Result<(), StateFailure> {
     before(dir, &[]);
-    fs::create_dir_all(dir).map_err(|error| io_failure(dir, &error))
+    once_allowed(|| fs::create_dir_all(dir)).map_err(|error| io_failure(dir, &error))
 }
 
 /// Move the file at `from` to `to`, over what is there.
 fn rename(from: &Path, to: &Path) -> Result<(), StateFailure> {
     before(to, &[]);
-    fs::rename(from, to).map_err(|error| io_failure(to, &error))
+    once_allowed(|| fs::rename(from, to)).map_err(|error| io_failure(to, &error))
 }
 
 /// Remove the file at `path`, when one is there.
 fn remove_file(path: &Path) -> Result<(), StateFailure> {
     before(path, &[]);
-    match fs::remove_file(path) {
+    match once_allowed(|| fs::remove_file(path)) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_failure(path, &error)),
         _ => Ok(()),
     }
@@ -661,7 +689,7 @@ fn remove_file(path: &Path) -> Result<(), StateFailure> {
 /// its place is removed and not followed.
 fn remove_dir(dir: &Path) -> Result<(), StateFailure> {
     before(dir, &[]);
-    match fs::remove_dir_all(dir) {
+    match once_allowed(|| fs::remove_dir_all(dir)) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_failure(dir, &error)),
         _ => Ok(()),
     }
@@ -1239,6 +1267,112 @@ mod tests {
                 write_state(dir.path(), &first(), &second(), &LIMITS).unwrap();
                 write_state(dir.path(), &second(), &first(), &LIMITS).unwrap();
             }
+        });
+    }
+
+    /// What [`read_whole`] gives where `kept` is said to be kept, one after
+    /// another and the last from then on, and the first `failures` readings of
+    /// its files fail; and how often its files are read.
+    fn read_as(
+        kept: &[Option<StoredState>],
+        failures: usize,
+    ) -> (Result<Option<StoredState>, StateFailure>, usize) {
+        let mut said = kept.iter().chain(std::iter::repeat(kept.last().unwrap()));
+        let mut reads = 0;
+        let read = read_whole(
+            || Ok(said.next().unwrap().as_ref().map(Pointer::of)),
+            |pointer| {
+                reads += 1;
+                if reads <= failures {
+                    return Err(StateFailure::Unreadable(REGISTRY.into(), "a missing file"));
+                }
+                let mut states = kept.iter().flatten();
+                Ok(states
+                    .find(|state| Pointer::of(state) == *pointer)
+                    .unwrap()
+                    .clone())
+            },
+        );
+        (read, reads)
+    }
+
+    #[test]
+    fn a_file_that_is_missing_only_for_a_moment_is_looked_for_again() {
+        // Another state was kept meanwhile, and this one is again.
+        let kept = [Some(first())];
+        assert_eq!(read_as(&kept, 0), (Ok(Some(first())), 1));
+        assert_eq!(read_as(&kept, LOOKS - 1), (Ok(Some(first())), LOOKS));
+    }
+
+    #[test]
+    fn a_file_that_goes_on_missing_is_told_as_missing() {
+        assert_eq!(
+            read_as(&[Some(first())], usize::MAX),
+            (
+                Err(StateFailure::Unreadable(REGISTRY.into(), "a missing file")),
+                LOOKS
+            )
+        );
+    }
+
+    #[test]
+    fn the_looks_for_one_state_are_not_those_for_another() {
+        // Each is looked for as often as may be but once, and then the next.
+        let one = |state: StoredState| vec![Some(state); LOOKS - 1];
+        let kept = [one(first()), one(second()), one(third())].concat();
+        assert_eq!(
+            read_as(&kept, 3 * (LOOKS - 1)),
+            (Ok(Some(third())), 3 * (LOOKS - 1) + 1)
+        );
+    }
+
+    #[test]
+    fn a_state_replaced_each_time_it_is_read_is_overtaken() {
+        let kept: Vec<_> = [first(), second()]
+            .into_iter()
+            .cycle()
+            .take(READS + 1)
+            .map(Some)
+            .collect();
+        assert_eq!(
+            read_as(&kept, usize::MAX),
+            (Err(StateFailure::Overtaken), READS)
+        );
+        assert_eq!(read_as(&kept, READS - 1).1, READS);
+        assert!(read_as(&kept, READS - 1).0.is_ok());
+    }
+
+    #[test]
+    fn a_state_that_is_gone_when_it_is_read_again_is_none() {
+        assert_eq!(read_as(&[Some(first()), None], 1), (Ok(None), 1));
+        assert_eq!(read_as(&[None], 0), (Ok(None), 0));
+    }
+
+    /// One that is removed while it is open elsewhere is there, and denied to
+    /// all, until it is closed there too.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_is_being_removed_is_read_as_none() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        /// `FILE_FLAG_DELETE_ON_CLOSE`.
+        const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("registry.json");
+        fs::write(&path, b"{}").unwrap();
+        let open = fs::File::open(&path).unwrap();
+        let removed = fs::File::options()
+            .read(true)
+            .custom_flags(DELETE_ON_CLOSE)
+            .open(&path)
+            .unwrap();
+        drop(removed);
+        std::thread::scope(|scope| {
+            let read = scope.spawn(|| read_file(&path, &LIMITS));
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            drop(open);
+            assert_eq!(read.join().unwrap(), Ok(None));
         });
     }
 
