@@ -30,10 +30,12 @@
 //! is. A literal is reported where its receiver is not proven: the origin
 //! is known and its evidence cannot be established, or the receiver has no
 //! known origin, such as a parameter or `this.el`. So is a value shown
-//! through a DOM API the profile localizes nothing at, such as `innerHTML`,
-//! `append()` or `document.title`. Only a write that may be no element's is
-//! left alone and counted: `title` and the other three attribute properties
-//! of a receiver with no known origin.
+//! through a DOM API the profile localizes nothing at, such as `alert()`,
+//! `append()` or `document.title`. Of markup that is shown, as at `innerHTML`,
+//! each text written in it is reported where it is, and the first of the
+//! values put in it that nothing says is localized, or is no text. Only a
+//! write that may be no element's is left alone and counted: `title` and the
+//! other three attribute properties of a receiver with no known origin.
 
 mod flow;
 mod survey;
@@ -81,6 +83,21 @@ pub(crate) struct Found {
     pub(crate) outside_profile: u64,
     /// Steps every function's proof took, together.
     pub(crate) proof_steps: u64,
+    pub(crate) places: Places,
+}
+
+/// The places of a unit that show what is written to them.
+#[derive(Debug, Default)]
+pub(crate) struct Places {
+    /// The range of each report about markup, which decides about nothing
+    /// that is written in it.
+    pub(crate) markup: BTreeSet<(u64, u64)>,
+    /// Each string and each template that is written as markup, or in it, to a
+    /// place that shows it.
+    pub(crate) written: BTreeSet<Key>,
+    /// Each call of an intrinsic whose value is shown as text, whatever it
+    /// reads as.
+    pub(crate) plain: BTreeSet<Key>,
 }
 
 /// What a unit's names are known to be.
@@ -162,7 +179,12 @@ where
     }
     let candidates = survey.candidates.iter().map(|candidate| candidate.written);
     let unfollowed = survey.unfollowed.iter().map(|unfollowed| unfollowed.inner);
-    let shown = candidates.chain(unfollowed).map(key).collect();
+    let markup = survey.markup.iter().map(|markup| markup.inner);
+    let shown = candidates
+        .chain(unfollowed)
+        .chain(markup)
+        .map(key)
+        .collect();
     // A table a sink may read could be given any text there.
     for (span, table_use) in table_uses(parsed.program, scoping, &traces, &shown) {
         let reason = match table_use {
@@ -171,19 +193,48 @@ where
         };
         reporter.at(ReasonFamily::AuthoringFormUnsupported, reason, span)?;
     }
-    for Unfollowed { span, inner, shown } in &survey.unfollowed {
-        // A declaration gives no text of its own, which its read says.
-        if declaration_reads.contains(&key(*inner)) {
-            continue;
-        }
-        let reason = match shown {
+    // A declaration gives no text of its own, which its read says.
+    let left = |value: &&Unfollowed| !declaration_reads.contains(&key(value.inner));
+    for value in survey.unfollowed.iter().filter(left) {
+        let reason = match value.shown {
             Shown::Text => detail::text_unfollowed(),
             Shown::Descriptor => detail::sink_descriptor(),
             Shown::Compound => detail::sink_compound_assignment(),
         };
-        reporter.at(ReasonFamily::AuthoringFormUnsupported, reason, *span)?;
+        reporter.at(ReasonFamily::AuthoringFormUnsupported, reason, value.span)?;
+        if value.as_markup {
+            found.places.markup.insert(range(value.span));
+        }
     }
+    for markup in &survey.markup {
+        let texts = markup
+            .texts
+            .iter()
+            .map(|text| (*text, detail::markup_text()));
+        let is_declared = |value: &&Unfollowed| value.shown == Shown::Descriptor;
+        let values = || markup.values.iter().filter(left);
+        let declared = values().filter(is_declared);
+        let declared = declared.map(|value| (value.span, detail::sink_descriptor()));
+        // `noIntent()` around the markup decides about all of its values, so
+        // one report stands for them.
+        let first = values().find(|value| !is_declared(value));
+        let first = first.map(|value| (value.span, detail::markup_value()));
+        for (span, reason) in texts.chain(declared).chain(first) {
+            reporter.at(ReasonFamily::AuthoringFormUnsupported, reason, span)?;
+            found.places.markup.insert(range(span));
+        }
+        found
+            .places
+            .written
+            .extend(markup.strings.iter().copied().map(key));
+    }
+    found.places.plain = survey.plain;
     Ok(found)
+}
+
+/// The byte range of `span`.
+fn range(span: Span) -> (u64, u64) {
+    (span.start.into(), span.end.into())
 }
 
 /// Whether a candidate's receiver is proven where it is assigned.
@@ -807,8 +858,9 @@ mod tests {
             ("textContent = (labels)", "sink-value-dynamic"),
             ("innerHTML = (labels)", "text-unfollowed"),
             ("textContent ??= labels", "sink-compound-assignment"),
-            ("innerHTML ??= labels", "sink-compound-assignment"),
-            ("innerHTML ||= (labels)", "sink-compound-assignment"),
+            ("innerHTML ??= labels", "text-unfollowed"),
+            ("innerHTML ||= (labels)", "text-unfollowed"),
+            ("innerHTML = `<p>${labels}</p>`", "markup-value"),
         ] {
             let text = format!(
                 "import {{ intent }} from 'fixture-authoring'\n\

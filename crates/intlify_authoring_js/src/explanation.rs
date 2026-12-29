@@ -21,9 +21,12 @@ const SPLIT_FILE: &str = "Split the file into smaller ones.";
 /// What to do about a file that is too large.
 const TOO_LARGE: &str = "Split a file so large, or keep the data in it that no reader sees in a JSON file, which the analysis does not read.";
 
+/// What to do about a text written in markup.
+const IN_MARKUP: &str = "Write it in its place with `intent()` from `intlify`, in a template, such as `<h1>${intent('Drafts')}</h1>` or `<button title=\"${intent('Close')}\">`. Make what is read together one message, with each value a parameter, such as `intent('You have {$count} items', { count })`, escaped as the code escapes it now, such as `{ name: escapeHtml(name) }`. Where a part of the text has an element of its own, such as a link, leave the element around the text empty, write each tag in the message, such as `{#link}Read more{/link}`, and put in what `intentNodes()` from `intlify/dom` returns with `replaceChildren()`. Keep text that must not be translated with `noIntent(text, reason)` in its place, or mark its element `translate=\"no\"`.";
+
 /// Every detail this producer defines, the bounds of [`crate::JsLimitKind`]
 /// included.
-pub const DETAILS: [Explanation; 73] = [
+pub const DETAILS: [Explanation; 76] = [
     explained(
         "unit-not-text",
         "The file is not UTF-8 text.",
@@ -236,8 +239,23 @@ pub const DETAILS: [Explanation; 73] = [
     ),
     explained(
         "text-unfollowed",
-        "Text is shown through something Intlify does not localize, such as `innerHTML`, `append()`, `alert()` or `document.title`, so it would be shown as it is.",
-        "Write UI text with `intent()` from `intlify`, such as `document.title = intent('Inbox')`. To choose it by a key, return each from a function, such as `case 'sent': return intent('Sent')` and `default: return noIntent('', 'No title')`, and write what it returns. For text with markup in it, write each tag in the message, such as `{#kbd}K{/kbd}`, give `intentNodes()` from `intlify/dom` a function that makes each element, such as `{ kbd: () => document.createElement('kbd') }`, and put in the nodes it returns with `replaceChildren()`. For markup around text, keep the markup alone with `noIntent(markup, reason)`, and write each text into its element. Give a message a date or a number itself, with its format in the message, such as `{$date :date}`. Keep text that must not be translated with `noIntent(text, reason)`.",
+        "Text is shown through something Intlify does not localize, such as `append()`, `alert()`, `document.title`, or `innerHTML` with markup another function made, so it would be shown as it is.",
+        "Write UI text with `intent()` from `intlify`, such as `document.title = intent('Inbox')`. To choose it by a key, return each from a function, such as `case 'sent': return intent('Sent')` and `default: return noIntent('', 'No title')`, and write what it returns. For text with markup in it, write each tag in the message, such as `{#kbd}K{/kbd}`, give `intentNodes()` from `intlify/dom` a function that makes each element, such as `{ kbd: () => document.createElement('kbd') }`, and put in the nodes it returns with `replaceChildren()`. Put `noIntent(markup, reason)` around markup another function made: the text in it is told of where it is written. Give a message a date or a number itself, with its format in the message, such as `{$date :date}`. Keep text that must not be translated with `noIntent(text, reason)`.",
+    ),
+    explained(
+        "markup-text",
+        "Text is written in markup that is shown, as the text of an element or in an attribute a reader is told, such as `title`, so it would be shown as it is.",
+        IN_MARKUP,
+    ),
+    explained(
+        "markup-value",
+        "A value is put in markup that is shown, and nothing says that it is localized, or is no text to translate.",
+        "If it is UI text the code writes, write that with `intent()` from `intlify` where it is written. For any other, such as a user's name, an icon, or markup another function made, put `noIntent(markup, reason)` around the whole markup once, or `noIntent(value, reason)` around the value. That decides about the values alone: the text written in the markup is told of still. What is marked so is shown as it is, so escape what a user wrote, as before.",
+    ),
+    explained(
+        "markup-text-undecided",
+        "Text is written in markup, and nothing localizes it, so it would be shown as written where the markup is. `noIntent()` around markup keeps the values in it, and not its text.",
+        IN_MARKUP,
     ),
     explained(
         "value-preformatted",

@@ -8,7 +8,8 @@
 //! they are written. Anything else stops the analysis, so no text a known
 //! destination shows is left as written without a word, except where the
 //! destination may be no element's, such as the `title` of a parameter, and
-//! where a name or a call is inserted, which may give a node.
+//! where a name or a call is inserted, which may give a node. Where markup is
+//! shown, each text in it stops where it is.
 //!
 //! Every expected range is found in the source text by searching for the
 //! bytes it covers, never read back from the analysis under test.
@@ -33,6 +34,8 @@ enum Place {
     MaybeNoElement,
     /// A DOM API the profile localizes nothing at, which shows any value.
     Shown,
+    /// One that shows it as markup.
+    Markup,
     /// An insertion, whose argument is a node or a text.
     Inserted,
 }
@@ -85,19 +88,19 @@ const DESTINATIONS: [Destination; 33] = [
         Place::Unknown { text: false },
     ),
     at_place("element.title = @", Place::MaybeNoElement),
-    at_place("element.innerHTML = @", Place::Shown),
-    at_place("element.outerHTML = @", Place::Shown),
+    at_place("element.innerHTML = @", Place::Markup),
+    at_place("element.outerHTML = @", Place::Markup),
     at_place("element.outerText = @", Place::Shown),
     at_place("element.ariaDescription = @", Place::Shown),
     at_place("element.ariaValueText = @", Place::Shown),
     at_place("element.setAttribute('aria-description', @)", Place::Shown),
     at_place("element?.setAttribute('title', @)", Place::Shown),
     at_place("document.title = @", Place::Shown),
-    at_place("element.insertAdjacentHTML('beforeend', @)", Place::Shown),
+    at_place("element.insertAdjacentHTML('beforeend', @)", Place::Markup),
     at_place("element.insertAdjacentText('beforeend', @)", Place::Shown),
     at_place("element.append(document.createTextNode(@))", Place::Shown),
     at_place("element.append(new Text(@))", Place::Shown),
-    at_place("document.write(@)", Place::Shown),
+    at_place("document.write(@)", Place::Markup),
     at_place("alert(@)", Place::Shown),
     at_place("globalThis.confirm(@)", Place::Shown),
     at_place("self.prompt(@)", Place::Shown),
@@ -124,13 +127,15 @@ enum Kind {
 }
 
 /// One form of the value written: how it is spelled, how many messages a
-/// proven sink declares from it, what it is, and whether it is a literal with
-/// text in it, which a sink of no known receiver counts.
+/// proven sink declares from it, what it is, whether it is a literal with
+/// text in it, which a sink of no known receiver counts, and what stops where
+/// it is shown as markup.
 struct Form {
     value: &'static str,
     messages: usize,
     kind: Kind,
     literal: bool,
+    in_markup: &'static [(&'static str, &'static str)],
 }
 
 const fn form(value: &'static str, messages: usize, kind: Kind, literal: bool) -> Form {
@@ -139,16 +144,29 @@ const fn form(value: &'static str, messages: usize, kind: Kind, literal: bool) -
         messages,
         kind,
         literal,
+        in_markup: &[],
+    }
+}
+
+impl Form {
+    /// The form with what stops where it is shown as markup: each detail, and
+    /// the part of the value it is reported at.
+    const fn in_markup(mut self, stops: &'static [(&'static str, &'static str)]) -> Self {
+        self.in_markup = stops;
+        self
     }
 }
 
 const FORMS: [Form; 21] = [
-    form("'Shown'", 1, Kind::Literal, true),
-    form("ok ? 'Shown' : 'Hidden'", 2, Kind::Literal, false),
-    form("'Shown ' + name", 0, Kind::Spelled, false),
-    form("`Shown ${name}`", 0, Kind::Spelled, false),
-    form("name", 0, Kind::Opaque, false),
-    form("describe()", 0, Kind::Opaque, false),
+    form("'Shown'", 1, Kind::Literal, true).in_markup(&[("markup-text", "'Shown'")]),
+    form("ok ? 'Shown' : 'Hidden'", 2, Kind::Literal, false)
+        .in_markup(&[("markup-text", "'Shown'"), ("markup-text", "'Hidden'")]),
+    form("'Shown ' + name", 0, Kind::Spelled, false)
+        .in_markup(&[("markup-text", "'Shown ' + name")]),
+    form("`Shown ${name}`", 0, Kind::Spelled, false)
+        .in_markup(&[("markup-text", "`Shown ${name}`")]),
+    form("name", 0, Kind::Opaque, false).in_markup(&[("text-unfollowed", "name")]),
+    form("describe()", 0, Kind::Opaque, false).in_markup(&[("text-unfollowed", "describe()")]),
     form("intent('Explicit')", 0, Kind::Settled, false),
     form("kept", 0, Kind::Settled, false),
     form("noIntent(name, 'User name')", 0, Kind::Settled, false),
@@ -161,14 +179,15 @@ const FORMS: [Form; 21] = [
     form("ok ? '▲' : 0", 0, Kind::Letterless, false),
     form("ok ? intent('Explicit') : ''", 0, Kind::Settled, false),
     form("ok ? intent('Explicit') : '—'", 0, Kind::Settled, false),
-    form("ok ? 'Shown' : '—'", 1, Kind::Literal, false),
-    form("'×' + name", 0, Kind::Spelled, false),
+    form("ok ? 'Shown' : '—'", 1, Kind::Literal, false).in_markup(&[("markup-text", "'Shown'")]),
+    form("'×' + name", 0, Kind::Spelled, false).in_markup(&[("markup-value", "name")]),
     form(
         "ok ? intent('Explicit') : 'Hidden'",
         1,
         Kind::Literal,
         false,
-    ),
+    )
+    .in_markup(&[("markup-text", "'Hidden'")]),
 ];
 
 /// Where a report points.
@@ -189,6 +208,9 @@ enum Outcome {
     Passes,
     /// The analysis stops, with one diagnostic of this detail, there.
     Stops(&'static str, Point),
+    /// The analysis stops, with a diagnostic of each detail, at the part of
+    /// the value beside it.
+    StopsIn(&'static [(&'static str, &'static str)]),
 }
 
 /// What a computed value gives at a sink: it cannot be one message.
@@ -200,9 +222,10 @@ fn computed(text: bool) -> Outcome {
     }
 }
 
-/// What writing `kind` to `place` gives, `compound` when it is added with
+/// What writing `form` to `place` gives, `compound` when it is added with
 /// `+=`.
-fn expected(place: Place, kind: Kind, messages: usize, compound: bool) -> Outcome {
+fn expected(place: Place, form: &Form, compound: bool) -> Outcome {
+    let (kind, messages) = (form.kind, form.messages);
     let sink = matches!(
         place,
         Place::Proven { .. } | Place::Captured { .. } | Place::Unknown { .. }
@@ -210,14 +233,16 @@ fn expected(place: Place, kind: Kind, messages: usize, compound: bool) -> Outcom
     match (place, kind) {
         // It is no text, whether it is all there is or is added to one.
         (_, Kind::Letterless) => Outcome::Passes,
+        // Markup added to markup is markup of its own.
+        (Place::Markup, _) if !form.in_markup.is_empty() => Outcome::StopsIn(form.in_markup),
         // Text added with `+=` builds the text from pieces.
         _ if compound && (sink || place == Place::Shown) => {
             Outcome::Stops("sink-compound-assignment", Point::Write)
         }
         // A name or a call inserted may be a node.
-        (_, Kind::Settled) | (Place::MaybeNoElement, _) | (Place::Inserted, Kind::Opaque) => {
-            Outcome::Passes
-        }
+        (_, Kind::Settled)
+        | (Place::MaybeNoElement | Place::Markup, _)
+        | (Place::Inserted, Kind::Opaque) => Outcome::Passes,
         (Place::Proven { .. }, Kind::Literal) => Outcome::Localized(messages),
         (Place::Captured { .. }, Kind::Literal) => {
             Outcome::Stops("receiver-captured", Point::Write)
@@ -267,22 +292,21 @@ fn mismatches(destination: &Destination, form: &Form, compound: bool) -> Option<
         .iter()
         .filter(|(role, _)| *role == OccurrenceRole::UiLiteral)
         .count();
-    let outcome = expected(destination.place, form.kind, form.messages, compound);
-    let (wanted, blocked): (Vec<Reported>, bool) = match outcome {
-        Outcome::Localized(_) | Outcome::Passes => (Vec::new(), false),
-        Outcome::Stops(code, point) => {
-            let range = match point {
-                Point::Value => within(&text, start, value),
-                Point::Write => within(&text, start, &write),
-            };
-            (
-                vec![expect(
-                    ReasonFamily::AuthoringFormUnsupported,
-                    Detail::literal(code),
-                    range,
-                )],
-                true,
-            )
+    let outcome = expected(destination.place, form, compound);
+    let stops_at = |code: &'static str, part: &str| -> Reported {
+        expect(
+            ReasonFamily::AuthoringFormUnsupported,
+            Detail::literal(code),
+            within(&text, start, part),
+        )
+    };
+    let wanted: Vec<Reported> = match outcome {
+        Outcome::Localized(_) | Outcome::Passes => Vec::new(),
+        Outcome::Stops(code, Point::Value) => vec![stops_at(code, value)],
+        Outcome::Stops(code, Point::Write) => vec![stops_at(code, &write)],
+        Outcome::StopsIn(parts) => {
+            let parts = parts.iter().map(|(code, part)| stops_at(code, part));
+            parts.collect()
         }
     };
     let localized = match outcome {
@@ -297,10 +321,10 @@ fn mismatches(destination: &Destination, form: &Form, compound: bool) -> Option<
             && form.literal,
     );
     let got = diagnostics(&analysis);
-    let outcome_wanted = if blocked {
-        UnitOutcome::Blocked
-    } else {
+    let outcome_wanted = if wanted.is_empty() {
         UnitOutcome::Checked
+    } else {
+        UnitOutcome::Blocked
     };
     let blocking = analysis.diagnostics().iter().all(Diagnostic::is_blocking);
     (got != wanted
@@ -372,7 +396,7 @@ fn what_stops_at_a_known_destination_stops_the_unit() {
             "sink-value-dynamic",
             "receiver-unproven",
             "attribute-value-dynamic",
-            "text-unfollowed"
+            "markup-value"
         ]
     );
 }
@@ -384,14 +408,14 @@ fn a_global_is_known_by_its_name_or_as_a_property_of_the_global_object() {
                 globalThis.document.title = 'Two'\n  \
                 self.document.body.append('Three')\n  \
                 window.document.write('Four')\n}\n";
-    let analysis = analyze_dom(text);
     assert_eq!(
-        diagnostics(&analysis),
-        ["'One'", "'Two'", "'Three'", "'Four'"].map(|literal| expect(
-            ReasonFamily::AuthoringFormUnsupported,
-            detail::text_unfollowed(),
-            support::at(text, literal)
-        ))
+        found(text),
+        owned(&[
+            ("text-unfollowed", "'One'"),
+            ("text-unfollowed", "'Two'"),
+            ("text-unfollowed", "'Three'"),
+            ("markup-text", "'Four'"),
+        ])
     );
 }
 
@@ -620,7 +644,7 @@ fn a_const_that_holds_the_document_is_the_document() {
         found(text),
         owned(&[
             ("text-unfollowed", "`Inbox (${count})`"),
-            ("text-unfollowed", "'Written'"),
+            ("markup-text", "'Written'"),
             ("text-unfollowed", "'Node'"),
             ("receiver-unproven", "'Body'"),
         ])
@@ -628,14 +652,13 @@ fn a_const_that_holds_the_document_is_the_document() {
 }
 
 #[test]
-fn what_is_added_with_an_operator_stops_whatever_it_is() {
+fn what_is_added_to_a_text_with_an_operator_stops_whatever_it_is() {
     let text = format!(
         "{PRELUDE}export function render(element) {{\n  \
          const a = document.querySelector('#a')\n  \
          const label = intent('Label')\n  \
          a.textContent += intent('More')\n  \
          element.textContent += label\n  \
-         element.innerHTML += label\n  \
          document.title += intent('Title')\n  \
          element.innerHTML += ''\n  \
          a.textContent += ''\n}}\n"
@@ -648,11 +671,33 @@ fn what_is_added_with_an_operator_stops_whatever_it_is() {
                 "a.textContent += intent('More')"
             ),
             ("sink-compound-assignment", "element.textContent += label"),
-            ("sink-compound-assignment", "element.innerHTML += label"),
             (
                 "sink-compound-assignment",
                 "document.title += intent('Title')"
             ),
+        ])
+    );
+}
+
+#[test]
+fn what_is_added_to_markup_with_an_operator_is_read_as_markup_is() {
+    let text = format!(
+        "{PRELUDE}export function render(element, name) {{\n  \
+         const label = intent('Label')\n  \
+         element.innerHTML += label\n  \
+         element.innerHTML += `<li>${{intent('Item')}}</li>`\n  \
+         element.innerHTML += '<li>Next</li>'\n  \
+         element.outerHTML += '<li>' + name + '</li>'\n  \
+         element.innerHTML ||= `<p>Empty</p>`\n  \
+         element.innerHTML ??= name\n}}\n"
+    );
+    assert_eq!(
+        found(&text),
+        owned(&[
+            ("markup-text", "Next"),
+            ("markup-value", "name"),
+            ("markup-text", "Empty"),
+            ("text-unfollowed", "name"),
         ])
     );
 }

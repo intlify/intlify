@@ -11,9 +11,9 @@
 
 mod support;
 
-use intlify_authoring::{ByteRange, Detail, Location, OccurrenceRole, Severity, UnitOutcome};
+use intlify_authoring::{ByteRange, Detail, OccurrenceRole, Severity, UnitOutcome};
 use intlify_authoring_js::{Grammar, JsAuthoringLimits, JsAuthoringProfile, UnitAnalysis};
-use support::{declared, dom_profile, limits, source, try_analyze};
+use support::{declared, dom_profile, limits, records, source, try_analyze};
 
 /// Analyze `text` with each string asked about.
 fn ask_as(grammar: Grammar, text: &str) -> UnitAnalysis {
@@ -24,28 +24,6 @@ fn ask_as(grammar: Grammar, text: &str) -> UnitAnalysis {
 fn ask_within(grammar: Grammar, text: &str, limits: &JsAuthoringLimits) -> UnitAnalysis {
     let profile = dom_profile().with_text_check(true);
     try_analyze(grammar, text, &profile, limits).expect("no unit fails for what it is asked about")
-}
-
-/// The records `analysis` gives of `severity`: the detail, and the source it
-/// points at.
-fn records(analysis: &UnitAnalysis, text: &str, severity: Severity) -> Vec<(String, String)> {
-    analysis
-        .diagnostics()
-        .iter()
-        .filter(|diagnostic| diagnostic.severity() == severity)
-        .map(|diagnostic| {
-            let range = match diagnostic.location() {
-                Location::Region(region) => region.range(),
-                Location::Occurrence(occurrence) => occurrence.range(),
-                Location::Unit(_) => panic!("a record points into the unit"),
-            };
-            let at = |offset| usize::try_from(offset).expect("a small unit");
-            (
-                diagnostic.detail().expect("a detail").as_str().to_owned(),
-                text[at(range.start())..at(range.end())].to_owned(),
-            )
-        })
-        .collect()
 }
 
 /// Where the strings are that `text` asks about, and those it does not ask
@@ -206,16 +184,13 @@ fn a_string_that_may_be_a_text_is_asked_about() {
         "`${x}°c`",
         "`a${x}—`",
         "'a\\ud800'",
-        // There is markup in it.
-        "'<b>bold</b>'",
-        "'</li>'",
-        "`<li>${x}</li>`",
+        // It holds what looks like a tag, and is no markup.
+        "'<unknown>'",
+        "'a<b'",
         "`${x}</Card>`",
-        "String.raw`<b>\\d</b>`",
-        // A value is in the middle of a tag.
-        "`<${''}b>bold</${''}b>`",
+        "String.raw`<\\d><path>`",
+        "`a<${x}b`",
         "`<${x}/b>`",
-        "`</${x}b>`",
         "`a<${x}/${x}b>`",
     ] {
         let [asked, not] = asked_and_not_of(&format!("const a = {string}"));
@@ -280,7 +255,7 @@ fn a_template_is_asked_about_once_for_the_text_it_holds() {
             "const a = `Hello ${'World'}`",
             &["`Hello ${'World'}`", "'World'"],
         ),
-        ("const a = html`<p>Shown</p>`", &["`<p>Shown</p>`"]),
+        ("const a = html`Shown`", &["`Shown`"]),
         // So is one that what makes the tag is given.
         ("const a = html('Shown')`${x}`", &["'Shown'"]),
         // A tag may read one that holds no string of the language.
@@ -482,7 +457,7 @@ fn a_string_that_stops_where_it_is_written_is_not_asked_about_again() {
     assert_eq!(
         stops,
         [
-            "text-unfollowed",
+            "markup-value",
             "receiver-unproven",
             "text-unfollowed",
             "sink-value-dynamic"
@@ -771,6 +746,8 @@ fn a_property_that_holds_no_text_is_no_text() {
         ("el.action = '/send'", &[]),
         ("document.documentElement.lang = 'en'", &[]),
         ("el.dir = 'ltr'", &[]),
+        ("el.sandbox = 'allow-forms allow-scripts'", &[]),
+        ("el.srcset = 'a.png 1x, b.png 2x'", &[]),
         ("el.style.color = 'red'", &[]),
         ("el.style['color'] = 'red'", &[]),
         ("el.style = 'color: red'", &[]),
@@ -784,6 +761,7 @@ fn a_property_that_holds_no_text_is_no_text() {
         ("el.href = x ? '/docs' : '/help'", &[]),
         ("el.value = 'Shown'", &["'Shown'"]),
         ("x.label = 'Shown'", &["'Shown'"]),
+        ("x.transform = 'Shown'", &["'Shown'"]),
     ]);
 }
 
@@ -916,10 +894,28 @@ fn what_an_error_says_is_for_a_developer_however_it_is_made() {
 #[test]
 fn each_attribute_that_holds_no_text_takes_any_value() {
     for name in [
-        "action", "class", "dir", "for", "href", "id", "lang", "method", "name", "rel", "role",
-        "src", "style", "target", "type",
+        "action",
+        "class",
+        "d",
+        "dir",
+        "for",
+        "href",
+        "id",
+        "lang",
+        "method",
+        "name",
+        "points",
+        "rel",
+        "role",
+        "sandbox",
+        "src",
+        "srcset",
+        "style",
+        "target",
+        "transform",
+        "type",
     ] {
-        let statement = format!("el.setAttribute('{name}', 'value')");
+        let statement = format!("el.setAttribute('{name}', 'M3 4 h5')");
         assert_eq!(undecided(&statement), Vec::<String>::new(), "{statement}");
     }
     check(&[
@@ -1419,10 +1415,10 @@ fn a_new_application_is_asked_about_whole() {
                 <h1>A new project</h1>\n  <button id=\"counter\" type=\"button\"></button>\n`\n\
                 setupCounter(document.querySelector<HTMLButtonElement>('#counter')!)\n";
     let analysis = ask_as(Grammar::TsModule, main);
-    let stops = records(&analysis, main, Severity::Error);
-    assert_eq!(stops.len(), 1);
-    assert_eq!(stops[0].0, "text-unfollowed");
-    assert!(stops[0].1.contains("A new project"));
+    assert_eq!(
+        records(&analysis, main, Severity::Error),
+        ["A logo", "A new project"].map(|text| ("markup-text".to_owned(), text.to_owned()))
+    );
     assert_eq!(records(&analysis, main, Severity::Warning), []);
 
     let counter = "export function setupCounter(element: HTMLButtonElement) {\n  \
@@ -1434,10 +1430,7 @@ fn a_new_application_is_asked_about_whole() {
     let analysis = ask_as(Grammar::TsModule, counter);
     assert_eq!(
         records(&analysis, counter, Severity::Error),
-        [(
-            "text-unfollowed".to_owned(),
-            "`Count is ${counter}`".to_owned()
-        )]
+        [("markup-text".to_owned(), "`Count is ${counter}`".to_owned())]
     );
     assert_eq!(records(&analysis, counter, Severity::Warning), []);
 }

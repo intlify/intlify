@@ -46,6 +46,7 @@ mod grammar;
 mod limits;
 mod linked;
 mod mapping;
+pub mod markup;
 mod metadata;
 mod outline;
 mod parameters;
@@ -68,7 +69,7 @@ pub use linked::Resolve;
 pub use outline::{List, Outline};
 pub use producer::assembly::{AssembledInventory, CheckedInventory};
 pub use producer::failure::ProducerFailure;
-pub use producer::record::{KeptStrings, KeptText, UnaskedStrings, UnitFacts};
+pub use producer::record::{KeptMarkup, KeptStrings, KeptText, UnaskedStrings, UnitFacts};
 pub use producer::unit::{admit_units, AdmittedUnit, SourceUnit, UnitMember};
 pub use profile::{
     DomGlobal, JsAuthoringProfile, ATTRIBUTE_USAGES, AUTHORING_PROFILE_IDENTITY,

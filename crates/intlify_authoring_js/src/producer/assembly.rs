@@ -28,7 +28,7 @@ use intlify_authoring::{
 };
 
 use super::failure::ProducerFailure;
-use super::record::{Analyzed, KeptStrings, KeptText, UnaskedStrings, UnitRecord};
+use super::record::{Analyzed, KeptMarkup, KeptStrings, KeptText, UnaskedStrings, UnitRecord};
 use super::unit::{
     bounded, check_invocation, is_member, missing_member, sorted_by_unit, sorted_members,
     UnitMember,
@@ -74,6 +74,7 @@ pub struct AssembledInventory {
     artifact: InventoryArtifact,
     kept: Box<[KeptStrings]>,
     kept_texts: Box<[KeptText]>,
+    kept_markup: Box<[KeptMarkup]>,
     unasked: Box<[UnaskedStrings]>,
     diagnostics: Box<[Diagnostic]>,
 }
@@ -123,6 +124,13 @@ impl AssembledInventory {
     #[must_use]
     pub fn kept_texts(&self) -> &[KeptText] {
         &self.kept_texts
+    }
+
+    /// Borrow the texts of each unit's markup that an element marked
+    /// `translate="no"` keeps, in unit order: none of a unit without any.
+    #[must_use]
+    pub fn kept_markup(&self) -> &[KeptMarkup] {
+        &self.kept_markup
     }
 
     /// Borrow the strings of each unit that nothing decides about and that are
@@ -205,7 +213,7 @@ pub(crate) fn assemble<A: Analyzed>(
     .map_err(|_| ProducerFailure::InvalidScope)?;
     let mut diagnostics = Vec::new();
     let (mut kept, mut kept_texts) = (Vec::new(), Vec::new());
-    let mut unasked = Vec::new();
+    let (mut kept_markup, mut unasked) = (Vec::new(), Vec::new());
     for record in &read {
         builder.unit(UnitResult::new(record.source.clone(), record.outcome));
         let facts = &record.facts;
@@ -218,10 +226,16 @@ pub(crate) fn assemble<A: Analyzed>(
         }
         kept.extend(record.kept.strings.iter().cloned());
         kept_texts.extend(record.kept.texts.iter().cloned());
+        if !record.kept.translate.is_empty() {
+            kept_markup.push(KeptMarkup {
+                source: record.source.clone(),
+                texts: record.kept.translate.clone(),
+            });
+        }
         if !record.unasked.is_empty() {
             unasked.push(UnaskedStrings {
                 source: record.source.clone(),
-                strings: record.unasked.clone(),
+                unasked: record.unasked.clone(),
             });
         }
         diagnostics.extend(record.diagnostics.iter().cloned());
@@ -242,6 +256,7 @@ pub(crate) fn assemble<A: Analyzed>(
         artifact,
         kept: kept.into_boxed_slice(),
         kept_texts: kept_texts.into_boxed_slice(),
+        kept_markup: kept_markup.into_boxed_slice(),
         unasked: unasked.into_boxed_slice(),
         diagnostics: diagnostics.into_boxed_slice(),
     })

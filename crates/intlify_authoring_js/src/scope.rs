@@ -610,6 +610,7 @@ mod tests {
         let units = [
             ("modes", "export const MODES = ['dark', 'light']\n"),
             ("app", "export const LABELS = ['Primary']\n"),
+            ("card", "export const card = '<b>Primary</b>'\n"),
             ("tabs", "export const tab = (id) => `tab-${id}`\n"),
         ];
         let assembled = linked_with(&profile().with_text_check(true), &units);
@@ -618,8 +619,9 @@ mod tests {
             .iter()
             .map(|unit| (unit.source().unit().as_str(), unit.strings().len()))
             .collect();
-        // One without any is not listed.
-        assert_eq!(unasked, [("modes", 2), ("tabs", 1)]);
+        // One without any is not listed, and one with markup is, whose texts
+        // are asked about, and which is not itself.
+        assert_eq!(unasked, [("card", 0), ("modes", 2), ("tabs", 1)]);
         assert_eq!(linked(&units).unasked(), []);
     }
 

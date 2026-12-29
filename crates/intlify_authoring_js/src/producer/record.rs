@@ -22,9 +22,7 @@ pub(crate) struct UnitRecord {
     pub(crate) outcome: UnitOutcome,
     pub(crate) facts: UnitFacts,
     pub(crate) kept: Keeps,
-    /// Where each string is that nothing decides about and that is not asked
-    /// about.
-    pub(crate) unasked: Box<[ByteRange]>,
+    pub(crate) unasked: Unasked,
     pub(crate) diagnostics: Box<[Diagnostic]>,
     /// What the unit was read under, so that an inventory is never assembled
     /// from units read under different contexts or profiles.
@@ -73,6 +71,26 @@ pub(crate) struct Keeps {
     pub(crate) strings: Box<[KeptStrings]>,
     /// Each whole text kept, by an annotation or in `noIntent()`.
     pub(crate) texts: Box<[KeptText]>,
+    /// Where each text of its markup is that an element marked
+    /// `translate="no"` keeps, in source order.
+    pub(crate) translate: Box<[ByteRange]>,
+}
+
+/// The strings of a unit that nothing decides about and that are not asked
+/// about, each list in source order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Unasked {
+    /// Where each is that reads as a name.
+    pub(crate) names: Box<[ByteRange]>,
+    /// Where each is that is read as markup: the texts in it are asked about,
+    /// if it has any.
+    pub(crate) markup: Box<[ByteRange]>,
+}
+
+impl Unasked {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.names.is_empty() && self.markup.is_empty()
+    }
 }
 
 /// The text of one string that is kept as written, by an annotation or in
@@ -140,16 +158,37 @@ impl KeptStrings {
     }
 }
 
+/// The texts of one unit's markup that an element marked `translate="no"`
+/// keeps as written. They are for a reader who checks what is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptMarkup {
+    pub(crate) source: SourceSnapshot,
+    pub(crate) texts: Box<[ByteRange]>,
+}
+
+impl KeptMarkup {
+    /// Borrow the unit they are written in.
+    #[must_use]
+    pub const fn source(&self) -> &SourceSnapshot {
+        &self.source
+    }
+
+    /// Borrow where each of them is, in source order.
+    #[must_use]
+    pub const fn texts(&self) -> &[ByteRange] {
+        &self.texts
+    }
+}
+
 /// The strings of one unit that nothing decides about and that are not asked
-/// about, as each reads as a name: it is in ASCII, with no space and no markup
-/// in it, and no capital begins it.
+/// about.
 ///
 /// A reader may see one all the same, such as `none`. They are for one who
 /// checks that, and for what looks for a text that is a message no more.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnaskedStrings {
     pub(crate) source: SourceSnapshot,
-    pub(crate) strings: Box<[ByteRange]>,
+    pub(crate) unasked: Unasked,
 }
 
 impl UnaskedStrings {
@@ -159,10 +198,18 @@ impl UnaskedStrings {
         &self.source
     }
 
-    /// Borrow where each of them is, in source order.
+    /// Borrow where each is that reads as a name, in source order: it is in
+    /// ASCII, with no space in it, no capital begins it, and it is no markup.
     #[must_use]
     pub const fn strings(&self) -> &[ByteRange] {
-        &self.strings
+        &self.unasked.names
+    }
+
+    /// Borrow where each is that is read as markup, in source order: a warning
+    /// names each text in it, and none names the string.
+    #[must_use]
+    pub const fn markup(&self) -> &[ByteRange] {
+        &self.unasked.markup
     }
 }
 
@@ -219,7 +266,7 @@ mod tests {
             outcome: UnitOutcome::Checked,
             facts: UnitFacts::default(),
             kept: Keeps::default(),
-            unasked: Box::default(),
+            unasked: Unasked::default(),
             diagnostics: Box::default(),
             basis: context().basis().clone(),
             profile: profile(),

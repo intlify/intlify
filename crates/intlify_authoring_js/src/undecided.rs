@@ -33,6 +33,14 @@
 //! text after all, nothing here says so, so where each of them is, is told
 //! apart from what is asked about.
 //!
+//! A string that is markup, or a template or a sum of them that is, is read as
+//! what a reader sees of it: each text in it is asked about, whatever it reads
+//! as, and it is not asked about itself, as one with no text in it, such as
+//! `<div class="card"></div>`, needs no deciding. What is put in an attribute
+//! that may hold a text, as in `<my-tip text="${…}">`, is asked about as it is
+//! anywhere else. `noIntent()` around markup decides about the values put in
+//! it, and not about the text written in it.
+//!
 //! A unit of data may hold more strings than are any use to list. Past a
 //! bound, or the records that all else reported leaves, one record at the
 //! end stands for the rest. So the strings are warned of last: what is
@@ -51,7 +59,7 @@ use oxc_ast::ast::{
     Function, ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, NewExpression,
     Program, PropertyKey, Statement, StringLiteral, SwitchCase, TSEnumMember,
     TSImportEqualsDeclaration, TSModuleDeclaration, TSType, TaggedTemplateExpression,
-    TemplateElement, TemplateLiteral, VariableDeclarator,
+    TemplateLiteral, VariableDeclarator,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
@@ -61,14 +69,16 @@ use oxc_span::{GetSpan, Span};
 use crate::binding::{Intrinsic, IntrinsicSymbols};
 use crate::detail;
 use crate::explicit::PROBE_INTERVAL;
+use crate::limits::JsAuthoringLimits;
+use crate::markup::written::{Reading, Seen, Spelling, WrittenMarkup};
 use crate::metadata::{key, Key};
 use crate::parse::Parsed;
 use crate::producer::failure::ProducerFailure;
-use crate::producer::record::{Keeps, KeptStrings, KeptText};
+use crate::producer::record::{Keeps, KeptStrings, KeptText, Unasked};
 use crate::producer::report::Reporter;
 use crate::profile::JsAuthoringProfile;
 use crate::span::{Ranges, SpanReporter};
-use crate::syntax::{has_letter, static_string, transparent};
+use crate::syntax::{element_has_letter, has_letter, static_string, transparent};
 
 /// The methods each argument of which holds no text, whatever they are
 /// called on: what a string is searched for or compared with, a selector, a
@@ -214,7 +224,7 @@ const GLOBAL_OBJECTS: [&str; 3] = ["globalThis", "self", "window"];
 const ALL: usize = usize::MAX;
 
 /// The properties whose value holds no text.
-const QUIET_PROPERTIES: [&str; 15] = [
+const QUIET_PROPERTIES: [&str; 17] = [
     "action",
     "className",
     "dir",
@@ -226,16 +236,36 @@ const QUIET_PROPERTIES: [&str; 15] = [
     "name",
     "rel",
     "role",
+    "sandbox",
     "src",
+    "srcset",
     "style",
     "target",
     "type",
 ];
 
 /// The attributes whose value holds no text.
-const QUIET_ATTRIBUTES: [&str; 15] = [
-    "action", "class", "dir", "for", "href", "id", "lang", "method", "name", "rel", "role", "src",
-    "style", "target", "type",
+const QUIET_ATTRIBUTES: [&str; 20] = [
+    "action",
+    "class",
+    "d",
+    "dir",
+    "for",
+    "href",
+    "id",
+    "lang",
+    "method",
+    "name",
+    "points",
+    "rel",
+    "role",
+    "sandbox",
+    "src",
+    "srcset",
+    "style",
+    "target",
+    "transform",
+    "type",
 ];
 
 /// The `aria-` attributes whose value holds no text: a state, a number, a key
@@ -293,11 +323,30 @@ const QUIET_ARIA: [&str; 44] = [
 pub(crate) struct Known<'k> {
     pub(crate) profile: &'k JsAuthoringProfile,
     pub(crate) intrinsics: &'k IntrinsicSymbols,
-    /// The ranges of the unit's declarations and of what it already reports.
+    /// The ranges of the unit's declarations and of what it already reports,
+    /// but for what is said of markup, which decides about no string in it.
     pub(crate) decided: Vec<(u64, u64)>,
+    /// Where each string is that is written as markup, or in it, to a place
+    /// that shows it, which has said what is to be localized of it.
+    pub(crate) shown: &'k BTreeSet<Key>,
+    /// Each value written to a place that shows it as text, whatever it reads
+    /// as.
+    pub(crate) plain: &'k BTreeSet<Key>,
+    /// The text of the unit.
+    pub(crate) text: &'k str,
+    pub(crate) limits: &'k JsAuthoringLimits,
     /// The statements an annotation marks with `noIntent`, each with the
     /// reason.
     pub(crate) kept: BTreeMap<Key, String>,
+}
+
+/// What is asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// A string or a template.
+    String,
+    /// A text in markup.
+    Text,
 }
 
 /// The strings of one unit that nothing decides about, in source order, not
@@ -305,19 +354,21 @@ pub(crate) struct Known<'k> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Undecided {
     /// Those listed one by one.
-    each: Vec<Span>,
+    each: Vec<(Span, Asked)>,
     /// From the first of the others to the last, where there are any.
     others: Option<Span>,
 }
 
 impl Undecided {
-    /// The strings at `spans`, `listed` of them one by one at most.
-    fn new(mut spans: Vec<Span>, listed: u64) -> Self {
+    /// The strings at `asked`, in any order, `listed` of them one by one at
+    /// most.
+    fn new(mut asked: Vec<(Span, Asked)>, listed: u64) -> Self {
+        asked.sort_by_key(|(span, _)| *span);
         let listed = listed as usize;
-        let others = around(spans.iter().copied().skip(listed));
-        spans.truncate(listed);
+        let others = around(asked.iter().skip(listed).map(|(span, _)| *span));
+        asked.truncate(listed);
         Self {
-            each: spans,
+            each: asked,
             others,
         }
     }
@@ -340,22 +391,28 @@ impl Undecided {
         };
         let family = ReasonFamily::AuthoringFormUnsupported;
         let (each, left) = self.each.split_at(listed);
-        for span in each {
-            reporter.warn(family, detail::text_undecided(), *span)?;
+        for (span, asked) in each {
+            let reason = match asked {
+                Asked::String => detail::text_undecided(),
+                Asked::Text => detail::markup_text_undecided(),
+            };
+            reporter.warn(family, reason, *span)?;
         }
-        if let Some(rest) = around(left.iter().copied().chain(self.others)) {
+        let left = left.iter().map(|(span, _)| *span);
+        if let Some(rest) = around(left.chain(self.others)) {
             reporter.warn(family, detail::text_undecided_rest(), rest)?;
         }
         Ok(())
     }
 }
 
-/// From the first of `spans`, which are in source order, to the last, if
-/// there are any.
+/// From the first of `spans`, which are in source order, to the end of them
+/// all, if there are any.
 fn around(mut spans: impl Iterator<Item = Span>) -> Option<Span> {
     let first = spans.next()?;
-    let last = spans.last().unwrap_or(first);
-    Some(Span::new(first.start, last.end))
+    Some(spans.fold(first, |all, span| {
+        Span::new(all.start, all.end.max(span.end))
+    }))
 }
 
 /// The strings of one unit that hold a letter, but for those that are
@@ -364,9 +421,8 @@ fn around(mut spans: impl Iterator<Item = Span>) -> Option<Span> {
 pub(crate) struct Strings {
     /// Those nothing decides about, to ask about.
     pub(crate) undecided: Undecided,
-    /// Where those are that nothing decides about and that are not asked
-    /// about, as each reads as a name, in source order.
-    pub(crate) unasked: Box<[ByteRange]>,
+    /// Those that nothing decides about and that are not asked about.
+    pub(crate) unasked: Unasked,
     /// What the annotations and the calls of `noIntent()` keep.
     pub(crate) kept: Keeps,
 }
@@ -399,6 +455,10 @@ where
         silent: variables.silent,
         entries: variables.entries,
         kept: &known.kept,
+        shown: known.shown,
+        plain: known.plain,
+        text: known.text,
+        limits: known.limits,
         statement: None,
         quiet: false,
         of_super: 0,
@@ -406,6 +466,9 @@ where
         part: false,
         asked: Vec::new(),
         names_read: Vec::new(),
+        markup: Vec::new(),
+        no_markup: BTreeSet::new(),
+        translate: Vec::new(),
         strings: BTreeMap::new(),
         texts: Vec::new(),
         visited: 0,
@@ -429,6 +492,7 @@ where
         })
     });
     let strings = strings.collect::<Result<_, ProducerFailure>>()?;
+    asker.texts.sort_by_key(|kept| kept.string);
     let texts = asker
         .texts
         .into_iter()
@@ -441,18 +505,31 @@ where
             })
         })
         .collect::<Result<_, ProducerFailure>>()?;
-    let kept = Keeps { strings, texts };
+    let ranges = |mut spans: Vec<Span>| {
+        spans.retain(|span| !decided.hold(*span));
+        spans.sort_unstable();
+        let ranges = spans.into_iter().map(|span| reporter.range(span));
+        ranges.collect::<Result<Box<[ByteRange]>, ProducerFailure>>()
+    };
+    let kept = Keeps {
+        strings,
+        texts,
+        translate: ranges(asker.translate)?,
+    };
     if !known.profile.asks() {
         return Ok(Strings {
             kept,
             ..Strings::default()
         });
     }
-    let left = |spans: Vec<Span>| spans.into_iter().filter(|span| !decided.hold(*span));
-    let unasked = left(asker.names_read).map(|span| reporter.range(span));
+    let mut asked = asker.asked;
+    asked.retain(|(span, _)| !decided.hold(*span));
     Ok(Strings {
-        undecided: Undecided::new(left(asker.asked).collect(), listed),
-        unasked: unasked.collect::<Result<_, _>>()?,
+        undecided: Undecided::new(asked, listed),
+        unasked: Unasked {
+            names: ranges(asker.names_read)?,
+            markup: ranges(asker.markup)?,
+        },
         kept,
     })
 }
@@ -603,6 +680,13 @@ struct Asker<'s, C: ?Sized> {
     /// The variables that hold a list of entries.
     entries: BTreeSet<SymbolId>,
     kept: &'s BTreeMap<Key, String>,
+    /// The strings written as markup to a place that shows it.
+    shown: &'s BTreeSet<Key>,
+    /// The values written to a place that shows them as text.
+    plain: &'s BTreeSet<Key>,
+    /// The text of the unit.
+    text: &'s str,
+    limits: &'s JsAuthoringLimits,
     /// The innermost member of a statement list around the node being read,
     /// in the function being read: the statement whose own the node is.
     statement: Option<Key>,
@@ -617,10 +701,16 @@ struct Asker<'s, C: ?Sized> {
     /// Whether a string there is a part of a text, or of what makes the
     /// value `noIntent()` keeps, rather than a whole text that is kept.
     part: bool,
-    /// The strings asked about, in source order.
-    asked: Vec<Span>,
-    /// The strings that read as names, which are not, in source order.
+    /// The strings asked about, and the texts in markup.
+    asked: Vec<(Span, Asked)>,
+    /// The strings that read as names, which are not.
     names_read: Vec<Span>,
+    /// The strings read as markup, the texts in which are asked about.
+    markup: Vec<Span>,
+    /// What was read already, by itself or in another, that is no markup.
+    no_markup: BTreeSet<Key>,
+    /// The texts in markup that an element marked `translate="no"` keeps.
+    translate: Vec<Span>,
     /// The strings of each statement that is kept, in source order.
     strings: BTreeMap<Key, Vec<Span>>,
     /// Each whole text that is kept, in source order.
@@ -638,18 +728,8 @@ struct Whole {
     text: Box<str>,
 }
 
-/// Whether `element`, a part of a template between its values, holds a
-/// letter.
-fn element_has_letter(element: &TemplateElement<'_>) -> bool {
-    let (text, lone_surrogates) = match &element.value.cooked {
-        Some(cooked) => (cooked.as_str(), element.lone_surrogates),
-        None => (element.value.raw.as_str(), false),
-    };
-    has_letter(text, lone_surrogates)
-}
-
-/// Whether `text`, the characters of a string, has a tag of markup in it, such
-/// as `<b>` or `</li>`.
+/// Whether `text`, the characters of a string, holds a `<` that a name, or a
+/// `/` and a name, comes after, as `<b>`, `</li>` and `<unknown>` do.
 fn has_tag(text: impl Iterator<Item = char>) -> bool {
     let mut text = text.peekable();
     while let Some(character) = text.next() {
@@ -667,11 +747,12 @@ fn has_tag(text: impl Iterator<Item = char>) -> bool {
 /// `**You**`. A color, a path, or a name of code has another sign before one.
 const OPENING: [char; 3] = ['(', '[', '*'];
 
-/// Whether a string reads as a name, such as a mode, a key or a class, rather
-/// than as a text: it is in ASCII, with no space and no markup in it, and no
-/// capital begins it, whatever of [`OPENING`] is before that. Its `parts` are
-/// all of it, or those of a template between its values, which are read as the
-/// one string they make without them.
+/// Whether a string that is no markup reads as a name, such as a mode, a key
+/// or a class, rather than as a text, such as `<unknown>`: it is in ASCII, with
+/// no space and no tag in it, and no capital begins it, whatever of
+/// [`OPENING`] is before that. Its `parts` are all of it, or those of a
+/// template between its values, which are read as the one string they make
+/// without them.
 fn reads_as_a_name<'t>(parts: impl Iterator<Item = &'t str> + Clone) -> bool {
     let text = parts.flat_map(str::chars);
     let begins = text.clone().find(|character| !OPENING.contains(character));
@@ -712,6 +793,14 @@ fn is_named(expression: &Expression<'_>, names: &[&str]) -> bool {
         other => property(other).map(|(_, name)| name),
     };
     name.is_some_and(|name| names.contains(&name))
+}
+
+/// Whether `expression` adds, or joins, two operands.
+fn is_sum(expression: &Expression<'_>) -> bool {
+    matches!(
+        expression,
+        Expression::BinaryExpression(sum) if sum.operator == BinaryOperator::Addition
+    )
 }
 
 /// Whether the value of `expression` is, or is made from, what is written in
@@ -804,11 +893,11 @@ where
     }
 
     /// Ask about the string at `span`, which is `text` when it joins no
-    /// value, unless the place it is written in holds no text, `noIntent()`
-    /// keeps it, or the statement whose own it is is kept, or it is a `name`
-    /// as it reads.
+    /// value, unless the place it is written in holds no text or has said what
+    /// is to be localized of it, `noIntent()` keeps it, or the statement whose
+    /// own it is is kept, or it is a `name` as it reads.
     fn ask(&mut self, span: Span, text: Option<&str>, name: bool) {
-        if self.quiet {
+        if self.quiet || self.shown.contains(&key(span)) {
             return;
         }
         let statement = self
@@ -828,13 +917,168 @@ where
         match statement {
             Some(statement) => self.strings.entry(statement).or_default().push(span),
             None if name => self.names_read.push(span),
-            None => self.asked.push(span),
+            None => self.asked.push((span, Asked::String)),
         }
+    }
+
+    /// What is joined by `expression`, a sum, in order.
+    fn joined<'x, 'a>(expression: &'x Expression<'a>) -> Vec<&'x Expression<'a>> {
+        let mut first = expression;
+        let mut joined = Vec::new();
+        while let Expression::BinaryExpression(sum) = transparent(first) {
+            if sum.operator != BinaryOperator::Addition {
+                break;
+            }
+            joined.push(&sum.right);
+            first = &sum.left;
+        }
+        joined.push(first);
+        joined.reverse();
+        joined
+    }
+
+    /// What `expression` writes, when it is markup and is read as that: it is
+    /// a string, a template or a sum that has a tag in it, where a text is
+    /// shown or its place is not known to show none, and no annotation keeps
+    /// it.
+    fn markup_of<'x, 'a>(
+        &mut self,
+        expression: &'x Expression<'a>,
+    ) -> Option<WrittenMarkup<'x, 'a>> {
+        let is_kept = |statement| self.kept.contains_key(&statement);
+        if self.quiet || self.statement.is_some_and(is_kept) {
+            return None;
+        }
+        // What is in a text that was read is no markup either, but for a
+        // string by itself, which may start with a tag there.
+        let is_string = matches!(expression, Expression::StringLiteral(_));
+        if !is_string && self.no_markup.contains(&key(expression.span())) {
+            return None;
+        }
+        if self
+            .keeping
+            .is_some_and(|call| self.plain.contains(&key(call)))
+        {
+            return None;
+        }
+        let reading = Reading {
+            source: self.text,
+            limits: self.limits,
+            is_raw: &|tag| self.is_raw(tag),
+        };
+        let has_tag = &mut |text: &str| text.contains('<');
+        let written = match expression {
+            Expression::TaggedTemplateExpression(tagged) if !self.is_raw(&tagged.tag) => {
+                if !reading.template_spells(&tagged.quasi, false, has_tag) {
+                    return None;
+                }
+                WrittenMarkup::of_template(&tagged.quasi, &reading)
+            }
+            Expression::StringLiteral(_)
+            | Expression::TemplateLiteral(_)
+            | Expression::TaggedTemplateExpression(_)
+            | Expression::BinaryExpression(_)
+                if reading.spells_any(expression, has_tag) =>
+            {
+                WrittenMarkup::of(expression, &reading)?
+            }
+            _ => return None,
+        };
+        if written.is_markup() {
+            return Some(written);
+        }
+        self.no_markup.extend(written.written().map(key));
+        None
+    }
+
+    /// Ask about each text in `written`, unless the place it is written to
+    /// has said what is to be localized of it, and about what is written in
+    /// the values and the conditions of it, or in an attribute that may hold a
+    /// text.
+    fn markup(&mut self, written: &WrittenMarkup<'_, '_>) {
+        let seen = written.seen(&|value| self.is_explicit(value), &quiet_attribute);
+        self.seen(written, &seen);
+    }
+
+    /// Ask about what a reader sees of `written`, as [`Self::markup`] does.
+    fn seen(&mut self, written: &WrittenMarkup<'_, '_>, seen: &Seen<'_, '_>) {
+        self.translate.extend(&seen.kept);
+        if !written
+            .strings()
+            .any(|string| self.shown.contains(&key(string)))
+        {
+            self.asked
+                .extend(seen.texts.iter().map(|text| (*text, Asked::Text)));
+            if self.keeping.is_none() {
+                self.markup.extend(written.strings());
+            }
+        }
+        self.within(true, |asker| {
+            for string in &seen.strings {
+                match *string {
+                    Spelling::String(literal) => asker.visit_string_literal(literal),
+                    Spelling::Template(template, raw) => asker.ask_of(template, raw),
+                }
+            }
+        });
+        let keeping = self.keeping;
+        let alone: BTreeSet<Key> = seen.values.iter().map(|value| key(value.span())).collect();
+        for (index, value) in written.values().enumerate() {
+            // What a tag gives an attribute that a reader is told is a text,
+            // whatever word it is.
+            let is_alone = alone.contains(&key(value.span()));
+            if let Some(given) = is_alone.then(|| self.written(value)).flatten() {
+                let seen = given.told(&|value| self.is_explicit(value));
+                self.keeping = keeping;
+                self.seen(&given, &seen);
+                continue;
+            }
+            // `noIntent()` decides about the values themselves, and not about
+            // what is written to make those a reader is told.
+            self.keeping = keeping.filter(|_| seen.may_show(index));
+            self.at(!seen.shows(index) && !seen.may_show(index), |asker| {
+                asker.within(true, |asker| asker.visit_expression(value));
+            });
+        }
+        self.keeping = None;
+        for condition in written.conditions() {
+            self.visit_expression(condition);
+        }
+        self.keeping = keeping;
+    }
+
+    /// What `expression` writes, if that is a string.
+    fn written<'x, 'a>(&self, expression: &'x Expression<'a>) -> Option<WrittenMarkup<'x, 'a>> {
+        let reading = Reading {
+            source: self.text,
+            limits: self.limits,
+            is_raw: &|tag| self.is_raw(tag),
+        };
+        WrittenMarkup::of(expression, &reading)
+    }
+
+    /// Whether `expression` is a call of an intrinsic.
+    fn is_explicit(&self, expression: &Expression<'_>) -> bool {
+        matches!(
+            transparent(expression),
+            Expression::CallExpression(call) if self.intrinsic(&call.callee).is_some()
+        )
     }
 
     /// Ask about `template` and what is written in it. Its text is as it is
     /// spelled where `raw`.
     fn template(&mut self, template: &TemplateLiteral<'_>, raw: bool) {
+        self.ask_of(template, raw);
+        self.within(true, |asker| {
+            for expression in &template.expressions {
+                asker.visit_expression(expression);
+            }
+        });
+    }
+
+    /// Ask about `template` itself, whose text is as it is spelled where
+    /// `raw`.
+    fn ask_of(&mut self, template: &TemplateLiteral<'_>, raw: bool) {
         if template.quasis.iter().any(element_has_letter) {
             let whole = match template.quasis.as_slice() {
                 [only] if raw => Some(only.value.raw.as_str()),
@@ -847,11 +1091,6 @@ where
             });
             self.ask(template.span, whole, reads_as_a_name(parts));
         }
-        self.within(true, |asker| {
-            for expression in &template.expressions {
-                asker.visit_expression(expression);
-            }
-        });
     }
 
     /// How many arguments of `call`, from the first, hold no text.
@@ -969,7 +1208,7 @@ where
 
 /// Whether the attribute `name` holds no text: one of the lists, or a `data-`
 /// attribute.
-fn quiet_attribute(name: &str) -> bool {
+pub(crate) fn quiet_attribute(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     QUIET_ATTRIBUTES.contains(&name.as_str())
         || QUIET_ARIA.contains(&name.as_str())
@@ -1068,7 +1307,21 @@ where
     // The place an expression is written in is a place of its own unless its
     // value is made from what is written in it.
     fn visit_expression(&mut self, expression: &Expression<'a>) {
-        if hands_on(expression) {
+        if let Some(written) = self.markup_of(expression) {
+            self.markup(&written);
+            // What its tag is made with is no part of the markup.
+            if let Expression::TaggedTemplateExpression(tagged) = expression {
+                self.visit_expression(&tagged.tag);
+            }
+        } else if is_sum(expression) {
+            // What is joined is read here, so that a sum of many, each of which
+            // is one of fewer, is read as markup, or not, once.
+            self.within(true, |asker| {
+                for joined in Self::joined(expression) {
+                    asker.visit_expression(joined);
+                }
+            });
+        } else if hands_on(expression) {
             walk::walk_expression(self, expression);
         } else {
             self.at(false, |asker| walk::walk_expression(asker, expression));
@@ -1135,9 +1388,7 @@ where
         let operator = binary.operator;
         let compares = operator.is_equality() || operator.is_compare() || operator.is_in();
         self.at(self.quiet || compares, |asker| {
-            asker.within(operator == BinaryOperator::Addition, |asker| {
-                walk::walk_binary_expression(asker, binary);
-            });
+            walk::walk_binary_expression(asker, binary);
         });
     }
 
@@ -1244,6 +1495,7 @@ mod tests {
         let source = snapshot(UNIT, Grammar::JsModule, "''".repeat(8).as_bytes());
         let mut reporter = Reporter::new(source, room);
         let spans = (0..strings).map(|index| Span::new(index * 2, index * 2 + 2));
+        let spans = spans.map(|span| (span, Asked::String));
         Undecided::new(spans.collect(), listed).warn(&mut reporter)?;
         let (mut each, mut others) = (Vec::new(), Vec::new());
         for diagnostic in reporter.into_diagnostics() {
@@ -1271,7 +1523,7 @@ mod tests {
     #[test]
     fn strings_none_of_which_is_listed_are_strings_still() {
         assert_eq!(warned(2, 0, 9), Ok([vec![], vec![(0, 4)]]));
-        assert!(!Undecided::new(vec![Span::new(0, 2)], 0).is_empty());
+        assert!(!Undecided::new(vec![(Span::new(0, 2), Asked::String)], 0).is_empty());
     }
 
     #[test]
@@ -1305,6 +1557,10 @@ mod tests {
             profile: &nodes_profile(),
             intrinsics: &IntrinsicSymbols::default(),
             decided: Vec::new(),
+            shown: &BTreeSet::new(),
+            plain: &BTreeSet::new(),
+            text: &text,
+            limits: &generous(),
             kept: BTreeMap::new(),
         };
         let stopped = ask(&parsed, known, 1, &reporter(&text), &|| true);
@@ -1361,6 +1617,11 @@ mod tests {
         for name in [
             "class",
             "HREF",
+            "d",
+            "points",
+            "sandbox",
+            "srcset",
+            "transform",
             "data-label",
             "Data-X",
             "aria-hidden",

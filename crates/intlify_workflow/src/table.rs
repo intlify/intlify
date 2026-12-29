@@ -536,7 +536,7 @@ pub(crate) const COMMANDS: [Command; 10] = [
              A fallback does not fail it, nor do the warnings fallback_unused, \
              text-kept-elsewhere, and message-repeated.",
             "It counts the text kept as written on purpose, by noIntent(), by an annotation \
-             with noIntent, or by translate=\"no\" in index.html; --kept lists each with its \
+             with noIntent, or by translate=\"no\" on an element; --kept lists each with its \
              place and the reason given for it, and --json always does.",
             "It counts the strings nothing decides about that no warning asks about, as each \
              reads as a name, such as done: it is in ASCII, with no space, and no capital \

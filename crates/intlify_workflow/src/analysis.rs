@@ -20,8 +20,8 @@ use intlify_authoring::{
 };
 use intlify_authoring_js::{
     analyze_linked_scope, detail, AssembledInventory, DomGlobal, Intrinsic, IntrinsicBinding,
-    JsAuthoringLimits, JsAuthoringProfile, KeptStrings, KeptText, ProducerFailure, ScopeUnits,
-    SourceUnit, UnaskedStrings, UnitMember,
+    JsAuthoringLimits, JsAuthoringProfile, KeptMarkup, KeptStrings, KeptText, ProducerFailure,
+    ScopeUnits, SourceUnit, UnaskedStrings, UnitMember,
 };
 use intlify_execution::{source_kinds, Kind};
 
@@ -62,8 +62,10 @@ pub struct Analysis {
     pub kept: Vec<KeptStrings>,
     /// The text of each string an annotation or `noIntent()` keeps.
     pub kept_texts: Vec<KeptText>,
-    /// The strings nothing decides about that are not asked about, as each
-    /// reads as a name; none where the configuration has none asked about.
+    /// The texts of markup that an element marked `translate="no"` keeps.
+    pub kept_markup: Vec<KeptMarkup>,
+    /// The strings nothing decides about that are not asked about; none where
+    /// the configuration has none asked about.
     pub unasked: Vec<UnaskedStrings>,
 }
 
@@ -189,6 +191,7 @@ pub fn analyze(
     );
     let kept = assembled.kept().to_vec();
     let kept_texts = assembled.kept_texts().to_vec();
+    let kept_markup = assembled.kept_markup().to_vec();
     let unasked = assembled.unasked().to_vec();
     let Some(checked) = assembled.checked_inventory() else {
         return Err(AnalysisFailure::Blocked(diagnostics));
@@ -215,6 +218,7 @@ pub fn analyze(
         diagnostics,
         kept,
         kept_texts,
+        kept_markup,
         unasked,
     })
 }
@@ -289,7 +293,7 @@ fn dates_given(inventory: &AuthoringInventory) -> BTreeSet<(&str, ByteRange)> {
 #[derive(Debug, Default)]
 pub(crate) struct Strings {
     /// Where each is that nothing decides about, whether it is asked about or
-    /// not, as it reads as a name.
+    /// not, as it reads as a name, or is markup, each text in which is.
     pub(crate) undecided: Vec<(SourceSnapshot, ByteRange)>,
     /// Those that each annotation keeps as written.
     pub(crate) kept: Vec<KeptStrings>,
@@ -357,7 +361,7 @@ fn undecided_of(
             Some((at.source().clone(), at.range()?))
         });
     let unasked = unasked.iter().flat_map(|unit| {
-        let strings = unit.strings().iter();
+        let strings = unit.strings().iter().chain(unit.markup());
         strings.map(|range| (unit.source().clone(), *range))
     });
     asked.chain(unasked).collect()

@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vite-plus/test'
 
-import cases from '../../../../crates/intlify_workflow/fixtures/told-attributes.json' with { type: 'json' }
+import cases from '../../../../crates/intlify_authoring_js/fixtures/told-attributes.json' with { type: 'json' }
 import { hasLetter, shownIn, shownNow, toldBy } from '../../src/shown.ts'
 
 import type { Shown } from '../../src/shown.ts'

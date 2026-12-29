@@ -4,7 +4,8 @@
 //! How the recognizers read an expression.
 
 use oxc_ast::ast::{
-    Expression, ObjectProperty, PropertyKind, StringLiteral, TemplateLiteral, UnaryOperator,
+    Expression, ObjectProperty, PropertyKind, StringLiteral, TemplateElement, TemplateLiteral,
+    UnaryOperator,
 };
 use oxc_span::Span;
 
@@ -95,6 +96,16 @@ pub(crate) fn has_letter(text: &str, lone_surrogates: bool) -> bool {
     false
 }
 
+/// Whether `element`, a part of a template between its values, holds a
+/// letter.
+pub(crate) fn element_has_letter(element: &TemplateElement<'_>) -> bool {
+    let (text, lone_surrogates) = match &element.value.cooked {
+        Some(cooked) => (cooked.as_str(), element.lone_surrogates),
+        None => (element.value.raw.as_str(), false),
+    };
+    has_letter(text, lone_surrogates)
+}
+
 /// Whether `expression` shows no text wherever it is shown, as what it shows
 /// reads the same in every locale: it is spelled as a string without a letter,
 /// such as an empty one, `'×'` or `'12:30'`, as a number, or as a conditional
@@ -134,9 +145,13 @@ pub(crate) fn sets_prototype(property: &ObjectProperty<'_>) -> bool {
 
 /// Whether `text` holds nothing but white space, if it holds anything.
 pub(crate) fn is_blank(text: &str) -> bool {
+    text.chars().all(is_blank_character)
+}
+
+/// Whether `character` is white space.
+pub(crate) fn is_blank_character(character: char) -> bool {
     // JavaScript takes U+FEFF for white space, and Unicode does not.
-    text.chars()
-        .all(|character| character.is_whitespace() || character == '\u{feff}')
+    character.is_whitespace() || character == '\u{feff}'
 }
 
 #[cfg(test)]

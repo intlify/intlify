@@ -141,7 +141,7 @@ fn an_empty_literal_or_explicit_authoring_passes() {
 }
 
 #[test]
-fn markup_is_text_the_profile_does_not_follow() {
+fn each_text_in_markup_is_reported_where_it_is() {
     let text = "export function render(help) {\n\
                 \x20 help.innerHTML = 'Read the <a href=\"/docs\">docs</a>.'\n\
                 \x20 help.outerHTML = '<p>Gone</p>'\n\
@@ -152,12 +152,8 @@ fn markup_is_text_the_profile_does_not_follow() {
         diagnostics(&analysis),
         stopped(
             text,
-            detail::text_unfollowed(),
-            &[
-                "'Read the <a href=\"/docs\">docs</a>.'",
-                "'<p>Gone</p>'",
-                "'<b>New</b>'"
-            ]
+            detail::markup_text(),
+            &["'Read the <a href=\"/docs\">docs</a>.'", "Gone", "New"]
         )
     );
     assert!(blocked(&analysis));

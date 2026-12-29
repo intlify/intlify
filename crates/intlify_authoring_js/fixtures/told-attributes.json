@@ -39,6 +39,7 @@
   { "html": "<input type=\"text\" value=\"Typed\">", "told": null },
   { "html": "<button value=\"Kept\"></button>", "told": null },
   { "html": "<button type=\"submit\" value=\"Kept\"></button>", "told": null },
+  { "html": "<select><option value=\"Kept\"></option></select>", "told": null },
   { "html": "<meta name=\"viewport\" content=\"width=device-width\">", "told": null },
   { "html": "<meta charset=\"utf-8\" content=\"Text\">", "told": null },
   { "html": "<p alt=\"Logo\" placeholder=\"Search\" label=\"Label\"></p>", "told": null },
