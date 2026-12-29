@@ -74,22 +74,28 @@ fn a_literal_assigned_to_each_admitted_origin_is_displayed_text() {
 }
 
 #[test]
-fn an_empty_literal_clears_the_text_and_is_no_message() {
-    let text = "const pay = document.querySelector('#pay')\n\
-                pay.textContent = ''\n\
-                pay.textContent = ``\n\
-                pay.textContent = ' '\n";
-    let analysis = analyze_dom(text);
+fn what_shows_no_letter_is_no_message_and_an_intent_makes_it_one() {
+    // A symbol, a space, a time, and a number read the same in every locale,
+    // so what is written is what each shows.
+    let text = format!(
+        "{PRELUDE}const pay = document.querySelector('#pay')\n\
+         pay.textContent = ''\n\
+         pay.textContent = ``\n\
+         pay.textContent = ' '\n\
+         pay.textContent = '×'\n\
+         pay.title = '12:30'\n\
+         pay.setAttribute('aria-label', '…')\n\
+         pay.textContent = 0\n\
+         pay.textContent = -1.5\n\
+         pay.textContent = open ? '▲' : '▼'\n\
+         pay.textContent = intent('→')\n"
+    );
+    let analysis = analyze_dom(&text);
     assert_eq!(diagnostics(&analysis), []);
     assert_eq!(analysis.outcome(), UnitOutcome::Checked);
-    // Whitespace is still text someone chose to show.
     assert_eq!(
         declared(&analysis),
-        [(OccurrenceRole::UiLiteral, at(text, "' '"))]
-    );
-    assert_eq!(
-        used(&analysis),
-        [(at(text, "pay.textContent = ' '"), vec![at(text, "' '")])]
+        [(OccurrenceRole::IntentLiteral, at(&text, "'→'"))]
     );
 }
 

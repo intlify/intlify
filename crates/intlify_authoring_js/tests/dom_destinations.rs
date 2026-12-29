@@ -4,8 +4,8 @@
 //! Every known destination of UI text, by each form of value written there.
 //!
 //! A literal written to a sink of a proven receiver is localized. Explicit
-//! authoring, a value traced to it, and an empty literal pass wherever they
-//! are written. Anything else stops the analysis, so no text a known
+//! authoring, a value traced to it, and one that shows no letter pass wherever
+//! they are written. Anything else stops the analysis, so no text a known
 //! destination shows is left as written without a word, except where the
 //! destination may be no element's, such as the `title` of a parameter, and
 //! where a name or a call is inserted, which may give a node.
@@ -117,13 +117,15 @@ enum Kind {
     Spelled,
     /// A name or a call, which may give anything, a node included.
     Opaque,
-    /// Explicit authoring, a value traced to it, or an empty literal.
+    /// Explicit authoring, or a value traced to it.
     Settled,
+    /// A string without a letter, or a number.
+    Letterless,
 }
 
 /// One form of the value written: how it is spelled, how many messages a
-/// proven sink declares from it, what it is, and whether it is a literal,
-/// which a sink of no known receiver counts.
+/// proven sink declares from it, what it is, and whether it is a literal with
+/// text in it, which a sink of no known receiver counts.
 struct Form {
     value: &'static str,
     messages: usize,
@@ -140,7 +142,7 @@ const fn form(value: &'static str, messages: usize, kind: Kind, literal: bool) -
     }
 }
 
-const FORMS: [Form; 12] = [
+const FORMS: [Form; 21] = [
     form("'Shown'", 1, Kind::Literal, true),
     form("ok ? 'Shown' : 'Hidden'", 2, Kind::Literal, false),
     form("'Shown ' + name", 0, Kind::Spelled, false),
@@ -150,8 +152,17 @@ const FORMS: [Form; 12] = [
     form("intent('Explicit')", 0, Kind::Settled, false),
     form("kept", 0, Kind::Settled, false),
     form("noIntent(name, 'User name')", 0, Kind::Settled, false),
-    form("''", 0, Kind::Settled, true),
+    form("''", 0, Kind::Letterless, false),
+    form("' '", 0, Kind::Letterless, false),
+    form("'×'", 0, Kind::Letterless, false),
+    form("`12:30`", 0, Kind::Letterless, false),
+    form("0", 0, Kind::Letterless, false),
+    form("-1.5", 0, Kind::Letterless, false),
+    form("ok ? '▲' : 0", 0, Kind::Letterless, false),
     form("ok ? intent('Explicit') : ''", 0, Kind::Settled, false),
+    form("ok ? intent('Explicit') : '—'", 0, Kind::Settled, false),
+    form("ok ? 'Shown' : '—'", 1, Kind::Literal, false),
+    form("'×' + name", 0, Kind::Spelled, false),
     form(
         "ok ? intent('Explicit') : 'Hidden'",
         1,
@@ -197,7 +208,9 @@ fn expected(place: Place, kind: Kind, messages: usize, compound: bool) -> Outcom
         Place::Proven { .. } | Place::Captured { .. } | Place::Unknown { .. }
     );
     match (place, kind) {
-        // What is added with `+=` builds the text from pieces.
+        // It is no text, whether it is all there is or is added to one.
+        (_, Kind::Letterless) => Outcome::Passes,
+        // Text added with `+=` builds the text from pieces.
         _ if compound && (sink || place == Place::Shown) => {
             Outcome::Stops("sink-compound-assignment", Point::Write)
         }
@@ -237,7 +250,7 @@ fn within(text: &str, from: usize, needle: &str) -> (u64, u64) {
 
 /// Each case that did not give what the rules say, described.
 fn mismatches(destination: &Destination, form: &Form, compound: bool) -> Option<String> {
-    let value = if compound { "'Shown'" } else { form.value };
+    let value = form.value;
     let write = if compound {
         destination.write.replace(" = @", " += @")
     } else {
@@ -312,14 +325,14 @@ fn each_destination_takes_each_form_of_value_as_the_rules_say() {
         for form in &FORMS {
             cases += 1;
             wrong.extend(mismatches(destination, form, false));
-        }
-        if destination.write.ends_with(" = @") {
-            cases += 1;
-            wrong.extend(mismatches(destination, &FORMS[0], true));
+            if destination.write.ends_with(" = @") {
+                cases += 1;
+                wrong.extend(mismatches(destination, form, true));
+            }
         }
     }
     // Sixteen of the destinations are assigned to, so `+=` can add to them.
-    assert_eq!(cases, 33 * 12 + 16);
+    assert_eq!(cases, (33 + 16) * 21);
     assert!(
         wrong.is_empty(),
         "{} of {cases}:\n{}",

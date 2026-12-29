@@ -27,6 +27,12 @@
 //! the value is a place of its own: what another call or a tag is given,
 //! what is assigned, and the code of a function.
 //!
+//! Most of the strings left are names all the same: a mode, a key, a class, a
+//! color, a path. One that reads as a name, which is in ASCII, with no space
+//! and no capital to begin it, is not asked about. Where such a string is a
+//! text after all, nothing here says so, so where each of them is, is told
+//! apart from what is asked about.
+//!
 //! A unit of data may hold more strings than are any use to list. Past a
 //! bound, or the records that all else reported leaves, one record at the
 //! end stands for the rest. So the strings are warned of last: what is
@@ -36,7 +42,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use intlify_authoring::ReasonFamily;
+use intlify_authoring::{ByteRange, ReasonFamily};
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BinaryExpression,
@@ -62,7 +68,7 @@ use crate::producer::record::{Keeps, KeptStrings, KeptText};
 use crate::producer::report::Reporter;
 use crate::profile::JsAuthoringProfile;
 use crate::span::{Ranges, SpanReporter};
-use crate::syntax::{static_string, transparent};
+use crate::syntax::{has_letter, static_string, transparent};
 
 /// The methods each argument of which holds no text, whatever they are
 /// called on: what a string is searched for or compared with, a selector, a
@@ -352,6 +358,19 @@ fn around(mut spans: impl Iterator<Item = Span>) -> Option<Span> {
     Some(Span::new(first.start, last.end))
 }
 
+/// The strings of one unit that hold a letter, but for those that are
+/// messages, or no text where they are written.
+#[derive(Debug, Default)]
+pub(crate) struct Strings {
+    /// Those nothing decides about, to ask about.
+    pub(crate) undecided: Undecided,
+    /// Where those are that nothing decides about and that are not asked
+    /// about, as each reads as a name, in source order.
+    pub(crate) unasked: Box<[ByteRange]>,
+    /// What the annotations and the calls of `noIntent()` keep.
+    pub(crate) kept: Keeps,
+}
+
 /// Find the strings of the unit that nothing decides about, when the profile
 /// asks about them, to warn of `listed` of them one by one at most, and what
 /// the annotations and the calls of `noIntent()` keep.
@@ -361,7 +380,7 @@ pub(crate) fn ask<C>(
     listed: u64,
     reporter: &Reporter,
     cancelled: &C,
-) -> Result<(Undecided, Keeps), ProducerFailure>
+) -> Result<Strings, ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -386,6 +405,7 @@ where
         keeping: None,
         part: false,
         asked: Vec::new(),
+        names_read: Vec::new(),
         strings: BTreeMap::new(),
         texts: Vec::new(),
         visited: 0,
@@ -421,16 +441,20 @@ where
             })
         })
         .collect::<Result<_, ProducerFailure>>()?;
-    let keeps = Keeps { strings, texts };
+    let kept = Keeps { strings, texts };
     if !known.profile.asks() {
-        return Ok((Undecided::default(), keeps));
+        return Ok(Strings {
+            kept,
+            ..Strings::default()
+        });
     }
-    let undecided = asker
-        .asked
-        .into_iter()
-        .filter(|span| !decided.hold(*span))
-        .collect();
-    Ok((Undecided::new(undecided, listed), keeps))
+    let left = |spans: Vec<Span>| spans.into_iter().filter(|span| !decided.hold(*span));
+    let unasked = left(asker.names_read).map(|span| reporter.range(span));
+    Ok(Strings {
+        undecided: Undecided::new(left(asker.asked).collect(), listed),
+        unasked: unasked.collect::<Result<_, _>>()?,
+        kept,
+    })
 }
 
 /// The bindings the unit imports from a module whose functions take no text,
@@ -595,6 +619,8 @@ struct Asker<'s, C: ?Sized> {
     part: bool,
     /// The strings asked about, in source order.
     asked: Vec<Span>,
+    /// The strings that read as names, which are not, in source order.
+    names_read: Vec<Span>,
     /// The strings of each statement that is kept, in source order.
     strings: BTreeMap<Key, Vec<Span>>,
     /// Each whole text that is kept, in source order.
@@ -612,22 +638,6 @@ struct Whole {
     text: Box<str>,
 }
 
-/// Whether `text`, the value of a literal the parser read, holds a letter.
-///
-/// A lone surrogate is no character, so the parser spells one, in a literal
-/// that has any, as U+FFFD and four hexadecimal digits.
-fn has_letter(text: &str, lone_surrogates: bool) -> bool {
-    let mut characters = text.chars();
-    while let Some(character) = characters.next() {
-        if lone_surrogates && character == char::REPLACEMENT_CHARACTER {
-            characters.nth(3);
-        } else if character.is_alphabetic() {
-            return true;
-        }
-    }
-    false
-}
-
 /// Whether `element`, a part of a template between its values, holds a
 /// letter.
 fn element_has_letter(element: &TemplateElement<'_>) -> bool {
@@ -636,6 +646,31 @@ fn element_has_letter(element: &TemplateElement<'_>) -> bool {
         None => (element.value.raw.as_str(), false),
     };
     has_letter(text, lone_surrogates)
+}
+
+/// Whether `text`, a string or a part of one, has a tag of markup in it, such
+/// as `<b>` or `</li>`.
+fn has_tag(text: &str) -> bool {
+    text.split('<').skip(1).any(|after| {
+        let name = after.strip_prefix('/').unwrap_or(after);
+        name.starts_with(|first: char| first.is_ascii_alphabetic())
+    })
+}
+
+/// What a text may have before the capital that begins it: `(None)`, `[Draft]`,
+/// `**You**`. A color, a path, or a name of code has another sign before one.
+const OPENING: [char; 3] = ['(', '[', '*'];
+
+/// Whether a string reads as a name, such as a mode, a key or a class, rather
+/// than as a text: it is in ASCII, with no space and no markup in it, and no
+/// capital begins it, whatever of [`OPENING`] is before that. Its `parts` are
+/// those of a template between its values, or all of it.
+fn reads_as_a_name<'t>(mut parts: impl Iterator<Item = &'t str> + Clone) -> bool {
+    let mut characters = parts.clone().flat_map(str::chars);
+    let begins = characters.find(|character| !OPENING.contains(character));
+    !begins.is_some_and(|first| first.is_ascii_uppercase())
+        && parts
+            .all(|part| part.is_ascii() && !part.contains(char::is_whitespace) && !has_tag(part))
 }
 
 /// The object and the name of the property `expression` reads, when it is
@@ -761,8 +796,9 @@ where
 
     /// Ask about the string at `span`, which is `text` when it joins no
     /// value, unless the place it is written in holds no text, `noIntent()`
-    /// keeps it, or the statement whose own it is is kept.
-    fn ask(&mut self, span: Span, text: Option<&str>) {
+    /// keeps it, or the statement whose own it is is kept, or it is a `name`
+    /// as it reads.
+    fn ask(&mut self, span: Span, text: Option<&str>, name: bool) {
         if self.quiet {
             return;
         }
@@ -782,6 +818,7 @@ where
         }
         match statement {
             Some(statement) => self.strings.entry(statement).or_default().push(span),
+            None if name => self.names_read.push(span),
             None => self.asked.push(span),
         }
     }
@@ -795,7 +832,11 @@ where
                 [only] if !only.lone_surrogates => only.value.cooked.as_deref(),
                 _ => None,
             };
-            self.ask(template.span, whole);
+            let parts = template.quasis.iter().map(|part| match &part.value.cooked {
+                Some(cooked) if !raw => cooked.as_str(),
+                _ => part.value.raw.as_str(),
+            });
+            self.ask(template.span, whole, reads_as_a_name(parts));
         }
         self.within(true, |asker| {
             for expression in &template.expressions {
@@ -1116,8 +1157,9 @@ where
 
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
         if has_letter(&literal.value, literal.lone_surrogates) {
-            let whole = (!literal.lone_surrogates).then_some(literal.value.as_str());
-            self.ask(literal.span, whole);
+            let text = literal.value.as_str();
+            let whole = (!literal.lone_surrogates).then_some(text);
+            self.ask(literal.span, whole, reads_as_a_name(std::iter::once(text)));
         }
     }
 
@@ -1350,31 +1392,5 @@ mod tests {
             told.collect::<Vec<_>>(),
             ["label", "placeholder", "roledescription", "valuetext"]
         );
-    }
-
-    #[test]
-    fn a_letter_of_any_script_is_a_letter() {
-        for text in ["a", "É", "保存", "4 а"] {
-            assert!(has_letter(text, false), "{text}");
-        }
-        for text in ["", " ", "123", "×", "…", "—", "\u{FFFD}"] {
-            assert!(!has_letter(text, false), "{text:?}");
-        }
-    }
-
-    #[test]
-    fn the_digits_that_spell_a_lone_surrogate_are_no_letters() {
-        for text in ["\u{FFFD}d800", "\u{FFFD}fffd", "1\u{FFFD}d800\u{FFFD}dbff"] {
-            assert!(!has_letter(text, true), "{text:?}");
-        }
-        for text in [
-            "\u{FFFD}d800a",
-            "a\u{FFFD}d800",
-            "\u{FFFD}d800 \u{FFFD}dbff É",
-        ] {
-            assert!(has_letter(text, true), "{text:?}");
-        }
-        // They are letters in a literal that has none.
-        assert!(has_letter("\u{FFFD}d800", false));
     }
 }

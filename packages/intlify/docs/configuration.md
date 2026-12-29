@@ -58,7 +58,7 @@ A project may have 16,384 messages, a text that several places share with `mf2` 
 
 ## Asking about every string
 
-Intlify asks about each string of the source files that it cannot tell is text a reader sees (`text-undecided`), as [the README](../README.md#strings-nothing-decides-about) shows, and a production build stops while one is undecided. `"sources": { "textCheck": "off" }` turns this off for the whole project, for one that finds such strings another way; `intlify init --no-register` writes it. Text nobody decided about is then shown as written without a word, but where Intlify knows text is shown, such as `textContent` or `alert()`, anything but a decided value still stops.
+Intlify asks about each string of the source files that it cannot tell is text a reader sees (`text-undecided`), but for one that reads as a name, as [the README](../README.md#strings-nothing-decides-about) shows, and a production build stops while one is undecided. `"sources": { "textCheck": "off" }` turns this off for the whole project, for one that finds such strings another way; `intlify init --no-register` writes it. Text nobody decided about is then shown as written without a word, but where Intlify knows text is shown, such as `textContent` or `alert()`, anything but a decided value still stops.
 
 ## Falling back to another locale
 

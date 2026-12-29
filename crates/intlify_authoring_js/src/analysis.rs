@@ -15,8 +15,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::{
-    AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, Detail, Diagnostic,
-    Location, ReasonFamily, Region, SourceSnapshot, UnitOutcome,
+    AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, ByteRange, Detail,
+    Diagnostic, Location, ReasonFamily, Region, SourceSnapshot, UnitOutcome,
 };
 
 use crate::binding::IntrinsicSymbols;
@@ -35,7 +35,7 @@ use crate::producer::record::{Analyzed, Keeps, KeptStrings, KeptText, UnitFacts,
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
 use crate::profile::JsAuthoringProfile;
-use crate::undecided::{self, Undecided};
+use crate::undecided::{self, Strings, Undecided};
 use crate::workspace::JsAnalysisWorkspace;
 
 /// What analyzing one unit established.
@@ -124,6 +124,14 @@ impl UnitAnalysis {
     #[must_use]
     pub fn kept_texts(&self) -> &[KeptText] {
         &self.record.kept.texts
+    }
+
+    /// Borrow where each string of the unit is that nothing decides about and
+    /// that is not asked about, as it reads as a name, in source order: none
+    /// unless the profile asks about strings.
+    #[must_use]
+    pub fn unasked(&self) -> &[ByteRange] {
+        &self.record.unasked
     }
 
     /// Warn of the strings nothing decides about, with `room` more records
@@ -236,8 +244,7 @@ where
 {
     let Classified {
         recognized,
-        undecided,
-        kept,
+        strings,
         mut reporter,
         work,
         outside_profile,
@@ -268,7 +275,8 @@ where
             source: reporter.source().clone(),
             outcome,
             facts,
-            kept,
+            kept: strings.kept,
+            unasked: strings.unasked,
             diagnostics: reporter.into_diagnostics(),
             basis: context.basis().clone(),
             profile: profile.clone(),
@@ -277,7 +285,7 @@ where
         outside_profile,
         deferred,
         outputs,
-        undecided,
+        undecided: strings.undecided,
     })
 }
 
@@ -301,8 +309,7 @@ pub(crate) enum Classification {
 #[derive(Debug)]
 pub(crate) struct Classified {
     pub(crate) recognized: Recognized,
-    pub(crate) undecided: Undecided,
-    pub(crate) kept: Keeps,
+    pub(crate) strings: Strings,
     pub(crate) reporter: Reporter,
     pub(crate) work: UnitWork,
     pub(crate) outside_profile: u64,
@@ -456,8 +463,7 @@ where
     }
     // What is declared, or reported already, needs no asking about, and is
     // not kept.
-    let mut undecided = Undecided::default();
-    let mut keeps = Keeps::default();
+    let mut strings = Strings::default();
     if profile.asks() || !kept.is_empty() || !recognized.exclusions.is_empty() {
         let mut decided = reporter.ranges();
         decided.extend(recognized.declarations.iter().map(|declared| {
@@ -470,7 +476,7 @@ where
             decided,
             kept,
         };
-        (undecided, keeps) = undecided::ask(
+        strings = undecided::ask(
             &parsed,
             known,
             limits.undecided_strings,
@@ -493,8 +499,7 @@ where
     drop(parsed);
     Ok(Classification::Read(Classified {
         recognized,
-        undecided,
-        kept: keeps,
+        strings,
         reporter,
         work,
         outside_profile,
@@ -556,6 +561,7 @@ fn failed(
             outcome: UnitOutcome::Failed,
             facts: UnitFacts::default(),
             kept: Keeps::default(),
+            unasked: Box::default(),
             diagnostics: reporter.into_diagnostics(),
             basis,
             profile,
@@ -928,7 +934,7 @@ mod tests {
     fn the_strings_a_unit_is_asked_about_leave_records_to_all_else() {
         // The mismatch and the markup are found after the strings are.
         let text = format!(
-            "{NODES_PRELUDE}export const WORDS = ['a', 'b', 'c']\n\
+            "{NODES_PRELUDE}export const WORDS = ['A', 'B', 'C']\n\
              intent('Hi', {{ extra: 1 }})\nintent('{{#x}}y{{/x}}')\n"
         );
         let bounded = |diagnostics: u64| {

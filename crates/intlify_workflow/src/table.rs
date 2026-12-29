@@ -379,6 +379,16 @@ pub(crate) const KEPT: Opt = Opt {
     shared: false,
 };
 
+pub(crate) const UNASKED: Opt = Opt {
+    name: "unasked",
+    short: None,
+    takes: Takes::Switch,
+    hint: "",
+    default: None,
+    summary: "List the strings no warning asks about, in place of the messages",
+    shared: false,
+};
+
 /// The directory of a build's output.
 pub(crate) const DIR: Operand = Operand {
     name: "dir",
@@ -507,13 +517,14 @@ pub(crate) const COMMANDS: [Command; 10] = [
         summary: "Show each message and the state of its translations",
         usage: "[options]",
         operand: None,
-        options: &[&CHECK, &KEPT],
+        options: &[&CHECK, &KEPT, &UNASKED],
         without: &[],
         examples: &[
             "intlify status",
             "intlify status --json",
             "intlify status --check",
             "intlify status --kept",
+            "intlify status --unasked",
         ],
         notes: &[
             "A translation is source, translated, fallback (another locale's is shown in \
@@ -527,6 +538,9 @@ pub(crate) const COMMANDS: [Command; 10] = [
             "It counts the text kept as written on purpose, by noIntent(), by an annotation \
              with noIntent, or by translate=\"no\" in index.html; --kept lists each with its \
              place and the reason given for it, and --json always does.",
+            "It counts the strings nothing decides about that no warning asks about, as each \
+             reads as a name, such as done: it is in ASCII, with no space, and no capital \
+             begins it. --unasked lists each with its place, and with --json too.",
         ],
     },
     Command {

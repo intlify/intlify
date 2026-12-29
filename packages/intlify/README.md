@@ -23,10 +23,10 @@ The commands below are experimental: they exist only in a build of the command l
 2. Settle what `init` names. It reads the sources as `intlify registry update` does: it gives each message in them an ID, and names each place where text would be shown as written, and each string only its author can decide about. Of `src/counter.ts`,
 
    ```ts
-   const STATES = ['idle', 'busy']
+   const CLOSING_KEYS = ['Enter', 'Escape']
 
-   export function show(element: HTMLElement, state: string, count: number): void {
-     element.className = STATES.includes(state) ? state : 'unknown'
+   export function show(element: HTMLElement, key: string, count: number): void {
+     element.hidden = CLOSING_KEYS.includes(key)
      element.innerHTML = `Count is ${count}`
    }
    ```
@@ -40,20 +40,20 @@ The commands below are experimental: they exist only in a build of the command l
 
    Warning: The project has 2 warnings that stop a production build
      text-undecided: Nothing says whether a reader sees this string, …
-       src/counter.ts:1:17  'idle'
-       src/counter.ts:1:25  'busy'
+       src/counter.ts:1:23  'Enter'
+       src/counter.ts:1:32  'Escape'
    ```
 
-   A reader sees the first, so it becomes a message. No reader sees the names of the states, so an annotation says that they stay as written, and why:
+   A reader sees the first, so it becomes a message. No reader sees the names of the keys, so an annotation says that they stay as written, and why:
 
    ```ts
    import { intent } from 'intlify'
 
-   /* @intlify { "noIntent": "The names of the states" } */
-   const STATES = ['idle', 'busy']
+   /* @intlify { "noIntent": "The names of keys" } */
+   const CLOSING_KEYS = ['Enter', 'Escape']
 
-   export function show(element: HTMLElement, state: string, count: number): void {
-     element.className = STATES.includes(state) ? state : 'unknown'
+   export function show(element: HTMLElement, key: string, count: number): void {
+     element.hidden = CLOSING_KEYS.includes(key)
      element.textContent = intent('Count is {$count :number}', { count })
    }
    ```
@@ -127,7 +127,7 @@ Text a reader sees either becomes a message, or is kept as written with a mark t
 | What it looks at | Who says it | What it stops |
 | --- | --- | --- |
 | [Each value written where Intlify knows text is shown](#where-text-is-shown), such as `textContent`, `innerHTML`, `document.title`, or `alert()` | The commands, the dev server, a build | All of them, where it is written |
-| [Every other string of the source files](#strings-nothing-decides-about), since only its author knows whether a reader sees it | The commands, the dev server, a build | `intlify status --check` and a production build |
+| [Every other string of the source files](#strings-nothing-decides-about), since only its author knows whether a reader sees it, but for one that reads as a name, such as `'user-id'` | The commands, the dev server, a build | `intlify status --check` and a production build |
 | [Text outside the source files](#text-outside-the-source-files): in an HTML page, or in a module Intlify does not read | The commands for `index.html`; the dev server and a build for all of it | `intlify status --check` for `index.html`; a production build for all of it |
 | [What a page shows while it runs](#checking-the-running-page), such as what a server answers or a library writes | A page of the dev server, in its console and in the server's log | Nothing; a test can ask for it |
 
@@ -135,14 +135,14 @@ So write UI text with `intent()`, and keep text that must not be translated, suc
 
 #### Where text is shown
 
-| Written to | `intent()`, `noIntent()`, or an empty string | A string literal | Anything else |
+| Written to | `intent()`, `noIntent()`, or what holds no letter | A string literal | Anything else |
 | --- | --- | --- | --- |
 | `textContent` or `innerText` | Shown | Localized as it is, on an element Intlify follows; stops on any other | Stops (`sink-value-dynamic`) |
 | `ariaLabel`, `title`, `placeholder`, or `alt` of an element, or `aria-label`, `title`, `placeholder`, or `alt` with `setAttribute()` | Shown | The same | Stops (`attribute-value-dynamic`) |
 | Any other place Intlify knows text is shown | Shown | Stops (`text-unfollowed`) | Stops (`text-unfollowed`) |
-| Any of them with `+=`, `\|\|=`, or another operator, which builds the text from pieces | Stops (`sink-compound-assignment`), but for an empty string | Stops | Stops |
+| Any of them with `+=`, `\|\|=`, or another operator, which builds the text from pieces | Stops (`sink-compound-assignment`), but for what holds no letter | Stops | Stops |
 
-- **The first column** also holds `intentNodes()`, and a value read from a `const` or an object literal that holds one of them, or from a function that returns one. An empty string is one only where it is written: a `const` that holds one, or a function that may return one, gives `noIntent('', 'Nothing to say')` in its place. A condition, a `||`, or a `??` is read branch by branch, each as its own column says.
+- **The first column** also holds `intentNodes()`, and a value read from a `const` or an object literal that holds one of them, or from a function that returns one. What holds no letter is a string such as `''`, `' '`, `'×'`, or `'12:30'`, and a number, which read the same in every locale; a symbol to choose for each, such as an arrow, is a message as `intent('→')`. It is in the column only where it is written: a `const` that holds one, or a function that may return one, gives `noIntent('', 'Nothing to say')` in its place. A condition, a `||`, or a `??` is read branch by branch, each as its own column says.
 - **An element Intlify follows** is one from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, written to directly or through a `const`, in the function that found or made it. A literal written to an element it cannot follow stops: in another function, such as an event listener (`receiver-captured`), through a `let` or `var` declared with it (`receiver-binding-unsupported`), after code that may have changed it, such as a call it was passed to (`receiver-evidence-invalidated`), or on any other element, such as `document.body`, one of a list, or a parameter (`receiver-unproven`). Write the text there with `intent()`.
 - **Any other place** is `innerHTML`, `outerHTML`, `outerText`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `new Text()`, `document.write()`, `document.writeln()`, `document.title`, `alert()`, `confirm()`, and `prompt()`, with the answer it offers; `aria-description`, `aria-placeholder`, `aria-roledescription`, and `aria-valuetext`, by property or with `setAttribute()`; and an attribute set in a way Intlify does not localize: with an optional call (`?.`), spelled in another case, with more arguments than two, or with `setAttributeNS()`. A global counts too when it is named through `window`, `globalThis`, `self`, `parent`, or `top`, or through a `const` that holds the document.
 - **`append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, and `replaceChildren()`** stop at an argument that is text as it is spelled: a literal, a template, a string another value is added to, or a condition that may give one (`text-unfollowed`). A name or a call, which may give an element, is not read as text there, nor is an `append()` with two or three arguments of something that is no node found through the document, as `FormData` and `URLSearchParams` have, or a function of these names of an import, such as a library's `A.prepend()`. A string literal or a template in one of these is asked about, as below.
@@ -169,18 +169,18 @@ Where a string is localized as it is and the same text is kept elsewhere, the co
 
 ### Strings nothing decides about
 
-Whether a reader sees a string kept in an array, returned from a function, or given to a library or to a message as a value, only its author knows. So Intlify asks: `intlify registry update`, `intlify status`, the dev server, and a build name each string literal and each template that holds a letter and that nothing decides about (`text-undecided`), and `intlify status --check` and a production build stop while one remains. Decide about each:
+Whether a reader sees a string kept in an array, returned from a function, or given to a library or to a message as a value, only its author knows. So Intlify asks: `intlify registry update`, `intlify status`, the dev server, and a build name each string literal and each template that holds a letter and that nothing decides about (`text-undecided`), unless it [reads as a name](#strings-that-read-as-names), and `intlify status --check` and a production build stop while one remains. Decide about each:
 
 - A reader sees it: write it with `intent()`, as one message.
 - A reader sees it, and it stays as written: write it with `noIntent(text, reason)` where it is shown.
 - No reader sees it: say so with an annotation on the line before the statement that holds it. A class field, a default value, and an arrow function without braces have no statement of their own: write it with `noIntent(value, reason)` there.
 
 ```ts
-/* @intlify { "noIntent": "Locale tags" } */
-const LOCALES = ['en', 'ja']
+/* @intlify { "noIntent": "The names of keys" } */
+const CLOSING_KEYS = ['Enter', 'Escape']
 
-export class Card {
-  size: 'small' | 'large' = noIntent('small', 'The name of a size')
+export class Upload {
+  method: 'POST' | 'PUT' = noIntent('POST', 'An HTTP method')
 }
 
 export function statusLabel(state: 'saving' | 'saved'): string {
@@ -211,7 +211,13 @@ A string is not asked about where it is never text a reader sees:
 
 Such a place takes no text in anything the value written there is made of, such as an object, an array, the branches of a condition, or the parts of a template. What only leads to that value is asked about like any other string: what another call is given there, such as `'Delete it?'` in `await ask('Delete it?') === 'yes'`, and the code of a function.
 
-These are all of them. A string anywhere else is asked about, even one you can tell no reader sees, such as the `'done'` of `{ type: 'done' }`, the path given to `history.pushState()`, or the `'true'` of `setAttribute('disabled', 'true')`.
+These are all of them. A string anywhere else is asked about unless it reads as a name, even one you can tell no reader sees, such as the `'Enter'` of `['Enter', 'Escape']` or the `'1px solid'` of `{ border: '1px solid' }`.
+
+#### Strings that read as names
+
+Most strings of a program are names, such as a mode, a key, a class, a color, or a path, and Intlify does not ask about one that reads as such, wherever it is: it is in ASCII, with no space and no markup in it, and no capital begins it, not even after a `(`, a `[`, or a `*`. So it asks about none of `'done'`, `'user-id'`, `'#fff'`, `'./logo.svg'`, and `` `user-${id}` ``, the values of a template left out, and about each of `'Done'`, `'(None)'`, `'add item'`, and `'été'`.
+
+A few such strings are text all the same, such as `'none'`, `'loading...'`, or `'3D'`. `intlify status` counts those it did not ask about, and `intlify status --unasked` lists each with its place. Read that list when a project starts with Intlify, and write what a reader sees with `intent()`: until then it is shown as written in every locale, and only [the running page](#checking-the-running-page) names it. Where Intlify [knows text is shown](#where-text-is-shown), it does not matter how a string reads: `save.textContent = 'save'` is a message.
 
 A project that decides about its strings another way turns this off with [`textCheck`](./docs/configuration.md#asking-about-every-string). What stops where it is shown still stops.
 
@@ -737,9 +743,9 @@ hint.textContent = pending ? intent('Please wait') : ''
 note.textContent = pending ? noIntent(detail, 'Server-provided text') : 'Done'
 ```
 
-Assigned to an element the build can follow from `document.querySelector()` or `document.createElement()`, each branch may be a string, `intent()`, `noIntent()`, a value that comes from one of these, or another such conditional. A branch holding any other value, such as `error.message`, stops the build there until it is excluded with `noIntent()`. `intent()` may choose among `mf2` messages declared in the module or imported from another file, which have to take the same parameters. The build never evaluates the condition: it stays in the application and chooses at run time. An empty string clears the text and is not a message.
+Assigned to an element the build can follow from `document.querySelector()` or `document.createElement()`, each branch may be a string, `intent()`, `noIntent()`, a value that comes from one of these, or another such conditional. A branch holding any other value, such as `error.message`, stops the build there until it is excluded with `noIntent()`. `intent()` may choose among `mf2` messages declared in the module or imported from another file, which have to take the same parameters. The build never evaluates the condition: it stays in the application and chooses at run time. A string without a letter, such as an empty one, is not a message.
 
-A value comes from `intent()` or `noIntent()` when the build can follow it there: a `const` that one initializes, a property of a `const` object literal each property of which comes from one, objects nested in it included, and a call, by its name, of a function each `return` of which gives such a value, declared with `function` or held by a `const`, and neither `async` nor a generator. The value may be declared in another file and imported. The build does not follow a parameter, a `let` or `var`, a method, a computed key, an array, or a function that calls itself, directly or through another. To choose by a key, have such a function return each, such as `case 'sent': return intent('Sent')` and `default: return noIntent('', 'No title')`, or put what a table holds into an element with `replaceChildren(labels[state])`, which takes any value. Code that writes a property of such an object through its `const`, in its file or in one that imports it, by assignment, `delete`, or `++` and `--`, stops the build, since the values the build checked might no longer be the object's. So does code that puts such an object, or one in it, in another object, by assignment, as in `state.said = said` or `state = { ...state, said }`, or with `Object.assign()`, since a write through the other object would go unseen; a whole copy, `structuredClone(said)`, may be put there. A write through anything else, such as a `let` that holds the object, an array, or an object with other values, that is declared with it, a namespace it is imported in, or a function it is passed to, is not followed:
+A value comes from `intent()` or `noIntent()` when the build can follow it there: a `const` that one initializes, a property of a `const` object literal each property of which comes from one, objects nested in it included, and a call, by its name, of a function each `return` of which gives such a value, declared with `function` or held by a `const`, and neither `async` nor a generator. The value may be declared in another file and imported. The build does not follow a parameter, a `let` or `var`, a method, a computed key, an array, or a function that calls itself, directly or through another. To choose by a key, have such a function return each, such as `case 'sent': return intent('Sent')` and `default: return noIntent('', 'No title')`, or put what a table holds into an element with `replaceChildren(labels[state])`, which takes any value. Code that writes a property of such an object through its `const`, in its file or in one that imports it, by assignment, `delete`, `++` and `--`, or `Object.assign(said, other)`, stops the build, since the values the build checked might no longer be the object's. So does code that puts such an object, or one in it, in another object, by assignment, as in `state.said = said` or `state = { ...state, said }`, or with `Object.assign()`, since a write through the other object would go unseen; a whole copy, `structuredClone(said)`, may be put there. A write through anything else, such as a `let` that holds the object, an array, or an object with other values, that is declared with it, a namespace it is imported in, or a function it is passed to, is not followed:
 
 ```ts
 const said = { saving: intent(syncing), saved: intent(synced) }

@@ -133,6 +133,66 @@ fn the_status_lists_each_text_kept_as_written_and_why() {
     assert_eq!(error["data"]["kept"], kept);
 }
 
+/// A string that reads as a name fails nothing, and the status counts it, and
+/// lists each when it is asked to. The two lists take each other's place.
+#[test]
+fn the_status_lists_each_string_no_warning_asks_about() {
+    let dir = tempfile::tempdir().unwrap();
+    common::write(
+        &dir.path().join("src/app.ts"),
+        "export const STATES = ['done', 'user-id']\nexport const id = (x: string) => `tab-${x}`\n",
+    );
+    let init = intlify(dir.path(), &["init", "--project", "mail", "--no-agents"]);
+    assert_eq!(init.exit_code, 0, "{}", init.stderr);
+    assert!(!init.stderr.contains("Warning"), "{}", init.stderr);
+    let count = "No messages in the sources\nNot asked about: 3 strings that read as names";
+    let shown = intlify(dir.path(), &["status", "--check"]);
+    assert_eq!(
+        (shown.exit_code, shown.stderr),
+        (0, format!("{count}; --unasked lists each\n"))
+    );
+    let listed = intlify(dir.path(), &["status", "--unasked"]);
+    assert_eq!(
+        (listed.exit_code, listed.stdout.as_str(), listed.stderr),
+        (
+            0,
+            "Place\tText\nsrc/app.ts:1:24\t'done'\nsrc/app.ts:1:32\t'user-id'\nsrc/app.ts:2:34\t`tab-${x}`\n",
+            format!("{count}\n")
+        )
+    );
+    let both = intlify(dir.path(), &["status", "--unasked", "--kept"]);
+    assert_eq!(both.exit_code, 2);
+    assert!(
+        both.stderr
+            .contains("Can't use --kept with --unasked: each is listed in place of the messages."),
+        "{}",
+        both.stderr
+    );
+    // The document counts them, and lists them when it is asked to, whether
+    // the check passes or fails.
+    let place = |line: u64, column: u64, text: &str| json!({ "path": "src/app.ts", "line": line, "column": column, "text": text });
+    let all = json!({
+        "count": 3,
+        "places": [place(1, 24, "'done'"), place(1, 32, "'user-id'"), place(2, 34, "`tab-${x}`")],
+    });
+    let counted = common::json_stdout(&intlify(dir.path(), &["status", "--json"]));
+    assert_eq!(counted["unasked"], json!({ "count": 3 }));
+    let listing = ["status", "--check", "--json", "--unasked"];
+    let passed = common::json_stdout(&intlify(dir.path(), &listing));
+    assert_eq!(passed["unasked"], all);
+    fs::write(
+        dir.path().join("src/other.ts"),
+        "export const LABELS = ['Primary']\n",
+    )
+    .unwrap();
+    let failed = intlify(dir.path(), &listing);
+    assert_eq!(failed.exit_code, 1);
+    assert_eq!(error_of(&failed)["data"]["unasked"], all);
+    let failed = intlify(dir.path(), &["status", "--check", "--json"]);
+    assert_eq!(failed.exit_code, 1);
+    assert_eq!(error_of(&failed)["data"]["unasked"], json!({ "count": 3 }));
+}
+
 /// The table shows the start of a long text, and the document holds all of
 /// it, so that text a reader would want is found wherever in it it is.
 #[test]
@@ -191,14 +251,14 @@ fn the_check_fails_on_a_string_nothing_decides_about_until_it_is_decided() {
     let dir = example_project();
     let unit = dir.path().join("src/status.ts");
     let source = fs::read_to_string(&unit).unwrap();
-    let modes = "const MODES = ['system', 'dark']\n";
+    let modes = "const MODES = ['System', 'Dark']\n";
     fs::write(&unit, format!("{source}\n{modes}")).unwrap();
     let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let line = source.lines().count() + 2;
     assert!(
         update.stderr.contains(&format!(
-            "\n    src/status.ts:{line}:16  'system'\n    src/status.ts:{line}:26  'dark'\n"
+            "\n    src/status.ts:{line}:16  'System'\n    src/status.ts:{line}:26  'Dark'\n"
         )),
         "{}",
         update.stderr
@@ -208,7 +268,7 @@ fn the_check_fails_on_a_string_nothing_decides_about_until_it_is_decided() {
     let error = error_of(&failed);
     assert_eq!(error["message"], "The check failed: 2 warnings remain.");
     assert_eq!(error["warnings"][0]["reason"], "text-undecided");
-    assert_eq!(error["warnings"][1]["place"]["text"], "'dark'");
+    assert_eq!(error["warnings"][1]["place"]["text"], "'Dark'");
     let path = dir.path().join("intlify.config.json");
     let stopping = || {
         let config = read_config(&path, None).unwrap();

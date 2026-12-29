@@ -367,7 +367,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "metadata-target-absent",
         "The statement after the annotation declares no message of its own.",
-        "Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that.",
+        "Put the annotation directly before the innermost statement that declares the message, inside the function or block that holds it. An arrow function without braces has none: declare its text with `mf2`, and annotate that. A string without a letter, such as `'\u{d7}'`, is no message unless `intent()` declares it.",
     ),
     explained(
         "metadata-target-ambiguous",

@@ -1,7 +1,8 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Each string of a unit that nothing decides about is asked about.
+//! Each string of a unit that nothing decides about is asked about, unless it
+//! reads as a name.
 //!
 //! A string is decided when it is a message, is kept as written, stops the
 //! analysis where it is written, or is written where no reader sees a
@@ -10,7 +11,7 @@
 
 mod support;
 
-use intlify_authoring::{ByteRange, Location, OccurrenceRole, Severity, UnitOutcome};
+use intlify_authoring::{ByteRange, Detail, Location, OccurrenceRole, Severity, UnitOutcome};
 use intlify_authoring_js::{Grammar, JsAuthoringLimits, JsAuthoringProfile, UnitAnalysis};
 use support::{declared, dom_profile, limits, source, try_analyze};
 
@@ -47,27 +48,31 @@ fn records(analysis: &UnitAnalysis, text: &str, severity: Severity) -> Vec<(Stri
         .collect()
 }
 
-/// The strings `text` asks about, after checking that every warning asks and
+/// Where the strings are that `text` asks about, and those it does not ask
+/// about as each reads as a name, after checking that every warning asks and
 /// nothing stops.
-fn asked_as(grammar: Grammar, text: &str) -> Vec<String> {
+fn asked_and_not(grammar: Grammar, text: &str) -> [Vec<ByteRange>; 2] {
     let analysis = ask_as(grammar, text);
-    assert_eq!(
-        records(&analysis, text, Severity::Error),
-        [],
-        "nothing stops: {text}"
-    );
-    records(&analysis, text, Severity::Warning)
-        .into_iter()
-        .map(|(detail, asked)| {
-            assert_eq!(detail, "text-undecided", "{text}");
-            asked
-        })
-        .collect()
+    let warned = analysis.diagnostics().iter().map(|diagnostic| {
+        let detail = diagnostic.detail().map_or("", Detail::as_str);
+        assert_eq!(detail, "text-undecided", "{text}");
+        diagnostic.location().range().expect("a place in the unit")
+    });
+    [warned.collect(), analysis.unasked().to_vec()]
 }
 
-/// The strings `statement` asks about in a function.
-fn asked(statement: &str) -> Vec<String> {
-    asked_as(
+/// The strings of `text` that nothing decides about, whether it asks about
+/// them or not.
+fn undecided_as(grammar: Grammar, text: &str) -> Vec<String> {
+    let mut undecided = asked_and_not(grammar, text).concat();
+    undecided.sort_by_key(|range| (range.start(), range.end()));
+    let parts = parts_of(text, &undecided).into_iter();
+    parts.map(str::to_owned).collect()
+}
+
+/// The strings of `statement` in a function that nothing decides about.
+fn undecided(statement: &str) -> Vec<String> {
+    undecided_as(
         Grammar::JsModule,
         &source(&format!(
             "export function render(el, x, map, node) {{\n  {statement}\n}}\n"
@@ -81,7 +86,7 @@ fn check(rows: &[(&str, &[&str])]) {
     let wrong: Vec<String> = rows
         .iter()
         .filter_map(|(statement, expected)| {
-            let found = asked(statement);
+            let found = undecided(statement);
             (found != *expected).then(|| format!("{statement}: wanted {expected:?}, got {found:?}"))
         })
         .collect();
@@ -111,9 +116,145 @@ fn a_string_with_a_letter_is_asked_about_wherever_it_may_be_shown() {
     // What a module gives another may be shown there.
     let exported = "export const label = 'Shown'\nexport default 'Default'\n";
     assert_eq!(
-        asked_as(Grammar::JsModule, exported),
+        undecided_as(Grammar::JsModule, exported),
         ["'Shown'", "'Default'"]
     );
+}
+
+/// The strings `statement`, in a function, asks about, and those it does not
+/// as each reads as a name.
+fn asked_and_not_of(statement: &str) -> [Vec<String>; 2] {
+    let text = source(&format!(
+        "export function render(el, x, map, node) {{\n  {statement}\n}}\n"
+    ));
+    asked_and_not(Grammar::JsModule, &text).map(|ranges| {
+        let parts = parts_of(&text, &ranges).into_iter();
+        parts.map(str::to_owned).collect()
+    })
+}
+
+#[test]
+fn a_string_that_reads_as_a_name_is_not_asked_about() {
+    for string in [
+        "'done'",
+        "'user-id'",
+        "'userId'",
+        "'#fff'",
+        "'#FFF'",
+        "'./a.png'",
+        "'/Users'",
+        "'@media'",
+        "'--Accent'",
+        "'2fa'",
+        "'3D'",
+        "'a,b'",
+        "'(none)'",
+        "'[data-id]'",
+        "'**/*.js'",
+        "`(${x})Name`",
+        "'loading...'",
+        "'a<1'",
+        "`done`",
+        "`user-${x}`",
+        "`${x}px`",
+        "`${x}px${x}Em`",
+        "`${x}${x}`.concat('done')",
+        "html`done`",
+        "String.raw`\\d+`",
+        "String.raw`a\\x20b`",
+        "html`\\xshown`",
+    ] {
+        let [asked, not] = asked_and_not_of(&format!("const a = {string}"));
+        assert_eq!((asked.len(), not.len()), (0, 1), "{string}");
+    }
+}
+
+#[test]
+fn a_string_that_may_be_a_text_is_asked_about() {
+    for string in [
+        // A capital begins it.
+        "'Save'",
+        "'OK'",
+        "'GET'",
+        "`Save`",
+        "`Hello-${x}`",
+        "`${x}Items`",
+        "`${x}${x}M`",
+        "'(None)'",
+        "'[Draft]'",
+        "'*Required'",
+        "'**(You)**'",
+        "`${x}(Copy)`",
+        "`(${x}Copy)`",
+        // A space of any kind is in it.
+        "'add item'",
+        "' in '",
+        "'done '",
+        "'\\nname'",
+        "'a\\tb'",
+        "`a\\x20b`",
+        "`${x} items`",
+        "`${x}-${x} of`",
+        "`user ${x}`",
+        // It is not in ASCII.
+        "'été'",
+        "'保存'",
+        "'loading…'",
+        "'a\\u00a0b'",
+        "`${x}°c`",
+        "`a${x}—`",
+        "'a\\ud800'",
+        // There is markup in it.
+        "'<b>bold</b>'",
+        "'</li>'",
+        "`<li>${x}</li>`",
+        "`${x}</Card>`",
+        "String.raw`<b>\\d</b>`",
+    ] {
+        let [asked, not] = asked_and_not_of(&format!("const a = {string}"));
+        assert_eq!((asked.len(), not.len()), (1, 0), "{string}");
+    }
+}
+
+#[test]
+fn each_string_is_asked_about_by_what_it_is_alone() {
+    let [asked, not] =
+        asked_and_not_of("return x ? [`tab-${x ? 'One' : 'two'}`, 'three'] : 'Four'");
+    assert_eq!(asked, ["'One'", "'Four'"]);
+    assert_eq!(not, ["`tab-${x ? 'One' : 'two'}`", "'two'", "'three'"]);
+}
+
+#[test]
+fn a_string_something_decides_is_not_told_with_those_not_asked_about() {
+    for decided in [
+        // It is a message, or kept as written, or no reader sees it there.
+        "document.createElement('b').textContent = 'save'",
+        "return intent('save')",
+        "return noIntent('save', 'A mode')",
+        "x.classList.add('save')",
+        "if (x === 'save') return x",
+    ] {
+        assert_eq!(
+            asked_and_not_of(decided).concat(),
+            Vec::<String>::new(),
+            "{decided}"
+        );
+    }
+    let kept =
+        source("/* @intlify { \"noIntent\": \"Modes\" } */\nconst MODES = ['dark', 'Light']\n");
+    let analysis = ask_as(Grammar::JsModule, &kept);
+    assert_eq!(analysis.unasked(), []);
+    assert_eq!(
+        parts_of(&kept, analysis.kept()[0].strings()),
+        ["'dark'", "'Light'"]
+    );
+}
+
+#[test]
+fn a_profile_that_asks_about_no_string_tells_of_none() {
+    let text = "export const MODES = ['dark', 'Light']\n";
+    let analysis = try_analyze(Grammar::JsModule, text, &dom_profile(), &limits());
+    assert_eq!(analysis.expect("it runs").unasked(), []);
 }
 
 #[test]
@@ -187,7 +328,7 @@ fn a_string_given_to_a_call_in_a_place_that_holds_no_text_is_asked_about() {
                   if ((await x('Awaited')) === 'yes') return\n  \
                   if ((yield 'Yielded') === 'yes') return\n}\n";
     assert_eq!(
-        asked_as(Grammar::JsModule, asking),
+        undecided_as(Grammar::JsModule, asking),
         ["'Awaited'", "'Yielded'"]
     );
 }
@@ -247,7 +388,7 @@ fn a_value_made_of_what_is_written_holds_what_its_place_does() {
                  el.id = 'one'!\n  \
                  el.id = <string>'one'\n  \
                  el.id = await 'one'\n}\n";
-    assert_eq!(asked_as(Grammar::TsModule, typed), Vec::<String>::new());
+    assert_eq!(undecided_as(Grammar::TsModule, typed), Vec::<String>::new());
 }
 
 #[test]
@@ -257,7 +398,7 @@ fn what_chooses_a_message_is_asked_about_and_the_message_is_not() {
          const two = mf2`Two`\n\
          export const pick = (show) => intent(show('Shown') ? one : two)\n",
     );
-    assert_eq!(asked_as(Grammar::JsModule, &text), ["'Shown'"]);
+    assert_eq!(undecided_as(Grammar::JsModule, &text), ["'Shown'"]);
 }
 
 #[test]
@@ -373,7 +514,7 @@ fn the_name_of_a_module_and_a_directive_hold_no_text() {
                 export const lazy = () => import('./lazy')\n\
                 export const pages = import.meta.glob('./pages/*.js', { import: 'default' })\n\
                 export const old = require('./old')\n";
-    assert_eq!(asked_as(Grammar::JsModule, text), Vec::<String>::new());
+    assert_eq!(undecided_as(Grammar::JsModule, text), Vec::<String>::new());
 }
 
 #[test]
@@ -388,7 +529,7 @@ fn a_type_holds_no_text_and_a_value_beside_it_may() {
                 return modes satisfies ('dark' | 'light')[]\n}\n\
                 namespace View { export const label = 'Named' }\n";
     assert_eq!(
-        asked_as(Grammar::TsModule, text),
+        undecided_as(Grammar::TsModule, text),
         ["'Shown'", "'idle'", "'dark'", "'light'", "'Named'"]
     );
 }
@@ -706,7 +847,7 @@ fn where_something_is_inserted_is_no_text() {
          el.insertAdjacentHTML('beforeend', noIntent(node, 'Its own markup'))\n  \
          el.insertAdjacentElement('beforeend', node)\n}\n",
     );
-    assert_eq!(asked_as(Grammar::JsModule, &text), Vec::<String>::new());
+    assert_eq!(undecided_as(Grammar::JsModule, &text), Vec::<String>::new());
 }
 
 #[test]
@@ -759,7 +900,7 @@ fn what_an_error_says_is_for_a_developer_however_it_is_made() {
             format!("throw new {name}('m')"),
             format!("throw {name}('m')"),
         ] {
-            assert_eq!(asked(&statement), Vec::<String>::new(), "{statement}");
+            assert_eq!(undecided(&statement), Vec::<String>::new(), "{statement}");
         }
     }
     check(&[("throw new DOMException('m', 'AbortError')", &[])]);
@@ -772,7 +913,7 @@ fn each_attribute_that_holds_no_text_takes_any_value() {
         "src", "style", "target", "type",
     ] {
         let statement = format!("el.setAttribute('{name}', 'value')");
-        assert_eq!(asked(&statement), Vec::<String>::new(), "{statement}");
+        assert_eq!(undecided(&statement), Vec::<String>::new(), "{statement}");
     }
     check(&[
         ("el.getAttributeNS('ns', 'title')", &[]),
@@ -790,7 +931,7 @@ fn an_append_of_an_import_may_show_each_argument() {
                 list.append('One')\n  \
                 list.append('A', 'B', 'C', 'D')\n}\n";
     assert_eq!(
-        asked_as(Grammar::JsModule, text),
+        undecided_as(Grammar::JsModule, text),
         ["'key'", "'Two'", "'key'", "'Three'", "'file'", "'One'", "'A'", "'B'", "'C'", "'D'"]
     );
 }
@@ -866,7 +1007,7 @@ fn what_is_under_import_meta_takes_no_text() {
     let text = "import.meta.hot?.accept('./counter.js', (next) => { next.label = 'Shown' })\n\
                 import.meta.hot.on('event', console.log)\n\
                 import.meta.glob('./pages/*.js')\n";
-    assert_eq!(asked_as(Grammar::JsModule, text), ["'Shown'"]);
+    assert_eq!(undecided_as(Grammar::JsModule, text), ["'Shown'"]);
 }
 
 #[test]
@@ -884,7 +1025,7 @@ fn an_annotation_keeps_the_strings_of_its_statement_alone() {
     // A statement of a block is a statement of its own, and one written
     // without a block is a part of the one it is in.
     assert_eq!(
-        asked_as(Grammar::JsModule, &text),
+        undecided_as(Grammar::JsModule, &text),
         [
             "'Asked'",
             "'In a function'",
@@ -1153,7 +1294,7 @@ fn an_annotation_may_keep_strings_and_describe_the_message_beside_them() {
         "/* @intlify { \"noIntent\": \"The name of an icon\", \"description\": \"A button\" } */\n\
          export const save = { icon: 'disk', label: intent('Save') }\n",
     );
-    assert_eq!(asked_as(Grammar::JsModule, &text), Vec::<String>::new());
+    assert_eq!(undecided_as(Grammar::JsModule, &text), Vec::<String>::new());
     let analysis = ask_as(Grammar::JsModule, &text);
     let [save] = analysis.inspection_facts().declarations() else {
         panic!("one message");
