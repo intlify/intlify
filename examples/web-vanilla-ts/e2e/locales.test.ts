@@ -709,6 +709,46 @@ describe('the help sentence places its link and emphasis where each locale puts 
   })
 })
 
+/**
+ * The part of the page drawn as markup.
+ *
+ * @returns Its heading, its key, what the key is called, and what it does.
+ */
+function shortcuts(): (string | null | undefined)[] {
+  const panel = document.getElementById('shortcuts')!
+  const key = panel.querySelector('kbd')
+  return [
+    panel.querySelector('h2')?.textContent,
+    key?.textContent,
+    key?.title,
+    panel.querySelector('dd')?.textContent
+  ]
+}
+
+describe('a part drawn as markup shows each of its texts in its place', () => {
+  test.each<{ locale: string; button: string; texts: string[] }>([
+    {
+      locale: 'en',
+      button: 'English',
+      texts: ['Keyboard shortcuts', '/', 'Slash', 'Find a message']
+    },
+    {
+      locale: 'ja',
+      button: '日本語',
+      texts: ['キーボードショートカット', '/', 'スラッシュ', 'メッセージを探す']
+    },
+    {
+      locale: 'ru',
+      button: 'Русский',
+      texts: ['Горячие клавиши', '/', 'Косая черта', 'Найти сообщение']
+    }
+  ])('in $locale', async ({ locale, button, texts }) => {
+    await rendered()
+    await switchTo(button, locale)
+    expect(shortcuts()).toEqual(texts)
+  })
+})
+
 describe('the reply sentence shares the help sentence’s mapping', () => {
   // Both sentences take their elements from one `const` at the top level
   // of the unit; the emphasis moves with each locale's word order.

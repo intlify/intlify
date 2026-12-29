@@ -17,7 +17,6 @@ const currency = document.querySelector<HTMLSelectElement>('#currency')!
 const viewing = document.querySelector<HTMLInputElement>('#count-viewers')!
 const zone = document.querySelector<HTMLSelectElement>('#zone')!
 /** The locale the page starts in. */
-/* @intlify { "noIntent": "A locale tag" } */
 const START = 'en'
 // The locale chosen last, which the renders after it show.
 let current = START

@@ -52,6 +52,12 @@
       "mf2Source": "お待ちください"
     },
     {
+      "intentId": "75ce14598b22625dce1cbe585a0991c0",
+      "intentRevision": "sha256:e03410611a1ddec020ab1f65b196a17aaa4a12f5940f0da6da9d04b5898d8e40",
+      "definitionLocale": "ja",
+      "mf2Source": "キーボードショートカット"
+    },
+    {
       "intentId": "8335cbd8a82a5430a429ed73629322ff",
       "intentRevision": "sha256:01185217eaadeed25cd525e88b500b51a0cb51246162953f5ea63d4d99d58d58",
       "definitionLocale": "ja",
@@ -88,6 +94,12 @@
       "mf2Source": "© {$year}"
     },
     {
+      "intentId": "c000100603e7b43f6f1782ee9121036c",
+      "intentRevision": "sha256:fa0150dba20c327295b887e7424a7ece3afe3aa8541ef0b29f44eecd6e697286",
+      "definitionLocale": "ja",
+      "mf2Source": "スラッシュ"
+    },
+    {
       "intentId": "c205190e7c03036914b5d1cdcf3be20d",
       "intentRevision": "sha256:bda101cc566bf20c105854b36c0f422ace0d918c3b5b01185495d53a03bfbde8",
       "definitionLocale": "ja",
@@ -98,6 +110,12 @@
       "intentRevision": "sha256:2b742302f99beb9a1ccf0f4237a0300c1ce6e59b3e63408c41b337b3b893735c",
       "definitionLocale": "ja",
       "mf2Source": "こんにちは、{$name}さん！"
+    },
+    {
+      "intentId": "cc225163aef4abe3945761b55f78ea1f",
+      "intentRevision": "sha256:344fa34d3ef1102a67aaf92a1813124809e56cdbd28f2b1f19b9ad13564d36d2",
+      "definitionLocale": "ja",
+      "mf2Source": "メッセージを探す"
     },
     {
       "intentId": "d6a7b08951c69d454023fd3aa2957cbc",

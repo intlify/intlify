@@ -40,6 +40,14 @@ Intlify localizes an application's UI text when it builds, through its Vite plug
 
 Then run `intlify registry update`, and go on until it reports no warning.
 
+## Adding Intlify to an application that is there already
+
+1. Before `intlify init`, move the code that runs while a module loads into functions, wherever it shows text or calls a function that does. Where the entry module holds it, leave the code in its file, all of it but the imports and the types in one exported function, such as `start()`, and write a new entry module for `index.html` to load, which chooses the locale, sets `document.documentElement.lang`, creates the Localizer, and calls `localizer.instantiate(main).start()`. `DOMContentLoaded` may have passed when `start()` is called, and so may `load`: wait for the first only while `document.readyState` is `'loading'`, for the second only while it is not `'complete'`, and otherwise do at once what the code waited for; what needs another script in the page's HTML waits for `load` instead, or imports it where it is a module. Move what other modules import from the old entry module to a module of its own.
+2. Run `intlify init`, and settle what it names, errors first, with `intlify registry update` after each part, until nothing is named. What is left at the top of the other modules (`top-level-statement` and `top-level-declaration`) is named once no error is.
+3. Make text joined from pieces one message, give a message its numbers and dates as they are, move text out of `index.html` and of JSON files into the source, write the text of each error the page shows with `intent()`, since no command asks about it, and write an import of a source file through an alias, such as `@/inbox`, as a relative path, since no command names one either, and the dev server and a build stop at it.
+4. Read `intlify status --unasked` once, whole.
+5. Add the plugin, translate, build, and check the page, as below.
+
 ## The commands
 
 Run them from the directory of `intlify.config.json`, or name that directory with `--cwd`. `intlify <command> --help` shows what a command takes. Without `--json`, what a command did, its errors, and what to run next are on standard error. Each takes `--json`; pass it when you act on the result. It then writes one JSON document on standard output when it succeeds, and one on standard error when it fails, with the `reason`, the `issues` to fix (each with its `reason`, which is a diagnostic's code, and its `message`, and a diagnostic's with its `fix` and `place` too), and `next`, the commands to run. Run an entry of `next` by its `argv` when its `when` applies. Exit code `2` means input is missing or a choice is needed; `1` means something must be fixed.
