@@ -194,8 +194,7 @@ mod tests {
         fs::write(dir.path().join(PAGE), page).unwrap();
         let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
         let context = analysis::context_for(&config).unwrap();
-        let (units, analysis) =
-            capture_and_analyze(&config, &context, &BTreeMap::new()).expect("nothing stops");
+        let (units, analysis) = capture_and_analyze(&config, &context).expect("nothing stops");
         of_project(&units, &analysis, page_kept_texts(&config.root))
             .into_iter()
             .map(|note| {

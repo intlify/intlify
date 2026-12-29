@@ -22,16 +22,27 @@ import type { Told } from './warnings.ts'
  * The dev server, as far as the integration uses it.
  */
 export type DevServer = {
-  /** Where the server logs, and whether it logs what a page's console says. */
+  /** Where the server logs, whether it logs what a page's console says, and what it does without. */
   readonly config: {
     readonly logger: { info(message: string): void; warn(message: string): void }
-    readonly server?: { readonly forwardConsole?: { readonly logLevels?: readonly string[] } }
+    readonly server?: {
+      readonly forwardConsole?: { readonly logLevels?: readonly string[] }
+      readonly hmr?: unknown
+      readonly ws?: unknown
+    }
   }
-  /** The modules the server has served. */
-  readonly moduleGraph: {
-    readonly idToModuleMap: ReadonlyMap<string, unknown>
-    invalidateModule(module: never): void
-  }
+  /** The modules the server has served, in each of its environments. */
+  readonly environments: Readonly<
+    Record<
+      string,
+      {
+        readonly moduleGraph: {
+          readonly idToModuleMap: ReadonlyMap<string, unknown>
+          invalidateModule(module: never): void
+        }
+      }
+    >
+  >
   /** The connection to the page. */
   readonly ws: {
     send(payload: { type: 'full-reload' }): void
@@ -192,6 +203,26 @@ export function isRemade(config: string, id: string): boolean {
  */
 export function forwardsWarnings(server: DevServer): boolean {
   return server.config.server?.forwardConsole?.logLevels?.includes('warn') ?? false
+}
+
+/**
+ * Whether the pages of a dev server can tell it anything.
+ *
+ * @param server - The dev server.
+ * @returns Whether they can, as they can but where it is told to have no connection to them.
+ */
+export function isConnected(server: DevServer | undefined): boolean {
+  return server?.config.server?.ws !== false
+}
+
+/**
+ * Whether a dev server can have its open pages loaded again.
+ *
+ * @param server - The dev server.
+ * @returns Whether it can, as it can but where it is told to update none, or to have no connection to them.
+ */
+export function canReload(server: DevServer | undefined): boolean {
+  return isConnected(server) && server?.config.server?.hmr !== false
 }
 
 /**
@@ -411,9 +442,11 @@ export function schedule(pending: Pending, run: () => void): void {
  * @param config - The configuration file's path; its directory is the project root.
  */
 export function invalidateGenerated(server: DevServer, config: string): void {
-  for (const [id, module] of server.moduleGraph.idToModuleMap) {
-    if (id.startsWith(GENERATED) || unitPath(config, id) !== undefined) {
-      server.moduleGraph.invalidateModule(module as never)
+  for (const { moduleGraph } of Object.values(server.environments)) {
+    for (const [id, module] of moduleGraph.idToModuleMap) {
+      if (id.startsWith(GENERATED) || unitPath(config, id) !== undefined) {
+        moduleGraph.invalidateModule(module as never)
+      }
     }
   }
 }

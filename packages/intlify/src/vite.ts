@@ -22,30 +22,37 @@
  * The generated modules depend on every source unit, the configuration and
  * the kept files under `.intlify`, none of which they import, and so does
  * each lowered unit, whose handles number the messages of the whole project.
- * On the dev server, any of them being created, changed or deleted
- * regenerates the modules, lowers the units again and reloads the page, once
- * for a burst of changes such as the files one update writes.
+ * One build of the project therefore serves every module of the dev server,
+ * until any of those files is created, changed or deleted: that regenerates
+ * the modules, lowers the units again and reloads the page, once for a burst
+ * of changes such as the files one update writes. A watcher may tell of a
+ * change late, or not at all, so the server also looks at the files itself:
+ * where a page loads, before it makes the catalog or the module of a locale,
+ * and where the code of a unit is not what the build read. A change it finds
+ * does the same. With `server.hmr: false`, which has no page loaded again, an
+ * open page goes on with the project as it was, until a page loads.
  *
  * A production build is made from one state of the project. It begins by
  * reading the configuration, the identity registry, the Store and the
- * sources. While a warning of the project remains that fails
- * `intlify status --check`, whether the application loads the runtime or
- * not, or it serves another page than `index.html` with text a reader sees,
- * it stops once it has read its modules, before it empties the directory it
- * writes to, and names them all; and it stops where its bundle holds a
- * module that no analysis reads, such as one outside `src`.
+ * sources, once for all its modules. While a warning of the project remains
+ * that fails `intlify status --check`, whether the application loads the
+ * runtime or not, or it serves another page than `index.html` with text a
+ * reader sees, it stops once it has read its modules, before it empties the
+ * directory it writes to, and names them all; and it stops where its bundle
+ * holds a module that no analysis reads, such as one outside `src`.
  * `stopOnWarnings: false` builds anyway. The dev server logs the same where
  * it starts, and what is new as it comes, and stops at none; a test run,
- * which serves its tests too, leaves out the page and the module. Every
- * module and unit a production build generates is made from the state it
- * began from: a build during which any of them changes stops, naming what
- * changed. The catalog, each locale module and each lowered unit carry the
- * same link identity, and the runtime refuses a module of another build.
- * Once the build wrote its output, it writes `intlify-release.json` beside
- * it, the Release manifest, which records what the build read, the
- * definition each message selected in each locale, and the digest of each
- * written file that holds a generated module or a lowered unit. The dev
- * server's modules carry no identity.
+ * which serves its tests too, leaves out the page and the module.
+ *
+ * A production build reads the files again once it has read its modules, and
+ * once it wrote its output, and stops, naming what changed, when they are
+ * not as they were where it began. The catalog, each locale module and each
+ * lowered unit carry the same link identity, and the runtime refuses a
+ * module of another build. Once the build wrote its output, it writes
+ * `intlify-release.json` beside it, the Release manifest, which records what
+ * the build read, the definition each message selected in each locale, and
+ * the digest of each written file that holds a generated module or a lowered
+ * unit. The dev server's modules carry no identity.
  *
  * On the dev server, each page also checks itself while it runs, unless
  * `devCheck` is `false`: its console and the server's log say each text it
@@ -78,11 +85,13 @@ import { nativeBinding } from './native.ts'
 import { isPageReport, keyOf, PAGE_REPORT, said } from './report.ts'
 import { merged, stopped, warned } from './warnings.ts'
 import {
+  canReload,
   configPath,
   fallingBack,
   fileOf,
   forwardsWarnings,
   invalidateGenerated,
+  isConnected,
   isOutside,
   isRemade,
   isWatchedChange,
@@ -102,13 +111,16 @@ import {
 
 import type { BuildEnv } from './bundled.ts'
 import type {
-  BuildBasis,
+  Build,
+  DevelopmentBuild,
   FailurePlace,
   FilesNamed,
   NativeBinding,
+  ProductionBuild,
   ProjectWarnings,
   ReleaseOutput,
   ServedPage,
+  TransformedUnit,
   UnreadModule,
   WarningKind
 } from './native.ts'
@@ -148,12 +160,12 @@ export interface IntlifyOptions {
 }
 
 /**
- * What a build of one environment began from and found, or what the dev
+ * What a build of one environment is made from and found, or what the dev
  * server serves.
  */
 type State = {
-  /** What a production build began from. */
-  basis?: BuildBasis
+  /** What a production build makes its modules from, once it began. */
+  build?: ProductionBuild
   /** The project's warnings that stop a production build. */
   stopping: readonly WarningKind[]
   /**
@@ -229,8 +241,6 @@ export default function intlify(
   // Whether a test runner serves the project. It serves the tests and pages
   // of its own beside the application, and neither is what a build bundles.
   let testing = false
-  // Whether the pages of the dev server can tell it anything.
-  let isConnected = true
   // Whether this bundles a worker, which is a build within the application's.
   let inWorker = false
   let reported = ''
@@ -248,7 +258,17 @@ export default function intlify(
       throw development ? placed(config, error) : bare(error)
     }
   }
+  // The dev server that was started last, which logs.
   let devServer: DevServer | undefined
+  // Each that is open. A program may start another with the same plugin.
+  const servers = new Set<DevServer>()
+  // The one whose environment a hook is called for.
+  const serverOf = (context: unknown): DevServer | undefined => {
+    const { environment } = (context ?? {}) as { readonly environment?: unknown }
+    return [...servers].find(server =>
+      Object.values<unknown>(server.environments).includes(environment)
+    )
+  }
   const reload: Pending = { timer: undefined }
   const log: Pending = { timer: undefined }
   // The texts the pages of the dev server reported since a source changed.
@@ -266,10 +286,22 @@ export default function intlify(
     states.set(environment, state)
     return state
   }
+  // What the dev server serves every module from, whichever environment asks.
+  let serving: DevelopmentBuild | undefined
+  const served = (): DevelopmentBuild => (serving ??= native().serverStart(config, profile))
+  // What a build of the environment a hook is called for makes its modules from.
+  const buildOf = (context: unknown): ProductionBuild => {
+    const state = stateOf(context)
+    return (state.build ??= native().buildStart(config, profile))
+  }
   // The configuration's pattern that excludes a script under `src`, when one
-  // does. While the configuration cannot be read, none does, and each module
-  // that needs the project shows why.
-  const excludedBy = (path: string): string | undefined => {
+  // does: as the build read it, or, for the dev server, as it is now. While
+  // that cannot be read, none does, and each module that needs the project
+  // shows why.
+  const excludedBy = (context: unknown, path: string): string | undefined => {
+    if (!development) {
+      return buildOf(context).excludedBy(path) ?? undefined
+    }
     try {
       return native().excludedBy(config, profile, path) ?? undefined
     } catch {
@@ -278,9 +310,9 @@ export default function intlify(
   }
   // The path of a source unit below the project root, when `id` is one: a
   // script under `src` that no pattern excludes.
-  const sourcePath = (id: string): string | undefined => {
+  const sourcePath = (context: unknown, id: string): string | undefined => {
     const path = unitPath(config, id)
-    return path === undefined || excludedBy(path) !== undefined ? undefined : path
+    return path === undefined || excludedBy(context, path) !== undefined ? undefined : path
   }
   // Whether the dev server asks where an import of `importer` leads only
   // because the unit names the file of `path` by its URL. The server watches
@@ -310,6 +342,12 @@ export default function intlify(
       isUrl && !(await anyLeadsThere(named.imports.filter(specifier => !specifier.startsWith('.'))))
     )
   }
+  // What a build throws where it stops at its end. Rollup makes a build of a
+  // watch that does again only once a file that the stop names changes.
+  const atEnd = (context: Building, stop: unknown): unknown =>
+    context.meta.watchMode && stop instanceof Error
+      ? Object.assign(stop, { watchFiles: [...madeFrom(config), ...context.getModuleIds()] })
+      : stop
   // Say what a production build stops at, or only warn of it when the build
   // is told to go on.
   const stopAt = (context: Building, kinds: readonly WarningKind[]) => {
@@ -320,12 +358,7 @@ export default function intlify(
       context.warn(warned(kinds))
       return
     }
-    const stop = bare(new Error(stopped(kinds)))
-    // Rollup makes a build of a watch that stops at its end again only once
-    // a file that the stop names changes.
-    throw context.meta.watchMode
-      ? Object.assign(stop, { watchFiles: [...madeFrom(config), ...context.getModuleIds()] })
-      : stop
+    throw atEnd(context, bare(new Error(stopped(kinds))))
   }
   // Log the project's warnings, and what only the build tool finds, but what
   // a reader was told of before.
@@ -337,7 +370,7 @@ export default function intlify(
       const { pages, unread } = latest
       let project: ProjectWarnings
       try {
-        project = native().projectWarnings(config, profile)
+        project = served().warnings()
       } catch {
         // Each module that needs the project shows why it cannot be read.
         return
@@ -348,6 +381,56 @@ export default function intlify(
       told = project.whole ? now : new Map([...told, ...now])
     })
   }
+  // Whether a change to a file changes what the dev server makes, or says. A
+  // script under `src` that the patterns exclude, such as a test, does not.
+  const isChange = (context: unknown, file: string): boolean =>
+    projectPath(config, file) === PAGE ||
+    (isWatchedChange(config, file) &&
+      (unitPath(config, file) === undefined || sourcePath(context, file) !== undefined))
+  // Have every module that was made of the project made again. All of them,
+  // of each server, since the next look compares the files with the next
+  // build alone.
+  const invalidate = () => {
+    for (const server of servers) {
+      invalidateGenerated(server, config)
+    }
+  }
+  // Once a file of the project changed, have each module made of it made
+  // again, and what there is to say of it said again.
+  const renew = () => {
+    serving?.changed()
+    invalidate()
+    unlocalized.clear()
+    logSoon()
+  }
+  // Have each open page loaded again, as it holds modules of the project as
+  // it was, which one made now may not fit. A test runner's page is its own,
+  // and loads what it needs by itself.
+  const reloadSoon = () => {
+    if (testing) {
+      return
+    }
+    schedule(reload, () => {
+      for (const { ws } of servers) {
+        ws.send({ type: 'full-reload' })
+      }
+    })
+  }
+  // What the dev server makes a module from, the files looked at first, as no
+  // one may have told of a change.
+  const servedNow = (): DevelopmentBuild => {
+    const build = served()
+    if (build.lookAgain()) {
+      renew()
+      reloadSoon()
+    }
+    return build
+  }
+  // What it makes the catalog and the module of a locale from, which a page
+  // may ask for long after it loaded. Where that page cannot be loaded again,
+  // it goes on with the project as it was when one loaded last.
+  const servedOpen = (context: unknown): DevelopmentBuild =>
+    testing || canReload(serverOf(context)) ? servedNow() : served()
   return {
     name: 'intlify',
     enforce: 'pre',
@@ -364,7 +447,6 @@ export default function intlify(
       // Vite runs a plugin that was given no name too.
       const plugins = resolved.plugins as readonly { readonly name?: string }[]
       testing = plugins.some(({ name }) => name?.startsWith('vitest'))
-      isConnected = resolved.server.ws !== false
       // A test asks for `intlify/dev` by its URL, which the dev server
       // serves from where this package is, linked from elsewhere or not.
       resolved.server.fs.allow.push(dirname(besideThis('dev.js')))
@@ -372,6 +454,9 @@ export default function intlify(
     configureServer(server) {
       const dev = server as unknown as DevServer
       devServer = dev
+      serving = undefined
+      invalidate()
+      servers.add(dev)
       latest = begun()
       told = new Map()
       dev.ws.on(PAGE_REPORT, (report: unknown) => {
@@ -408,12 +493,13 @@ export default function intlify(
           this.addWatchFile(path)
         }
       }
-      const { basis, stopping, passing } = built(() => native().buildStart(config, profile))
-      state.basis = basis
+      const build = built(() => native().buildStart(config, profile))
+      state.build = build
       // The build of the application gives the project's warnings, whether
       // it loads the runtime or not; that of a worker in it has no more.
-      state.stopping = inWorker ? [] : stopping
-      if (!inWorker && passing.length > 0) {
+      state.stopping = inWorker ? [] : build.stopping()
+      const passing = inWorker ? [] : build.passing()
+      if (passing.length > 0) {
         this.warn(warned(passing))
       }
     },
@@ -421,6 +507,11 @@ export default function intlify(
       // Before another plugin changes the page, as its file holds it.
       order: 'pre',
       handler(html, { filename }) {
+        // Before the page asks for its modules. No open page is loaded again,
+        // since this one may take its place, and that would call this one off.
+        if (serving?.lookAgain() === true) {
+          renew()
+        }
         const { pages } = stateOf(this)
         const path = pagePath(config, filename, development)
         if (path !== undefined && pages.get(filename)?.html !== html) {
@@ -447,13 +538,24 @@ export default function intlify(
     },
     buildEnd(error) {
       if (development) {
-        clearTimeout(log.timer)
+        const closing = serverOf(this)
+        if (closing !== undefined) {
+          servers.delete(closing)
+        }
+        if (servers.size === 0) {
+          clearTimeout(log.timer)
+        }
         return
       }
       if (error !== undefined) {
         return
       }
-      const { stopping, pages } = stateOf(this)
+      const { build, stopping, pages } = stateOf(this)
+      try {
+        built(() => build?.check())
+      } catch (changed) {
+        throw atEnd(this, changed)
+      }
       const outside = pages.size > 0 ? native().outsideWarnings([...pages.values()], []) : []
       stopAt(this, merged(stopping, outside))
     },
@@ -500,14 +602,16 @@ export default function intlify(
       ) {
         return undefined
       }
-      const from = sourcePath(importer)
+      const from = sourcePath(this, importer)
       if (from === undefined) {
         return undefined
       }
       const asked = this.resolve(id, importer, { ...resolveOptions, skipSelf: true })
       return asked.then(async resolved => {
         const target =
-          resolved === null || resolved.external === true ? undefined : sourcePath(resolved.id)
+          resolved === null || resolved.external === true
+            ? undefined
+            : sourcePath(this, resolved.id)
         if (
           target !== undefined &&
           resolved !== null &&
@@ -523,12 +627,8 @@ export default function intlify(
     load(id) {
       if (id === RESOLVED + CATALOG) {
         return built(() => {
-          const { code, warnings, fallbacks } = native().catalogModule(
-            config,
-            profile,
-            development,
-            stateOf(this).basis
-          )
+          const build: Build = development ? servedOpen(this) : buildOf(this)
+          const { code, warnings, fallbacks } = build.catalogModule()
           if (testing) {
             // A test run is told of what the application it loads warns of.
             told = reportWarnings(devServer, warnings, told)
@@ -544,7 +644,7 @@ export default function intlify(
       }
       if (id === RESOLVED + OWN_PAGE || id === RESOLVED + OTHER_PAGE) {
         const own = id === RESOLVED + OWN_PAGE
-        const checked = `checkPage(${isConnected ? `${own}, import.meta.hot` : own})`
+        const checked = `checkPage(${isConnected(serverOf(this)) ? `${own}, import.meta.hot` : own})`
         return `import { checkPage, passPage } from ${JSON.stringify(PAGE_CHECK)}\n${devCheck ? checked : 'passPage()'}\n`
       }
       if (id === RESOLVED + SERVICES) {
@@ -554,16 +654,17 @@ export default function intlify(
       if (id.startsWith(RESOLVED + LOCALE)) {
         const locale = id.slice(RESOLVED.length + LOCALE.length)
         return built(() => {
-          const { basis } = stateOf(this)
-          const code = native().localeModule(config, profile, locale, development, basis)
-          if (development) {
-            reported = reportUntranslated(
-              devServer,
-              native().untranslated(config, profile),
-              reported,
-              native().commandHere('sync', config, profile)
-            )
+          if (!development) {
+            return buildOf(this).localeModule(locale)
           }
+          const build = servedOpen(this)
+          const code = build.localeModule(locale)
+          reported = reportUntranslated(
+            devServer,
+            build.untranslated(),
+            reported,
+            native().commandHere('sync', config, profile)
+          )
           return code
         })
       }
@@ -584,17 +685,20 @@ export default function intlify(
       return isRemade(config, id) ? true : undefined
     },
     transform(code, id) {
-      const { basis, lowered, unread } = stateOf(this)
+      const { lowered, unread } = stateOf(this)
       const path = unitPath(config, id)
-      const pattern = path === undefined ? undefined : excludedBy(path)
+      const pattern = path === undefined ? undefined : excludedBy(this, path)
+      const lower = (unit: string): TransformedUnit => {
+        if (!development) {
+          return buildOf(this).transformUnit(unit, code)
+        }
+        const build = served().holds(unit, code) ? served() : servedNow()
+        return CLASSIC_WORKER.test(id)
+          ? build.transformScript(unit, code)
+          : build.transformUnit(unit, code)
+      }
       const made =
-        path === undefined || pattern !== undefined
-          ? undefined
-          : built(() =>
-              development && CLASSIC_WORKER.test(id)
-                ? native().transformScript(config, profile, path, code)
-                : native().transformUnit(config, profile, path, code, development, basis)
-            )
+        path === undefined || pattern !== undefined ? undefined : built(() => lower(path))
       // A path in `src` may be no file the analysis reads: one a pattern
       // excludes, one a plugin makes up, or a file's name in other letters'
       // case, which some systems take for it.
@@ -625,8 +729,8 @@ export default function intlify(
       sequential: true,
       handler(options, bundle) {
         const dir = options.dir ?? (options.file === undefined ? undefined : dirname(options.file))
-        const { basis, lowered } = stateOf(this)
-        if (basis === undefined || dir === undefined) {
+        const { build, lowered } = stateOf(this)
+        if (build === undefined || dir === undefined) {
           return
         }
         const outputs: ReleaseOutput[] = []
@@ -638,8 +742,16 @@ export default function intlify(
             }
           }
         }
-        const source = built(() => native().releaseManifest(config, profile, basis, outputs))
+        const source = built(() => build.releaseManifest(outputs))
         writeFileSync(join(dir, RELEASE_MANIFEST), source)
+      }
+    },
+    watchChange(file) {
+      // The dev server of a test runner updates no page, and tells of a change
+      // here alone. So does one that is told to update none, but its open pages
+      // go on with the project as it was, until one loads.
+      if (testing && isChange(this, file)) {
+        renew()
       }
     },
     hotUpdate({ file, server }) {
@@ -648,24 +760,15 @@ export default function intlify(
       if (this.environment.name !== 'client') {
         return undefined
       }
-      if (projectPath(config, file) === PAGE) {
-        // Vite serves it again; the project's warnings name its text.
-        logSoon()
-      }
       if (file.endsWith('.html')) {
         // What the page still shows as written once it loads is said again.
         unlocalized.clear()
       }
-      if (!isWatchedChange(config, file)) {
-        return undefined
-      }
-      // A script under `src` that the patterns exclude, such as a test,
-      // changes nothing the integration generates.
-      if (unitPath(config, file) !== undefined && sourcePath(file) === undefined) {
+      if (!isChange(this, file)) {
         return undefined
       }
       const dev = server as unknown as DevServer
-      if (options.devUpdates === true && sourcePath(file) !== undefined) {
+      if (options.devUpdates === true && unitPath(config, file) !== undefined) {
         try {
           const changed = native().devUpdate(config, profile)
           if (changed !== '') {
@@ -679,11 +782,17 @@ export default function intlify(
           )
         }
       }
-      invalidateGenerated(dev, config)
-      // What the changed sources still leave as written is said again.
-      unlocalized.clear()
-      schedule(reload, () => dev.ws.send({ type: 'full-reload' }))
-      logSoon()
+      if (!canReload(dev)) {
+        // Its open pages cannot be told, and go on with the project as it was,
+        // until one loads.
+        return []
+      }
+      renew()
+      if (projectPath(config, file) === PAGE) {
+        // Vite has it loaded again by itself.
+        return undefined
+      }
+      reloadSoon()
       return []
     }
   }

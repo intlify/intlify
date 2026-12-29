@@ -6,7 +6,6 @@
 //! update takes the edit, and lowering the unit stops at the place it
 //! names, saying where such code goes.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -28,7 +27,7 @@ fn stopped(dir: &Path, file: &str, edit: impl FnOnce(&str) -> String) -> (BuildF
     let update = intlify_cli::run(["registry", "update"], dir);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let config = read_config(&dir.join("intlify.config.json"), None).unwrap();
-    let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+    let build = prepare_for(&config, Mode::Development).unwrap();
     let failure = build.transform(file, &source).unwrap_err();
     (failure, source)
 }

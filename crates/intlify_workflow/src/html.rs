@@ -299,11 +299,15 @@ fn quoted(text: &str) -> String {
     format!("'{}'", shortened(text))
 }
 
+/// What the page of a project holds, when there is one, or why it cannot be
+/// read.
+pub(crate) type PageRead = Result<Option<String>, &'static str>;
+
 /// The page of the project at `root`: none when there is none, and why it
 /// is not read when it is not a regular file of UTF-8 text of at most
 /// [`MAX_PAGE_BYTES`] in the project. A link is read where it leads, when
 /// that is in the project.
-fn read_page(root: &Path) -> Result<Option<String>, &'static str> {
+pub(crate) fn read_page(root: &Path) -> PageRead {
     const UNREADABLE: &str = "it cannot be read";
     const TOO_LARGE: &str = "it is larger than 1 MiB";
     let path = root.join(PAGE);

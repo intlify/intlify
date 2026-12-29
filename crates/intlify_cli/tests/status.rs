@@ -4,7 +4,6 @@
 //! `intlify status --check` on a copy of the example project: it passes as
 //! the example is, and fails on what is left, as text and as JSON.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -213,7 +212,7 @@ fn the_check_fails_on_a_string_nothing_decides_about_until_it_is_decided() {
     let path = dir.path().join("intlify.config.json");
     let stopping = || {
         let config = read_config(&path, None).unwrap();
-        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let build = prepare(&config).unwrap();
         build.stopping().count()
     };
     assert_eq!(stopping(), 2);

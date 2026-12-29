@@ -5,7 +5,6 @@
 //! production build of a copy of the example project: the build's modules
 //! as files, and the Release manifest the build writes beside them.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -27,7 +26,7 @@ fn intlify(dir: &Path, args: &[&str]) -> intlify_cli::CliRunResult {
 /// that names them.
 fn built(dir: &Path) -> Manifest {
     let config = read_config(&dir.join("intlify.config.json"), None).unwrap();
-    let build = prepare(&config, &BTreeMap::new()).unwrap();
+    let build = prepare(&config).unwrap();
     let out = dir.join("dist/assets");
     fs::create_dir_all(&out).unwrap();
     let mut outputs = Vec::new();

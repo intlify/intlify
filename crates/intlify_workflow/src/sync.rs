@@ -489,7 +489,7 @@ fn state(
 }
 
 /// The project's Store, under its owner and requested locales.
-pub(crate) fn read_store(config: &ProjectConfig) -> Result<Store, StoreFailure> {
+fn read_store(config: &ProjectConfig) -> Result<Store, StoreFailure> {
     Store::read(
         &store_dir(&config.root),
         &config.owner,

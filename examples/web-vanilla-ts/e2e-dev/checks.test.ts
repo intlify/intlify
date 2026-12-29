@@ -60,19 +60,20 @@ async function attempted(
 /**
  * Run `body` while the example has other files too, then remove them.
  *
- * @param files - What each file holds, by its path from the example's directory. The directory of each is made, and removed with it, unless it is the example's own.
+ * @param files - What each file holds, by its path from the example's directory. A directory the example does not have is made, and removed with it.
  * @param body - What to run while they are there.
  * @returns What `body` returns.
  */
 async function adding<T>(files: Record<string, string>, body: () => Promise<T>): Promise<T> {
-  const added = Object.keys(files).map(file => join(root, file.split('/')[0]))
-  if (added.some(path => existsSync(path))) {
-    throw new Error(`the example has one of ${added.join(', ')} already`)
-  }
+  const added: string[] = []
   try {
     for (const [file, text] of Object.entries(files)) {
-      mkdirSync(join(root, file, '..'), { recursive: true })
-      writeFileSync(join(root, file), text)
+      const path = join(root, file)
+      if (existsSync(path)) {
+        throw new Error(`the example has ${file} already`)
+      }
+      added.push(mkdirSync(join(path, '..'), { recursive: true }) ?? path)
+      writeFileSync(path, text)
     }
     return await body()
   } finally {
@@ -257,6 +258,29 @@ describe('a production build', () => {
     const stopped = await importing("document.title = 'More'\nexport {}\n", 'console.log(more)')
     expect(stopped).toContain('1 warning(s) stop a production build')
     expect(stopped).toContain('lib/more.ts:1:1')
+  }, 60_000)
+
+  test('names the pattern that excludes a module its bundle holds', async () => {
+    const { failure } = await adding(
+      { 'src/more.test.ts': "document.title = 'More'\nexport {}\n" },
+      () =>
+        changing(
+          'src/main.ts',
+          text => `import './more.test.ts'\n${text}`,
+          () =>
+            changing(
+              'intlify.config.json',
+              text =>
+                text.replace(
+                  '"web-app": {',
+                  '"web-app": { "sources": { "exclude": ["**/*.test.*"] },'
+                ),
+              () => attempted()
+            )
+        )
+    )
+    expect(failure?.message).toContain('src/more.test.ts:1:1')
+    expect(failure?.message).toContain('"**/*.test.*"')
   }, 60_000)
 
   test('goes on when only development uses the module', async () => {
