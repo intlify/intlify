@@ -64,7 +64,8 @@ export const RESOLVED = '\0'
 export const PAGE = 'index.html'
 /** How long the dev server waits for more of the same before it reloads the page, or logs. */
 export const DELAY_MS = 100
-const GENERATED = `${RESOLVED}virtual:intlify/`
+/** The prefix of the id of each module this integration generates. */
+export const GENERATED = `${RESOLVED}virtual:intlify/`
 /** The query of a module that gives the file's text or its address, and holds none of its code. */
 const ASIDE = /[?&](?:raw|url)(?:&|$)/
 /** The query of a module that starts a worker of the file. */

@@ -90,6 +90,7 @@ import {
   fallingBack,
   fileOf,
   forwardsWarnings,
+  GENERATED,
   invalidateGenerated,
   isConnected,
   isOutside,
@@ -188,6 +189,20 @@ type Building = {
   warn(message: string): void
 }
 
+/**
+ * What Vitest hands a plugin for each project it tests, as far as this one
+ * asks for it. A version that cannot keep the modules it transformed has
+ * neither.
+ */
+type VitestContext = {
+  /** The run, which forgets what it holds of a file once told to. */
+  readonly vitest: { invalidateFile(file: string): void }
+  /** Have `keyOf` say what else a module's code follows from, or `false` to keep none of it. */
+  defineCacheKeyGenerator?(keyOf: (module: { readonly id: string }) => false | undefined): void
+  /** The same, as an earlier version names it. A later one warns of the name. */
+  experimental_defineCacheKeyGenerator?: VitestContext['defineCacheKeyGenerator']
+}
+
 /** What a hook asks where an import leads. */
 type Resolving = {
   resolve(
@@ -262,13 +277,16 @@ export default function intlify(
   let devServer: DevServer | undefined
   // Each that is open. A program may start another with the same plugin.
   const servers = new Set<DevServer>()
-  // The one whose environment a hook is called for.
+  // The one of each environment, open or not.
+  const owners = new WeakMap<object, DevServer>()
+  // The one a hook is called for, or the last, where the call does not say.
   const serverOf = (context: unknown): DevServer | undefined => {
-    const { environment } = (context ?? {}) as { readonly environment?: unknown }
-    return [...servers].find(server =>
-      Object.values<unknown>(server.environments).includes(environment)
-    )
+    const { environment } = (context ?? {}) as { readonly environment?: object }
+    return (environment === undefined ? undefined : owners.get(environment)) ?? devServer
   }
+  // The scripts under `src` that a test runner was told it may keep, as the
+  // patterns exclude them, each with what has it forget the script.
+  const kept = new Map<string, () => void>()
   const reload: Pending = { timer: undefined }
   const log: Pending = { timer: undefined }
   // The texts the pages of the dev server reported since a source changed.
@@ -394,6 +412,12 @@ export default function intlify(
     for (const server of servers) {
       invalidateGenerated(server, config)
     }
+    for (const [path, forget] of kept) {
+      if (excludedBy(undefined, path) === undefined) {
+        kept.delete(path)
+        forget()
+      }
+    }
   }
   // Once a file of the project changed, have each module made of it made
   // again, and what there is to say of it said again.
@@ -431,7 +455,7 @@ export default function intlify(
   // it goes on with the project as it was when one loaded last.
   const servedOpen = (context: unknown): DevelopmentBuild =>
     testing || canReload(serverOf(context)) ? servedNow() : served()
-  return {
+  const plugin: Plugin & { configureVitest(context: VitestContext): void } = {
     name: 'intlify',
     enforce: 'pre',
     config() {
@@ -457,6 +481,9 @@ export default function intlify(
       serving = undefined
       invalidate()
       servers.add(dev)
+      for (const environment of Object.values(dev.environments)) {
+        owners.set(environment, dev)
+      }
       latest = begun()
       told = new Map()
       dev.ws.on(PAGE_REPORT, (report: unknown) => {
@@ -537,17 +564,7 @@ export default function intlify(
       }
     },
     buildEnd(error) {
-      if (development) {
-        const closing = serverOf(this)
-        if (closing !== undefined) {
-          servers.delete(closing)
-        }
-        if (servers.size === 0) {
-          clearTimeout(log.timer)
-        }
-        return
-      }
-      if (error !== undefined) {
+      if (development || error !== undefined) {
         return
       }
       const { build, stopping, pages } = stateOf(this)
@@ -558,6 +575,18 @@ export default function intlify(
       }
       const outside = pages.size > 0 ? native().outsideWarnings([...pages.values()], []) : []
       stopAt(this, merged(stopping, outside))
+    },
+    // Vite calls this as a dev server closes, and only then. It calls
+    // `buildEnd` too, but also at the end of each bundle of its pages, where
+    // that server bundles them.
+    closeBundle() {
+      const closing = owners.get(this.environment)
+      if (closing !== undefined) {
+        servers.delete(closing)
+      }
+      if (servers.size === 0) {
+        clearTimeout(log.timer)
+      }
     },
     generateBundle(_options, bundle) {
       if (development) {
@@ -794,8 +823,29 @@ export default function intlify(
       }
       reloadSoon()
       return []
+    },
+    configureVitest(context) {
+      // Vitest keeps each module it transformed on the disk, for as long as
+      // the module's own code is the same. What is made of a unit follows
+      // from others too: it numbers the messages of the whole project, and a
+      // unit without one is written anew once what it imports has one. What
+      // is generated follows from them all.
+      const define = context.defineCacheKeyGenerator ?? context.experimental_defineCacheKeyGenerator
+      define?.(({ id }) => {
+        const path = unitPath(config, id)
+        if (path === undefined) {
+          return id.startsWith(GENERATED) ? false : undefined
+        }
+        if (excludedBy(undefined, path) === undefined) {
+          return false
+        }
+        // It asks once for each module, and the patterns may take it in later.
+        kept.set(path, () => context.vitest.invalidateFile(fileOf(id) ?? id))
+        return undefined
+      })
     }
   }
+  return plugin
 }
 
 /**

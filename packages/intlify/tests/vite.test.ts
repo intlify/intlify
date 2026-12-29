@@ -1408,7 +1408,7 @@ describe('the log of the dev server', () => {
     const { development, hook, update, server, logged, at } = serving()
     development.warnings.mockReturnValue(whole(MARKUP))
     update(join(at, 'src/app.ts'))
-    hook('buildEnd').call(context({ environment: server.environments.client }))
+    hook('closeBundle').call(context({ environment: server.environments.client }))
     vi.advanceTimersByTime(100)
     expect(logged).toEqual([])
   })
@@ -1419,7 +1419,7 @@ describe('the log of the dev server', () => {
     hook('configureServer')(other.server)
     development.warnings.mockReturnValue(whole(MARKUP))
     update(join(at, 'src/app.ts'))
-    hook('buildEnd').call(context({ environment: server.environments.client }))
+    hook('closeBundle').call(context({ environment: server.environments.client }))
     vi.advanceTimersByTime(100)
     expect(logged).toEqual([])
     expect(other.logged).toEqual([`warn [intlify] ${warned([MARKUP])}`])
@@ -2363,13 +2363,27 @@ describe('what the dev server serves from', () => {
     const other = devServer()
     hook('configureServer')(other.server)
     invalidated.splice(0)
-    hook('buildEnd').call(context({ environment: server.environments.client }))
+    hook('closeBundle').call(context({ environment: server.environments.client }))
     update(app)
     vi.advanceTimersByTime(100)
     expect(invalidated).toEqual([])
     expect(sent).toEqual([])
     expect(other.invalidated).toEqual(others)
     expect(other.sent).toEqual([reload])
+  })
+
+  test.each([
+    ['when what closes is of none', 'closeBundle', {}],
+    // Where Vite bundles the pages.
+    ['at the end of a bundle of its pages', 'buildEnd', undefined]
+  ] as const)('a change still reaches a server %s', (_name, ends, environment) => {
+    const { hook, update, server, invalidated, sent } = serving()
+    invalidated.splice(0)
+    hook(ends).call(context({ environment: environment ?? server.environments.client }))
+    update(app)
+    vi.advanceTimersByTime(100)
+    expect(invalidated).toEqual(all)
+    expect(sent).toEqual([reload])
   })
 
   test.each(['src/app.ts', '.intlify/store/ja.json', 'intlify.config.json', 'index.html'])(
@@ -2447,6 +2461,29 @@ describe('what the dev server serves from', () => {
         expect(development.lookAgain).not.toHaveBeenCalled()
         hook('load')('\0virtual:intlify/locale/ja')
         expect(development.lookAgain).toHaveBeenCalledOnce()
+      })
+
+      test.each([
+        ['that names no environment', {}],
+        ['for an environment of none', context({ environment: {} })]
+      ])('a call %s goes by the server started last', (_name, call) => {
+        const { development, hook } = serving()
+        hook('configureServer')(devServer(connection).server)
+        development.lookAgain.mockClear()
+        hook('load').call(call, '\0virtual:intlify/locale/ja')
+        expect(development.lookAgain).not.toHaveBeenCalled()
+      })
+
+      test('an open page is given the project as it was, though its server closes', () => {
+        const { development, hook } = serving()
+        const { server } = devServer(connection)
+        hook('configureServer')(server)
+        const page = context({ environment: server.environments.client })
+        hook('configureServer')(devServer().server)
+        hook('closeBundle').call(page)
+        development.lookAgain.mockClear()
+        hook('load').call(page, '\0virtual:intlify/locale/ja')
+        expect(development.lookAgain).not.toHaveBeenCalled()
       })
 
       test('a page that loads is given the project as it is', () => {
@@ -2737,6 +2774,99 @@ describe('hotUpdate', () => {
     ])
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+})
+
+describe('configureVitest', () => {
+  type Named = 'defineCacheKeyGenerator' | 'experimental_defineCacheKeyGenerator'
+
+  /**
+   * What Vitest is told to keep the module `id` by.
+   *
+   * @param id - The module's ID.
+   * @param name - What the version of Vitest calls what it is told with.
+   * @returns `false` to keep nothing of the module, or `undefined` to go by its own code.
+   */
+  function keyOf(id: string, name: Named = 'defineCacheKeyGenerator'): unknown {
+    return watching(name).keyOf({ id })
+  }
+
+  /**
+   * A run of Vitest that goes on.
+   *
+   * @param name - What the version of Vitest calls what it is told with.
+   * @returns What it is told to keep a module by, each file it was told to forget, and a change.
+   */
+  function watching(name: Named = 'defineCacheKeyGenerator') {
+    const define = vi.fn<(keyOf: (module: { id: string }) => unknown) => void>()
+    const forgotten: string[] = []
+    const vitest = { invalidateFile: (file: string) => forgotten.push(file) }
+    const plugins = [{ name: 'vitest' }]
+    const { hook, native } = plugin({}, 'serve', root, { plugins })
+    hook('configureVitest')({ vitest, [name]: define })
+    expect(define).toHaveBeenCalledOnce()
+    const changed = () => hook('watchChange')(config, { event: 'update' })
+    return { keyOf: define.mock.calls[0][0], forgotten, native, changed }
+  }
+
+  test.each([
+    ['a unit', app],
+    ['a unit asked for by a query', `${app}?v=1`],
+    ['the catalog', '\0virtual:intlify/locales'],
+    ['the module of a locale', '\0virtual:intlify/locale/ja']
+  ])('%s is not kept, as it follows from the whole project', (_name, id) => {
+    expect(keyOf(id)).toBe(false)
+  })
+
+  test.each([
+    ['a test', resolve(root, 'tests/app.ts')],
+    ['a test beside the code, which a pattern excludes', resolve(root, 'src/app.test.ts')],
+    ['the runtime', resolve(root, 'node_modules/intlify/dist/runtime.js')],
+    ['what another plugin generates', '\0virtual:other']
+  ])('%s is kept by its own code', (_name, id) => {
+    expect(keyOf(id)).toBeUndefined()
+  })
+
+  test('a script the patterns take in is forgotten, by its file', () => {
+    const { keyOf, forgotten, native, changed } = watching()
+    const [one, other] = ['src/app.test.ts', 'src/other.test.ts'].map(path => resolve(root, path))
+    keyOf({ id: one })
+    keyOf({ id: `${one}?v=1` })
+    keyOf({ id: other })
+    native.excludedBy.mockImplementation((_config, _profile, path) =>
+      path === 'src/app.test.ts' ? null : 'src/other.test.ts'
+    )
+    changed()
+    expect(forgotten).toEqual([one])
+    // It is asked for anew, and told apart from then on.
+    expect(keyOf({ id: one })).toBe(false)
+    changed()
+    expect(forgotten).toEqual([one])
+  })
+
+  test('a script the patterns still exclude is kept, whatever changed', () => {
+    const { keyOf, forgotten, changed } = watching()
+    keyOf({ id: resolve(root, 'src/app.test.ts') })
+    changed()
+    expect(forgotten).toEqual([])
+  })
+
+  test('an earlier version is told by the name it knows', () => {
+    expect(keyOf(app, 'experimental_defineCacheKeyGenerator')).toBe(false)
+  })
+
+  test('a version that knows both names is told by the later alone', () => {
+    const [now, before] = [vi.fn<() => void>(), vi.fn<() => void>()]
+    plugin({}, 'serve').hook('configureVitest')({
+      defineCacheKeyGenerator: now,
+      experimental_defineCacheKeyGenerator: before
+    })
+    expect(now).toHaveBeenCalledOnce()
+    expect(before).not.toHaveBeenCalled()
+  })
+
+  test('a version that keeps no module is told nothing', () => {
+    expect(() => plugin({}, 'serve').hook('configureVitest')({})).not.toThrow()
   })
 })
 
