@@ -1371,23 +1371,59 @@ fn kept_translations(options: &[String]) -> String {
     )
 }
 
-/// `word` as one shell word: as it is when that is safe, else quoted. Every
-/// shell reads double quotes, and `cmd.exe` of Windows no others, so single
-/// ones are for what some shell replaces within those.
+/// What ends a text in single quotes: PowerShell takes curved ones for them.
+const SINGLE_QUOTES: [char; 5] = ['\'', '‘', '’', '‚', '‛'];
+
+/// What ends a text in double quotes, or is replaced within them.
+const NOT_IN_DOUBLE_QUOTES: [char; 7] = ['"', '“', '”', '„', '$', '`', '!'];
+
+/// `word` as one word of bash, zsh, and PowerShell: as it is when that is
+/// safe, else quoted. `cmd.exe` of Windows reads double quotes alone, so
+/// single ones are for what a shell does not leave as it is within those.
+///
+/// Where neither will do for the whole of it, what ends single quotes is in
+/// double ones of its own. The start of it that is safe as it is stays without
+/// any then, as PowerShell ends a word that starts with a quote where that
+/// text ends.
 pub(crate) fn shell_word(word: &str) -> Cow<'_, str> {
-    let plain = !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_-./:@%+=,".contains(c));
-    let is_replaced =
-        word.contains(['"', '$', '`', '!']) || word.contains(r"\\") || word.ends_with('\\');
-    if plain {
-        Cow::Borrowed(word)
-    } else if is_replaced {
-        Cow::Owned(format!("'{}'", word.replace('\'', r"'\''")))
-    } else {
-        Cow::Owned(format!("\"{word}\""))
+    let (plain, mut rest) = word.split_at(plain_start(word));
+    if !plain.is_empty() && rest.is_empty() {
+        return Cow::Borrowed(word);
     }
+    let is_replaced =
+        word.contains(NOT_IN_DOUBLE_QUOTES) || word.contains(r"\\") || word.ends_with('\\');
+    if !is_replaced {
+        return Cow::Owned(format!("\"{word}\""));
+    }
+    if !word.contains(SINGLE_QUOTES) {
+        return Cow::Owned(format!("'{word}'"));
+    }
+    let mut quoted = plain.to_owned();
+    while !rest.is_empty() {
+        // Those in a row are in one text: where one ends and another starts,
+        // PowerShell reads the two quotes as one of the text.
+        let is_quote = rest.starts_with(SINGLE_QUOTES);
+        let other = |c: char| SINGLE_QUOTES.contains(&c) != is_quote;
+        let (part, after) = rest.split_at(rest.find(other).unwrap_or(rest.len()));
+        let quote = if is_quote { '"' } else { '\'' };
+        quoted.push(quote);
+        quoted.push_str(part);
+        quoted.push(quote);
+        rest = after;
+    }
+    Cow::Owned(quoted)
+}
+
+/// How much of `word`, from its start, each shell takes as it is. PowerShell
+/// ends a word at a `,`. One that starts with `@` is a variable to it, and one
+/// that starts with `=` the path of a command to zsh.
+fn plain_start(word: &str) -> usize {
+    let is_plain = |at: usize, c: char| {
+        c.is_ascii_alphanumeric() || "_-./".contains(c) || (at > 0 && ":@%+=".contains(c))
+    };
+    word.char_indices()
+        .find(|&(at, c)| !is_plain(at, c))
+        .map_or(word.len(), |(at, _)| at)
 }
 
 /// Create an empty registry for the project, where none is kept.
@@ -3408,6 +3444,7 @@ mod tests {
     fn a_word_a_shell_would_split_is_quoted() {
         assert_eq!(shell_word("src/my app.ts:1:2"), r#""src/my app.ts:1:2""#);
         assert_eq!(shell_word("src/[id].ts:1:2"), r#""src/[id].ts:1:2""#);
+        assert_eq!(shell_word("src/a,b.ts:1:2"), r#""src/a,b.ts:1:2""#);
         assert_eq!(shell_word("it's"), r#""it's""#);
         assert_eq!(shell_word(r"C:\my app\a.json"), r#""C:\my app\a.json""#);
         assert_eq!(shell_word(""), r#""""#);
@@ -3417,15 +3454,92 @@ mod tests {
     fn a_word_a_shell_would_change_within_double_quotes_is_in_single_ones() {
         assert_eq!(shell_word("src/$id.ts:1:2"), "'src/$id.ts:1:2'");
         assert_eq!(shell_word("src/`a`.ts"), "'src/`a`.ts'");
-        assert_eq!(shell_word("it's now!"), r"'it'\''s now!'");
+        assert_eq!(shell_word("src/now!.ts"), "'src/now!.ts'");
         assert_eq!(shell_word(r#"say "it""#), r#"'say "it"'"#);
         assert_eq!(shell_word(r"\\host\apps"), r"'\\host\apps'");
         assert_eq!(shell_word(r"C:\apps\"), r"'C:\apps\'");
     }
 
     #[test]
+    fn a_word_neither_quotes_do_for_is_in_both() {
+        let word = |word| shell_word(word).into_owned();
+        assert_eq!(word("src/it's!.ts:1:2"), r#"src/it"'"'s!.ts:1:2'"#);
+        assert_eq!(word("src/a'$''.ts"), r#"src/a"'"'$'"''"'.ts'"#);
+        assert_eq!(word("'$"), r#""'"'$'"#);
+    }
+
+    #[test]
+    fn curved_quotes_end_a_text_as_straight_ones_do() {
+        assert_eq!(shell_word("src/what’s.ts"), "\"src/what’s.ts\"");
+        assert_eq!(shell_word("src/“a”.ts"), "'src/“a”.ts'");
+        assert_eq!(shell_word("src/what’s “a”.ts"), r#"src/what"’"'s “a”.ts'"#);
+    }
+
+    #[test]
     fn a_plain_word_is_left_as_it_is() {
         assert_eq!(shell_word("src/app-1.ts:3:7"), "src/app-1.ts:3:7");
+        assert_eq!(shell_word("a/@b/c+d=e%.ts"), "a/@b/c+d=e%.ts");
+    }
+
+    #[test]
+    fn a_word_that_starts_with_what_a_shell_reads_there_is_quoted() {
+        assert_eq!(shell_word("@app/page.ts:1:2"), r#""@app/page.ts:1:2""#);
+        assert_eq!(shell_word("=app.ts"), r#""=app.ts""#);
+    }
+
+    /// The words the shell of this system reads in `line`.
+    #[cfg(unix)]
+    fn read_by_the_shell(line: &str) -> Vec<String> {
+        let read = std::process::Command::new("sh")
+            .args(["-c", &format!("printf '%s\\n' {line}")])
+            .output()
+            .unwrap();
+        let read = String::from_utf8(read.stdout).unwrap();
+        read.lines().map(str::to_owned).collect()
+    }
+
+    /// The words the shell of this system reads in `line`. It writes each as
+    /// the numbers of its characters, which are the same in every encoding.
+    #[cfg(windows)]
+    fn read_by_the_shell(line: &str) -> Vec<String> {
+        let numbers = "($word.ToCharArray() | ForEach-Object { [int]$_ }) -join ' '";
+        let told = format!("function told {{ foreach ($word in $args) {{ {numbers} }} }}");
+        let read = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg(format!("{told}; told {line}"))
+            .output()
+            .unwrap();
+        let read = String::from_utf8(read.stdout).unwrap();
+        let character = |number: &str| char::from_u32(number.parse().unwrap()).unwrap();
+        read.lines()
+            .map(|word| word.split(' ').map(character).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_shell_reads_each_word_as_it_was() {
+        let words = [
+            "src/app.ts:3:7",
+            "src/my app.ts",
+            "src/routes/[id].ts",
+            "src/(a)/{b}.ts",
+            "src/a,b;c&d|e.ts",
+            "src/#a~b*c?.ts",
+            "src/$id.ts",
+            "src/`a`.ts",
+            "src/now!.ts",
+            "src/it's.ts",
+            "src/it's!.ts",
+            "src/a'$''.ts",
+            "src/what’s.ts",
+            "src/“a”.ts",
+            "src/what’s “a”.ts",
+            "@app/page.ts",
+            "=app.ts",
+            r"C:\my app\a.json",
+        ];
+        let line = words.map(shell_word).join(" ");
+        assert_eq!(read_by_the_shell(&line), words, "{line}");
     }
 
     #[test]
