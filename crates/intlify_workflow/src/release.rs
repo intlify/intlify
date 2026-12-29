@@ -52,7 +52,7 @@ pub const FORMAT: &str = "intlify-web-release";
 pub const MANIFEST_FILE: &str = "intlify-release.json";
 
 /// The largest manifest [`verify`] reads.
-const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_MANIFEST_BYTES: u64 = 256 * 1024 * 1024;
 
 /// The revision of the manifest's form and of the generated modules' form.
 /// Both stay at `0` until Intlify works end to end.
@@ -819,7 +819,7 @@ mod tests {
 
     #[test]
     fn a_list_larger_than_one_record_takes_is_digested_in_groups() {
-        let item = |index: usize| json!(format!("{index}{}", "x".repeat(1024 * 1024)));
+        let item = |index: usize| json!(format!("{index}{}", "x".repeat(4 * 1024 * 1024)));
         let items: Vec<Value> = (0..40).map(item).collect();
         let digest = hashed_list("web-release-selections", &items).unwrap();
         assert_eq!(

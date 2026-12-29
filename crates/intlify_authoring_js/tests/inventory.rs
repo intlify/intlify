@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 
 use intlify_authoring::test_context::{admit_inventory, LocaleRule, TestContext};
 use intlify_authoring::{
-    intent_revision, AnalysisWorkspace, AuthoringFailure, AuthoringInventory, AuthoringLimitKind,
-    Completeness, Detail, InventoryArtifact, OccurrenceRole, Outcome, SourceBytes, UnitOutcome,
+    intent_revision, AnalysisWorkspace, AuthoringInventory, AuthoringLimitKind, Completeness,
+    Detail, InventoryArtifact, OccurrenceRole, Outcome, SourceBytes, UnitOutcome,
 };
 use intlify_authoring_js::{
     admit_units, analyze_scope, analyze_unit, analyze_unit_with_cancellation, assemble_inventory,
@@ -648,13 +648,14 @@ fn the_whole_invocation_is_bounded_exactly() {
         )
     };
     assert!(at_most(2, 2).is_ok());
+    let over = |kind| ProducerFailure::ScopeLimit { kind, found: 2 };
     assert_eq!(
         at_most(1, 2).unwrap_err(),
-        ProducerFailure::Authoring(AuthoringFailure::Limit(AuthoringLimitKind::Declarations))
+        over(AuthoringLimitKind::Declarations)
     );
     assert_eq!(
         at_most(2, 1).unwrap_err(),
-        ProducerFailure::Authoring(AuthoringFailure::Limit(AuthoringLimitKind::Diagnostics))
+        over(AuthoringLimitKind::Diagnostics)
     );
 }
 

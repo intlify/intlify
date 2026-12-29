@@ -11,7 +11,7 @@
 //! failed unit instead, and the other units are still read.
 
 use intlify_authoring::{
-    AuthoringFailure, ContextKind, InventoryFailure, SnapshotMismatch, UnitName,
+    AuthoringFailure, AuthoringLimitKind, ContextKind, InventoryFailure, SnapshotMismatch, UnitName,
 };
 use intlify_shared_json::encoding::EncodingFailure;
 
@@ -36,6 +36,21 @@ pub enum ProducerFailure {
     UsageProfileMismatch,
     /// A named bound was exhausted.
     Limit(JsLimitKind),
+    /// One unit of a scope exhausted a bound by itself.
+    UnitLimit {
+        /// The unit.
+        unit: UnitName,
+        /// The bound, as the analysis of the unit alone fails at it.
+        failure: Box<ProducerFailure>,
+    },
+    /// The units of a scope together exhausted a bound of the shared
+    /// authoring semantics.
+    ScopeLimit {
+        /// The bound.
+        kind: AuthoringLimitKind,
+        /// How many they hold of what it bounds.
+        found: u64,
+    },
     /// Two membership entries name one unit.
     DuplicateMember {
         /// The repeated unit.
@@ -128,6 +143,20 @@ pub enum ProducerFailure {
     /// Cancellation is a control-flow result, never evidence: a cancelled
     /// invocation establishes nothing about the units it did reach.
     Cancelled,
+}
+
+impl ProducerFailure {
+    /// This failure of the analysis of `unit`, naming the unit where it is a
+    /// bound that the unit exhausted.
+    pub(crate) fn in_unit(self, unit: &UnitName) -> Self {
+        match self {
+            Self::Limit(_) | Self::Authoring(AuthoringFailure::Limit(_)) => Self::UnitLimit {
+                unit: unit.clone(),
+                failure: Box::new(self),
+            },
+            other => other,
+        }
+    }
 }
 
 impl From<AuthoringFailure> for ProducerFailure {

@@ -5,7 +5,9 @@
 //!
 //! Capacity is checked before JSON tree allocation, and duplicate or malformed
 //! input information is never lost by a map that silently discards it. These
-//! are private reader capacities, not project Resource Limit Policy defaults.
+//! are the reader's own capacities, not project Resource Limit Policy
+//! defaults. A value the shared encoding takes is within them, but for one
+//! whose text is mostly characters JSON writes as several.
 //!
 //! A reader-capacity failure cannot be represented as an admitted truncated
 //! value. Decoding is not admission: the owning schema and its validator still
@@ -14,10 +16,12 @@
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-const MAX_BYTES: usize = 16 * 1024 * 1024;
+/// The most bytes one read takes.
+pub const MAX_BYTES: usize = 256 * 1024 * 1024;
+/// The most bytes one string or one other atom takes, as JSON writes it.
+pub const MAX_ATOM_BYTES: usize = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
-const MAX_ATOM_BYTES: usize = 1024 * 1024;
-const MAX_TOKENS: usize = 1_000_000;
+pub(crate) const MAX_TOKENS: usize = 16_000_000;
 
 /// Complete failure of a bounded strict read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,11 +164,16 @@ mod tests {
 
     #[test]
     fn bounded_reader_checks_limits_before_tree_allocation() {
-        assert!(preflight(&vec![b' '; MAX_BYTES], false).is_ok());
-        assert_eq!(
-            preflight(&vec![b' '; MAX_BYTES + 1], false),
-            Err(DecodeFailure::Capacity)
-        );
+        // What is within the bytes is read on, as far as what is wrong with
+        // it here, at its start.
+        for (count, failure) in [
+            (MAX_BYTES, DecodeFailure::Syntax),
+            (MAX_BYTES + 1, DecodeFailure::Capacity),
+        ] {
+            let mut input = vec![b' '; count];
+            input[0] = b']';
+            assert_eq!(preflight(&input, false), Err(failure));
+        }
         for (count, accepted) in [(MAX_DEPTH, true), (MAX_DEPTH + 1, false)] {
             let input = format!("{}null{}", "[".repeat(count), "]".repeat(count));
             assert_eq!(value(input.as_bytes(), true).is_ok(), accepted);
@@ -175,8 +184,8 @@ mod tests {
         }
         // One array container plus one token per element; delimiters do not count.
         for (elements, accepted) in [(MAX_TOKENS - 1, true), (MAX_TOKENS, false)] {
-            let input = format!("[{}null]", "null,".repeat(elements - 1));
-            assert_eq!(preflight(input.as_bytes(), true).is_ok(), accepted);
+            let input = format!("[{}0]", "0,".repeat(elements - 1));
+            assert_eq!(preflight(input.as_bytes(), false).is_ok(), accepted);
         }
     }
 

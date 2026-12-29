@@ -57,6 +57,10 @@ const FORMAT: &str = "intlify-local-registry-state";
 const REVISION: &str = "0";
 /// How many digits of the digest of a unit's name its copy is named by.
 const COPY_DIGITS: usize = 32;
+/// Why a state of more sources than its limits take is not read, nor written.
+const MORE_SOURCES: &str = "it names more sources than a project may have";
+/// The same of sources that are larger together.
+const LARGER_SOURCES: &str = "it names larger sources than a project may have";
 /// How many times a state is read anew because a write replaced it meanwhile.
 const READS: usize = 16;
 /// How many times in a row the files of one state are looked for before one of
@@ -116,8 +120,8 @@ pub enum StateFailure {
     /// This `current.json` has the form an earlier version wrote, which is
     /// read no more.
     Outdated(PathBuf),
-    /// A file is larger than the bound.
-    TooLarge(PathBuf),
+    /// A file is larger than this many bytes, the most it may hold.
+    TooLarge(PathBuf, u64),
     /// A state exists where a first one was to be created.
     Exists,
     /// Another process writes the state, or replaced it since it was read.
@@ -128,10 +132,14 @@ pub enum StateFailure {
 /// written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateLimits {
-    /// The largest file read.
+    /// The largest file read, but for the copy of a source.
     pub file_bytes: u64,
     /// The most sources listed.
     pub sources: usize,
+    /// The largest copy of a source read.
+    pub source_bytes: u64,
+    /// The most all the copies hold together.
+    pub all_source_bytes: u64,
 }
 
 /// What `current.json` holds: which state is kept.
@@ -177,6 +185,15 @@ struct Named {
 }
 
 impl Named {
+    /// The most bytes it may hold.
+    const fn most(&self, limits: &StateLimits) -> u64 {
+        if self.is_artifact {
+            limits.file_bytes
+        } else {
+            limits.source_bytes
+        }
+    }
+
     /// The bytes of the file, when what is `stored` in one is this.
     fn read(&self, stored: Vec<u8>) -> Option<Vec<u8>> {
         let bytes = if self.is_artifact {
@@ -426,7 +443,7 @@ fn holds_no_state(dir: &Path) -> Result<bool, StateFailure> {
 /// Read which state is kept in `dir`, when one is.
 fn read_pointer(dir: &Path, limits: &StateLimits) -> Result<Option<Pointer>, StateFailure> {
     let path = dir.join(POINTER);
-    let Some(bytes) = read_file(&path, limits)? else {
+    let Some(bytes) = read_file(&path, limits.file_bytes)? else {
         return Ok(None);
     };
     let Ok(pointer) = serde_json::from_slice::<Pointer>(&bytes) else {
@@ -440,7 +457,7 @@ fn read_pointer(dir: &Path, limits: &StateLimits) -> Result<Option<Pointer>, Sta
         return Err(StateFailure::Unreadable(path, "another state format"));
     }
     if pointer.sources.len() > limits.sources {
-        return Err(StateFailure::TooLarge(path));
+        return Err(StateFailure::Unreadable(path, MORE_SOURCES));
     }
     if let Some(other) = no_directory(dir)? {
         return Err(StateFailure::Unreadable(other, "not a directory"));
@@ -457,6 +474,7 @@ fn read_named(
     let pending = dir.join(PENDING);
     let is_pending = holds_pending(&pending)?;
     let mut files = Vec::new();
+    let mut room = limits.all_source_bytes;
     for file in pointer.files() {
         // One that is not in `pending/` was moved to its place before that
         // was looked at, so there it is.
@@ -469,6 +487,11 @@ fn read_named(
             Some(bytes) => bytes,
             None => read_kept(dir, &file, limits)?.ok_or_else(|| missing(dir, &file))?,
         };
+        if !file.is_artifact {
+            room = room
+                .checked_sub(bytes.len() as u64)
+                .ok_or_else(|| StateFailure::Unreadable(dir.join(POINTER), LARGER_SOURCES))?;
+        }
         files.push(bytes);
     }
     let mut files = files.into_iter();
@@ -496,7 +519,8 @@ fn read_kept(
     file: &Named,
     limits: &StateLimits,
 ) -> Result<Option<Vec<u8>>, StateFailure> {
-    Ok(read_file(&dir.join(&file.path), limits)?.and_then(|stored| file.read(stored)))
+    let stored = read_file(&dir.join(&file.path), file.most(limits))?;
+    Ok(stored.and_then(|stored| file.read(stored)))
 }
 
 /// That `file` is not in `dir`, or another is in its place.
@@ -518,6 +542,7 @@ fn write(
     state: &StoredState,
     limits: &StateLimits,
 ) -> Result<(), StateFailure> {
+    fits(dir, state, limits)?;
     let pointer = Pointer::of(state);
     let pending = dir.join(PENDING);
     let replaced = write_pending(dir, state, &pointer, limits).and_then(|()| {
@@ -535,6 +560,20 @@ fn write(
     // tell of, which does this first.
     let _ = settle(dir, &pointer, limits);
     Ok(())
+}
+
+/// That reading takes in as many sources as `state` holds, and as large ones
+/// together. How large each file is, is looked at where it is written.
+fn fits(dir: &Path, state: &StoredState, limits: &StateLimits) -> Result<(), StateFailure> {
+    let bytes = state.sources.iter().map(|source| source.bytes.len() as u64);
+    let why = if state.sources.len() > limits.sources {
+        MORE_SOURCES
+    } else if bytes.sum::<u64>() > limits.all_source_bytes {
+        LARGER_SOURCES
+    } else {
+        return Ok(());
+    };
+    Err(StateFailure::Unreadable(dir.join(POINTER), why))
 }
 
 /// Write to `pending/` what `pointer`, that of `state`, names and is not in
@@ -562,12 +601,16 @@ fn write_pending(
                     "an artifact this state cannot keep exactly",
                 ));
             }
-            write_file(&path, &laid_out, limits)?;
+            write_file(&path, &laid_out, file.most(limits))?;
         } else {
-            write_file(&path, bytes, limits)?;
+            write_file(&path, bytes, file.most(limits))?;
         }
     }
-    write_file(&pending.join(POINTER), &laid_out(&pointer.sealed()), limits)
+    write_file(
+        &pending.join(POINTER),
+        &laid_out(&pointer.sealed()),
+        limits.file_bytes,
+    )
 }
 
 /// Move each file `pointer` names that is in `pending/` to its place, remove
@@ -647,8 +690,9 @@ fn no_directory(base: &Path) -> Result<Option<PathBuf>, StateFailure> {
     Ok(None)
 }
 
-/// Read the regular file at `path`, or nothing where there is none.
-fn read_file(path: &Path, limits: &StateLimits) -> Result<Option<Vec<u8>>, StateFailure> {
+/// Read the regular file at `path`, of `most` bytes or fewer, or nothing where
+/// there is none.
+fn read_file(path: &Path, most: u64) -> Result<Option<Vec<u8>>, StateFailure> {
     let Some(metadata) = found(path)? else {
         return Ok(None);
     };
@@ -665,11 +709,11 @@ fn read_file(path: &Path, limits: &StateLimits) -> Result<Option<Vec<u8>>, State
         Ok(file) => file,
     };
     let mut bytes = Vec::new();
-    file.take(limits.file_bytes.saturating_add(1))
+    file.take(most.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(|error| io_failure(path, &error))?;
-    if bytes.len() as u64 > limits.file_bytes {
-        return Err(StateFailure::TooLarge(path.to_owned()));
+    if bytes.len() as u64 > most {
+        return Err(StateFailure::TooLarge(path.to_owned(), most));
     }
     Ok(Some(bytes))
 }
@@ -687,10 +731,10 @@ fn found(path: &Path) -> Result<Option<fs::Metadata>, StateFailure> {
     }
 }
 
-/// Write `bytes` to a new file at `path`, as large as can be read again.
-fn write_file(path: &Path, bytes: &[u8], limits: &StateLimits) -> Result<(), StateFailure> {
-    if bytes.len() as u64 > limits.file_bytes {
-        return Err(StateFailure::TooLarge(path.to_owned()));
+/// Write `bytes`, of which there may be `most`, to a new file at `path`.
+fn write_file(path: &Path, bytes: &[u8], most: u64) -> Result<(), StateFailure> {
+    if bytes.len() as u64 > most {
+        return Err(StateFailure::TooLarge(path.to_owned(), most));
     }
     before(path, bytes);
     once_allowed(|| fs::File::create_new(path))
@@ -756,9 +800,11 @@ fn remove(
 /// Do `what` to the file at `path`, one that version control may change in
 /// `dir` too, where `kept` is what is named there, or nothing.
 ///
-/// Where it is denied, what has the file open may be version control on its
-/// way to put another state there. So what is named is looked at again before
-/// it is done again.
+/// Where it is denied, what has the file open may be version control, which
+/// puts another state there. So what is named is looked at again before it is
+/// done again. That tells of the other state once `current.json` is replaced.
+/// Git may write the artifacts before that, and a state that is only on its way
+/// there is not told of yet.
 fn change(
     dir: &Path,
     kept: Option<&Pointer>,
@@ -775,10 +821,11 @@ fn change(
             if is_kept.is_err() {
                 return Ok(());
             }
+        } else {
+            is_again = true;
+            #[cfg(test)]
+            tests::denied()?;
         }
-        is_again = true;
-        #[cfg(test)]
-        tests::denied()?;
         what()
     })
     .map_err(|error| io_failure(path, &error))?;
@@ -826,6 +873,8 @@ mod tests {
     const LIMITS: StateLimits = StateLimits {
         file_bytes: 1024 * 1024,
         sources: 16,
+        source_bytes: 1024,
+        all_source_bytes: 3 * 1024,
     };
 
     /// What each file below a directory holds, by its path there.
@@ -845,7 +894,8 @@ mod tests {
         static DENIED: RefCell<Option<(usize, PathBuf, Files)>> = const { RefCell::new(None) };
     }
 
-    /// Deny the change that is about to be made, when that is its turn.
+    /// Deny the change that is about to be made, when that is its turn. It is
+    /// asked once for each change, however often the system denies that too.
     pub(super) fn denied() -> io::Result<()> {
         let turn = DENIED.with_borrow_mut(|denied| {
             if let Some((left @ 1.., ..)) = denied {
@@ -1121,14 +1171,14 @@ mod tests {
             let text = "a".repeat(usize::try_from(bytes).unwrap());
             updated(2, &[("src/app.ts", &text)])
         };
-        let one_more = of_size(LIMITS.file_bytes + 1);
+        let one_more = of_size(LIMITS.source_bytes + 1);
         assert!(matches!(
             write_state(dir.path(), &first(), &one_more, &LIMITS),
-            Err(StateFailure::TooLarge(_))
+            Err(StateFailure::TooLarge(_, most)) if most == LIMITS.source_bytes
         ));
         assert_eq!(files_in(dir.path()), files_in(holding(&first()).path()));
         // One as large as may be read is.
-        let most = of_size(LIMITS.file_bytes);
+        let most = of_size(LIMITS.source_bytes);
         write_state(dir.path(), &first(), &most, &LIMITS).unwrap();
         // Not shown when it differs, as it is large.
         let is_most = present(dir.path()) == most;
@@ -1274,7 +1324,10 @@ mod tests {
             ..LIMITS
         };
         let failure = create_state(&state, &genesis(), &small).unwrap_err();
-        assert!(matches!(failure, StateFailure::TooLarge(_)), "{failure:?}");
+        assert!(
+            matches!(failure, StateFailure::TooLarge(_, 1)),
+            "{failure:?}"
+        );
         assert!(!state.exists());
         // One that holds something stays, whatever that is.
         fs::create_dir(&state).unwrap();
@@ -1580,7 +1633,7 @@ mod tests {
             .unwrap();
         drop(removed);
         std::thread::scope(|scope| {
-            let read = scope.spawn(|| read_file(&path, &LIMITS));
+            let read = scope.spawn(|| read_file(&path, LIMITS.file_bytes));
             std::thread::sleep(std::time::Duration::from_millis(20));
             drop(open);
             assert_eq!(read.join().unwrap(), Ok(None));
@@ -1724,21 +1777,82 @@ mod tests {
         let pointer = dir.path().join(POINTER);
         // The largest file of this state.
         let largest = fs::metadata(&pointer).unwrap().len();
-        let reads = |file_bytes, sources| {
-            read_state(
-                dir.path(),
-                &StateLimits {
-                    file_bytes,
-                    sources,
-                },
-            )
+        let reads = |file_bytes| {
+            let limits = StateLimits {
+                file_bytes,
+                ..LIMITS
+            };
+            read_state(dir.path(), &limits)
         };
-        let too_large = Err(StateFailure::TooLarge(pointer));
-        assert_eq!(reads(largest, 3), Ok(StateRead::Present(first())));
-        assert_eq!(reads(largest - 1, 3), too_large);
-        assert_eq!(reads(largest, 2), too_large);
+        assert_eq!(reads(largest), Ok(StateRead::Present(first())));
+        assert_eq!(
+            reads(largest - 1),
+            Err(StateFailure::TooLarge(pointer, largest - 1))
+        );
         // The largest bound reads a file whole instead of overflowing.
-        assert_eq!(reads(u64::MAX, 3), Ok(StateRead::Present(first())));
+        assert_eq!(reads(u64::MAX), Ok(StateRead::Present(first())));
+    }
+
+    #[test]
+    fn the_sources_read_are_those_a_project_may_have() {
+        let dir = holding(&first());
+        // The copies of the first state hold 11, 11 and 10 bytes.
+        let reads = |sources, source_bytes, all_source_bytes| {
+            let limits = StateLimits {
+                sources,
+                source_bytes,
+                all_source_bytes,
+                ..LIMITS
+            };
+            read_state(dir.path(), &limits)
+        };
+        assert_eq!(reads(3, 11, 32), Ok(StateRead::Present(first())));
+        let app = copy_name(first().sources[0].snapshot.unit());
+        let app = dir.path().join(SOURCES).join(app);
+        assert_eq!(reads(3, 10, 32), Err(StateFailure::TooLarge(app, 10)));
+        let refused = |why| Err(StateFailure::Unreadable(dir.path().join(POINTER), why));
+        assert_eq!(
+            reads(2, 11, 32),
+            refused("it names more sources than a project may have")
+        );
+        assert_eq!(
+            reads(3, 11, 31),
+            refused("it names larger sources than a project may have")
+        );
+    }
+
+    #[test]
+    fn no_state_is_written_that_could_not_be_read_again() {
+        // The copies of the first state hold 11, 11 and 10 bytes.
+        let within = |sources, all_source_bytes| StateLimits {
+            sources,
+            all_source_bytes,
+            ..LIMITS
+        };
+        for (limits, why) in [
+            (
+                within(2, 32),
+                "it names more sources than a project may have",
+            ),
+            (
+                within(3, 31),
+                "it names larger sources than a project may have",
+            ),
+        ] {
+            let dir = holding(&third());
+            let (before, pointer) = (files_in(dir.path()), dir.path().join(POINTER));
+            assert_eq!(
+                write_state(dir.path(), &third(), &first(), &limits),
+                Err(StateFailure::Unreadable(pointer, why))
+            );
+            assert_eq!(files_in(dir.path()), before);
+            let empty = tempfile::tempdir().unwrap();
+            assert!(create_state(empty.path(), &first(), &limits).is_err());
+            assert!(!empty.path().exists());
+        }
+        let dir = holding(&third());
+        write_state(dir.path(), &third(), &first(), &within(3, 32)).unwrap();
+        assert_eq!(present(dir.path()), first());
     }
 
     #[cfg(unix)]

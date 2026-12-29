@@ -23,8 +23,8 @@
 //! input.
 
 use intlify_authoring::{
-    AuthoringContext, AuthoringFailure, AuthoringLimitKind, Completeness, Diagnostic,
-    InventoryArtifact, InventoryBuilder, Outcome, UnitOutcome, UnitResult,
+    AuthoringContext, AuthoringLimitKind, Completeness, Diagnostic, InventoryArtifact,
+    InventoryBuilder, Outcome, UnitOutcome, UnitResult,
 };
 
 use super::failure::ProducerFailure;
@@ -171,16 +171,22 @@ pub(crate) fn assemble<A: Analyzed>(
     let total = |count: fn(&UnitRecord) -> usize| -> u64 {
         read.iter().map(|record| count(record) as u64).sum()
     };
-    if total(|record| record.facts.declarations().len()) > limits.authoring.declarations {
-        return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            AuthoringLimitKind::Declarations,
-        )));
-    }
-    if total(|record| record.diagnostics.len()) > limits.authoring.diagnostics {
-        return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            AuthoringLimitKind::Diagnostics,
-        )));
-    }
+    let within = |kind, found, most| {
+        if found > most {
+            return Err(ProducerFailure::ScopeLimit { kind, found });
+        }
+        Ok(())
+    };
+    within(
+        AuthoringLimitKind::Declarations,
+        total(|record| record.facts.declarations().len()),
+        limits.authoring.declarations,
+    )?;
+    within(
+        AuthoringLimitKind::Diagnostics,
+        total(|record| record.diagnostics.len()),
+        limits.authoring.diagnostics,
+    )?;
 
     let mut builder = InventoryBuilder::new(
         context.owner().clone(),

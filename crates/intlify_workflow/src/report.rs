@@ -17,10 +17,12 @@
 use std::io;
 use std::path::Path;
 
-use intlify_local_host::host::StateFailure;
+use intlify_authoring_identity::{IdentityAdmissionFailure, IdentityLimitKind};
+use intlify_local_host::host::{HostFailure, StateFailure};
 use intlify_store::StoreFailure;
 use serde_json::{json, Map, Value};
 
+use crate::analysis::AnalysisFailure;
 use crate::args::Misuse;
 use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
@@ -31,10 +33,11 @@ use crate::identity::{
     Undeclared, Unestablished, Warning, BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY,
     OF_SEVERAL,
 };
+use crate::limits::Bytes;
 use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
-use crate::release::{Problem, Unverifiable, Verification, MANIFEST_FILE};
+use crate::release::{Problem, Unverifiable, Verification, MANIFEST_FILE, MAX_MANIFEST_BYTES};
 use crate::scaffold::{ScaffoldFailure, SectionChange, AGENTS_FILE};
 use crate::sync::SyncError;
 use crate::sync::STORE_DIR;
@@ -489,7 +492,9 @@ pub(crate) fn release_unverifiable(
         ),
         Unverifiable::NotAFile => unusable("It is not a regular file."),
         Unverifiable::Outside => unusable(&format!("It leads outside {directory} through a link.")),
-        Unverifiable::TooLarge => unusable("It is larger than 64 MiB."),
+        Unverifiable::TooLarge => {
+            unusable(&format!("It is larger than {}.", Bytes(MAX_MANIFEST_BYTES)))
+        }
         Unverifiable::Invalid(why) => unusable(&format!("{}.", sentence(why))),
     }
     .with("directory", directory)
@@ -870,13 +875,17 @@ pub(crate) fn identity_failure(
                 paths => failure.with("paths", paths),
             }
         }
-        IdentityFailure::Analysis(analysis) => Failure::new(
-            &reason::ANALYSIS_FAILED,
-            &format!(
-                "Failed to analyze the sources: {}.",
-                clause(&analysis.to_string())
-            ),
-        ),
+        IdentityFailure::Analysis(analysis) => {
+            let why = match analysis {
+                // Without the words that say what failed, as these do.
+                AnalysisFailure::Producer(failure) => describe::producer(failure),
+                _ => analysis.to_string(),
+            };
+            Failure::new(
+                &reason::ANALYSIS_FAILED,
+                &format!("Failed to analyze the sources: {}.", clause(&why)),
+            )
+        }
         IdentityFailure::Blocked(items, warnings) => {
             let mut failure = Failure::new(
                 &reason::BLOCKING_DIAGNOSTICS,
@@ -939,6 +948,19 @@ pub(crate) fn identity_failure(
                 .collect();
             failure
         }
+        IdentityFailure::Host(HostFailure::Unadmissible(IdentityAdmissionFailure::Limit(
+            IdentityLimitKind::Entries,
+        ))) => made_anew(
+            Failure::new(
+                &reason::HOST_REFUSED,
+                &format!(
+                    "Couldn't update the identity registry. It would hold {}.",
+                    describe::identity_limit(IdentityLimitKind::Entries)
+                ),
+            ),
+            None,
+            context,
+        ),
         // Only a session of a dev server leaves messages to a command.
         IdentityFailure::Derive(..)
         | IdentityFailure::CommentedOut(_)
@@ -1454,15 +1476,16 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
         SyncError::Sync(intlify_sync::SyncFailure::TooLarge(path)) => Failure::new(
             &reason::WORK_SET_TOO_LARGE,
             &format!(
-                "Can't write the work set {}. It would be larger than the 16 MiB a work set may hold.",
-                context.path(path)
+                "Can't write the work set {}. With room for its translations, it would be larger than the {} one may take.",
+                context.path(path),
+                Bytes(intlify_sync::MAX_FILE_BYTES)
             ),
         )
         .with("path", context.path(path))
         .then(Next::of(
             "sync",
             context.options,
-            "After leaving some locales out of `requestedLocales`, to put back once the others are imported",
+            "After leaving some locales out of `requestedLocales`, first those with nothing filled in, and out of `messageFallback` and `coverage` where those name them, to put back once the others are imported",
         )),
         SyncError::Sync(intlify_sync::SyncFailure::Rejected(rejections)) => {
             let mut failure = Failure::new(
@@ -1641,6 +1664,9 @@ pub(crate) fn import_warning(
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+
+    use intlify_authoring::AuthoringLimitKind;
+    use intlify_authoring_js::ProducerFailure;
 
     use super::*;
     use crate::config::Problem;
@@ -2342,11 +2368,15 @@ mod tests {
                     "io_failed",
                 ),
                 (
-                    IdentityFailure::Capture(CaptureFailure::TooMany(256)),
+                    IdentityFailure::Capture(CaptureFailure::TooMany {
+                        found: 4097,
+                        most: 4096,
+                        within: vec![("src".to_owned(), 4097)],
+                    }),
                     "sources_not_captured",
                 ),
                 (
-                    IdentityFailure::Analysis(crate::analysis::AnalysisFailure::Context),
+                    IdentityFailure::Analysis(AnalysisFailure::Context),
                     "analysis_failed",
                 ),
                 (
@@ -2363,6 +2393,24 @@ mod tests {
                     (name, 1, 0)
                 );
             }
+        });
+    }
+
+    #[test]
+    fn a_project_past_a_bound_of_the_analysis_is_told_so_once() {
+        within("registry update", |context| {
+            let limit = AnalysisFailure::Producer(ProducerFailure::ScopeLimit {
+                kind: AuthoringLimitKind::Declarations,
+                found: 17_000,
+            });
+            let failure = identity_failure(&IdentityFailure::Analysis(limit), context, &[]);
+            assert!(
+                failure.message.starts_with(
+                    "Failed to analyze the sources: there are 17000 messages, and a project may have 16384; "
+                ),
+                "{}",
+                failure.message
+            );
         });
     }
 
@@ -2448,6 +2496,32 @@ mod tests {
             );
             assert_eq!(
                 failure.next[0].when,
+                "After removing .intlify/registry: every message gets a new ID, which no translation applies to"
+            );
+        });
+    }
+
+    #[test]
+    fn a_registry_that_would_hold_more_ids_than_it_may_is_made_anew() {
+        within("registry update", |context| {
+            let full = HostFailure::Unadmissible(IdentityAdmissionFailure::Limit(
+                IdentityLimitKind::Entries,
+            ));
+            let full = identity_failure(&IdentityFailure::Host(full), context, &[]);
+            assert_eq!(full.reason.name, "host_refused");
+            assert_eq!(
+                full.message,
+                "Couldn't update the identity registry. It would hold more IDs than the 65536 the registry may keep, those of messages that are gone included."
+            );
+            assert_eq!(
+                commands(&full),
+                [
+                    "intlify registry init --cwd app --config web.json --profile web",
+                    "intlify registry update --cwd app --config web.json --profile web",
+                ]
+            );
+            assert_eq!(
+                full.next[0].when,
                 "After removing .intlify/registry: every message gets a new ID, which no translation applies to"
             );
         });
@@ -3410,12 +3484,17 @@ mod tests {
                 context,
             );
             assert_eq!(
+                failure.message,
+                "Can't write the work set .intlify/work-set.json. With room for its translations, it would be larger than the 256 MiB one may take."
+            );
+            assert_eq!(
                 commands(&failure),
                 ["intlify sync --cwd app --config web.json --profile web"]
             );
-            assert!(failure.next[0]
-                .when
-                .starts_with("After leaving some locales out of `requestedLocales`"));
+            assert_eq!(
+                failure.next[0].when,
+                "After leaving some locales out of `requestedLocales`, first those with nothing filled in, and out of `messageFallback` and `coverage` where those name them, to put back once the others are imported"
+            );
         });
     }
 

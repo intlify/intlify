@@ -12,8 +12,14 @@ const fn explained(code: &'static str, meaning: &'static str, fix: &'static str)
     Explanation { code, meaning, fix }
 }
 
-/// What to do when an analysis bound is exhausted.
-const SPLIT: &str = "Split the code into smaller functions or files.";
+/// What to do when a bound on one function is exhausted.
+const SPLIT: &str = "Split the function into smaller ones.";
+
+/// What to do when a bound on one file is exhausted.
+const SPLIT_FILE: &str = "Split the file into smaller ones.";
+
+/// What to do about a file that is too large.
+const TOO_LARGE: &str = "Split a file so large, or keep the data in it that no reader sees in a JSON file, which the analysis does not read.";
 
 /// Every detail this producer defines, the bounds of [`crate::JsLimitKind`]
 /// included.
@@ -256,7 +262,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "unit-bytes",
         "A source file is larger than the analysis reads.",
-        "Split the file, or keep the data in it that no reader sees in a JSON file, which the analysis does not read.",
+        TOO_LARGE,
     ),
     explained(
         "total-bytes",
@@ -266,7 +272,7 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "ast-nodes",
         "A source file has more syntax than the analysis reads.",
-        SPLIT,
+        TOO_LARGE,
     ),
     explained(
         "input-segments",
@@ -276,12 +282,12 @@ pub const DETAILS: [Explanation; 73] = [
     explained(
         "references",
         "A source file uses more messages than the analysis reads.",
-        SPLIT,
+        SPLIT_FILE,
     ),
     explained(
         "exclusions",
         "A source file has more `noIntent()` calls than the analysis reads.",
-        SPLIT,
+        SPLIT_FILE,
     ),
     explained(
         "parameter-bindings",

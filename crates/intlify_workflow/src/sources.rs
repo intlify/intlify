@@ -21,6 +21,7 @@
 //! no unit, nor is anything in a directory they exclude whole; neither is
 //! opened.
 
+use std::cmp::Reverse;
 use std::collections::btree_map::{BTreeMap, Entry};
 use std::ffi::OsStr;
 use std::fmt;
@@ -36,8 +37,10 @@ use intlify_shared_json::encoding::digest_bytes;
 use crate::describe;
 use crate::exclude::Exclude;
 use crate::identity::{About, Warning};
+use crate::limits::Bytes;
 use crate::names::{composed, spelled_out};
 use crate::place::{on_one_line, Place};
+use crate::text::SHOWN;
 
 /// The directory below the project root that holds the units.
 pub const SOURCE_DIR: &str = "src";
@@ -127,13 +130,36 @@ pub enum CaptureFailure {
     UnitNames(Vec<String>),
     /// Paths that give one name to two units, each beside the other of it.
     SameUnits(Vec<(String, String)>),
-    /// More units than the bound allows, which is this many.
-    TooMany(usize),
-    /// The unit at this path is larger than the bound allows, in bytes.
-    UnitTooLarge(String, u64),
-    /// The units are together larger than the bound allows, in bytes.
-    AllTooLarge(u64),
+    /// More units than the bound allows.
+    TooMany {
+        /// How many there are.
+        found: usize,
+        /// The bound.
+        most: usize,
+        /// The directories that hold the most, each with how many.
+        within: Vec<(String, usize)>,
+    },
+    /// Units larger than the bound allows.
+    UnitsTooLarge {
+        /// The path of each, with its size in bytes.
+        units: Vec<(String, u64)>,
+        /// The bound, in bytes.
+        most: u64,
+    },
+    /// The units are together larger than the bound allows.
+    AllTooLarge {
+        /// How large they are together, in bytes.
+        found: u64,
+        /// The bound, in bytes.
+        most: u64,
+        /// The largest of them, each with its size in bytes.
+        largest: Vec<(String, u64)>,
+    },
 }
+
+/// How many directories or files are named where they are the most of what is
+/// over a bound: as many as a report shows with a line for the others.
+const NAMED: usize = SHOWN - 1;
 
 impl fmt::Display for CaptureFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -141,30 +167,13 @@ impl fmt::Display for CaptureFailure {
             Self::Io(path, kind) => write!(f, "cannot read {}: {kind}", path.display()),
             Self::Link(path) => write!(f, "{} is a link, which is not followed", path.display()),
             Self::NotFile(path) => write!(f, "{} is not a regular file", path.display()),
-            Self::UnitNames(_) | Self::SameUnits(_) => {
+            _ => {
                 write!(f, "{}:", self.headline())?;
                 for line in self.listed() {
                     write!(f, "\n  {line}")?;
                 }
                 Ok(())
             }
-            Self::TooMany(units) => write!(
-                f,
-                "there are more than {units} source files, the most a project may have; {}",
-                describe::way_past(JsLimitKind::Units)
-            ),
-            Self::UnitTooLarge(path, bytes) => write!(
-                f,
-                "{path} is larger than {}, the most a source file may be; {}",
-                Bytes(*bytes),
-                describe::way_past(JsLimitKind::UnitBytes)
-            ),
-            Self::AllTooLarge(bytes) => write!(
-                f,
-                "the source files are together larger than {}, the most they may be; {}",
-                Bytes(*bytes),
-                describe::way_past(JsLimitKind::TotalBytes)
-            ),
         }
     }
 }
@@ -183,11 +192,33 @@ impl CaptureFailure {
                 format!("{names} a control character, a `\\`, or bytes that are not UTF-8, which the registry cannot keep; rename {them}")
             }
             Self::SameUnits(_) => "source files are named the same but for how a letter with a mark, such as `é`, is spelled, and some systems, such as macOS, keep only one of the two; rename one".to_owned(),
-            other => other.to_string(),
+            Self::TooMany { found, most, .. } => format!(
+                "there are {found} source files, and a project may have {most}; {}",
+                describe::way_past(JsLimitKind::Units)
+            ),
+            Self::UnitsTooLarge { units, most } => {
+                let files = match units.len() {
+                    1 => "1 source file is".to_owned(),
+                    count => format!("{count} source files are"),
+                };
+                format!(
+                    "{files} larger than {}, the most one may be; {}",
+                    Bytes(*most),
+                    describe::way_past(JsLimitKind::UnitBytes)
+                )
+            }
+            Self::AllTooLarge { found, most, .. } => format!(
+                "the source files are together {}, and may be {}; {}",
+                Bytes(*found),
+                Bytes(*most),
+                describe::way_past(JsLimitKind::TotalBytes)
+            ),
+            Self::Io(..) | Self::Link(_) | Self::NotFile(_) => self.to_string(),
         }
     }
 
-    /// The paths of the files it is about, when there may be several.
+    /// The paths of the files it is about, when there may be several, or of
+    /// the directories that hold them where they are too many to name.
     pub(crate) fn paths(&self) -> Vec<String> {
         match self {
             Self::UnitNames(paths) => paths.clone(),
@@ -195,7 +226,11 @@ impl CaptureFailure {
                 .iter()
                 .flat_map(|(one, other)| [one.clone(), other.clone()])
                 .collect(),
-            _ => Vec::new(),
+            Self::TooMany { within, .. } => within.iter().map(|(path, _)| path.clone()).collect(),
+            Self::UnitsTooLarge { units: files, .. } | Self::AllTooLarge { largest: files, .. } => {
+                files.iter().map(|(path, _)| path.clone()).collect()
+            }
+            Self::Io(..) | Self::Link(_) | Self::NotFile(_) => Vec::new(),
         }
     }
 
@@ -207,23 +242,37 @@ impl CaptureFailure {
                 .iter()
                 .map(|(one, other)| format!("{} and {}", spelled_out(one), spelled_out(other)))
                 .collect(),
-            _ => Vec::new(),
+            Self::TooMany { found, within, .. } => {
+                let rest = found - within.iter().map(|(_, files)| files).sum::<usize>();
+                let mut lines: Vec<String> = within
+                    .iter()
+                    .map(|(path, files)| format!("{path} ({files} files)"))
+                    .collect();
+                if rest > 0 {
+                    lines.push(format!("elsewhere ({rest} files)"));
+                }
+                lines
+            }
+            Self::UnitsTooLarge { units, .. } => with_sizes(units),
+            Self::AllTooLarge { found, largest, .. } => {
+                let rest = found - largest.iter().map(|(_, bytes)| bytes).sum::<u64>();
+                let mut lines = with_sizes(largest);
+                if rest > 0 {
+                    lines.push(format!("the others ({})", Bytes(rest)));
+                }
+                lines
+            }
+            Self::Io(..) | Self::Link(_) | Self::NotFile(_) => Vec::new(),
         }
     }
 }
 
-/// A number of bytes as a person reads it.
-struct Bytes(u64);
-
-impl fmt::Display for Bytes {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const MEBIBYTE: u64 = 1024 * 1024;
-        if self.0 > 0 && self.0.is_multiple_of(MEBIBYTE) {
-            write!(f, "{} MiB", self.0 / MEBIBYTE)
-        } else {
-            write!(f, "{} bytes", self.0)
-        }
-    }
+/// Each of `files`, a line for each, with its size.
+fn with_sizes(files: &[(String, u64)]) -> Vec<String> {
+    files
+        .iter()
+        .map(|(path, bytes)| format!("{path} ({})", Bytes(*bytes)))
+        .collect()
 }
 
 /// Capture every unit under `root`'s source directory for `owner`, in the
@@ -257,27 +306,82 @@ pub fn capture_sources(
     }
     let named = named(files)?;
     if named.len() > limits.units {
-        return Err(CaptureFailure::TooMany(limits.units));
+        let paths: Vec<&str> = named.values().map(|(path, _)| path.as_str()).collect();
+        return Err(CaptureFailure::TooMany {
+            found: named.len(),
+            most: limits.units,
+            within: fullest(&paths),
+        });
     }
     let mut units = Vec::with_capacity(named.len());
-    let mut total = 0_u64;
+    let mut sizes = Vec::with_capacity(named.len());
+    let mut too_large = Vec::new();
+    let mut found = 0_u64;
     for (unit, (path, kind)) in named {
-        let Some(bytes) = read_bounded(&root.join(&path), limits.unit_bytes)? else {
-            return Err(CaptureFailure::UnitTooLarge(path, limits.unit_bytes));
+        let bytes = match read_bounded(&root.join(&path), limits.unit_bytes)? {
+            Ok(bytes) => bytes,
+            Err(size) => {
+                too_large.push((path, size));
+                continue;
+            }
         };
-        total += bytes.len() as u64;
-        if total > limits.total_bytes {
-            return Err(CaptureFailure::AllTooLarge(limits.total_bytes));
+        let size = bytes.len() as u64;
+        found += size;
+        sizes.push((path.clone(), size));
+        // Past a bound the rest are looked at only to say which they are.
+        if too_large.is_empty() && found <= limits.total_bytes {
+            let snapshot = snapshot_of(owner, &unit, kind.grammar(), &bytes);
+            units.push(CapturedUnit {
+                path,
+                kind,
+                bytes,
+                snapshot,
+            });
         }
-        let snapshot = snapshot_of(owner, &unit, kind.grammar(), &bytes);
-        units.push(CapturedUnit {
-            path,
-            kind,
-            bytes,
-            snapshot,
+    }
+    if !too_large.is_empty() {
+        return Err(CaptureFailure::UnitsTooLarge {
+            units: too_large,
+            most: limits.unit_bytes,
+        });
+    }
+    if found > limits.total_bytes {
+        sizes.sort_by_key(|(_, size)| Reverse(*size));
+        sizes.truncate(NAMED);
+        return Err(CaptureFailure::AllTooLarge {
+            found,
+            most: limits.total_bytes,
+            largest: sizes,
         });
     }
     Ok(units)
+}
+
+/// The directories that hold the most of the files at `paths`, each with how
+/// many: those side by side where the files first part, rather than one that
+/// holds them all.
+fn fullest(paths: &[&str]) -> Vec<(String, usize)> {
+    let mut dir = SOURCE_DIR;
+    loop {
+        let mut held: BTreeMap<&str, usize> = BTreeMap::new();
+        for path in paths {
+            let name = dir.len() + 1;
+            let below = path[name..].find('/').map(|end| &path[..name + end]);
+            *held.entry(below.unwrap_or(dir)).or_default() += 1;
+        }
+        match held.first_key_value() {
+            Some((&only, _)) if held.len() == 1 && only != dir => dir = only,
+            _ => {
+                let mut held: Vec<_> = held.into_iter().collect();
+                held.sort_by_key(|(_, files)| Reverse(*files));
+                held.truncate(NAMED);
+                return held
+                    .into_iter()
+                    .map(|(dir, files)| (dir.to_owned(), files))
+                    .collect();
+            }
+        }
+    }
 }
 
 /// Each of `files`, its path and what it is, by the name of its unit.
@@ -412,13 +516,23 @@ pub(crate) fn kind_of(name: &str) -> Option<UnitKind> {
     }
 }
 
-/// The bytes of the file at `path`, unless it is larger than `max`.
-fn read_bounded(path: &Path, max: u64) -> Result<Option<Vec<u8>>, CaptureFailure> {
+/// The bytes of the file at `path`, or how many it has where that is more
+/// than `max`.
+fn read_bounded(path: &Path, max: u64) -> Result<Result<Vec<u8>, u64>, CaptureFailure> {
+    let refused = |error: io::Error| CaptureFailure::Io(path.to_owned(), error.kind());
+    let mut file = fs::File::open(path).map_err(refused)?;
     let mut bytes = Vec::new();
-    fs::File::open(path)
-        .and_then(|file| file.take(max.saturating_add(1)).read_to_end(&mut bytes))
-        .map_err(|error| CaptureFailure::Io(path.to_owned(), error.kind()))?;
-    Ok((bytes.len() as u64 <= max).then_some(bytes))
+    (&mut file)
+        .take(max.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(refused)?;
+    let read = bytes.len() as u64;
+    if read <= max {
+        return Ok(Ok(bytes));
+    }
+    // It may have been cut since, but more than `max` was read of it.
+    let size = file.metadata().map_err(refused)?.len();
+    Ok(Err(size.max(read)))
 }
 
 #[cfg(test)]
@@ -870,31 +984,120 @@ mod tests {
         capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()).map(|units| units.len())
     }
 
+    /// Each of `named` as a failure names it.
+    fn named_with<T: Copy>(named: &[(&str, T)]) -> Vec<(String, T)> {
+        named
+            .iter()
+            .map(|(path, held)| ((*path).to_owned(), *held))
+            .collect()
+    }
+
     #[test]
-    fn a_source_file_larger_than_the_bound_is_named() {
+    fn each_source_file_larger_than_the_bound_is_named_with_its_size() {
         assert_eq!(sized(&[("a.ts", 1024)]), Ok(1));
         assert_eq!(
             sized(&[("a.ts", 10), ("b.ts", 1025)]),
-            Err(CaptureFailure::UnitTooLarge("src/b.ts".to_owned(), 1024))
+            Err(CaptureFailure::UnitsTooLarge {
+                units: named_with(&[("src/b.ts", 1025)]),
+                most: 1024
+            })
+        );
+        let several = sized(&[("a.ts", 9000), ("b.ts", 1024), ("c/d.ts", 5000)]).unwrap_err();
+        assert_eq!(
+            several,
+            CaptureFailure::UnitsTooLarge {
+                units: named_with(&[("src/a.ts", 9000), ("src/c/d.ts", 5000)]),
+                most: 1024
+            }
+        );
+        assert_eq!(several.paths(), ["src/a.ts", "src/c/d.ts"]);
+        // And before how large the others are together.
+        let others: Vec<String> = (0..5).map(|index| format!("u{index}.ts")).collect();
+        let mut files: Vec<(&str, usize)> =
+            others.iter().map(|name| (name.as_str(), 1024)).collect();
+        files.push(("z.ts", 1025));
+        assert_eq!(
+            sized(&files),
+            Err(CaptureFailure::UnitsTooLarge {
+                units: named_with(&[("src/z.ts", 1025)]),
+                most: 1024
+            })
         );
     }
 
     #[test]
     fn the_source_files_are_bounded_together() {
-        let each = [("a.ts", 1024), ("b.ts", 1024), ("c.ts", 1024)];
-        assert_eq!(sized(&[&each[..], &[("d.ts", 1024)]].concat()), Ok(4));
+        let each = [("a.ts", 1024), ("b.ts", 1000), ("c.ts", 1024)];
+        let whole = [("d.ts", 1024), ("e.ts", 24)];
+        assert_eq!(sized(&[&each[..], &whole].concat()), Ok(5));
+        let rest = [("d.ts", 1023), ("e.ts", 20), ("f.ts", 2), ("g.ts", 4)];
         assert_eq!(
-            sized(&[&each[..], &[("d.ts", 1023), ("e.ts", 2)]].concat()),
-            Err(CaptureFailure::AllTooLarge(4096))
+            sized(&[&each[..], &rest].concat()),
+            Err(CaptureFailure::AllTooLarge {
+                found: 4097,
+                most: 4096,
+                largest: named_with(&[
+                    ("src/a.ts", 1024),
+                    ("src/c.ts", 1024),
+                    ("src/d.ts", 1023),
+                    ("src/b.ts", 1000),
+                ])
+            })
         );
     }
 
     #[test]
     fn there_are_so_many_source_files_at_most() {
-        let names: Vec<String> = (0..17).map(|index| format!("u{index}.ts")).collect();
+        let names: Vec<String> = (0..19).map(|index| format!("u{index}.ts")).collect();
         let files: Vec<(&str, usize)> = names.iter().map(|name| (name.as_str(), 1)).collect();
         assert_eq!(sized(&files[..16]), Ok(16));
-        assert_eq!(sized(&files), Err(CaptureFailure::TooMany(16)));
+        for found in [17, 19] {
+            assert_eq!(
+                sized(&files[..found]),
+                Err(CaptureFailure::TooMany {
+                    found,
+                    most: 16,
+                    within: named_with(&[("src", found)])
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn the_directories_that_hold_the_most_files_are_named_where_they_part() {
+        assert_eq!(
+            fullest(&["src/a/x.ts", "src/b.ts", "src/c/x.ts", "src/c/y/z.ts"]),
+            named_with(&[("src/c", 2), ("src", 1), ("src/a", 1)])
+        );
+        // Those that hold them all are gone through.
+        assert_eq!(
+            fullest(&[
+                "src/app/lib/a/x.ts",
+                "src/app/lib/b/x.ts",
+                "src/app/lib/b/y.ts"
+            ]),
+            named_with(&[("src/app/lib/b", 2), ("src/app/lib/a", 1)])
+        );
+        assert_eq!(
+            fullest(&["src/app/x.ts", "src/app/y.ts"]),
+            named_with(&[("src/app", 2)])
+        );
+        let many: Vec<String> = (0..9).map(|index| format!("src/{index}/a.ts")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert_eq!(fullest(&many).len(), 4);
+    }
+
+    #[test]
+    fn a_report_shows_all_that_is_said_of_what_is_over_a_bound() {
+        let names: Vec<String> = (0..17).map(|index| format!("{index}/a.ts")).collect();
+        let files: Vec<(&str, usize)> = names.iter().map(|name| (name.as_str(), 1)).collect();
+        let too_many = sized(&files).unwrap_err().listed();
+        assert_eq!(too_many.last().unwrap(), "elsewhere (13 files)");
+        assert!(too_many.len() <= SHOWN, "{too_many:?}");
+        let files: Vec<(&str, usize)> = names[..9].iter().map(|name| (&**name, 500)).collect();
+        let too_large = sized(&files).unwrap_err().listed();
+        assert_eq!(too_large.last().unwrap(), "the others (0.1 MiB)");
+        assert!(too_large.len() <= SHOWN, "{too_large:?}");
     }
 
     #[test]
@@ -911,29 +1114,108 @@ mod tests {
     }
 
     #[test]
-    fn a_bound_that_is_reached_is_said_in_full() {
+    fn what_is_over_a_bound_is_said_with_how_far_and_by_which_files() {
+        const MEBIBYTE: u64 = 1024 * 1024;
         assert_eq!(
-            CaptureFailure::TooMany(256).to_string(),
-            "there are more than 256 source files, the most a project may have; put small modules together in one file, and leave out with `sources.exclude` the files that never reach the page, such as tests"
+            CaptureFailure::TooMany {
+                found: 5574,
+                most: 4096,
+                within: named_with(&[("src/icons", 5001), ("src/pages", 543)])
+            }
+            .to_string(),
+            concat!(
+                "there are 5574 source files, and a project may have 4096; put small modules together in one file, and leave out with `sources.exclude` the files that never reach the page, such as tests:",
+                "\n  src/icons (5001 files)\n  src/pages (543 files)\n  elsewhere (30 files)"
+            )
+        );
+        let large = named_with(&[
+            ("src/data.ts", 5 * MEBIBYTE),
+            ("src/icons.ts", 4 * MEBIBYTE + 1),
+        ]);
+        let too_large = |units: &[(String, u64)]| {
+            let units = units.to_vec();
+            CaptureFailure::UnitsTooLarge {
+                units,
+                most: 4 * MEBIBYTE,
+            }
+            .to_string()
+        };
+        let way = "split a file so large, or keep the data in it that no reader sees in a JSON file, which the analysis does not read";
+        assert_eq!(
+            too_large(&large[..1]),
+            format!("1 source file is larger than 4 MiB, the most one may be; {way}:\n  src/data.ts (5 MiB)")
         );
         assert_eq!(
-            CaptureFailure::UnitTooLarge("src/data.ts".to_owned(), 1024 * 1024).to_string(),
-            "src/data.ts is larger than 1 MiB, the most a source file may be; split the file, or keep the data in it that no reader sees in a JSON file, which the analysis does not read"
+            too_large(&large),
+            format!("2 source files are larger than 4 MiB, the most one may be; {way}:\n  src/data.ts (5 MiB)\n  src/icons.ts (4.1 MiB)")
         );
         assert_eq!(
-            CaptureFailure::AllTooLarge(16 * 1024 * 1024).to_string(),
-            "the source files are together larger than 16 MiB, the most they may be; keep data that no reader sees in JSON files, which the analysis does not read, and leave out with `sources.exclude` the files that never reach the page, such as tests"
+            CaptureFailure::AllTooLarge {
+                found: 114_398_600,
+                most: 64 * MEBIBYTE,
+                largest: large
+            }
+            .to_string(),
+            concat!(
+                "the source files are together 109.1 MiB, and may be 64 MiB; keep data that no reader sees in JSON files, which the analysis does not read, and leave out with `sources.exclude` the files that never reach the page, such as tests:",
+                "\n  src/data.ts (5 MiB)\n  src/icons.ts (4.1 MiB)\n  the others (100.1 MiB)"
+            )
         );
     }
 
     #[test]
-    fn a_number_of_bytes_is_said_in_mebibytes_where_it_is_whole() {
-        let said = [0, 1024, 1024 * 1024, 1024 * 1024 + 1, 3 * 1024 * 1024]
-            .map(|bytes| Bytes(bytes).to_string());
+    fn nothing_is_said_of_the_others_when_every_file_is_named() {
         assert_eq!(
-            said,
-            ["0 bytes", "1024 bytes", "1 MiB", "1048577 bytes", "3 MiB"]
+            CaptureFailure::TooMany {
+                found: 17,
+                most: 16,
+                within: named_with(&[("src/a", 9), ("src/b", 8)])
+            }
+            .listed(),
+            ["src/a (9 files)", "src/b (8 files)"]
         );
+        assert_eq!(
+            CaptureFailure::AllTooLarge {
+                found: 5 << 20,
+                most: 4 << 20,
+                largest: named_with(&[("src/a.ts", 3 << 20), ("src/b.ts", 2 << 20)])
+            }
+            .listed(),
+            ["src/a.ts (3 MiB)", "src/b.ts (2 MiB)"]
+        );
+    }
+
+    #[test]
+    fn each_file_or_directory_a_failure_lists_is_named_by_its_path() {
+        let largest = || named_with(&[("src/b.ts", 3 << 20), ("src/a.ts", 1 << 20)]);
+        for (failure, paths) in [
+            (
+                CaptureFailure::TooMany {
+                    found: 17,
+                    most: 16,
+                    within: named_with(&[("src/b", 9), ("src/a", 7)]),
+                },
+                vec!["src/b", "src/a"],
+            ),
+            (
+                CaptureFailure::UnitsTooLarge {
+                    units: largest(),
+                    most: 1,
+                },
+                vec!["src/b.ts", "src/a.ts"],
+            ),
+            (
+                CaptureFailure::AllTooLarge {
+                    found: 9 << 20,
+                    most: 1,
+                    largest: largest(),
+                },
+                vec!["src/b.ts", "src/a.ts"],
+            ),
+            (CaptureFailure::NotFile("src".into()), vec![]),
+        ] {
+            assert_eq!(failure.paths(), paths, "{failure}");
+        }
     }
 
     #[test]

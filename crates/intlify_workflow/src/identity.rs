@@ -46,8 +46,8 @@ use intlify_authoring_identity::{
 };
 use intlify_local_host::host::{
     create_state, read_state, settle_state, write_state, Acquisition, DeriveFailure, HostFailure,
-    HostSetup, MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure, StateFailure,
-    StoredSource, StoredState, StoredStep,
+    HostLimits, HostSetup, MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure,
+    StateFailure, StoredSource, StoredState, StoredStep,
 };
 use intlify_local_host::test_authority::TestAuthority;
 use intlify_local_host::{Action, Principal, UpdateMode};
@@ -852,7 +852,7 @@ impl IdentityFailure {
         match self {
             Self::State(failure) => matches!(
                 failure,
-                StateFailure::Unreadable(..) | StateFailure::TooLarge(_)
+                StateFailure::Unreadable(..) | StateFailure::TooLarge(..)
             ),
             Self::Registry(_) | Self::Update(_) | Self::RetainedSources(_) => true,
             // The configuration changed, or another version made it.
@@ -1384,14 +1384,20 @@ const NOT_IN_DOUBLE_QUOTES: [char; 7] = ['"', '“', '”', '„', '$', '`', '!'
 /// Where neither will do for the whole of it, what ends single quotes is in
 /// double ones of its own. The start of it that is safe as it is stays without
 /// any then, as PowerShell ends a word that starts with a quote where that
-/// text ends.
+/// text ends. So PowerShell alone reads more than one word in one that has no
+/// such start, or a lone `.` as that. It does in one such as `-out.d` too: a
+/// parameter up to the `.`, and the rest.
 pub(crate) fn shell_word(word: &str) -> Cow<'_, str> {
     let (plain, mut rest) = word.split_at(plain_start(word));
     if !plain.is_empty() && rest.is_empty() {
         return Cow::Borrowed(word);
     }
-    let is_replaced =
-        word.contains(NOT_IN_DOUBLE_QUOTES) || word.contains(r"\\") || word.ends_with('\\');
+    // A `\` is not left as it is before another, the end of a line, or the
+    // quote that ends the text.
+    let is_replaced = word.contains(NOT_IN_DOUBLE_QUOTES)
+        || word.contains(r"\\")
+        || word.contains("\\\n")
+        || word.ends_with('\\');
     if !is_replaced {
         return Cow::Owned(format!("\"{word}\""));
     }
@@ -1441,11 +1447,12 @@ pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
     }
     match create_state(&dir, &first, &STATE_LIMITS) {
         Ok(()) => Ok(dir.display().to_string()),
+        // Where what is there is no registry, the failure says what it is.
         Err(StateFailure::Exists) => Err(match read_state(&dir, &STATE_LIMITS) {
-            // What is there is no registry, and the failure says what it is.
             Err(failure) => IdentityFailure::State(failure),
             Ok(_) => IdentityFailure::AlreadyInitialized(dir),
         }),
+        Err(failure @ StateFailure::Unreadable(..)) => Err(IdentityFailure::State(failure)),
         Err(failure) => Err(IdentityFailure::Unsaved(failure)),
     }
 }
@@ -1453,7 +1460,7 @@ pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
 /// An empty registry for the project.
 fn first_registry(config: &ProjectConfig) -> Result<Vec<u8>, IdentityFailure> {
     let context = analysis::context_for(config).map_err(IdentityFailure::Analysis)?;
-    let host = MemoryHost::new(setup(config, &context), OsRandomness)
+    let host = MemoryHost::new(setup(config, &context, host_limits()), OsRandomness)
         .map_err(|error| IdentityFailure::Restore(RestoreFailure::Destination(error)))?;
     host.enroll().map_err(IdentityFailure::Host)?;
     grant(&host)?;
@@ -1555,11 +1562,20 @@ fn update_in(
     mode: UpdateMode,
     choices: &[Choice],
 ) -> Result<UpdateOutcome, IdentityFailure> {
+    update_within(config, mode, choices, host_limits())
+}
+
+fn update_within(
+    config: &ProjectConfig,
+    mode: UpdateMode,
+    choices: &[Choice],
+    limits: HostLimits,
+) -> Result<UpdateOutcome, IdentityFailure> {
     let dir = state_dir(&config.root);
     let kept = read_kept(&dir)?;
     let context = analysis::context_for(config).map_err(IdentityFailure::Analysis)?;
     let host = MemoryHost::restore(
-        setup(config, &context),
+        setup(config, &context, limits),
         OsRandomness,
         restored(&context, &kept)?,
     )
@@ -2520,13 +2536,17 @@ fn current_registry(host: &MemoryHost<OsRandomness>) -> Result<Vec<u8>, Identity
     Ok(serde_json::to_vec(read.registry().artifact()).expect("a registry serializes"))
 }
 
-fn setup<'a>(config: &'a ProjectConfig, context: &TestContext) -> HostSetup<'a> {
+fn setup<'a>(
+    config: &'a ProjectConfig,
+    context: &TestContext,
+    limits: HostLimits,
+) -> HostSetup<'a> {
     HostSetup {
         binding: BINDING,
         owner: config.owner.clone(),
         scope: config.scope.as_str(),
         context: context.basis().clone(),
-        limits: host_limits(),
+        limits,
     }
 }
 
@@ -3458,6 +3478,14 @@ mod tests {
         assert_eq!(shell_word(r#"say "it""#), r#"'say "it"'"#);
         assert_eq!(shell_word(r"\\host\apps"), r"'\\host\apps'");
         assert_eq!(shell_word(r"C:\apps\"), r"'C:\apps\'");
+        assert_eq!(shell_word("a\\\nb"), "'a\\\nb'");
+    }
+
+    #[test]
+    fn each_character_a_shell_reads_by_itself_is_quoted() {
+        for c in " \n\r\t,;&|<>()[]{}*?~#^".chars() {
+            assert_eq!(shell_word(&format!("a{c}b")), format!("\"a{c}b\""));
+        }
     }
 
     #[test]
@@ -3473,6 +3501,13 @@ mod tests {
         assert_eq!(shell_word("src/what’s.ts"), "\"src/what’s.ts\"");
         assert_eq!(shell_word("src/“a”.ts"), "'src/“a”.ts'");
         assert_eq!(shell_word("src/what’s “a”.ts"), r#"src/what"’"'s “a”.ts'"#);
+        for quote in ['\'', '‘', '’', '‚', '‛'] {
+            let quoted = shell_word(&format!("a{quote}b$")).into_owned();
+            assert_eq!(quoted, format!("a\"{quote}\"'b$'"));
+        }
+        for quote in ['"', '“', '”', '„'] {
+            assert_eq!(shell_word(&format!("a{quote}b")), format!("'a{quote}b'"));
+        }
     }
 
     #[test]
@@ -3491,11 +3526,11 @@ mod tests {
     #[cfg(unix)]
     fn read_by_the_shell(line: &str) -> Vec<String> {
         let read = std::process::Command::new("sh")
-            .args(["-c", &format!("printf '%s\\n' {line}")])
+            .args(["-c", &format!("printf '%s\\0' {line}")])
             .output()
             .unwrap();
         let read = String::from_utf8(read.stdout).unwrap();
-        read.lines().map(str::to_owned).collect()
+        read.split_terminator('\0').map(str::to_owned).collect()
     }
 
     /// The words the shell of this system reads in `line`. It writes each as
@@ -3537,6 +3572,7 @@ mod tests {
             "@app/page.ts",
             "=app.ts",
             r"C:\my app\a.json",
+            "in \\\n two lines",
         ];
         let line = words.map(shell_word).join(" ");
         assert_eq!(read_by_the_shell(&line), words, "{line}");
@@ -3665,6 +3701,46 @@ mod tests {
     }
 
     #[test]
+    fn init_tells_what_is_in_the_place_of_a_registry() {
+        for place in ["", "/artifacts", "/sources"] {
+            let (dir, config, _) = project();
+            std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
+            let at = dir.path().join(format!("{STATE_DIR}{place}"));
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(&at, "").unwrap();
+            assert_eq!(
+                init(&config),
+                Err(IdentityFailure::State(StateFailure::Unreadable(
+                    at.clone(),
+                    "not a directory"
+                )))
+            );
+            assert!(at.is_file(), "{}", at.display());
+        }
+    }
+
+    /// As Git has it open while it looks for changes.
+    #[test]
+    #[cfg(windows)]
+    fn a_registry_another_program_has_open_for_a_moment_is_updated_after_it() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let (dir, config) = project_of(1);
+        std::fs::write(dir.path().join("src/app.ts"), lines_of(2)).unwrap();
+        let current = dir.path().join(STATE_DIR).join("current.json");
+        let open = std::fs::File::options()
+            .read(true)
+            .share_mode(0)
+            .open(current)
+            .unwrap();
+        std::thread::scope(|scope| {
+            let updated = scope.spawn(|| update(&config).is_ok());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(open);
+            assert!(updated.join().unwrap());
+        });
+    }
+
+    #[test]
     #[cfg(unix)]
     fn a_registry_that_cannot_be_written_is_named_as_one_that_was_not() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -3763,34 +3839,27 @@ mod tests {
 
     #[test]
     fn an_update_that_could_not_be_read_again_is_not_written() {
-        // Each of 330 messages records each of 330 changed lines.
-        let (dir, config) = project_of(330);
+        let (dir, config) = project_of(2);
         let pointer = dir.path().join(STATE_DIR).join("current.json");
         let kept = std::fs::read(&pointer).unwrap();
+        // JSON writes each of these characters as six, which makes the text
+        // longer than one string of what is kept may be.
+        let line = format!("// {}\nimport {{", "\u{1}".repeat(1_500_000));
+        edit(dir.path(), "import {", &line);
+        assert_eq!(update(&config), Err(all_in_the_app(1)));
+        assert_eq!(std::fs::read(&pointer).unwrap(), kept);
+    }
+
+    #[test]
+    fn a_formatter_may_change_each_line_of_a_file_of_many_messages() {
+        // Each of 330 messages records each of 330 changed lines.
+        let (dir, config) = project_of(330);
         let path = dir.path().join("src/app.ts");
         let source = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, source.replace("intent('", "intent( '")).unwrap();
-        assert_eq!(update(&config), Err(all_in_the_app(330)));
-        assert_eq!(std::fs::read(&pointer).unwrap(), kept);
-        // A part of the edit at a time is taken.
-        for lines in [150, 331] {
-            let mixed: Vec<String> = source
-                .lines()
-                .enumerate()
-                .map(|(at, line)| {
-                    if at < lines {
-                        line.replace("intent('", "intent( '")
-                    } else {
-                        line.to_owned()
-                    }
-                })
-                .collect();
-            std::fs::write(&path, mixed.join("\n")).unwrap();
-            assert!(
-                matches!(update(&config), Ok(UpdateReport::Updated(changes)) if changes.kept == 330),
-                "{lines} lines"
-            );
-        }
+        assert!(
+            matches!(update(&config), Ok(UpdateReport::Updated(changes)) if changes.kept == 330)
+        );
     }
 
     #[test]
@@ -3971,11 +4040,18 @@ mod tests {
 
     #[test]
     fn an_update_of_more_replacements_than_the_bound_is_said_as_one_too_large() {
-        let (dir, config) = project_of(400);
+        let (dir, config) = project_of(10);
         let path = dir.path().join("src/app.ts");
         let source = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, source.replace("intent('", "intent( '")).unwrap();
-        assert_eq!(update(&config), Err(all_in_the_app(400)));
+        // Each of ten messages records each of ten changed lines.
+        let within = |replacements| {
+            let mut limits = host_limits();
+            limits.identity.replacements = replacements;
+            update_within(&config, UpdateMode::Manual, &[], limits).map(|outcome| outcome.report)
+        };
+        assert_eq!(within(99), Err(all_in_the_app(10)));
+        assert!(matches!(within(100), Ok(UpdateReport::Updated(changes)) if changes.kept == 10));
     }
 
     /// More lines than one derived edit may carry.
@@ -7427,7 +7503,7 @@ mod tests {
                 PathBuf::from("inventory.json"),
                 "an artifact that is not JSON",
             )),
-            IdentityFailure::State(StateFailure::TooLarge(PathBuf::from("update.json"))),
+            IdentityFailure::State(StateFailure::TooLarge(PathBuf::from("update.json"), 1)),
             IdentityFailure::Registry(IdentityAdmissionFailure::Limit(IdentityLimitKind::Entries)),
             IdentityFailure::Update(IdentityAdmissionFailure::Limit(
                 IdentityLimitKind::Decisions,
@@ -7455,7 +7531,7 @@ mod tests {
             IdentityFailure::State(StateFailure::Exists),
             IdentityFailure::State(StateFailure::Outdated(PathBuf::from("current.json"))),
             IdentityFailure::State(StateFailure::Overtaken),
-            IdentityFailure::Unsaved(StateFailure::TooLarge(PathBuf::from("update.json"))),
+            IdentityFailure::Unsaved(StateFailure::TooLarge(PathBuf::from("update.json"), 1)),
             IdentityFailure::Inventory(AdmissionFailure::BasisMismatch),
             IdentityFailure::Inventory(AdmissionFailure::OwnerMismatch),
             IdentityFailure::Inventory(AdmissionFailure::Unsupported),

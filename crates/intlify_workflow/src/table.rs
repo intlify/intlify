@@ -397,7 +397,7 @@ pub(crate) const COMMANDS: [Command; 10] = [
         without: &["profile"],
         examples: &[
             "intlify init --target-locale ja",
-            "intlify init --source-locale en --target-locale ja,fr --no-agents",
+            "intlify init --source-locale en --target-locale \"ja,fr\" --no-agents",
         ],
         notes: &[
             "Writes the configuration file, and beside it an identity registry in \

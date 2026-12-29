@@ -1748,6 +1748,7 @@ mod tests {
     use super::*;
     use crate::identity::About;
     use crate::kept::KeptBy;
+    use crate::limits::CAPTURE_LIMITS;
     use crate::place::Place;
 
     /// What `line` asks of `intlify registry confirm`: its choices, or the
@@ -2700,7 +2701,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("src")).unwrap();
         // A file larger than any that is read.
-        std::fs::write(dir.path().join("src/app.ts"), " ".repeat(1024 * 1024 + 1)).unwrap();
+        let bytes = usize::try_from(CAPTURE_LIMITS.unit_bytes).unwrap() + 1;
+        std::fs::write(dir.path().join("src/app.ts"), " ".repeat(bytes)).unwrap();
         let output = run(&args("init --project mail --json"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 1);
         let error = error_of(&output);
@@ -5652,6 +5654,18 @@ mod tests {
         assert_eq!(
             error["message"],
             "Can't use the Release manifest dist/intlify-release.json. It is not a regular file."
+        );
+        // Nor is one larger than any build writes.
+        std::fs::remove_dir(&manifest).unwrap();
+        std::fs::File::create(&manifest)
+            .unwrap()
+            .set_len(crate::release::MAX_MANIFEST_BYTES + 1)
+            .unwrap();
+        let error = error_of(&ran("release verify --json", root.path()));
+        assert_eq!(error["reason"], "release_invalid");
+        assert_eq!(
+            error["message"],
+            "Can't use the Release manifest dist/intlify-release.json. It is larger than 256 MiB."
         );
     }
 

@@ -321,6 +321,7 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    use intlify_shared_json::decode;
     use serde_json::json;
 
     use super::testing::{row, submitted};
@@ -396,10 +397,10 @@ mod tests {
         // A number longer than the shared reader's atom capacity: the
         // construction-root bounds count no number's length, so construction
         // must read it.
-        let digits = format!("[1{}]", "0".repeat(1024 * 1024));
+        let digits = format!("[1{}]", "0".repeat(decode::MAX_ATOM_BYTES));
         assert_eq!(
-            intlify_shared_json::decode::value(digits.as_bytes(), false),
-            Err(intlify_shared_json::decode::DecodeFailure::Capacity)
+            decode::value(digits.as_bytes(), false),
+            Err(decode::DecodeFailure::Capacity)
         );
         assert!(strict_json(digits.as_bytes()).is_some());
         // As deep as `input.maxDepth` allows: 64 levels, the root at one.
