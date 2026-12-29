@@ -339,10 +339,22 @@ impl Splitter<'_, '_, '_> {
         } else if text.ends_with('\n') {
             text.pop();
         }
+        text.push_str(self.end_of(import.span));
         self.edits.push(Edit {
             range: span_range(import.span),
             parts: vec![Part::Text(text)],
         });
+    }
+
+    /// The `;` that ends the statement at `span`, where one does: what is
+    /// written in its place ends with it too, since another statement may
+    /// follow on the line.
+    fn end_of(&self, span: Span) -> &'static str {
+        if self.unit.source[span_range(span)].ends_with(';') {
+            ";"
+        } else {
+            ""
+        }
     }
 
     /// Whether an import of the unit, or one an edit adds, binds the
@@ -436,9 +448,11 @@ impl Splitter<'_, '_, '_> {
                 } else if kept.is_empty() {
                     Placement::Remove
                 } else {
+                    let end = self.end_of(export.span);
+                    let text = format!("export {{ {} }}{end}", kept.join(", "));
                     self.edits.push(Edit {
                         range: span_range(export.span),
-                        parts: vec![Part::Text(format!("export {{ {} }}", kept.join(", ")))],
+                        parts: vec![Part::Text(text)],
                     });
                     Placement::Stay
                 }
@@ -518,6 +532,7 @@ impl Splitter<'_, '_, '_> {
                 } else if text.ends_with('\n') {
                     text.pop();
                 }
+                text.push_str(self.end_of(span));
             }
             _ => text.push_str(&source[span_range(span)]),
         }

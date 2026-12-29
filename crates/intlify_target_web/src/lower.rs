@@ -430,6 +430,11 @@ fn assemble(
                 if index == 0 {
                     out.push_str(&lead);
                 } else {
+                    // The line break that ends what stays before it goes
+                    // along where a comment ends that line.
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
                     factory.push_str(&lead);
                 }
                 factory.push_str(&body);

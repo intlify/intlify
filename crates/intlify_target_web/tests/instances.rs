@@ -6,7 +6,8 @@
 //! Localizer has instances of its own, a name read from another unit comes
 //! from that unit's instance for the same Localizer, units whose imports
 //! form a cycle work, a top-level table of messages is formatted once for
-//! each instance, and statements written without semicolons stay apart.
+//! each instance, and statements stay apart: without semicolons, on one
+//! line, and with a comment between.
 //!
 //! The harness stands in for the runtime: a Localizer keeps one instance for
 //! each module, calls the factory as a plain function, and gives the
@@ -319,6 +320,86 @@ console.log(JSON.stringify({{ shown: instance.show(), order: instance.noted() }}
     assert_eq!(
         run(&modules, &script),
         json!({ "shown": ["en:10:0", "en:11:1"], "order": [1, 2] })
+    );
+}
+
+#[test]
+fn statements_on_one_line_stay_apart_when_lowered() {
+    let parts = "import { intent } from 'intlify'; export const seen = []; seen.push(1)\n\
+                 export const label = () => intent('A'); export const LIMIT = 3; seen.push(2)\n\
+                 const count = 1; export { count, label as shown }; seen.push(count)\n";
+    // Each of these is written anew: with a namespace beside it, and
+    // without the names that need a Localizer.
+    let page = "import { label, LIMIT } from './parts.mjs'; import { seen } from './parts.mjs'\n\
+                export const show = () => label(); export { count, shown } from './parts.mjs'; seen.push(LIMIT)\n\
+                export { label } from './parts.mjs'; seen.push(4)\n";
+    let modules = [
+        (
+            "parts",
+            lowered(
+                parts,
+                &sites(parts, &[], &["intent('A')"], &[]),
+                &Links::default(),
+            ),
+        ),
+        (
+            "page",
+            lowered(page, &[], &links(&[("./parts.mjs", &["label", "shown"])])),
+        ),
+    ];
+    let script = format!(
+        "{HARNESS}
+import * as page from './page.mjs'
+import {{ seen }} from './parts.mjs'
+const instance = localizer('en').instantiate(page)
+const shown = [instance.show(), instance.shown(), instance.label()]
+console.log(JSON.stringify([shown, seen]))
+"
+    );
+    assert_eq!(
+        run(&modules, &script),
+        json!([["en:10:0", "en:10:0", "en:10:0"], [1, 2, 1, 3, 4]])
+    );
+}
+
+#[test]
+fn statements_that_end_in_a_comment_stay_apart_when_lowered() {
+    let parts = "import { intent } from 'intlify'\n\
+                 export const seen = [] // what a page has shown\n\
+                 export const first = () => intent('A') /* the first\n\
+                 of them */\n\
+                 seen.push(1)\n\
+                 const more = seen /* the same\n\
+                 one */ export const second = () => intent('B') // the last\n\
+                 more.push(2)\n\
+                 const all = more // both\n\
+                 export const third = () => intent('C')\n\
+                 import { noIntent } from 'intlify'\n\
+                 all.push(3)";
+    let modules = [(
+        "parts",
+        lowered(
+            parts,
+            &sites(
+                parts,
+                &[],
+                &["intent('A')", "intent('B')", "intent('C')"],
+                &[],
+            ),
+            &Links::default(),
+        ),
+    )];
+    let script = format!(
+        "{HARNESS}
+import * as parts from './parts.mjs'
+const instance = localizer('en').instantiate(parts)
+const shown = [instance.first(), instance.second(), instance.third()]
+console.log(JSON.stringify([shown, instance.seen ?? parts.seen]))
+"
+    );
+    assert_eq!(
+        run(&modules, &script),
+        json!([["en:10:0", "en:11:1", "en:12:2"], [1, 2, 3]])
     );
 }
 
