@@ -17,7 +17,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use intlify_authoring::{AdmittedInventory, AuthoringArtifactReference, MessageIntentId, Token};
+use intlify_authoring::{AdmittedInventory, AuthoringArtifactReference, MessageIntentId, UnitName};
 use intlify_authoring_identity::{
     compile, reconcile, CandidateFailure, Compilation, CompileEvidence, ContinuityInputs,
     ExplicitDecision, IdentityLimitKind, IdentityWorkspace, IntentRegistrySnapshot, LineageLink,
@@ -42,7 +42,7 @@ pub struct PrepareInputs<'a> {
     /// How each changed unit got from the base's snapshot to its current one.
     pub edits: &'a [SourceEdit],
     /// Every unit of the owning scope.
-    pub membership: &'a [Token],
+    pub membership: &'a [UnitName],
     /// Explicit decisions, each bound to the base and the inventory.
     pub explicit: &'a [ExplicitDecision],
     /// Lineage links the plan records as they are.

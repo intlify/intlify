@@ -28,7 +28,7 @@ use intlify_sync::{
 
 use crate::build::{listed, source_messages, BuildFailure, Listing};
 use crate::config::ProjectConfig;
-use crate::place::Place;
+use crate::place::{is_same, Place};
 use crate::report::refused_locales;
 use crate::translations::{translation_mends, usable, Judged, TranslationProblem};
 
@@ -138,7 +138,7 @@ pub fn sync(config: &ProjectConfig, revise: &[String]) -> Result<Synced, SyncErr
     for place in revise {
         let message = messages
             .iter()
-            .find(|message| message.place == *place)
+            .find(|message| is_same(&message.place, place))
             .ok_or_else(|| SyncError::NoMessage(place.clone()))?;
         let revisions: Vec<WorkItem> = config
             .requested_locales
@@ -499,7 +499,12 @@ fn read_store(config: &ProjectConfig) -> Result<Store, StoreFailure> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
+    use crate::config::read_config;
+    use crate::identity::{init, update};
+    use crate::test_support::CONFIG;
 
     fn lacking(problem: TranslationProblem, tried: &[(&str, TranslationProblem)]) -> LocaleState {
         LocaleState::Lacking {
@@ -583,6 +588,32 @@ mod tests {
             need("x-demo", fallback(TranslationProblem::LocaleRefused)),
             None
         );
+    }
+
+    #[test]
+    fn a_revision_names_its_message_in_any_spelling_of_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("intlify.config.json");
+        fs::write(&config, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        let unit = "import { intent } from 'intlify'\nexport const save = () => intent('Save')\n";
+        fs::write(dir.path().join("src/cafe\u{301}.ts"), unit).unwrap();
+        let config = read_config(&config, None).unwrap();
+        init(&config).unwrap();
+        update(&config).unwrap();
+        let place = source_messages(&config).unwrap()[0].place.clone();
+        let other = place.replace("src/cafe\u{301}", "src/caf\u{e9}");
+        assert_ne!(place, other);
+        // It is found, and has no translation yet that could be revised.
+        for place in [place.clone(), other] {
+            let synced = sync(&config, std::slice::from_ref(&place)).unwrap();
+            assert_eq!(synced.untranslated, [place]);
+        }
+        let none = place.replace("cafe\u{301}", "cafe");
+        assert!(matches!(
+            sync(&config, std::slice::from_ref(&none)),
+            Err(SyncError::NoMessage(place)) if place == none
+        ));
     }
 
     #[test]

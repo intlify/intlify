@@ -23,7 +23,7 @@ use std::fmt::{self, Write as _};
 
 use intlify_authoring::{
     markup_names, AuthoringArtifact, AuthoringInventory, ByteRange, DeclarationFacts, Detail,
-    Diagnostic, Occurrence, OccurrenceRole, ReferenceOutput,
+    Diagnostic, IntegrityDigest, Occurrence, OccurrenceRole, ReferenceOutput,
 };
 use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, ContinuityFailure,
@@ -32,9 +32,9 @@ use intlify_authoring_identity::{
 use intlify_execution::{
     compare_translation, prepare as prepare_message, source_kinds, Kind, Unsupported,
 };
-use intlify_local_host::host::RestoreFailure;
+use intlify_local_host::host::{state_digest, RestoreFailure};
 use intlify_planning::{link, Linked, Message, Outputs, Requirement, StandIn, Unmet};
-use intlify_store::{Store, StoreFailure, StoreFile};
+use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
     emit_locale_module, emit_services_module, imports_values_from, lower_module,
@@ -50,7 +50,8 @@ use crate::html::{read_page, PageRead};
 use crate::identity::{also_warned, intlify_line, IdentityFailure, Warning};
 use crate::imports::resolve_unit;
 use crate::kept::{self, Kept};
-use crate::limits::{identity_limits, CAPTURE_LIMITS};
+use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
+use crate::names::composed;
 use crate::place::{place_in, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir, warned,
@@ -95,8 +96,7 @@ pub struct Build {
     /// How many of `warnings`, from the first, `intlify status` lists: the
     /// rest say how a translation the build links formats a parameter.
     listed: usize,
-    /// What the build read. The registry is as [`registry_found`] found it
-    /// where the build began.
+    /// What the build read.
     basis: Basis,
     /// The patterns of the files under `src` it did not read as source units.
     exclude: Exclude,
@@ -109,6 +109,8 @@ pub struct Build {
 
 #[derive(Debug, Clone)]
 struct UnitBuild {
+    /// The path of its file, for a reader.
+    path: String,
     kind: UnitKind,
     bytes: Vec<u8>,
     sites: Vec<Site>,
@@ -444,6 +446,8 @@ fn unresolved(places: &Places<'_>, diagnostic: &Diagnostic) -> Uncovered {
 
 /// The project compiled against its kept registry.
 pub(crate) struct Compiled {
+    /// The digest of the kept registry.
+    registry: IntegrityDigest,
     units: Vec<CapturedUnit>,
     analysis: Analysis,
     scope: Box<CompiledScope>,
@@ -490,6 +494,7 @@ pub(crate) fn compile_project(config: &ProjectConfig) -> Result<Compiled, BuildF
         }
     };
     Ok(Compiled {
+        registry: kept.digest(),
         units,
         analysis,
         scope,
@@ -586,6 +591,7 @@ fn messages_of(
         units,
         analysis,
         scope,
+        ..
     } = compiled;
     let places = Places::new(units);
     let inventory = analysis.inventory.inventory();
@@ -696,9 +702,8 @@ pub fn begin(config: &ProjectConfig) -> Result<Build, Box<Unbegun>> {
 pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFailure> {
     // Before the warnings are found in it, so that a change since is seen.
     let page = read_page(&config.root);
-    // The registry as the build begins to read it.
-    let registry = registry_found(config, mode)?;
     let Compiled {
+        registry,
         units,
         analysis,
         scope,
@@ -735,7 +740,8 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
     let files = Store::read_files(&store_dir(&config.root), &config.requested_locales)
         .map_err(BuildFailure::Store)?;
     let store = Store::from_files(&config.owner, &files).map_err(BuildFailure::Store)?;
-    let basis = basis_read(config, mode, registry, &units, &files)?;
+    let basis =
+        release::basis_of(config, &registry, &units, &files).map_err(BuildFailure::Release)?;
     // Where each message is declared, to name it for a reader.
     let located = Places::new(&units);
     let places: BTreeMap<String, Place> = intents
@@ -804,36 +810,6 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
     })
 }
 
-/// What a build in `mode` finds the files of the registry to be: their
-/// digest. A file that cannot be read fails a production build. A development
-/// build, which goes on when it does not use the file, takes why it cannot
-/// for what the file holds, so that the registry is as it was while that and
-/// each other file are the same.
-fn registry_found(config: &ProjectConfig, mode: Mode) -> Result<String, BuildFailure> {
-    let unread = |unreadable| match mode {
-        Mode::Development => Ok(ReleaseFailure::Unreadable(unreadable).to_string()),
-        Mode::Production => Err(unreadable),
-    };
-    release::registry_digest(config, unread).map_err(BuildFailure::Release)
-}
-
-/// The basis of a build that began when the registry was `registry`, captured
-/// `units`, and read `store`, the bytes of the Store files it made its Store
-/// from. A production build fails when the registry changed since; the first
-/// look at a development build finds that it did.
-fn basis_read(
-    config: &ProjectConfig,
-    mode: Mode,
-    registry: String,
-    units: &[CapturedUnit],
-    store: &[StoreFile],
-) -> Result<Basis, BuildFailure> {
-    if mode == Mode::Production && registry_found(config, mode)? != registry {
-        return Err(BuildFailure::Changed("identity registry"));
-    }
-    release::basis_of(config, registry, units, store).map_err(BuildFailure::Release)
-}
-
 /// The Release of a production build from `basis`: the definition each
 /// requirement selected and the link identity, which each locale module
 /// then exports as `release`. The link identity follows what the modules
@@ -887,13 +863,13 @@ fn released(
 /// until nothing changes, so a need follows the imports whatever their
 /// order, cycles included.
 fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailure> {
-    let paths: BTreeSet<String> = units.keys().cloned().collect();
+    let names: BTreeSet<String> = units.keys().cloned().collect();
     let mut mapped: Mapped = BTreeMap::new();
-    for (path, unit) in units.iter() {
+    for (name, unit) in units.iter() {
         let source = std::str::from_utf8(&unit.bytes)
-            .map_err(|_| BuildFailure::Compile(format!("{path} is not UTF-8")))?;
+            .map_err(|_| BuildFailure::Compile(format!("{} is not UTF-8", unit.path)))?;
         let map = UnitMap::of(source, unit.kind.grammar().source_type(), &unit.sites)
-            .map_err(|failure| refused(path, source, failure))?;
+            .map_err(|failure| refused(&unit.path, source, failure))?;
         let specifiers = map.imports.iter().map(|import| &import.specifier).chain(
             map.exports.iter().filter_map(|export| match export {
                 Export::Named { specifier, .. }
@@ -904,18 +880,18 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
         );
         let resolved = specifiers
             .filter_map(|specifier| {
-                resolve_unit(path, specifier, &paths).map(|unit| (specifier.clone(), unit))
+                resolve_unit(name, specifier, &names).map(|unit| (specifier.clone(), unit))
             })
             .collect();
-        mapped.insert(path.clone(), (map, resolved));
+        mapped.insert(name.clone(), (map, resolved));
     }
     let mut needing: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     loop {
         let mut changed = false;
-        for (path, (map, resolved)) in &mapped {
+        for (name, (map, resolved)) in &mapped {
             let exported = links_of(resolved, &needing).exported(map);
-            if needing.get(path) != Some(&exported) {
-                needing.insert(path.clone(), exported);
+            if needing.get(name) != Some(&exported) {
+                needing.insert(name.clone(), exported);
                 changed = true;
             }
         }
@@ -927,10 +903,10 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
     // export of a declaration is resolved once.
     let declared: BTreeMap<String, BTreeMap<String, usize>> = mapped
         .keys()
-        .map(|path| (path.clone(), exported_declarations(&mapped, path)))
+        .map(|name| (name.clone(), exported_declarations(&mapped, name)))
         .collect();
-    for (path, unit) in units.iter_mut() {
-        let (map, resolved) = &mapped[path];
+    for (name, unit) in units.iter_mut() {
+        let (map, resolved) = &mapped[name];
         unit.links = links_of(resolved, &needing);
         unit.links.declarations = imported_declarations(map, resolved, &declared);
         unit.lowered = !unit.sites.is_empty() || unit.links.touches(map);
@@ -938,7 +914,7 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
     Ok(())
 }
 
-/// Each unit's map and the units its specifiers resolve to, by its path.
+/// Each unit's map and the units its specifiers resolve to, by its name.
 type Mapped = BTreeMap<String, (UnitMap, BTreeMap<String, String>)>;
 
 /// The handle of each `mf2` declaration the unit at `path` exports, by
@@ -1408,7 +1384,7 @@ fn number_function_warnings(
     warnings
 }
 
-/// Each unit's build by its path: its bytes and the sites its lowering
+/// Each unit's build by its name: its bytes and the sites its lowering
 /// rewrites. A use is numbered in unit and source order.
 fn sites_by_unit(
     units: &[CapturedUnit],
@@ -1421,6 +1397,7 @@ fn sites_by_unit(
             (
                 unit.snapshot.unit().as_str(),
                 UnitBuild {
+                    path: unit.path.clone(),
                     kind: unit.kind,
                     bytes: unit.bytes.clone(),
                     sites: Vec::new(),
@@ -1519,14 +1496,9 @@ fn sites_by_unit(
             },
         );
     }
-    Ok(units
-        .iter()
-        .map(|unit| {
-            let build = by_unit
-                .remove(unit.snapshot.unit().as_str())
-                .expect("every captured unit has an entry");
-            (unit.path.clone(), build)
-        })
+    Ok(by_unit
+        .into_iter()
+        .map(|(name, build)| (name.to_owned(), build))
         .collect())
 }
 
@@ -1582,14 +1554,21 @@ impl Build {
     /// Whether the file at `path`, below the project root, is a source unit,
     /// so that the analysis read it.
     pub fn read(&self, path: &str) -> bool {
-        self.units.contains_key(path)
+        self.unit(path).is_some()
     }
 
     /// Whether the build read the source unit at `path` as `code`.
     pub fn holds(&self, path: &str, code: &str) -> bool {
+        self.unit(path)
+            .is_some_and(|(_, unit)| unit.bytes == code.as_bytes())
+    }
+
+    /// The unit whose file is at `path`, however that is spelled, with its
+    /// name.
+    fn unit(&self, path: &str) -> Option<(&str, &UnitBuild)> {
         self.units
-            .get(path)
-            .is_some_and(|unit| unit.bytes == code.as_bytes())
+            .get_key_value(&*composed(path))
+            .map(|(name, unit)| (name.as_str(), unit))
     }
 
     /// The pattern that excludes the file at `path`, below the project root,
@@ -1623,7 +1602,12 @@ impl Build {
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Capture(failure)))?;
         let store = Store::read_files(&store_dir(&config.root), &config.requested_locales)
             .map_err(BuildFailure::Store)?;
-        release::basis_of(config, registry_found(config, self.mode)?, &units, &store)
+        let dir = state_dir(&config.root);
+        let registry = state_digest(&dir, &STATE_LIMITS)
+            .map_err(IdentityFailure::State)
+            .and_then(|digest| digest.ok_or(IdentityFailure::Uninitialized(dir)))
+            .map_err(BuildFailure::Identity)?;
+        release::basis_of(config, &registry, &units, &store)
             .map_err(BuildFailure::Release)?
             .changed_from(&self.basis)
             .map_or(Ok(()), |part| Err(BuildFailure::Changed(part)))
@@ -1662,7 +1646,7 @@ impl Build {
         code: &str,
         record: Option<&str>,
     ) -> Result<Option<String>, BuildFailure> {
-        let Some(unit) = self.units.get(path) else {
+        let Some((name, unit)) = self.unit(path) else {
             return Ok(None);
         };
         if unit.bytes != code.as_bytes() {
@@ -1686,7 +1670,7 @@ impl Build {
                 &unit.links,
                 Admission {
                     release: &release.link,
-                    unit: path,
+                    unit: name,
                 },
             ),
             (None, Some(record)) => lower_module_recording(
@@ -1700,7 +1684,7 @@ impl Build {
             (None, None) => lower_module(code, source_type, &modules, &unit.sites, &unit.links),
         }
         .map(Some)
-        .map_err(|failure| refused(path, code, failure))
+        .map_err(|failure| refused(&unit.path, code, failure))
     }
 
     /// The generated module of `locale`.
@@ -1748,6 +1732,7 @@ mod tests {
     use std::fs;
 
     use intlify_execution::Kind;
+    use intlify_local_host::host::StateFailure;
 
     use super::*;
     use crate::config::read_config;
@@ -1799,6 +1784,7 @@ mod tests {
                 }),
         );
         UnitBuild {
+            path: "src/unit.ts".to_owned(),
             kind: UnitKind::Script(intlify_authoring_js::Grammar::TsModule),
             bytes: source.as_bytes().to_vec(),
             sites,
@@ -2409,15 +2395,14 @@ mod tests {
             update(&config).unwrap();
             let after = fs::read(artifacts.join(file)).unwrap();
             fs::write(artifacts.join(file), &before).unwrap();
+            let merged = IdentityFailure::State(StateFailure::Unreadable(
+                artifacts.join(file),
+                "not what current.json names",
+            ));
+            assert_eq!(update(&config).unwrap_err(), merged);
             assert_eq!(
                 prepare_for(&config, Mode::Development).unwrap_err(),
-                BuildFailure::Identity(IdentityFailure::Restore(RestoreFailure::Step)),
-                "{file}"
-            );
-            assert_eq!(
-                update(&config).unwrap_err(),
-                IdentityFailure::Restore(RestoreFailure::Step),
-                "{file}"
+                BuildFailure::Identity(merged)
             );
             fs::write(artifacts.join(file), &after).unwrap();
             fs::write(dir.path().join("src/app.ts"), app).unwrap();
@@ -2902,6 +2887,22 @@ mod tests {
             Some(&declaration.place)
         );
         assert_eq!(BuildFailure::Unresolved(vec![unit]).place(), None);
+    }
+
+    #[test]
+    fn a_module_lowering_refuses_is_named_as_its_file_is() {
+        let (dir, config) = project(APP);
+        let path = "src/cafe\u{301}.ts";
+        let unit = "import { intent } from 'intlify'\nlet label = intent('Hi')\nexport function show() { return label }\n";
+        fs::write(dir.path().join(path), unit).unwrap();
+        update(&config).unwrap();
+        let build = prepare(&config).unwrap();
+        // However the build tool names it.
+        for named in [path, "src/caf\u{e9}.ts"] {
+            let failure = build.transform(named, unit).unwrap_err();
+            let place = failure.place().expect("a lowering failure is placed");
+            assert_eq!((place.path.as_str(), place.line), (path, 2));
+        }
     }
 
     #[test]
@@ -4522,7 +4523,10 @@ mod tests {
             assert_eq!(changed(&other), "configuration");
             // What is as it was again is no change.
             assert_eq!(build.unchanged(&config), Ok(()));
-            fs::write(dir.path().join(".intlify/registry/other.json"), "{}").unwrap();
+            let app = dir.path().join("src/app.ts");
+            fs::write(&app, APP.replace("'Save'", "'Save changes'")).unwrap();
+            update(&config).unwrap();
+            fs::write(&app, APP).unwrap();
             assert_eq!(changed(&config), "identity registry");
             assert_eq!(
                 build.unchanged(&config).unwrap_err().to_string(),
@@ -4570,12 +4574,20 @@ mod tests {
             Err(BuildFailure::Store(StoreFailure::Unreadable(path, _))) if path == store
         ));
         fs::remove_dir(&store).unwrap();
-        unreadable_registry_file(&dir);
-        assert_eq!(
-            build.unchanged(&config).unwrap_err().to_string(),
-            "cannot read .intlify/registry/notes.json: it is larger than a build reads"
-        );
-        fs::remove_file(dir.path().join(".intlify/registry/notes.json")).unwrap();
+        let current = dir.path().join(".intlify/registry/current.json");
+        let kept = fs::read(&current).unwrap();
+        fs::write(&current, "<<<<<<< HEAD\n").unwrap();
+        assert!(matches!(
+            build.unchanged(&config),
+            Err(BuildFailure::Identity(IdentityFailure::State(StateFailure::Unreadable(path, _))))
+                if path == current
+        ));
+        fs::remove_file(&current).unwrap();
+        assert!(matches!(
+            build.unchanged(&config),
+            Err(BuildFailure::Identity(IdentityFailure::Uninitialized(_)))
+        ));
+        fs::write(&current, kept).unwrap();
         fs::remove_dir_all(dir.path().join("src")).unwrap();
         fs::write(dir.path().join("src"), "").unwrap();
         assert!(matches!(
@@ -4666,87 +4678,14 @@ mod tests {
     }
 
     #[test]
-    fn a_production_build_names_a_registry_file_it_cannot_read() {
+    fn a_build_reads_no_file_the_registry_does_not_name() {
         let (dir, config) = project(APP);
-        let begun = prepare(&config).unwrap();
-        unreadable_registry_file(&dir);
-        // Where it begins, and where one that began before looks again.
-        for failure in [
-            prepare(&config).unwrap_err(),
-            begun.unchanged(&config).unwrap_err(),
-        ] {
-            assert_eq!(
-                failure.to_string(),
-                "cannot read .intlify/registry/notes.json: it is larger than a build reads"
-            );
-        }
-    }
-
-    #[test]
-    fn a_development_build_goes_on_without_a_registry_file_it_does_not_use() {
-        let (dir, config) = project(APP);
-        unreadable_registry_file(&dir);
+        let stray = dir.path().join(".intlify/registry/notes.json");
+        fs::create_dir(&stray).unwrap();
         let build = prepare_for(&config, Mode::Development).unwrap();
-        assert!(build.transform("src/app.ts", APP).unwrap().is_some());
-        // That it cannot be read yet is no change, and hides none.
+        fs::remove_dir(&stray).unwrap();
+        fs::write(&stray, "{}").unwrap();
         assert_eq!(build.unchanged(&config), Ok(()));
-        let app = dir.path().join("src/app.ts");
-        fs::write(&app, "").unwrap();
-        assert_eq!(
-            build.unchanged(&config),
-            Err(BuildFailure::Changed("sources"))
-        );
-        fs::write(&app, APP).unwrap();
-        // Nor one of the registry itself.
-        let copy = dir.path().join(".intlify/registry/sources/src.app.ts");
-        let kept = fs::read(&copy).unwrap();
-        fs::write(&copy, "").unwrap();
-        let changed = Err(BuildFailure::Changed("identity registry"));
-        assert_eq!(build.unchanged(&config), changed);
-        fs::write(&copy, kept).unwrap();
-        assert_eq!(build.unchanged(&config), Ok(()));
-        // That another cannot is one, and that all can be again.
-        let notes = dir.path().join(".intlify/registry/notes.json");
-        let other = notes.with_file_name("other.json");
-        fs::rename(notes, &other).unwrap();
-        assert_eq!(build.unchanged(&config), changed);
-        fs::remove_file(other).unwrap();
-        assert_eq!(build.unchanged(&config), changed);
-    }
-
-    /// Write a file into the registry of the project in `dir` that a build
-    /// refuses to read, and that no other step reads.
-    fn unreadable_registry_file(dir: &tempfile::TempDir) {
-        fs::File::create(dir.path().join(".intlify/registry/notes.json"))
-            .unwrap()
-            .set_len(crate::limits::STATE_LIMITS.file_bytes + 1)
-            .unwrap();
-    }
-
-    #[test]
-    fn a_production_build_stops_when_the_registry_changed_while_it_read_it() {
-        let (dir, _config) = project(APP);
-        let config = translated_into_ja(&dir, in_japanese);
-        let files = Store::read_files(&store_dir(&config.root), &config.requested_locales).unwrap();
-        let before = release::registry_digest(&config, Err).unwrap();
-        fs::write(dir.path().join(".intlify/registry/notes.json"), "{}").unwrap();
-        assert_eq!(
-            basis_read(&config, Mode::Production, before.clone(), &[], &files),
-            Err(BuildFailure::Changed("identity registry"))
-        );
-        // A development build goes on from what it began with, which the
-        // registry is no more.
-        let basis = basis_read(&config, Mode::Development, before.clone(), &[], &files).unwrap();
-        assert_eq!(basis.registry, before);
-        // An unchanged registry gives the basis of the Store files read.
-        let now = release::registry_digest(&config, Err).unwrap();
-        let basis = release::basis_of(&config, now.clone(), &[], &files).unwrap();
-        for mode in [Mode::Production, Mode::Development] {
-            assert_eq!(
-                basis_read(&config, mode, now.clone(), &[], &files),
-                Ok(basis.clone())
-            );
-        }
     }
 
     #[test]

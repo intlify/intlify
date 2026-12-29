@@ -10,7 +10,9 @@
 //! such as a unit that is not text or that the host rejects, is reported as a
 //! failed unit instead, and the other units are still read.
 
-use intlify_authoring::{AuthoringFailure, ContextKind, InventoryFailure, SnapshotMismatch, Token};
+use intlify_authoring::{
+    AuthoringFailure, ContextKind, InventoryFailure, SnapshotMismatch, UnitName,
+};
 use intlify_shared_json::encoding::EncodingFailure;
 
 use crate::limits::JsLimitKind;
@@ -37,27 +39,27 @@ pub enum ProducerFailure {
     /// Two membership entries name one unit.
     DuplicateMember {
         /// The repeated unit.
-        unit: Token,
+        unit: UnitName,
     },
     /// Two supplied units name one unit.
     DuplicateUnit {
         /// The repeated unit.
-        unit: Token,
+        unit: UnitName,
     },
     /// A supplied unit belongs to a different owner than the context.
     ForeignOwner {
         /// The foreign unit.
-        unit: Token,
+        unit: UnitName,
     },
     /// A supplied unit names a grammar outside the registry.
     UnregisteredGrammar {
         /// The unit naming it.
-        unit: Token,
+        unit: UnitName,
     },
     /// A supplied unit is not a member of the declared scope at its revision.
     NotAMember {
         /// The unit outside the scope.
-        unit: Token,
+        unit: UnitName,
     },
     /// A complete scope was declared without the bytes of one of its members.
     ///
@@ -65,12 +67,12 @@ pub enum ProducerFailure {
     /// absence of declarations nobody looked for.
     MissingMember {
         /// The member whose bytes are missing.
-        unit: Token,
+        unit: UnitName,
     },
     /// Supplied bytes are not the ones a unit's snapshot names.
     Snapshot {
         /// The unit whose bytes do not match.
-        unit: Token,
+        unit: UnitName,
         /// Whether the length or the digest disagreed.
         mismatch: SnapshotMismatch,
     },
@@ -80,7 +82,7 @@ pub enum ProducerFailure {
     /// has failed itself, so the unit is not reported as the author's mistake.
     ParserInvariant {
         /// The unit being read.
-        unit: Token,
+        unit: UnitName,
     },
     /// This crate's literal decoder and the host parser read one literal
     /// differently.
@@ -90,7 +92,7 @@ pub enum ProducerFailure {
     /// the unit yields nothing rather than a message from either.
     DecoderDisagreement {
         /// The unit holding the literal.
-        unit: Token,
+        unit: UnitName,
     },
     /// Two declarations claim overlapping source.
     ///
@@ -98,7 +100,7 @@ pub enum ProducerFailure {
     /// means the recognizer extracted something twice.
     DeclarationOverlap {
         /// The unit holding the declarations.
-        unit: Token,
+        unit: UnitName,
     },
     /// A unit analysis handed to assembly was read under another context
     /// basis or another profile than the one assembling.
@@ -107,7 +109,7 @@ pub enum ProducerFailure {
     /// cannot be put into one without misstating what some were read under.
     ForeignAnalysis {
         /// The unit read under other inputs.
-        unit: Token,
+        unit: UnitName,
     },
     /// The declared scope is not a valid token.
     InvalidScope,

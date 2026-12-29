@@ -297,7 +297,7 @@ mod tests {
             .options(&["--cwd".to_owned(), "<APP>".to_owned()]);
         assert_eq!(
             steps(&[next], 2),
-            "To name it, run:\n    intlify init --project <PROJECT> --cwd '<APP>'\n"
+            "To name it, run:\n    intlify init --project <PROJECT> --cwd \"<APP>\"\n"
         );
     }
 

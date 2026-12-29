@@ -25,7 +25,7 @@
 use std::collections::BTreeSet;
 
 use intlify_authoring::{
-    AdmittedInventory, AuthoringInventory, ByteRange, MessageIntentId, Occurrence, Token,
+    AdmittedInventory, AuthoringInventory, ByteRange, MessageIntentId, Occurrence, UnitName,
 };
 
 use super::edit::{fate, inserted, is_edit_replay_profile, texts_meeting, RangeFate, ReplayGap};
@@ -390,7 +390,7 @@ impl Scene<'_> {
         &self,
         from: &Occurrence,
         automatic: Result<(), BasisGap>,
-        membership: &[Token],
+        membership: &[UnitName],
     ) -> BasisVerdict {
         let shown = self.gone(from, automatic, membership);
         // One the update allocates as new, when it means the same, may be
@@ -413,7 +413,7 @@ impl Scene<'_> {
         &self,
         from: &Occurrence,
         automatic: Result<(), BasisGap>,
-        membership: &[Token],
+        membership: &[UnitName],
     ) -> BasisVerdict {
         if let Err(gap) = automatic {
             return BasisVerdict::Unproven(gap);
@@ -504,7 +504,7 @@ impl Scene<'_> {
 mod tests {
     use intlify_authoring::{
         AuthoringArtifact, AuthoringInventory, Completeness, IntegrityDigest, OccurrenceRole,
-        SourceSnapshot, Token,
+        SourceSnapshot, UnitName,
     };
     use intlify_shared_json::encoding::{hash, Domain};
     use serde_json::{json, Value};
@@ -530,8 +530,11 @@ mod tests {
         .unwrap()
     }
 
-    fn units(names: &[&str]) -> Vec<Token> {
-        names.iter().map(|name| Token::new(name).unwrap()).collect()
+    fn units(names: &[&str]) -> Vec<UnitName> {
+        names
+            .iter()
+            .map(|name| UnitName::new(name).unwrap())
+            .collect()
     }
 
     /// Seal an edited update body and admit it.
@@ -809,7 +812,7 @@ mod tests {
             json!({"kind": "retire", "intentId": home["intentId"], "from": home["declaration"], "basis": {"kind": "complete-absence"}}),
         );
         let removal = update(body);
-        let verdicts_with = |membership: &[Token]| -> Vec<BasisVerdict> {
+        let verdicts_with = |membership: &[UnitName]| -> Vec<BasisVerdict> {
             let inputs = ContinuityInputs {
                 sources: &all,
                 edits: &[],
@@ -2124,7 +2127,7 @@ mod tests {
                 .map(|unit| (unit.snapshot(), unit.text.as_bytes())),
         )
         .unwrap();
-        let mut members: Vec<Token> = retained
+        let mut members: Vec<UnitName> = retained
             .iter()
             .map(|unit| unit.snapshot().unit().clone())
             .collect();

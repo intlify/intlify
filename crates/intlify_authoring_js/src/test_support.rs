@@ -10,7 +10,7 @@
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
     Completeness, IntegrityDigest, OwnerIdentity, OwnerKind, SourceSnapshot, SurfaceVocabulary,
-    Token,
+    UnitName,
 };
 use intlify_shared_json::encoding::digest_bytes;
 use oxc_allocator::Allocator;
@@ -36,8 +36,8 @@ pub(crate) fn owner() -> OwnerIdentity {
     OwnerIdentity::new(OwnerKind::Application, "storefront").expect("checked project id")
 }
 
-pub(crate) fn token(value: &str) -> Token {
-    Token::new(value).expect("a token")
+pub(crate) fn unit_name(value: &str) -> UnitName {
+    UnitName::new(value).expect("the name of a unit")
 }
 
 /// A test context pinned to the profile this Producer implements.
@@ -117,7 +117,9 @@ pub(crate) fn reporter(text: &str) -> Reporter {
 
 /// Parse `text`, which the fixture expects the host to accept.
 pub(crate) fn parse<'a>(arena: &'a Allocator, text: &'a str, grammar: Grammar) -> Box<Parsed<'a>> {
-    match parse::read(arena, text, grammar, &generous(), &token(UNIT), &|| false) {
+    match parse::read(arena, text, grammar, &generous(), &unit_name(UNIT), &|| {
+        false
+    }) {
         Ok(Reading::Accepted(parsed)) => parsed,
         other => panic!("{text:?} is accepted under {grammar:?}, not {other:?}"),
     }

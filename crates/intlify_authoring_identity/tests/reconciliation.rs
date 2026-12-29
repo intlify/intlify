@@ -14,7 +14,7 @@ mod support;
 
 use intlify_authoring::{
     AdmittedInventory, AuthoringArtifact, ByteRange, Completeness, MessageIntentId, OwnerIdentity,
-    OwnerKind, Token,
+    OwnerKind, UnitName,
 };
 use intlify_authoring_identity::{
     detail, reconcile, AdmittedRegistry, AdmittedUpdate, CandidateFailure, ContinuationBasis,
@@ -67,9 +67,9 @@ impl State {
                 .map(|unit| (unit.snapshot(), unit.text.as_bytes())),
         )
         .unwrap();
-        let membership: Vec<Token> = membership
+        let membership: Vec<UnitName> = membership
             .iter()
-            .map(|unit| Token::new(unit).unwrap())
+            .map(|unit| UnitName::new(unit).unwrap())
             .collect();
         let inputs = ReconcileInputs {
             evidence: ContinuityInputs {

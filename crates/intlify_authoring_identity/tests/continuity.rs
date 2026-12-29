@@ -13,7 +13,7 @@
 mod support;
 
 use intlify_authoring::{
-    AdmittedInventory, ByteRange, Completeness, OccurrenceRole, Token, VersionedIdentity,
+    AdmittedInventory, ByteRange, Completeness, OccurrenceRole, UnitName, VersionedIdentity,
 };
 use intlify_authoring_identity::{
     verify_bases, AdmittedRegistry, AdmittedUpdate, AllocationBasis, BasisGap, BasisVerdict,
@@ -120,9 +120,9 @@ impl Base {
                 .map(|unit| (unit.snapshot(), unit.text.as_bytes())),
         )
         .unwrap();
-        let membership: Vec<Token> = membership
+        let membership: Vec<UnitName> = membership
             .iter()
-            .map(|unit| Token::new(unit).unwrap())
+            .map(|unit| UnitName::new(unit).unwrap())
             .collect();
         let inputs = ContinuityInputs {
             sources: &sources,

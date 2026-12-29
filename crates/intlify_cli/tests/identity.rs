@@ -847,7 +847,7 @@ fn a_damaged_registry_is_refused_not_initialized_again() {
     assert_eq!(result.exit_code, 1);
     assert!(
         result.stderr.contains(
-            "Error: Failed to admit the identity registry: its bytes are not one sealed artifact of its kind."
+            "artifacts/registry.json is not a complete state: not what current.json names"
         ),
         "{}",
         result.stderr

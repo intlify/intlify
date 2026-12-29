@@ -23,7 +23,7 @@ use std::collections::BTreeSet;
 
 use intlify_authoring::{
     AuthoringArtifactReference, AuthoringInventory, Completeness, IntentProjection,
-    MessageIntentId, Occurrence, SourceSnapshot, Token,
+    MessageIntentId, Occurrence, SourceSnapshot, UnitName,
 };
 
 use super::diagnostic::{conflict, update_required};
@@ -196,7 +196,7 @@ impl<'a> Associations<'a> {
     }
 
     /// Return whether the inventory covers a unit.
-    fn covers(&self, unit: &Token) -> bool {
+    fn covers(&self, unit: &UnitName) -> bool {
         self.current
             .units()
             .binary_search_by(|covered| covered.source().unit().cmp(unit))
@@ -260,7 +260,7 @@ pub(super) struct Planner<'p> {
     /// of.
     pub(super) falls: &'p Falls,
     pub(super) inventory: AuthoringArtifactReference,
-    pub(super) membership: &'p [Token],
+    pub(super) membership: &'p [UnitName],
     /// Whether newness and absence may be shown without a choice.
     pub(super) automatic: Result<(), BasisGap>,
 }
@@ -707,10 +707,10 @@ mod tests {
 
     /// Run steps 3 to 5 the way reconciliation runs them.
     fn found(scene: &Scene<'_>) -> Found {
-        let membership: Vec<Token> = scene
+        let membership: Vec<UnitName> = scene
             .membership
             .iter()
-            .map(|unit| Token::new(unit).unwrap())
+            .map(|unit| UnitName::new(unit).unwrap())
             .collect();
         let current = scene.current.inventory();
         let inputs = ContinuityInputs {

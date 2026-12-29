@@ -30,6 +30,7 @@ use crate::context::AuthoringBasis;
 use crate::declaration::{DeclarationFacts, ParameterBinding};
 use crate::primitives::{
     NonemptyText, Occurrence, OccurrenceRole, OwnerIdentity, PrimitiveError, SourceSnapshot,
+    UnitName,
 };
 use intlify_shared_json::token::Token;
 
@@ -331,7 +332,7 @@ impl AuthoringInventory {
     pub fn validate(&self) -> Result<(), InventoryFailure> {
         self.validate_units()?;
         let lookup = UnitLookup::new(&self.units);
-        let failed: BTreeSet<&Token> = self
+        let failed: BTreeSet<&UnitName> = self
             .units
             .iter()
             .filter(|unit| unit.outcome == UnitOutcome::Failed)

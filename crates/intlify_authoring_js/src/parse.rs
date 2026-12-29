@@ -14,7 +14,7 @@
 //! falls on scalar boundaries inside the unit, checked here rather than
 //! trusted.
 
-use intlify_authoring::{ByteRange, Token};
+use intlify_authoring::{ByteRange, UnitName};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Program, Statement, TSModuleReference};
 use oxc_diagnostics::OxcDiagnostic;
@@ -63,7 +63,7 @@ pub(crate) fn read<'a, C>(
     text: &'a str,
     grammar: Grammar,
     limits: &JsAuthoringLimits,
-    unit: &Token,
+    unit: &UnitName,
     cancelled: &C,
 ) -> Result<Reading<'a>, ProducerFailure>
 where
@@ -214,8 +214,8 @@ mod tests {
         ByteRange::new(start, end).unwrap()
     }
 
-    fn unit() -> Token {
-        Token::new("checkout").unwrap()
+    fn unit() -> UnitName {
+        UnitName::new("checkout").unwrap()
     }
 
     /// What `read` established, without the tree it borrowed.

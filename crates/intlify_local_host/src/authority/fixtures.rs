@@ -11,7 +11,7 @@ use intlify_authoring::test_context::{admit_inventory, TestContext};
 use intlify_authoring::{
     AdmittedInventory, AnalysisWorkspace, AuthoringBasis, AuthoringContext, AuthoringLimits,
     InventoryArtifact, MessageIntentId, OwnerIdentity, OwnerKind, SourceSnapshot,
-    SurfaceVocabulary, Token, UnitResult,
+    SurfaceVocabulary, UnitName, UnitResult,
 };
 use intlify_authoring_identity::{
     admit_registry, admit_update, reconcile, AdmittedRegistry, AdmittedUpdate, ContinuationBasis,
@@ -259,8 +259,8 @@ pub(crate) fn plan(
     )
     .expect("retained sources");
     let membership = [
-        Token::new("checkout").expect("a unit"),
-        Token::new("nav").expect("a unit"),
+        UnitName::new("checkout").expect("a unit"),
+        UnitName::new("nav").expect("a unit"),
     ];
     let inputs = ReconcileInputs {
         evidence: ContinuityInputs {

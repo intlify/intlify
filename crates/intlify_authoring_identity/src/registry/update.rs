@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 
 use intlify_authoring::{
     ArtifactKind, AuthoringArtifactReference, ByteRange, MessageIntentId, NonemptyText, Occurrence,
-    OwnerIdentity, PrimitiveError, SourceSnapshot, Token, VersionedIdentity,
+    OwnerIdentity, PrimitiveError, SourceSnapshot, UnitName, VersionedIdentity,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -895,8 +895,8 @@ pub(crate) fn validate_continuation(
 }
 
 fn validate_changes(changes: &[SourceEdit], owner: &OwnerIdentity) -> Result<(), UpdateFailure> {
-    let mut before_units: BTreeSet<&Token> = BTreeSet::new();
-    let mut after_units: BTreeSet<&Token> = BTreeSet::new();
+    let mut before_units: BTreeSet<&UnitName> = BTreeSet::new();
+    let mut after_units: BTreeSet<&UnitName> = BTreeSet::new();
     for edit in changes {
         validate_edit(edit, owner)?;
         for (side, units) in [

@@ -43,8 +43,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::config::ProjectConfig;
-use crate::limits::STATE_LIMITS;
-use crate::project::STATE_DIR;
 use crate::sources::CapturedUnit;
 
 /// What a Release manifest is.
@@ -185,41 +183,9 @@ impl Specification {
     }
 }
 
-/// Why a file of the basis cannot be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refusal {
-    /// The file system refused it.
-    Io(io::ErrorKind),
-    /// It is not a regular file.
-    NotAFile,
-    /// It is larger than its reader takes.
-    TooLarge,
-}
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Io(kind) => write!(f, "{kind}"),
-            Self::NotAFile => f.write_str("it is not a regular file"),
-            Self::TooLarge => f.write_str("it is larger than a build reads"),
-        }
-    }
-}
-
-/// A file of the basis that cannot be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unreadable {
-    /// The path below the project root of what could not be read.
-    pub path: String,
-    /// Why.
-    pub refusal: Refusal,
-}
-
 /// Why a Release cannot be assembled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReleaseFailure {
-    /// A file of the basis cannot be read.
-    Unreadable(Unreadable),
     /// A record cannot be digested, for this reason.
     Encoding(&'static str),
 }
@@ -227,9 +193,6 @@ pub enum ReleaseFailure {
 impl fmt::Display for ReleaseFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unreadable(unreadable) => {
-                write!(f, "cannot read {}: {}", unreadable.path, unreadable.refusal)
-            }
             Self::Encoding(why) => write!(f, "the Release cannot be recorded: {why}"),
         }
     }
@@ -304,46 +267,16 @@ pub fn digest(bytes: &[u8]) -> String {
     presented(digest_bytes(bytes))
 }
 
-/// The digest of the identity registry of `config`, as its files are now,
-/// with what `unread` gives for one that cannot be read in the place of the
-/// file's digest.
-///
-/// # Errors
-///
-/// Returns [`ReleaseFailure`] for a file that `unread` refuses.
-pub fn registry_digest(
-    config: &ProjectConfig,
-    unread: impl Fn(Unreadable) -> Result<String, Unreadable>,
-) -> Result<String, ReleaseFailure> {
-    let mut files = Vec::new();
-    files_below(&config.root, Path::new(STATE_DIR), &mut files);
-    files.sort_by(|left, right| left.0.cmp(&right.0));
-    let registry = files
-        .into_iter()
-        .map(|(path, read)| {
-            let digest = read.or_else(|refusal| {
-                unread(Unreadable {
-                    path: path.clone(),
-                    refusal,
-                })
-            })?;
-            Ok(json!({ "path": path, "digest": digest }))
-        })
-        .collect::<Result<Vec<Value>, Unreadable>>()
-        .map_err(ReleaseFailure::Unreadable)?;
-    hashed_list("web-release-registry", &registry)
-}
-
-/// The basis of a build of `config` from `registry`, the digest of its
+/// The basis of a build of `config` from `registry`, the digest of the kept
 /// registry, `units`, the sources it captured, and `store`, the bytes of the
-/// Store files the build reads its translations from.
+/// Store files it reads its translations from.
 ///
 /// # Errors
 ///
 /// Returns [`ReleaseFailure`] when a record cannot be digested.
 pub fn basis_of(
     config: &ProjectConfig,
-    registry: String,
+    registry: &IntegrityDigest,
     units: &[CapturedUnit],
     store: &[StoreFile],
 ) -> Result<Basis, ReleaseFailure> {
@@ -392,7 +325,7 @@ pub fn basis_of(
         .collect();
     let mut sources: Vec<(&str, String)> = units
         .iter()
-        .map(|unit| (unit.path.as_str(), digest(&unit.bytes)))
+        .map(|unit| (unit.snapshot.unit().as_str(), digest(&unit.bytes)))
         .collect();
     sources.sort_by(|left, right| left.0.cmp(right.0));
     let sources: Vec<Value> = sources
@@ -401,63 +334,10 @@ pub fn basis_of(
         .collect();
     Ok(Basis {
         configuration: hashed("web-release-configuration", &configuration)?,
-        registry,
+        registry: registry.as_str().to_owned(),
         store: hashed_list("web-release-store", &store)?,
         sources: hashed_list("web-release-sources", &sources)?,
     })
-}
-
-/// Each file below `dir`, a path below `root`, with its path below `root`
-/// and its digest, or why it cannot be read. A missing directory has none.
-fn files_below(root: &Path, dir: &Path, found: &mut Vec<(String, Result<String, Refusal>)>) {
-    let entries = match fs::read_dir(root.join(dir)) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return,
-        Err(error) => return found.push((slashed(dir), Err(Refusal::Io(error.kind())))),
-    };
-    for entry in entries {
-        let path = match &entry {
-            Ok(entry) => dir.join(entry.file_name()),
-            Err(_) => dir.to_owned(),
-        };
-        let read = match entry.and_then(|entry| fs::symlink_metadata(entry.path())) {
-            Ok(metadata) if metadata.is_dir() => {
-                files_below(root, &path, found);
-                continue;
-            }
-            Ok(metadata) => file_digest(&root.join(&path), &metadata),
-            Err(error) => Err(Refusal::Io(error.kind())),
-        };
-        found.push((slashed(&path), read));
-    }
-}
-
-/// The digest of the file at `path`, which `metadata` is of, read as the
-/// registry's reader reads a file: a regular file, never through a link, of
-/// at most the bytes it reads.
-fn file_digest(path: &Path, metadata: &fs::Metadata) -> Result<String, Refusal> {
-    let limit = STATE_LIMITS.file_bytes;
-    if !metadata.is_file() {
-        return Err(Refusal::NotAFile);
-    }
-    if metadata.len() > limit {
-        return Err(Refusal::TooLarge);
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path)
-        .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
-        .map_err(|error| Refusal::Io(error.kind()))?;
-    if bytes.len() as u64 > limit {
-        return Err(Refusal::TooLarge);
-    }
-    Ok(digest(&bytes))
-}
-
-fn slashed(path: &Path) -> String {
-    path.components()
-        .map(|component| component.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 /// The digest of `definition`, a selected definition as the build parsed
@@ -654,7 +534,6 @@ fn verify_within(dir: &Path, limit: u64) -> Result<Verification, Unverifiable> {
         ReleaseFailure::Encoding(why) => {
             Unverifiable::Invalid(format!("its content cannot be digested: {why}"))
         }
-        ReleaseFailure::Unreadable(_) => Unverifiable::Invalid(failure.to_string()),
     })?;
     if computed != manifest.identity {
         problems.push(Problem::Identity {
@@ -771,6 +650,8 @@ mod tests {
 
     use super::*;
     use crate::config::read_config;
+    use crate::limits::CAPTURE_LIMITS;
+    use crate::sources::capture_sources;
     use crate::sync::{store_dir, STORE_DIR};
     use crate::test_support::CONFIG;
 
@@ -779,26 +660,22 @@ mod tests {
         Store::read_files(&store_dir(&config.root), &config.requested_locales).unwrap()
     }
 
-    /// The basis of `config` with no sources.
-    fn basis(config: &ProjectConfig) -> Result<Basis, ReleaseFailure> {
-        basis_of(
-            config,
-            registry_digest(config, Err)?,
-            &[],
-            &store_of(config),
-        )
+    /// The digest of a registry.
+    fn registry(text: &str) -> IntegrityDigest {
+        IntegrityDigest::from_hash(digest_bytes(text.as_bytes()))
     }
 
-    /// A project that also requests Japanese, with a registry of two files
-    /// and no Store file yet.
+    /// The basis of `config` with no sources.
+    fn basis(config: &ProjectConfig) -> Result<Basis, ReleaseFailure> {
+        basis_of(config, &registry("kept"), &[], &store_of(config))
+    }
+
+    /// A project that also requests Japanese, with no Store file yet.
     fn project() -> (tempfile::TempDir, ProjectConfig) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let config = CONFIG.replace(r#"["en"]"#, r#"["en", "ja"]"#);
         fs::write(root.join("intlify.config.json"), config).unwrap();
-        fs::create_dir_all(root.join(STATE_DIR).join("sources")).unwrap();
-        fs::write(root.join(STATE_DIR).join("current.json"), "{}").unwrap();
-        fs::write(root.join(STATE_DIR).join("sources/src.app.ts"), "app").unwrap();
         let config = read_config(&root.join("intlify.config.json"), None).unwrap();
         assert_eq!(config.requested_locales, ["en", "ja"]);
         (dir, config)
@@ -899,20 +776,28 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
-    fn a_registry_file_read_through_a_link_is_named() {
-        let (dir, config) = project();
-        let target = dir.path().join("elsewhere.json");
-        fs::write(&target, "{}").unwrap();
-        std::os::unix::fs::symlink(&target, dir.path().join(STATE_DIR).join("linked.json"))
+    fn a_source_is_the_same_however_the_system_spells_its_path() {
+        let digest_of = |path: &str, code: &str| {
+            let (dir, config) = project();
+            fs::create_dir(dir.path().join("src")).unwrap();
+            fs::write(dir.path().join(path), code).unwrap();
+            let units = capture_sources(
+                &config.root,
+                &config.owner,
+                &CAPTURE_LIMITS,
+                &config.exclude,
+            )
             .unwrap();
-        assert_eq!(
-            basis(&config),
-            Err(ReleaseFailure::Unreadable(Unreadable {
-                path: ".intlify/registry/linked.json".to_owned(),
-                refusal: Refusal::NotAFile,
-            }))
-        );
+            assert_eq!(units[0].path, path);
+            let registry = IntegrityDigest::from_hash([0; 32]);
+            basis_of(&config, &registry, &units, &store_of(&config))
+                .unwrap()
+                .sources
+        };
+        let one = digest_of("src/caf\u{e9}.ts", "");
+        assert_eq!(digest_of("src/cafe\u{301}.ts", ""), one);
+        assert_ne!(digest_of("src/cafe.ts", ""), one);
+        assert_ne!(digest_of("src/caf\u{e9}.ts", "export {}"), one);
     }
 
     #[test]
@@ -926,9 +811,8 @@ mod tests {
         fs::write(&path, "B").unwrap();
         let changed = store_of(&config);
         fs::write(&path, "A").unwrap();
-        let registry = registry_digest(&config, Err).unwrap();
-        let from_read = basis_of(&config, registry.clone(), &[], &read).unwrap();
-        let from_changed = basis_of(&config, registry, &[], &changed).unwrap();
+        let from_read = basis_of(&config, &registry("kept"), &[], &read).unwrap();
+        let from_changed = basis_of(&config, &registry("kept"), &[], &changed).unwrap();
         assert_ne!(from_read.store, from_changed.store);
         assert_eq!(from_read, basis(&config).unwrap());
     }
@@ -964,8 +848,8 @@ mod tests {
         fs::write(root.join(STORE_DIR).join("ja.json"), "{}").unwrap();
         let after_store = basis(&config).unwrap();
         assert_eq!(after_store.changed_from(&pinned), Some("Store"));
-        fs::write(root.join(STATE_DIR).join("sources/src.app.ts"), "changed").unwrap();
-        let after_registry = basis(&config).unwrap();
+        let store = store_of(&config);
+        let after_registry = basis_of(&config, &registry("updated"), &[], &store).unwrap();
         assert_eq!(
             after_registry.changed_from(&after_store),
             Some("identity registry")

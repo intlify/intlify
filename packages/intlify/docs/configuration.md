@@ -41,8 +41,8 @@ The registry keeps `projectId` and `selectionScope` from when it is made, and `d
 
 Each `.ts`, `.mts`, `.js`, and `.mjs` file under `src` is a source file, but for a declaration file, such as `types.d.ts`, one in a hidden directory or in `node_modules`, and one a pattern of `exclude` matches. Every command, the dev server, and a build stop, and say why, where they cannot take them all, whether the file they stop at has UI text or not:
 
-- A path holds only lowercase letters from `a` to `z`, digits, `.`, `_`, and `-`, and the `/` between its directories. Rename a file such as `src/Header.ts`, `src/[id].ts`, or `src/+page.ts`.
-- No two paths are the same with a `.` for each `/`, as `src/user/store.ts` and `src/user.store.ts` are.
+- No path holds a control character, a `\`, or bytes that are not UTF-8. Every other is taken as it is, such as `src/components/UserMenu.ts`, `src/routes/[id].ts`, `src/+page.ts`, and `src/保存.ts`.
+- No two paths differ only in how a letter with a mark is spelled, such as `é`, which is one character or two. Some systems, such as macOS, take the two for one file.
 - No file or directory under `src` is a symbolic link.
 - There are at most 256 source files, each of at most 1 MiB, and together of at most 16 MiB.
 

@@ -14,7 +14,7 @@ use intlify_authoring::test_context::{admit_inventory, TestContext};
 use intlify_authoring::{
     AdmittedInventory, AnalysisWorkspace, AuthoringBasis, AuthoringContext, AuthoringLimits,
     InventoryArtifact, MessageIntentId, OwnerIdentity, OwnerKind, SourceSnapshot,
-    SurfaceVocabulary, Token, UnitResult,
+    SurfaceVocabulary, UnitName, UnitResult,
 };
 use intlify_authoring_identity::{
     admit_registry, admit_update, reconcile, AdmittedRegistry, AdmittedUpdate, ContinuationBasis,
@@ -254,7 +254,10 @@ pub fn reconciled_from(
             .map(|(snapshot, text)| (snapshot.clone(), text.as_bytes())),
     )
     .unwrap();
-    let membership = [Token::new("checkout").unwrap(), Token::new("nav").unwrap()];
+    let membership = [
+        UnitName::new("checkout").unwrap(),
+        UnitName::new("nav").unwrap(),
+    ];
     let inputs = ReconcileInputs {
         evidence: ContinuityInputs {
             sources: &retained,

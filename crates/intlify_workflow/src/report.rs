@@ -9,13 +9,15 @@
 //! command that fails writes nothing on standard output and one error
 //! document, on one line, on standard error: its `status` and `reason`, its
 //! headline as `message`, the `next` commands that recover, the `data` it
-//! found, the `issues` that stopped it, and `retryable`, which is never
-//! true, since running it again as it is fails the same way. A path is
-//! relative to the directory of the configuration file.
+//! found, the `issues` that stopped it, and `retryable`, whether it may
+//! succeed when it is run again as it is, which only one that another
+//! command came in between may. A path is relative to the directory of the
+//! configuration file.
 
 use std::io;
 use std::path::Path;
 
+use intlify_local_host::host::StateFailure;
 use intlify_store::StoreFailure;
 use serde_json::{json, Map, Value};
 
@@ -239,7 +241,7 @@ impl Failure {
             "next": next_json(&self.next),
             "data": self.data,
             "issues": self.issues,
-            "retryable": false,
+            "retryable": self.reason.class.is_retryable(),
         });
         if !self.warnings.is_empty() {
             document["warnings"] = json!(self.warnings);
@@ -737,7 +739,7 @@ pub(crate) fn identity_failure(
         let back = format!("After giving each profile the {members} the registry was made with");
         made_anew(
             failure.then(Next::of("registry update", context.options, &back)),
-            &format!("{members} did not change"),
+            Some(&format!("{members} did not change")),
             context,
         )
     };
@@ -770,19 +772,38 @@ pub(crate) fn identity_failure(
             context.options,
             "To update the registry that is there",
         )),
-        IdentityFailure::Occupied(dir) => Failure::new(
-            &reason::REGISTRY_OCCUPIED,
-            &format!(
-                "Can't create the identity registry in {}. Something that holds no registry is there.",
-                context.path(dir)
-            ),
+        IdentityFailure::State(StateFailure::Outdated(path)) => {
+            let failure = Failure::new(
+                &reason::REGISTRY_OUTDATED,
+                &format!(
+                    "Can't use the identity registry. {} has the form an earlier version of Intlify wrote, which is read no more.",
+                    context.path(path)
+                ),
+            )
+            .with("path", context.path(path));
+            made_anew(failure, None, context)
+        }
+        IdentityFailure::State(StateFailure::Overtaken) => Failure::new(
+            &reason::REGISTRY_CHANGED,
+            "Couldn't read the identity registry. Another command updated it meanwhile.",
         )
-        .with("path", context.path(dir))
-        .noting("Another intlify init or intlify registry init may be making one in it; otherwise remove it and run the command again."),
+        .then(context.again(context.options, "To read it as it is now")),
+        IdentityFailure::Unsaved(StateFailure::Overtaken) => Failure::new(
+            &reason::REGISTRY_CHANGED,
+            "Couldn't update the identity registry. Another command updated it meanwhile, so this one wrote nothing.",
+        )
+        .then(context.again(context.options, "To update it as it is now")),
         IdentityFailure::State(state) => Failure::new(
             &reason::REGISTRY_UNREADABLE,
             &format!(
                 "Couldn't read the identity registry: {}.",
+                clause(&describe::state(state))
+            ),
+        ),
+        IdentityFailure::Unsaved(state) => Failure::new(
+            &reason::IO_FAILED,
+            &format!(
+                "Couldn't write the identity registry, so it is as it was: {}.",
                 clause(&describe::state(state))
             ),
         ),
@@ -838,10 +859,17 @@ pub(crate) fn identity_failure(
                 failure
             }
         }
-        IdentityFailure::Capture(capture) => Failure::new(
-            &reason::SOURCES_NOT_CAPTURED,
-            &format!("Couldn't read the sources: {}.", clause(&capture.to_string())),
-        ),
+        IdentityFailure::Capture(capture) => {
+            let mut failure = Failure::new(
+                &reason::SOURCES_NOT_CAPTURED,
+                &format!("Couldn't read the sources: {}.", clause(&capture.headline())),
+            );
+            failure.details = capture.listed();
+            match capture.paths() {
+                paths if paths.is_empty() => failure,
+                paths => failure.with("paths", paths),
+            }
+        }
         IdentityFailure::Analysis(analysis) => Failure::new(
             &reason::ANALYSIS_FAILED,
             &format!(
@@ -942,7 +970,7 @@ pub(crate) fn identity_failure(
         let when = format!("After putting .intlify {BEFORE_IT_BROKE}, which loses {MADE_SINCE}");
         made_anew(
             said.then(Next::of("registry update", context.options, &when)),
-            NO_COPY,
+            Some(NO_COPY),
             context,
         )
     } else {
@@ -951,10 +979,14 @@ pub(crate) fn identity_failure(
 }
 
 /// `failure`, with the commands that make the registry anew, for `only`
-/// when that is so.
-fn made_anew(failure: Failure, only: &str, context: &Context<'_>) -> Failure {
+/// when that is so, where that is not the one way there is.
+fn made_anew(failure: Failure, only: Option<&str>, context: &Context<'_>) -> Failure {
+    let after = only.map_or_else(
+        || "After".to_owned(),
+        |only| format!("Only when {only}, after"),
+    );
     let when = format!(
-        "Only when {only}, after removing {STATE_DIR}: every message gets a new ID, which no translation applies to"
+        "{after} removing {STATE_DIR}: every message gets a new ID, which no translation applies to"
     );
     failure
         .then(Next::of("registry init", context.options, &when))
@@ -1017,7 +1049,7 @@ fn unresolved(
                     .map(|candidate| json!({
                         "id": candidate.id,
                         "text": candidate.text,
-                        "removedFrom": candidate.removed,
+                        "removedFrom": candidate.removed.as_ref().map(|was| was.location.as_str()),
                     }))
                     .collect::<Vec<_>>(),
             })),
@@ -1613,6 +1645,7 @@ mod tests {
     use super::*;
     use crate::config::Problem;
     use crate::identity::{Candidate, ChoiceKind};
+    use crate::sources::CaptureFailure;
     use crate::text::SHOWN;
 
     fn at() -> Place {
@@ -1921,7 +1954,7 @@ mod tests {
         assert_eq!(
             next.json(),
             json!({
-                "command": "intlify sync --config 'web config.json'",
+                "command": "intlify sync --config \"web config.json\"",
                 "argv": ["intlify", "sync", "--config", "web config.json"],
                 "when": "Now",
             })
@@ -1936,7 +1969,7 @@ mod tests {
             .options(&["--cwd", "<APP>", "<a>", "<>"].map(str::to_owned));
         assert_eq!(
             next.line(),
-            "intlify init --target-locale <TARGET_LOCALE> --cwd '<APP>' '<a>' '<>'"
+            "intlify init --target-locale <TARGET_LOCALE> --cwd \"<APP>\" \"<a>\" \"<>\""
         );
         assert_eq!(next.json()["command"], next.line());
         assert_eq!(next.placeholders, [3]);
@@ -2242,7 +2275,6 @@ mod tests {
                 ["intlify registry update --cwd app --config web.json --profile web"]
             );
             for (failure, name) in [
-                (IdentityFailure::Occupied(dir.clone()), "registry_occupied"),
                 (
                     IdentityFailure::Choice(ChoiceFailure::NoEntry("0a1b".to_owned())),
                     "choice_not_taken",
@@ -2255,12 +2287,6 @@ mod tests {
                 let failure = identity_failure(&failure, context, &[]);
                 assert_eq!((failure.reason.name, failure.next.len()), (name, 0));
             }
-            assert_eq!(
-                identity_failure(&IdentityFailure::Occupied(dir.clone()), context, &[])
-                    .note
-                    .as_deref(),
-                Some("Another intlify init or intlify registry init may be making one in it; otherwise remove it and run the command again.")
-            );
             let mismatch = identity_failure(
                 &IdentityFailure::Inventory(intlify_authoring::AdmissionFailure::BasisMismatch),
                 context,
@@ -2305,11 +2331,18 @@ mod tests {
         within("registry update", |context| {
             for (failure, name) in [
                 (
-                    IdentityFailure::State(intlify_local_host::host::StateFailure::Exists),
+                    IdentityFailure::State(StateFailure::Exists),
                     "registry_unreadable",
                 ),
                 (
-                    IdentityFailure::Capture(crate::sources::CaptureFailure::TooMany(256)),
+                    IdentityFailure::Unsaved(StateFailure::Io(
+                        root().join(STATE_DIR),
+                        std::io::ErrorKind::PermissionDenied,
+                    )),
+                    "io_failed",
+                ),
+                (
+                    IdentityFailure::Capture(CaptureFailure::TooMany(256)),
                     "sources_not_captured",
                 ),
                 (
@@ -2334,10 +2367,97 @@ mod tests {
     }
 
     #[test]
+    fn every_file_whose_name_stops_a_command_is_told() {
+        within("registry update", |context| {
+            let capture = CaptureFailure::UnitNames(vec![
+                "src/a\\b.ts".to_owned(),
+                "src/tab\t.ts".to_owned(),
+            ]);
+            let failure = identity_failure(&IdentityFailure::Capture(capture), context, &[]);
+            assert_eq!(
+                failure.message,
+                "Couldn't read the sources: the names of source files hold a control character, a `\\`, or bytes that are not UTF-8, which the registry cannot keep; rename them."
+            );
+            assert_eq!(failure.details, ["src/a\\b.ts", "src/tab\\t.ts"]);
+            assert_eq!(
+                failure.document()["data"]["paths"],
+                json!(["src/a\\b.ts", "src/tab\t.ts"])
+            );
+            let capture = CaptureFailure::SameUnits(vec![(
+                "src/caf\u{e9}.ts".to_owned(),
+                "src/cafe\u{301}.ts".to_owned(),
+            )]);
+            let failure = identity_failure(&IdentityFailure::Capture(capture), context, &[]);
+            assert_eq!(
+                failure.details,
+                ["src/caf\\u{e9}.ts and src/cafe\\u{301}.ts"]
+            );
+            assert_eq!(
+                failure.document()["data"]["paths"],
+                json!(["src/caf\u{e9}.ts", "src/cafe\u{301}.ts"])
+            );
+        });
+    }
+
+    #[test]
+    fn a_registry_another_command_updated_meanwhile_is_no_reason_to_give_up() {
+        within("registry confirm", |context| {
+            for (failure, message, when) in [
+                (
+                    IdentityFailure::Unsaved(StateFailure::Overtaken),
+                    "Couldn't update the identity registry. Another command updated it meanwhile, so this one wrote nothing.",
+                    "To update it as it is now",
+                ),
+                (
+                    IdentityFailure::State(StateFailure::Overtaken),
+                    "Couldn't read the identity registry. Another command updated it meanwhile.",
+                    "To read it as it is now",
+                ),
+            ] {
+                let failure = identity_failure(&failure, context, &[]);
+                let document = failure.document();
+                assert_eq!(document["reason"], "registry_changed");
+                assert_eq!(document["retryable"], true);
+                assert_eq!(document["message"], message);
+                assert_eq!(
+                    commands(&failure),
+                    ["intlify registry confirm --cwd app --config web.json --profile web"]
+                );
+                assert_eq!(failure.next[0].when, when);
+            }
+        });
+    }
+
+    #[test]
+    fn a_registry_an_earlier_version_wrote_is_made_anew() {
+        let path = root().join(STATE_DIR).join("current.json");
+        within("registry update", |context| {
+            let failure = IdentityFailure::State(StateFailure::Outdated(path.clone()));
+            let failure = identity_failure(&failure, context, &[]);
+            assert_eq!(failure.reason.name, "registry_outdated");
+            assert_eq!(
+                failure.message,
+                "Can't use the identity registry. .intlify/registry/current.json has the form an earlier version of Intlify wrote, which is read no more."
+            );
+            assert_eq!(
+                commands(&failure),
+                [
+                    "intlify registry init --cwd app --config web.json --profile web",
+                    "intlify registry update --cwd app --config web.json --profile web",
+                ]
+            );
+            assert_eq!(
+                failure.next[0].when,
+                "After removing .intlify/registry: every message gets a new ID, which no translation applies to"
+            );
+        });
+    }
+
+    #[test]
     fn a_registry_that_is_not_as_intlify_wrote_it_is_put_back() {
         use intlify_authoring::AdmissionFailure;
         use intlify_authoring_identity::RetainedSourceFailure;
-        use intlify_local_host::host::{RestoreFailure, StateFailure};
+        use intlify_local_host::host::RestoreFailure;
 
         let at = root().join(STATE_DIR);
         within("status", |context| {
@@ -2748,7 +2868,7 @@ mod tests {
             id: id.to_owned(),
             text: "'Team inbox'".to_owned(),
             same: true,
-            removed: removed.map(str::to_owned),
+            removed: removed.map(crate::test_support::former),
         };
         let items = vec![
             Unestablished::Declaration(

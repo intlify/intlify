@@ -100,7 +100,7 @@ mod tests {
     use super::*;
     use crate::detail;
     use crate::grammar::Grammar;
-    use crate::test_support::{snapshot, token, UNIT};
+    use crate::test_support::{snapshot, unit_name, UNIT};
 
     const TEXT: &str = "intent('Pay now')\n";
 
@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn a_span_inside_the_unit_is_its_range_and_occurrence() {
         let reporter = reporter(1);
-        assert_eq!(reporter.source().unit(), &token(UNIT));
+        assert_eq!(reporter.source().unit(), &unit_name(UNIT));
         let range = reporter.range(span(7, 16)).unwrap();
         assert_eq!((range.start(), range.end()), (7, 16));
         let occurrence = reporter
@@ -134,7 +134,9 @@ mod tests {
     #[test]
     fn a_span_the_unit_cannot_hold_is_the_parser_failing() {
         let reporter = reporter(1);
-        let invariant = ProducerFailure::ParserInvariant { unit: token(UNIT) };
+        let invariant = ProducerFailure::ParserInvariant {
+            unit: unit_name(UNIT),
+        };
         assert_eq!(reporter.range(span(9, 7)), Err(invariant.clone()));
         assert_eq!(
             reporter.occurrence(span(9, 7), OccurrenceRole::Reference),

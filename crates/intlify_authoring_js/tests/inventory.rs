@@ -249,7 +249,7 @@ fn the_sealed_artifact_is_admitted_again_against_its_own_bytes() {
     let names: Vec<&str> = unverified
         .unverified_units()
         .iter()
-        .map(intlify_authoring::Token::as_str)
+        .map(intlify_authoring::UnitName::as_str)
         .collect();
     assert_eq!(names, ["app"]);
 }

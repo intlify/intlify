@@ -5,7 +5,7 @@
 //! committed chain, and randomness that gives exactly the values that chain
 //! was allocated with.
 
-use intlify_authoring::{MessageIntentId, SourceSnapshot, Token, UnitResult};
+use intlify_authoring::{MessageIntentId, SourceSnapshot, UnitName, UnitResult};
 use intlify_authoring_identity::{
     ExplicitDecision, LineageKind, LineageLink, RetainedSources, SourceEdit,
 };
@@ -101,10 +101,10 @@ pub(crate) fn acquisition(chain: &Chain, n: usize) -> Acquisition {
 }
 
 /// Both units of the chain's owning scope.
-pub(crate) fn membership() -> [Token; 2] {
+pub(crate) fn membership() -> [UnitName; 2] {
     [
-        Token::new("checkout").expect("a unit"),
-        Token::new("nav").expect("a unit"),
+        UnitName::new("checkout").expect("a unit"),
+        UnitName::new("nav").expect("a unit"),
     ]
 }
 
@@ -121,7 +121,7 @@ pub(crate) fn retained(owned: &[(SourceSnapshot, String)]) -> RetainedSources<'_
 /// Inputs with nothing but the given edits and explicit decisions.
 pub(crate) fn inputs<'a>(
     sources: &'a RetainedSources<'a>,
-    membership: &'a [Token],
+    membership: &'a [UnitName],
     edits: &'a [SourceEdit],
     explicit: &'a [ExplicitDecision],
 ) -> PrepareInputs<'a> {
@@ -163,7 +163,7 @@ impl Step {
     pub(crate) fn inputs<'a>(
         &'a self,
         sources: &'a RetainedSources<'a>,
-        membership: &'a [Token],
+        membership: &'a [UnitName],
     ) -> PrepareInputs<'a> {
         PrepareInputs {
             sources,

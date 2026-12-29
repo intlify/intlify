@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use intlify_authoring::explanation;
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
-    Detail, Diagnostic, DiagnosticOrigin, Severity, SourceBytes, SourceSnapshot, Token,
+    Detail, Diagnostic, DiagnosticOrigin, Severity, SourceBytes, SourceSnapshot, UnitName,
 };
 use intlify_authoring_identity::{admit_registry, admit_update, SourceEdit};
 use intlify_local_host::host::{
@@ -200,7 +200,7 @@ pub(crate) fn edits_from_kept<'a>(
     kept: &'a StoredState,
     units: &'a [CapturedUnit],
 ) -> Result<KeptEdits<'a>, IdentityFailure> {
-    let mut sides: BTreeMap<&Token, (Option<&StoredSource>, Option<&CapturedUnit>)> =
+    let mut sides: BTreeMap<&UnitName, (Option<&StoredSource>, Option<&CapturedUnit>)> =
         BTreeMap::new();
     for source in &kept.sources {
         sides.entry(source.snapshot.unit()).or_default().0 = Some(source);

@@ -88,11 +88,15 @@ Behind the `test-authority` feature, the crate also keeps one host's state in a 
 
 | Function | What it does |
 | --- | --- |
-| `read_state` | Reads what `current.json` names: the current registry, the update that produced it, the inventory that update was planned from, and the bytes of every source that inventory was analyzed from. A directory that does not exist or is empty is absent. It refuses an unreadable pointer, a missing file and a step the pointer does not name, but it does not check the artifacts and the sources against each other |
-| `create_state`, `write_state` | Write each file to a new temporary file beside it and rename it over the old one, writing `current.json` last |
+| `read_state` | Reads what `current.json` names by its digest: the current registry, the update that produced it, the inventory that update was planned from, and the bytes of every source that inventory was analyzed from. A directory that does not exist or is empty is absent. It refuses an unreadable `current.json`, and a file that is missing or another than the one named, but it does not check the artifacts and the sources against each other |
+| `state_digest` | Gives the digest of the state, for which it reads `current.json` alone |
+| `create_state`, `write_state` | Write a first state, and replace the state that was read |
+| `settle_state` | Does what a write that was stopped left to do |
 | `derive_edit` | Derives one edit between the bytes retained for the current registry and the bytes captured now: a shortest edit script over lines, narrowed line by line where both sides of a changed run have as many lines, and as a whole elsewhere. The identity crate's verifier alone decides what the edit carries across |
 
-The artifacts and the sources are checked against each other when the state is admitted: the registry names its update and the update its inventory by digest, and every source has to match its snapshot. A partly written or edited state is refused there, never repaired. Every file is written whole, but the set is not: a write interrupted between two renames leaves a state that the next read or admission refuses, and two writers at once can overwrite each other, since nothing locks the directory. The directory is meant to be kept under version control, which recovers it. Design 029's protected pointer, locks and pending transactions come later.
+The artifacts and the sources are checked against each other when the state is admitted: the registry names its update and the update its inventory by digest, and every source has to match its snapshot. An edited state is refused, never repaired. The directory is meant to be kept under version control, which recovers it.
+
+A write puts each file that changes in `pending/`, replaces `current.json` in one step, and only then moves each file from `pending/` to its place. A read looks for a file in both, so a write that is stopped, wherever that is, leaves the state there was or the one it wrote. A write holds a lock on the directory, and refuses to replace another state than the one it was made from. Where the file system has no locks, only that check is left, so two writes at the very same time may leave a state that a read refuses. Design 029's protected pointer and generations come later.
 
 ## Current status
 

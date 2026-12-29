@@ -8,13 +8,15 @@
 //! `src/app.test.ts`, segment by segment. `*` matches any run of characters
 //! within a segment, and `**`, written as a whole segment, matches any
 //! number of segments, none included. Every other character matches itself,
-//! in the case it is written. A pattern that matches a directory matches all
-//! it holds. Characters other tools read as a pattern of another kind, such
-//! as `?`, `[`, `{` and a leading `!`, are refused rather than read
-//! differently from them, as are a pattern that leaves the project and one
-//! that names no file.
+//! in the case it is written, however a letter with a mark is spelled. A
+//! pattern that matches a directory matches all it holds. Characters other
+//! tools read as a pattern of another kind, such as `?`, `[`, `{` and a
+//! leading `!`, are refused rather than read differently from them, as are a
+//! pattern that leaves the project and one that names no file.
 
 use std::fmt;
+
+use crate::names::composed;
 
 /// One pattern, as written, read into its segments.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +91,7 @@ impl Pattern {
         {
             return Err(PatternError::Reserved(reserved));
         }
-        let segments = written
+        let segments = composed(written)
             .split('/')
             .map(|segment| match segment {
                 "" => Err(PatternError::EmptySegment),
@@ -115,6 +117,7 @@ impl Pattern {
     /// with `/` separators, or a directory it is in.
     #[must_use]
     pub fn matches(&self, path: &str) -> bool {
+        let path = composed(path);
         let names: Vec<&str> = path.split('/').collect();
         // `reach[j]`: whether the segments read so far match the first `j`
         // names exactly.
@@ -241,6 +244,18 @@ mod tests {
         assert!(pattern("src/**/app.ts").matches("src/app.ts"));
         assert!(pattern("**/app.ts").matches("app.ts"));
         assert!(pattern("src/**").matches("src"));
+    }
+
+    #[test]
+    fn a_letter_with_a_mark_is_matched_however_it_is_spelled() {
+        for written in ["src/caf\u{e9}/**", "src/cafe\u{301}/**"] {
+            let pattern = pattern(written);
+            assert!(pattern.matches("src/caf\u{e9}/app.ts"));
+            assert!(pattern.matches("src/cafe\u{301}/app.ts"));
+            assert!(!pattern.matches("src/cafe/app.ts"));
+            // It is told as it is written.
+            assert_eq!(pattern.as_str(), written);
+        }
     }
 
     #[test]

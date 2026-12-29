@@ -371,7 +371,7 @@ fn plan(
 #[cfg(test)]
 mod tests {
     use intlify_authoring::{
-        ByteRange, Completeness, OwnerIdentity, OwnerKind, SourceSnapshot, Token,
+        ByteRange, Completeness, OwnerIdentity, OwnerKind, SourceSnapshot, UnitName,
     };
 
     use super::*;
@@ -411,7 +411,10 @@ mod tests {
                 .map(|(snapshot, text)| (snapshot.clone(), text.as_bytes())),
         )
         .unwrap();
-        let membership = [Token::new("checkout").unwrap(), Token::new("nav").unwrap()];
+        let membership = [
+            UnitName::new("checkout").unwrap(),
+            UnitName::new("nav").unwrap(),
+        ];
         let inputs = ReconcileInputs {
             evidence: ContinuityInputs {
                 sources: &all,
@@ -716,7 +719,10 @@ mod tests {
                 .map(|(snapshot, text)| (snapshot.clone(), text.as_bytes())),
         )
         .unwrap();
-        let membership = [Token::new("checkout").unwrap(), Token::new("nav").unwrap()];
+        let membership = [
+            UnitName::new("checkout").unwrap(),
+            UnitName::new("nav").unwrap(),
+        ];
         let inputs = |previous| ReconcileInputs {
             evidence: ContinuityInputs {
                 sources: &all,
@@ -1039,7 +1045,7 @@ mod tests {
                 .map(|unit| (unit.snapshot(), unit.text.as_bytes())),
         )
         .unwrap();
-        let membership = [Token::new("app.js").unwrap()];
+        let membership = [UnitName::new("app.js").unwrap()];
         let candidate = id(&start);
         let inputs = ReconcileInputs {
             evidence: ContinuityInputs {

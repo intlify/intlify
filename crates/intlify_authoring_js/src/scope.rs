@@ -449,7 +449,7 @@ mod tests {
                 &generous()
             ),
             Err(ProducerFailure::MissingMember {
-                unit: crate::test_support::token("b")
+                unit: crate::test_support::unit_name("b")
             })
         );
     }

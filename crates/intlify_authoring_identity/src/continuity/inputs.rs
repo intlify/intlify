@@ -17,7 +17,7 @@
 use std::collections::BTreeSet;
 
 use intlify_authoring::{
-    AdmittedInventory, AuthoringInventory, Completeness, SourceSnapshot, Token, UnitResult,
+    AdmittedInventory, AuthoringInventory, Completeness, SourceSnapshot, UnitName, UnitResult,
 };
 
 use super::bases::{BasisGap, ContinuityFailure};
@@ -48,7 +48,7 @@ pub struct ContinuityInputs<'a> {
     /// from its base snapshot to its current one.
     pub edits: &'a [SourceEdit],
     /// Every unit of the owning scope, as the host knows it.
-    pub membership: &'a [Token],
+    pub membership: &'a [UnitName],
     /// The update that produced the base, absent for a genesis base.
     pub previous: Option<PreviousUpdate<'a>>,
 }
@@ -160,14 +160,14 @@ fn check_edit_set(
     base: &[&SourceSnapshot],
     current: &AuthoringInventory,
 ) -> Result<(), EditSetFailure> {
-    let base_units: BTreeSet<&Token> = base.iter().map(|snapshot| snapshot.unit()).collect();
-    let current_units: BTreeSet<&Token> = current
+    let base_units: BTreeSet<&UnitName> = base.iter().map(|snapshot| snapshot.unit()).collect();
+    let current_units: BTreeSet<&UnitName> = current
         .units()
         .iter()
         .map(|unit| unit.source().unit())
         .collect();
-    let mut starts: BTreeSet<&Token> = BTreeSet::new();
-    let mut ends: BTreeSet<&Token> = BTreeSet::new();
+    let mut starts: BTreeSet<&UnitName> = BTreeSet::new();
+    let mut ends: BTreeSet<&UnitName> = BTreeSet::new();
     for edit in edits {
         match (edit.before(), edit.after()) {
             (Some(before), _) if !base.contains(&before) => {
@@ -203,12 +203,12 @@ pub(crate) fn automatic(
     current: &AuthoringInventory,
     inputs: &ContinuityInputs<'_>,
 ) -> Result<(), BasisGap> {
-    let units: BTreeSet<&Token> = current
+    let units: BTreeSet<&UnitName> = current
         .units()
         .iter()
         .map(|unit| unit.source().unit())
         .collect();
-    let members: BTreeSet<&Token> = inputs.membership.iter().collect();
+    let members: BTreeSet<&UnitName> = inputs.membership.iter().collect();
     let fits = match current.completeness() {
         Completeness::Complete => units == members,
         Completeness::Partial => units.is_subset(&members),
@@ -475,8 +475,10 @@ mod tests {
         partial["completeness"] = json!("partial");
         let partial: AuthoringInventory = serde_json::from_value(partial).unwrap();
         let with = |names: &[&str]| {
-            let membership: Vec<Token> =
-                names.iter().map(|name| Token::new(name).unwrap()).collect();
+            let membership: Vec<UnitName> = names
+                .iter()
+                .map(|name| UnitName::new(name).unwrap())
+                .collect();
             automatic(
                 chain.registry(1),
                 &partial,

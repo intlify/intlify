@@ -90,7 +90,7 @@ pub use message::{
 };
 pub use primitives::{
     ByteRange, ExactInputBinding, MessageIntentId, NonemptyText, Opaque128, OwnerIdentity,
-    OwnerKind, PrimitiveError, SemanticDigest, SnapshotMismatch, SourceSnapshot,
+    OwnerKind, PrimitiveError, SemanticDigest, SnapshotMismatch, SourceSnapshot, UnitName,
 };
 pub use primitives::{Occurrence, OccurrenceRole};
 pub use projection::{
