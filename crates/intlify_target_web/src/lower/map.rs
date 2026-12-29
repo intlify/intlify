@@ -13,9 +13,10 @@
 //!
 //! A statement needs a Localizer when it holds such a site or reads a name
 //! that needs one: a name that a statement needing one declares, or an
-//! imported name whose module gives it one. Within the unit this is repeated
-//! until nothing changes. An export list and a re-export read nothing in
-//! this sense: they only pass names on.
+//! imported name whose module gives it one. So does another statement that
+//! declares such a name, as a namespace does that of a function. Within the
+//! unit this is repeated until nothing changes. An export list and a
+//! re-export read nothing in this sense: they only pass names on.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -125,8 +126,8 @@ pub enum StatementKind {
     Export,
     /// An export from another module.
     ReExport,
-    /// A type, an ambient declaration, or an empty statement, which never
-    /// runs.
+    /// A type, an ambient declaration, a signature of a function whose body a
+    /// later statement has, or an empty statement, which never runs.
     Inert,
     /// Anything else, which runs when the module is evaluated.
     Other,
@@ -212,10 +213,21 @@ impl UnitMap {
         let nodes = semantic.nodes();
         for symbol in scoping.iter_bindings_in(scoping.root_scope_id()) {
             let name = scoping.symbol_name(symbol);
-            if let Some(index) = map.containing(scoping.symbol_span(symbol).start as usize) {
-                let statement = &mut map.statements[index];
-                if statement.kind == StatementKind::Declaration {
-                    statement.declares.insert(name.to_owned());
+            // A type, and a namespace, may have the name of what has a value.
+            // One that holds types alone has none itself.
+            let all = scoping.symbol_redeclarations(symbol);
+            let only = all.is_empty().then(|| scoping.symbol_span(symbol));
+            let declared = all
+                .iter()
+                .filter(|one| !one.flags.is_namespace_module())
+                .map(|one| one.span)
+                .chain(only);
+            for span in declared {
+                if let Some(index) = map.containing(span.start as usize) {
+                    let statement = &mut map.statements[index];
+                    if statement.kind == StatementKind::Declaration {
+                        statement.declares.insert(name.to_owned());
+                    }
                 }
             }
             for reference in scoping.get_resolved_references(symbol) {
@@ -302,7 +314,8 @@ impl UnitMap {
                 {
                     continue;
                 }
-                if statement.site || statement.reads.keys().any(|name| names.contains(name)) {
+                let mut names_in_it = statement.reads.keys().chain(&statement.declares);
+                if statement.site || names_in_it.any(|name| names.contains(name)) {
                     needs[index] = true;
                     changed = true;
                     names.extend(statement.declares.iter().cloned());
@@ -412,6 +425,9 @@ impl UnitMap {
             Statement::ExportDefaultDeclaration(export) => {
                 let named = match &export.declaration {
                     ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
+                        if function.body.is_none() {
+                            return (StatementKind::Inert, false);
+                        }
                         function.id.as_ref().map(|id| id.name.to_string())
                     }
                     ExportDefaultDeclarationKind::ClassDeclaration(class) => {
@@ -609,14 +625,15 @@ impl Links {
     }
 }
 
-/// What a declaration is: inert when it is only a type or ambient.
+/// What a declaration is: inert when it is only a type, or a signature, or
+/// ambient.
 fn declaration_kind(declaration: &Declaration<'_>) -> StatementKind {
-    if declaration.declare()
-        || matches!(
-            declaration,
-            Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_)
-        )
-    {
+    let is_type = match declaration {
+        Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_) => true,
+        Declaration::FunctionDeclaration(function) => function.body.is_none(),
+        _ => false,
+    };
+    if is_type || declaration.declare() {
         StatementKind::Inert
     } else {
         StatementKind::Declaration
@@ -833,6 +850,87 @@ mod tests {
         );
         // An export list passes names on; it is no declaration that reads them.
         assert_eq!(map.statements[5].kind, StatementKind::Export);
+    }
+
+    #[test]
+    fn each_statement_that_declares_a_name_has_it() {
+        let source = "type Label = string\n\
+                      const Label = 'a'\n\
+                      interface App {}\n\
+                      export class App {}\n\
+                      function go() {}\n\
+                      namespace go { export const a = 1 }\n\
+                      enum Side { Left }\n\
+                      enum Side { Right = 1 }\n\
+                      class Card {}\n\
+                      namespace Card { export interface Props {} }\n\
+                      namespace Row { export namespace Of { type Cell = string } }\n\
+                      function Row() {}\n\
+                      namespace Both { export type Kind = string }\n\
+                      namespace Both { export const kind = 'a' }\n";
+        let map = map(source, &[]);
+        let declares: Vec<BTreeSet<String>> = map
+            .statements
+            .iter()
+            .map(|statement| statement.declares.clone())
+            .collect();
+        assert_eq!(
+            declares,
+            [
+                names(&[]),
+                names(&["Label"]),
+                names(&[]),
+                names(&["App"]),
+                names(&["go"]),
+                names(&["go"]),
+                names(&["Side"]),
+                names(&["Side"]),
+                names(&["Card"]),
+                names(&[]),
+                names(&[]),
+                names(&["Row"]),
+                names(&[]),
+                names(&["Both"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_signature_of_a_function_declares_nothing_and_exports_nothing() {
+        for (export, name, exported) in [
+            ("", "go", None),
+            ("export ", "go", Some("go")),
+            ("export default ", "go", Some("default")),
+            ("export default ", "", Some("default")),
+        ] {
+            let source = format!(
+                "{export}function {name}(a: string): string\n\
+                 {export}function {name}(a: number): string\n\
+                 {export}function {name}(a: any): string {{ return a }}\n"
+            );
+            let map = map(&source, &[]);
+            let local = if name.is_empty() { DEFAULT } else { name };
+            let kinds: Vec<_> = map.statements.iter().map(|it| it.kind).collect();
+            assert_eq!(
+                kinds,
+                [
+                    StatementKind::Inert,
+                    StatementKind::Inert,
+                    StatementKind::Declaration
+                ],
+                "{source}"
+            );
+            assert_eq!(map.statements[0].declares, names(&[]), "{source}");
+            assert_eq!(map.statements[2].declares, names(&[local]), "{source}");
+            let exports: Vec<_> = exported
+                .map(|exported| Export::Local {
+                    exported: exported.to_owned(),
+                    local: local.to_owned(),
+                })
+                .into_iter()
+                .collect();
+            assert_eq!(map.exports, exports, "{source}");
+        }
     }
 
     #[test]

@@ -184,6 +184,16 @@ mod tests {
     }
 
     #[test]
+    fn a_statement_that_reads_a_function_of_several_signatures_is_warned_of() {
+        warned_once(
+            "import { intent } from 'intlify'\nfunction start(at: string): void\nfunction start(at: number): void\nfunction start(at: any): void {\n  document.title = intent('Drafts')\n}\nstart(1)\n",
+            "top-level-statement",
+            "src/app.ts:7:1  start(1)",
+            Some("reads `start`"),
+        );
+    }
+
+    #[test]
     fn a_declaration_that_runs_code_is_warned_of_there() {
         warned_once(
             "import { intent } from 'intlify'\nconst cats = [{ id: 1, name: intent('Drafts') }]\nexport const byId = new Map(cats.map((cat) => [cat.id, cat]))\n",

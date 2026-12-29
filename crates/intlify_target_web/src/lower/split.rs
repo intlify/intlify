@@ -22,8 +22,8 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use oxc_ast::ast::{
-    ExportDefaultDeclarationKind, Expression, ImportDeclaration, ImportDeclarationSpecifier,
-    Program, Statement,
+    Class, Declaration, ExportDefaultDeclarationKind, Expression, ImportDeclaration,
+    ImportDeclarationSpecifier, Program, Statement,
 };
 use oxc_ast::AstKind;
 use oxc_semantic::Semantic;
@@ -44,8 +44,8 @@ pub(super) enum Placement {
     Stay,
     /// It moves into the factory.
     Move,
-    /// It is removed: an intrinsic import, or an export whose every name
-    /// the factory returns.
+    /// It is removed: an intrinsic import, an export whose every name the
+    /// factory returns, or a signature of a function that moves.
     Remove,
 }
 
@@ -139,6 +139,11 @@ pub(super) fn split(
             StatementKind::ReExport => {
                 splitter.re_export(statement);
                 Placement::Stay
+            }
+            StatementKind::Inert
+                if signature_of(statement).is_some_and(|name| needing.contains(name)) =>
+            {
+                Placement::Remove
             }
             StatementKind::Declaration | StatementKind::Other | StatementKind::Inert => {
                 Placement::Stay
@@ -373,9 +378,12 @@ impl Splitter<'_, '_, '_> {
                                 .map_or(function.params.span.start, |parameters| {
                                     parameters.span.start
                                 }) as usize;
+                            // Nothing may be between the two, as in `function() {`.
+                            let is_right_after = self.unit.source[..at].ends_with("function");
+                            let space = if is_right_after { " " } else { "" };
                             self.edits.push(Edit {
                                 range: at..at,
-                                parts: vec![Part::Text(name.clone())],
+                                parts: vec![Part::Text(format!("{space}{name}"))],
                             });
                             self.default_name = Some(name);
                         }
@@ -385,8 +393,7 @@ impl Splitter<'_, '_, '_> {
                             .push(Edit::removal(start..class.span.start as usize));
                         if class.id.is_none() {
                             let name = names.fresh("defaultExport");
-                            // After the keyword `class`.
-                            let at = class.span.start as usize + "class".len();
+                            let at = after_class(self.unit, class);
                             self.edits.push(Edit {
                                 range: at..at,
                                 parts: vec![Part::Text(format!(" {name}"))],
@@ -651,6 +658,41 @@ impl Splitter<'_, '_, '_> {
             })
         })
     }
+}
+
+/// The function, by its name, or by [`DEFAULT`] without one, that `statement`
+/// is a signature of, before the one that has its body.
+fn signature_of<'s>(statement: &'s Statement<'_>) -> Option<&'s str> {
+    let function = match statement {
+        Statement::FunctionDeclaration(function) => function,
+        Statement::ExportNamedDeclaration(export) => match &export.declaration {
+            Some(Declaration::FunctionDeclaration(function)) => function,
+            _ => return None,
+        },
+        Statement::ExportDefaultDeclaration(export) => match &export.declaration {
+            ExportDefaultDeclarationKind::FunctionDeclaration(function) => function,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let name = || function.id.as_ref().map_or(DEFAULT, |id| id.name.as_str());
+    function.body.is_none().then(name)
+}
+
+/// The offset after the keyword `class` of `class`, which `abstract` may come
+/// before.
+fn after_class(unit: &Unit<'_, '_>, class: &Class<'_>) -> usize {
+    const KEYWORD: &str = "class";
+    let start = class.span.start as usize;
+    let comments = &unit.program.comments;
+    let is_in_a_comment = |at: usize| {
+        let mut ranges = comments.iter().map(|comment| span_range(comment.span));
+        ranges.any(|comment| comment.contains(&at))
+    };
+    let found = unit.source[start..].match_indices(KEYWORD);
+    let mut keywords = found.map(|(at, _)| start + at);
+    let keyword = keywords.find(|at| !is_in_a_comment(*at));
+    keyword.unwrap_or(start) + KEYWORD.len()
 }
 
 /// A property of the returned object holding `local` as `exported`.

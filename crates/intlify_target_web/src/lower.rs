@@ -1489,7 +1489,11 @@ mod tests {
             })
             .into_iter()
             .collect();
-        lower_module(source, SourceType::ts(), &["intlify"], &sites, &links)
+        let lowered = lower_module(source, SourceType::ts(), &["intlify"], &sites, &links)?;
+        // Whatever else is asked of it, it is a module.
+        let parsed = parse(&Allocator::default(), &lowered, SourceType::ts()).map(|_| ());
+        assert_eq!(parsed, Ok(()), "{lowered}");
+        Ok(lowered)
     }
 
     #[test]
@@ -1826,6 +1830,141 @@ mod tests {
             lowered.ends_with("  return { default: show }\n}\n"),
             "{lowered}"
         );
+    }
+
+    #[test]
+    fn a_default_export_of_any_form_without_a_name_is_given_one() {
+        for value in [
+            "function() { return intent('Hi') }",
+            "function<T>(value: T) { return [value, intent('Hi')] }",
+            "function*() { yield intent('Hi') }",
+            "function * () { yield intent('Hi') }",
+            "async function() { return intent('Hi') }",
+            "async function*() { yield intent('Hi') }",
+            "class{ t() { return intent('Hi') } }",
+            "class<T>{ t() { return intent('Hi') } }",
+            "class extends Base{ t() { return intent('Hi') } }",
+            "abstract class{ t() { return intent('Hi') } }",
+            "() => intent('Hi')",
+            "(() => intent('Hi'))",
+            "async <T>(value: T) => [value, intent('Hi')]",
+            "[intent('Hi')]",
+            "/* a */ { hi: intent('Hi') } as const",
+        ] {
+            let source = format!("class Base {{}}\nexport default {value}\n");
+            let lowered = lower_linked(&source, &[]).unwrap();
+            assert!(!lowered.contains("export default"), "{lowered}");
+            assert!(
+                lowered.ends_with("  return { default: defaultExport }\n}\n"),
+                "{lowered}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_abstract_class_without_a_name_is_given_one() {
+        for (class, named) in [
+            ("abstract class {", "abstract class defaultExport {"),
+            (
+                "abstract class<T> implements Shown<T> {",
+                "abstract class defaultExport<T> implements Shown<T> {",
+            ),
+            (
+                "abstract /* a class */ class /* class */ {",
+                "abstract /* a class */ class defaultExport /* class */ {",
+            ),
+        ] {
+            let lowered = lower_linked(
+                &format!("export default {class} t() {{ return intent('Hi') }} }}\n"),
+                &[],
+            )
+            .unwrap();
+            assert!(lowered.contains(&format!("\n{named} t()")), "{lowered}");
+            assert!(
+                lowered.ends_with("  return { default: defaultExport }\n}\n"),
+                "{lowered}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_function_moves_without_its_signatures() {
+        for (export, name, moved, returned) in [
+            ("", " label", "function label(", "export { shown }\n"),
+            ("export ", " label", "function label(", "{ label }"),
+            (
+                "export default ",
+                " label",
+                "function label(",
+                "{ default: label }",
+            ),
+            (
+                "export default ",
+                "",
+                "function defaultExport(",
+                "{ default: defaultExport }",
+            ),
+        ] {
+            let source = format!(
+                "// One of them.\n\
+                 {export}function{name}(n: number): string\n\
+                 {export}function{name}(n: string): string\n\
+                 {export}function{name}(n: any): string {{ return intent('Hi') }}\n\
+                 const shown = 1\nexport {{ shown }}\n"
+            );
+            let lowered = lower_linked(&source, &[]).unwrap();
+            assert!(!lowered.contains("n: number"), "{lowered}");
+            assert!(!lowered.contains("n: string"), "{lowered}");
+            assert!(lowered.contains(&format!("\n{moved}n: any)")), "{lowered}");
+            assert!(lowered.contains(returned), "{lowered}");
+        }
+    }
+
+    #[test]
+    fn a_function_that_stays_keeps_its_signatures() {
+        let source = concat!(
+            "export function size(n: number): number\n",
+            "export function size(n: any): number { return 1 }\n",
+            "export function label() { return intent('Hi') }\n",
+        );
+        let lowered = lower_linked(source, &[]).unwrap();
+        let stays = source.split_once("export function label").unwrap().0;
+        assert!(lowered.starts_with(stays), "{lowered}");
+    }
+
+    #[test]
+    fn what_reads_a_function_of_several_signatures_moves_with_it() {
+        let lowered = lower_linked(
+            concat!(
+                "function label(n: number): string\n",
+                "function label(n: any): string { return intent('Hi') }\n",
+                "export function show() { return label(1) }\n",
+            ),
+            &[],
+        )
+        .unwrap();
+        assert!(!lowered.contains("export function show"), "{lowered}");
+        assert!(lowered.ends_with("  return { show }\n}\n"), "{lowered}");
+    }
+
+    #[test]
+    fn what_reads_a_value_with_the_name_of_a_type_moves_with_it() {
+        for (kind, value) in [
+            ("type Label = string", "const Label = { hi: intent('Hi') }"),
+            (
+                "interface Label { hi(): string }",
+                "class Label { hi() { return intent('Hi') } }",
+            ),
+        ] {
+            let lowered = lower_linked(
+                &format!("{kind}\n{value}\nexport function show() {{ return Label }}\n"),
+                &[],
+            )
+            .unwrap();
+            assert!(lowered.contains(kind), "{lowered}");
+            assert!(!lowered.contains("export function show"), "{lowered}");
+            assert!(lowered.ends_with("  return { show }\n}\n"), "{lowered}");
+        }
     }
 
     #[test]

@@ -200,7 +200,8 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
         let statements = map.statements.iter().enumerate();
         let declared = imported
             .map(|binding| (binding.local(), None))
-            .chain(statements.flat_map(|(index, statement)| {
+            // The first of several that declare a name is what binds it.
+            .chain(statements.rev().flat_map(|(index, statement)| {
                 let names = statement.declares.iter();
                 names.map(move |name| (name.as_str(), Some(index)))
             }));
@@ -240,8 +241,18 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
                 .min_by_key(|(_, at)| **at)
                 .map(|(name, _)| Need::Name(name.trim_end_matches(".*").to_owned()))
         };
+        // One without a need of its own shares a name with one that has.
+        let shared = || {
+            let statements = self.unit.map.statements.iter().enumerate();
+            let others = statements.filter(|(at, _)| *at != index);
+            let name = facts.declares.iter().find(|name| {
+                let mut others = others.clone();
+                others.any(|(_, other)| other.declares.contains(*name))
+            });
+            name.map_or(Need::Message, |name| Need::Name(name.clone()))
+        };
         need(part).map_or_else(
-            || (need(&facts.range).unwrap_or(Need::Message), false),
+            || (need(&facts.range).unwrap_or_else(shared), false),
             |need| (need, true),
         )
     }
@@ -940,6 +951,41 @@ mod tests {
     }
 
     #[test]
+    fn a_declaration_says_the_name_it_shares_and_no_other() {
+        let refused = |need, within| Refused::Declaration {
+            need,
+            within,
+            others: Vec::new(),
+        };
+        assert_eq!(
+            found("var a = 0, b = 1\nvar b = intent('Hi')\n", &[]),
+            [
+                ("var a = 0, b = 1".to_owned(), refused(reads("b"), false)),
+                (
+                    "var b = intent('Hi')".to_owned(),
+                    refused(Need::Message, true)
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_declaration_that_shares_the_name_of_one_that_moves_is_refused() {
+        for (first, other) in [
+            (
+                "function go() { return intent('Hi') }",
+                "namespace go { export const most = 3 }",
+            ),
+            (
+                "class go { text() { return intent('Hi') } }",
+                "export namespace go { export const most = 3 }",
+            ),
+        ] {
+            refused_at(&format!("{first}\n{other}\n"), other, reads("go"), false);
+        }
+    }
+
+    #[test]
     fn a_class_that_runs_code_is_refused_there() {
         for (class, part) in [
             ("@sealed class App {}", "@sealed"),
@@ -974,12 +1020,16 @@ mod tests {
             "const label = (intent('Hi') as string)\n",
             "const label = { n: +1, m: -1, b: -1n, text: intent('Hi') }\n",
             "const label = { get now() { return Date.now() }, text: intent('Hi') }\n",
+            "class Card { text() { return intent('Hi') } }\n\
+             export namespace Card { export interface Props {} }\n",
             // The fields of an instance are made with it.
             "class App { at = Date.now(); text = intent('Hi') }\n",
             "class App { accessor at = Date.now(); text = intent('Hi') }\n",
             "const tab = { id: noIntent([1, 'a'], 'why'), title: intent('Hi') }\n",
             "import { Base } from './base'\nclass App extends Base { text = intent('Hi') }\n",
             "class Base {}\nclass App extends Base { static n = 1; text = intent('Hi') }\n",
+            // A name is there from the first statement that declares it on.
+            "function go() {}\nconst a = [go, intent('Hi')]\nnamespace go { export const b = 1 }\n",
         ] {
             assert_eq!(found(source, &[]), [], "{source}");
         }
