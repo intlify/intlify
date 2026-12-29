@@ -369,7 +369,7 @@ describe('after an edit that needs an explicit decision', () => {
     const config = join(root, 'intlify.config.json').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     expect(warnings.join('\n')).toMatch(
       new RegExp(
-        `\\n {2}intlify registry confirm --config "?${config}"? --profile web-app --continue `
+        `\\n {2}intlify registry confirm --config (["']?)${config}\\1 --profile web-app --continue `
       )
     )
   })
