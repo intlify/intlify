@@ -277,12 +277,12 @@ export default function intlify(
   let devServer: DevServer | undefined
   // Each that is open. A program may start another with the same plugin.
   const servers = new Set<DevServer>()
-  // The one whose environment a hook is called for.
+  // The one of each environment, open or not.
+  const owners = new WeakMap<object, DevServer>()
+  // The one a hook is called for, or the last, where the call does not say.
   const serverOf = (context: unknown): DevServer | undefined => {
-    const { environment } = (context ?? {}) as { readonly environment?: unknown }
-    return [...servers].find(server =>
-      Object.values<unknown>(server.environments).includes(environment)
-    )
+    const { environment } = (context ?? {}) as { readonly environment?: object }
+    return (environment === undefined ? undefined : owners.get(environment)) ?? devServer
   }
   // The scripts under `src` that a test runner was told it may keep, as the
   // patterns exclude them, each with what has it forget the script.
@@ -481,6 +481,9 @@ export default function intlify(
       serving = undefined
       invalidate()
       servers.add(dev)
+      for (const environment of Object.values(dev.environments)) {
+        owners.set(environment, dev)
+      }
       latest = begun()
       told = new Map()
       dev.ws.on(PAGE_REPORT, (report: unknown) => {
@@ -562,7 +565,7 @@ export default function intlify(
     },
     buildEnd(error) {
       if (development) {
-        const closing = serverOf(this)
+        const closing = owners.get(this.environment)
         if (closing !== undefined) {
           servers.delete(closing)
         }

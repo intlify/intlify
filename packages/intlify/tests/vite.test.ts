@@ -2372,6 +2372,16 @@ describe('what the dev server serves from', () => {
     expect(other.sent).toEqual([reload])
   })
 
+  test('a change still reaches a server when what ends is of none', () => {
+    const { hook, update, invalidated, sent } = serving()
+    invalidated.splice(0)
+    hook('buildEnd').call(context({ environment: {} }))
+    update(app)
+    vi.advanceTimersByTime(100)
+    expect(invalidated).toEqual(all)
+    expect(sent).toEqual([reload])
+  })
+
   test.each(['src/app.ts', '.intlify/store/ja.json', 'intlify.config.json', 'index.html'])(
     'a test runner has every module made again after a change to %s',
     file => {
@@ -2447,6 +2457,30 @@ describe('what the dev server serves from', () => {
         expect(development.lookAgain).not.toHaveBeenCalled()
         hook('load')('\0virtual:intlify/locale/ja')
         expect(development.lookAgain).toHaveBeenCalledOnce()
+      })
+
+      test.each([
+        ['that names no environment', {}],
+        ['for an environment of none', context({ environment: {} })]
+      ])('a call %s goes by the server started last', (_name, call) => {
+        const { development, hook } = serving()
+        hook('configureServer')(devServer(connection).server)
+        development.lookAgain.mockClear()
+        hook('load').call(call, '\0virtual:intlify/locale/ja')
+        expect(development.lookAgain).not.toHaveBeenCalled()
+      })
+
+      test('an open page is given the project as it was, though its server bundles the pages', () => {
+        const { development, hook } = serving()
+        const { server } = devServer(connection)
+        hook('configureServer')(server)
+        // Vite calls this at the end of each bundle then, as when one closes.
+        const page = context({ environment: server.environments.client })
+        hook('configureServer')(devServer().server)
+        hook('buildEnd').call(page)
+        development.lookAgain.mockClear()
+        hook('load').call(page, '\0virtual:intlify/locale/ja')
+        expect(development.lookAgain).not.toHaveBeenCalled()
       })
 
       test('a page that loads is given the project as it is', () => {
