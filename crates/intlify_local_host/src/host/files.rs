@@ -24,6 +24,9 @@
 //! One write excludes another by a lock, and replaces only the state it was
 //! made from. A reader takes no lock. Where a write replaces the files while
 //! they are read, their digests tell, and the new state is read instead.
+//!
+//! No link below the directory is followed. It would lead to the files of
+//! another, and a registry may come with a repository that is not trusted.
 
 mod denied;
 mod lines;
@@ -46,6 +49,7 @@ const POINTER: &str = "current.json";
 const REGISTRY: &str = "artifacts/registry.json";
 const UPDATE: &str = "artifacts/update.json";
 const INVENTORY: &str = "artifacts/inventory.json";
+const ARTIFACTS: &str = "artifacts";
 const SOURCES: &str = "sources";
 /// Where a write puts its files before `current.json` names them.
 const PENDING: &str = "pending";
@@ -260,13 +264,12 @@ impl StoredState {
 
 /// Read the state kept in `dir`.
 pub fn read_state(dir: &Path, limits: &StateLimits) -> Result<StateRead, StateFailure> {
-    match once_allowed(|| fs::symlink_metadata(dir)) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StateRead::Absent),
-        Err(error) => return Err(io_failure(dir, &error)),
-        Ok(metadata) if !metadata.is_dir() => {
+    match found(dir)? {
+        None => return Ok(StateRead::Absent),
+        Some(found) if !found.is_dir() => {
             return Err(StateFailure::Unreadable(dir.to_owned(), "not a directory"));
         }
-        Ok(_) => {}
+        Some(_) => {}
     }
     let state = read_whole(
         || read_pointer(dir, limits),
@@ -424,6 +427,9 @@ fn read_pointer(dir: &Path, limits: &StateLimits) -> Result<Option<Pointer>, Sta
     if pointer.sources.len() > limits.sources {
         return Err(StateFailure::TooLarge(path));
     }
+    if let Some(other) = no_directory(dir)? {
+        return Err(StateFailure::Unreadable(other, "not a directory"));
+    }
     Ok(Some(pointer))
 }
 
@@ -434,7 +440,7 @@ fn read_named(
     limits: &StateLimits,
 ) -> Result<StoredState, StateFailure> {
     let pending = dir.join(PENDING);
-    let is_pending = exists(&pending)?;
+    let is_pending = holds_pending(&pending)?;
     let mut files = Vec::new();
     for file in pointer.files() {
         // One that is not in `pending/` was moved to its place before that
@@ -527,7 +533,7 @@ fn write_pending(
     limits: &StateLimits,
 ) -> Result<(), StateFailure> {
     let pending = dir.join(PENDING);
-    for directory in [&pending, &pending.join("artifacts"), &pending.join(SOURCES)] {
+    for directory in [&pending, &pending.join(ARTIFACTS), &pending.join(SOURCES)] {
         create_dir(directory)?;
     }
     for (file, bytes) in pointer.files().iter().zip(state.files()) {
@@ -556,13 +562,15 @@ fn write_pending(
 /// While that is there, something is left to do.
 fn settle(dir: &Path, pointer: &Pointer, limits: &StateLimits) -> Result<(), StateFailure> {
     let pending = dir.join(PENDING);
-    for directory in ["artifacts", SOURCES] {
+    for directory in [ARTIFACTS, SOURCES] {
         create_dir(&dir.join(directory))?;
     }
     let files = pointer.files();
-    for file in &files {
-        if read_kept(&pending, file, limits)?.is_some() {
-            rename(&pending.join(&file.path), &dir.join(&file.path))?;
+    if holds_pending(&pending)? {
+        for file in &files {
+            if read_kept(&pending, file, limits)?.is_some() {
+                rename(&pending.join(&file.path), &dir.join(&file.path))?;
+            }
         }
     }
     let mut others = vec![UPDATE.to_owned(), INVENTORY.to_owned()];
@@ -609,12 +617,27 @@ fn is_copy_name(name: &str) -> bool {
     })
 }
 
+/// Whether the files of a write are below `pending`, which is that directory.
+fn holds_pending(pending: &Path) -> Result<bool, StateFailure> {
+    Ok(exists(pending)? && no_directory(pending)?.is_none())
+}
+
+/// What is at `base`, or in it where files of a state are, and is no
+/// directory. A link to one is none: it leads to the files of another, which
+/// are not to be read as those of the state, moved, or written over.
+fn no_directory(base: &Path) -> Result<Option<PathBuf>, StateFailure> {
+    for path in [base.to_owned(), base.join(ARTIFACTS), base.join(SOURCES)] {
+        if found(&path)?.is_some_and(|found| !found.is_dir()) {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
 /// Read the regular file at `path`, or nothing where there is none.
 fn read_file(path: &Path, limits: &StateLimits) -> Result<Option<Vec<u8>>, StateFailure> {
-    let metadata = match once_allowed(|| fs::symlink_metadata(path)) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(io_failure(path, &error)),
-        Ok(metadata) => metadata,
+    let Some(metadata) = found(path)? else {
+        return Ok(None);
     };
     if !metadata.is_file() {
         return Err(StateFailure::Unreadable(
@@ -639,9 +662,14 @@ fn read_file(path: &Path, limits: &StateLimits) -> Result<Option<Vec<u8>>, State
 }
 
 fn exists(path: &Path) -> Result<bool, StateFailure> {
+    Ok(found(path)?.is_some())
+}
+
+/// What is at `path`, a link itself and not where it leads, or nothing.
+fn found(path: &Path) -> Result<Option<fs::Metadata>, StateFailure> {
     match once_allowed(|| fs::symlink_metadata(path)) {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(io_failure(path, &error)),
     }
 }
@@ -1301,6 +1329,7 @@ mod tests {
         // Another state was kept meanwhile, and this one is again.
         let kept = [Some(first())];
         assert_eq!(read_as(&kept, 0), (Ok(Some(first())), 1));
+        assert_eq!(read_as(&kept, 1), (Ok(Some(first())), 2));
         assert_eq!(read_as(&kept, LOOKS - 1), (Ok(Some(first())), LOOKS));
     }
 
@@ -1523,6 +1552,70 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), b"untouched");
         assert_eq!(fs::read(folder.join("c.ts")).unwrap(), b"untouched");
         assert_eq!(files_in(dir.path()), files_in(holding(&second()).path()));
+    }
+
+    #[test]
+    fn a_file_in_the_place_of_a_directory_is_told_as_that() {
+        for place in ["artifacts", "sources"] {
+            let dir = holding(&first());
+            let directory = dir.path().join(place);
+            fs::remove_dir_all(&directory).unwrap();
+            fs::write(&directory, b"x").unwrap();
+            assert_eq!(unreadable(dir.path()), "not a directory", "{place}");
+        }
+    }
+
+    /// A registry that holds [`second`] and one more that does, where a link
+    /// in `place` of the first leads to the same place of the other.
+    #[cfg(unix)]
+    fn linked(place: &str) -> (tempfile::TempDir, tempfile::TempDir) {
+        let (dir, other) = (holding(&second()), holding(&second()));
+        let below = place.strip_prefix(PENDING).unwrap_or(place);
+        let target = other.path().join(below.trim_start_matches('/'));
+        let link = dir.path().join(place);
+        if link.exists() {
+            fs::remove_dir_all(&link).unwrap();
+        }
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(target, link).unwrap();
+        (dir, other)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_files_of_another_registry_are_not_taken_through_a_link_to_it() {
+        for place in ["pending", "pending/artifacts", "pending/sources"] {
+            let (dir, other) = linked(place);
+            assert_eq!(present(dir.path()), second(), "{place}");
+            settle_state(dir.path(), &LIMITS).unwrap();
+            assert_eq!(present(other.path()), second(), "{place}");
+            assert_eq!(files_in(dir.path()), files_in(other.path()), "{place}");
+        }
+    }
+
+    /// The next write would not move it to its place either.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_only_a_link_leads_to_is_missing() {
+        for place in ["pending", "pending/artifacts"] {
+            let (dir, _other) = linked(place);
+            fs::remove_file(dir.path().join(UPDATE)).unwrap();
+            assert_eq!(unreadable(dir.path()), "a missing file", "{place}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_registry_that_a_link_leads_out_of_is_neither_read_nor_written() {
+        for place in ["artifacts", "sources"] {
+            let (dir, other) = linked(place);
+            let refused = StateFailure::Unreadable(dir.path().join(place), "not a directory");
+            let read = read_state(dir.path(), &LIMITS);
+            assert_eq!(read.as_ref(), Err(&refused), "{place}");
+            let written = write_state(dir.path(), &second(), &third(), &LIMITS);
+            assert_eq!(written, Err(refused), "{place}");
+            assert_eq!(files_in(other.path()), files_in(holding(&second()).path()));
+        }
     }
 
     #[cfg(unix)]
