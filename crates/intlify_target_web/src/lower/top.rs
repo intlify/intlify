@@ -13,7 +13,8 @@
 //! one name to a function expression, an arrow function that does not read
 //! `arguments`, an `mf2` tag, a literal, a name imported or declared before
 //! it, an `intent()` without a parameter object, one of these that a
-//! `noIntent()` keeps, or an object or array literal of them.
+//! `noIntent()` keeps, or an object or array literal of them. A name it holds
+//! may not be given another value later, which it would have in the factory.
 //!
 //! The lowered module does not export a name that needs a Localizer, so code
 //! reads one by an import of it, and not from the namespace of its unit; and
@@ -30,6 +31,7 @@ use oxc_ast::ast::{
     ExportDefaultDeclarationKind, Expression, ObjectPropertyKind, Statement, UnaryOperator,
     VariableDeclaration, VariableDeclarationKind,
 };
+use oxc_ast::AstKind;
 use oxc_span::{GetSpan, Span};
 
 use super::map::{ImportBinding, StatementKind};
@@ -328,11 +330,42 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
     }
 
     /// Whether `name` is bound before the statement at `index`, by an import
-    /// or an earlier statement.
-    fn is_declared_before(&self, name: &str, index: usize) -> bool {
-        self.declared
-            .get(name)
-            .is_some_and(|at| at.is_none_or(|at| at < index))
+    /// or an earlier statement, and has the same value from then on.
+    fn is_settled_before(&self, name: &str, index: usize) -> bool {
+        let declared = self.declared.get(name);
+        declared.is_some_and(|at| at.is_none_or(|at| at < index)) && !self.changes(name, index)
+    }
+
+    /// Whether `name` may be given another value once the statement at `index`
+    /// has read it: by that one or a later one, which may declare a `var`
+    /// again, or by a function or a class, which may do so at any time.
+    fn changes(&self, name: &str, index: usize) -> bool {
+        let scoping = self.unit.semantic.scoping();
+        let nodes = self.unit.semantic.nodes();
+        let Some(symbol) = scoping.get_binding(scoping.root_scope_id(), name.into()) else {
+            return false;
+        };
+        let start = self.unit.map.statements[index].range.start;
+        let mut declarations = scoping.symbol_redeclarations(symbol).iter();
+        let is_declared_again = declarations.any(|again| {
+            again.flags.is_function_scoped_declaration() && again.span.start as usize >= start
+        });
+        if is_declared_again {
+            return true;
+        }
+        let writes = scoping.get_resolved_references(symbol);
+        writes.filter(|write| write.is_write()).any(|write| {
+            let id = write.node_id();
+            nodes.kind(id).span().start as usize >= start
+                || nodes.ancestor_kinds(id).any(|kind| {
+                    matches!(
+                        kind,
+                        AstKind::Function(_)
+                            | AstKind::ArrowFunctionExpression(_)
+                            | AstKind::Class(_)
+                    )
+                })
+        })
     }
 
     /// Note each part of `value`, of the statement at `index`, that runs
@@ -360,7 +393,7 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
                 matches!(self.site(tag.span), Some(Site::Mf2Declaration { .. }))
             }
             Expression::Identifier(identifier) => {
-                self.is_declared_before(identifier.name.as_str(), index)
+                self.is_settled_before(identifier.name.as_str(), index)
             }
             Expression::CallExpression(call) => match self.kept(call) {
                 Some(kept) => return self.check_value(kept, index, found),
@@ -439,7 +472,7 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
         if let Some(parent) = &class.super_class {
             match unwrapped(parent) {
                 Expression::Identifier(identifier)
-                    if self.is_declared_before(identifier.name.as_str(), index) => {}
+                    if self.is_settled_before(identifier.name.as_str(), index) => {}
                 _ => found.push(parent.span()),
             }
         }
@@ -967,6 +1000,81 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_name_whose_value_may_change_later_is_refused_where_it_is_held() {
+        for change in [
+            "n = 1",
+            "n++",
+            "n += 1",
+            ";[n] = [1]",
+            ";({ n } = { n: 1 })",
+            "for (n of [1]) {}",
+            "function next() { n = 1 }",
+            "const next = () => { n = 1 }",
+            "const next = { get id() { return n++ } }",
+            "class Next { id = n++ }",
+        ] {
+            refused_at(
+                &format!("let n = 0\nconst a = {{ id: n, text: intent('Hi') }}\n{change}\n"),
+                "n",
+                Need::Message,
+                false,
+            );
+        }
+        // A `var` may be declared again, in a block or a loop as well.
+        for again in [
+            "var n = 1",
+            "var m = 2, n = 1",
+            "var { n } = { n: 1 }",
+            "if (Math.random() > 0) { var n = 1 }",
+            "for (var n of [1]) {}",
+        ] {
+            refused_at(
+                &format!("var n = 0\nconst a = {{ id: n, text: intent('Hi') }}\n{again}\n"),
+                "n",
+                Need::Message,
+                false,
+            );
+        }
+        // What a function or a class does may be done after it, wherever that
+        // stands.
+        for before in [
+            "function next() { n = 1 }",
+            "const next = () => n++",
+            "class Next { id = n++ }",
+        ] {
+            refused_at(
+                &format!("let n = 0\n{before}\nconst a = [n, intent('Hi')]\n"),
+                "n",
+                Need::Message,
+                false,
+            );
+        }
+        for source in [
+            "let Base = make()\nclass App extends Base { text = intent('Hi') }\nBase = make()\n",
+            "class Base {}\nclass App extends Base { text = intent('Hi') }\nBase = make()\n",
+        ] {
+            refused_at(source, "Base", Need::Message, false);
+        }
+    }
+
+    #[test]
+    fn a_name_whose_value_no_longer_changes_is_held() {
+        for source in [
+            "let n = 0\nconst a = { id: n, text: intent('Hi') }\nshow(n)\n",
+            "let n\nn = 1\nconst a = { id: n, text: intent('Hi') }\n",
+            "let n = 0\nfor (const one of [1, 2]) { n += one }\nconst a = [n, intent('Hi')]\n",
+            "var n = 0\nvar n = 1\nconst a = [n, intent('Hi')]\n",
+            "var n = 'a'\nconst a = [n, intent('Hi')]\ntype n = string\n",
+            // Another of the same name.
+            "let n = 0\nconst a = [n, intent('Hi')]\nfunction next(n) { n++ }\n",
+            // What it holds may change: it is the same one.
+            "const n = { a: 1 }\nconst a = [n, intent('Hi')]\nn.a = 2\n",
+        ] {
+            assert_eq!(found(source, &[]), [], "{source}");
+        }
     }
 
     #[test]

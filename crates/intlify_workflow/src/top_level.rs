@@ -32,8 +32,8 @@ pub const TOP_LEVEL_STATEMENT: Explanation = Explanation {
 /// about it.
 pub const TOP_LEVEL_DECLARATION: Explanation = Explanation {
     code: "top-level-declaration",
-    meaning: "A declaration at the top of a module holds a message, or reads a name that needs a Localizer, so it is made anew for each Localizer; but this one runs code when it is made, such as a call, `new`, a spread, or a template with a value, or can be given another value.",
-    fix: "Take what runs code out of it, into a function, such as `const left = () => intent('{$n} left', { n: cats.length })`, and call that where the value is used. Each call makes another value, so where it has to be the same one, such as an element or a list that changes later, move the declaration instead, with the code that uses it, into the function that starts the application. What may stay is a function, a class that extends only what is imported or declared before it, and a `const` that holds functions, literals, messages without parameters, names imported or declared before it, or objects and arrays of these. Where `intlify registry update` then asks for the ID of a message that moved, run the command it prints that keeps it.",
+    meaning: "A declaration at the top of a module holds a message, or reads a name that needs a Localizer, so it is made anew for each Localizer; but this one runs code when it is made, such as a call, `new`, a spread, or a template with a value, is a `let` or a `var`, or holds a name whose value may change later, such as one that a function writes.",
+    fix: "Take what runs code out of it, into a function, such as `const left = () => intent('{$n} left', { n: cats.length })`, and call that where the value is used. Each call makes another value, so where it has to be the same one, such as an element or a list that changes later, move the declaration instead, with the code that uses it, into the function that starts the application. In place of a name whose value may change, hold a `const` that has taken its value, such as `const first = next`. What may stay is a function, a class that extends only what is imported or declared before it, and a `const` that holds functions, literals, messages without parameters, names imported or declared before it, or objects and arrays of these. Where `intlify registry update` then asks for the ID of a message that moved, run the command it prints that keeps it.",
 };
 
 /// What the warning of a name read from a namespace means, and what to do
@@ -190,6 +190,16 @@ mod tests {
             "top-level-statement",
             "src/app.ts:7:1  start(1)",
             Some("reads `start`"),
+        );
+    }
+
+    #[test]
+    fn a_name_whose_value_changes_is_warned_of_where_a_declaration_holds_it() {
+        warned_once(
+            "import { intent } from 'intlify'\nlet next = 1\nexport const first = { id: next, name: intent('Drafts') }\nnext += 1\n",
+            "top-level-declaration",
+            "src/app.ts:3:28  next",
+            Some("the declaration holds a message"),
         );
     }
 
