@@ -419,9 +419,12 @@ fn inner(text: &str) -> String {
 /// What to do about more messages than a project may have, or longer ones.
 const FEWER_MESSAGES: &str = "declare once, with `mf2`, a text that is shown in several places, and leave out with `sources.exclude` the files that never reach the page, such as tests";
 
-/// What to do about more diagnostics than one run tells of.
-const IN_PARTS: &str =
-    "leave out most of the files with `sources.exclude`, and take them in again part by part";
+/// What to do about more diagnostics of the files together than one run tells
+/// of. An ID lasts while its text is read, so what is left out has none yet.
+const IN_PARTS: &str = "leave out with `sources.exclude` most of the files whose text has no ID yet, and take them in again part by part; the IDs of a file that is left out are retired";
+
+/// What to do about more diagnostics of one file than one run tells of.
+const ONE_FILE: &str = "leave the file out with `sources.exclude` if it never reaches the page, or split it and take its parts in one by one";
 
 fn authoring_limit(kind: AuthoringLimitKind) -> String {
     let limits = authoring_limits();
@@ -431,7 +434,7 @@ fn authoring_limit(kind: AuthoringLimitKind) -> String {
             limits.declarations
         ),
         AuthoringLimitKind::Diagnostics => format!(
-            "there is more to mend and to decide about than the {} places one run tells of; {IN_PARTS}",
+            "there is more to mend and to decide about than the {} places one run tells of; {ONE_FILE}",
             limits.diagnostics
         ),
         _ => format!("the bound on {} was reached", kind.as_str()),
@@ -639,7 +642,7 @@ mod tests {
         );
         assert_eq!(
             at(limit(AuthoringLimitKind::Diagnostics)),
-            "src/data.ts: there is more to mend and to decide about than the 262144 places one run tells of; leave out most of the files with `sources.exclude`, and take them in again part by part"
+            "src/data.ts: there is more to mend and to decide about than the 262144 places one run tells of; leave the file out with `sources.exclude` if it never reaches the page, or split it and take its parts in one by one"
         );
     }
 
@@ -652,7 +655,7 @@ mod tests {
         );
         assert_eq!(
             holding(AuthoringLimitKind::Diagnostics, 300_000),
-            "there are 300000 places to mend or to decide about, and one run tells of 262144; leave out most of the files with `sources.exclude`, and take them in again part by part"
+            "there are 300000 places to mend or to decide about, and one run tells of 262144; leave out with `sources.exclude` most of the files whose text has no ID yet, and take them in again part by part; the IDs of a file that is left out are retired"
         );
         // Messages may be few enough, and too long together.
         assert_eq!(

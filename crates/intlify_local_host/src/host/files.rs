@@ -57,6 +57,10 @@ const FORMAT: &str = "intlify-local-registry-state";
 const REVISION: &str = "0";
 /// How many digits of the digest of a unit's name its copy is named by.
 const COPY_DIGITS: usize = 32;
+/// Why a state of more sources than its limits take is not read, nor written.
+const MORE_SOURCES: &str = "it names more sources than a project may have";
+/// The same of sources that are larger together.
+const LARGER_SOURCES: &str = "it names larger sources than a project may have";
 /// How many times a state is read anew because a write replaced it meanwhile.
 const READS: usize = 16;
 /// How many times in a row the files of one state are looked for before one of
@@ -453,10 +457,7 @@ fn read_pointer(dir: &Path, limits: &StateLimits) -> Result<Option<Pointer>, Sta
         return Err(StateFailure::Unreadable(path, "another state format"));
     }
     if pointer.sources.len() > limits.sources {
-        return Err(StateFailure::Unreadable(
-            path,
-            "it names more sources than a project may have",
-        ));
+        return Err(StateFailure::Unreadable(path, MORE_SOURCES));
     }
     if let Some(other) = no_directory(dir)? {
         return Err(StateFailure::Unreadable(other, "not a directory"));
@@ -487,12 +488,9 @@ fn read_named(
             None => read_kept(dir, &file, limits)?.ok_or_else(|| missing(dir, &file))?,
         };
         if !file.is_artifact {
-            room = room.checked_sub(bytes.len() as u64).ok_or_else(|| {
-                StateFailure::Unreadable(
-                    dir.join(POINTER),
-                    "it names larger sources than a project may have",
-                )
-            })?;
+            room = room
+                .checked_sub(bytes.len() as u64)
+                .ok_or_else(|| StateFailure::Unreadable(dir.join(POINTER), LARGER_SOURCES))?;
         }
         files.push(bytes);
     }
@@ -544,6 +542,7 @@ fn write(
     state: &StoredState,
     limits: &StateLimits,
 ) -> Result<(), StateFailure> {
+    fits(dir, state, limits)?;
     let pointer = Pointer::of(state);
     let pending = dir.join(PENDING);
     let replaced = write_pending(dir, state, &pointer, limits).and_then(|()| {
@@ -561,6 +560,20 @@ fn write(
     // tell of, which does this first.
     let _ = settle(dir, &pointer, limits);
     Ok(())
+}
+
+/// That reading takes in as many sources as `state` holds, and as large ones
+/// together. How large each file is, is looked at where it is written.
+fn fits(dir: &Path, state: &StoredState, limits: &StateLimits) -> Result<(), StateFailure> {
+    let bytes = state.sources.iter().map(|source| source.bytes.len() as u64);
+    let why = if state.sources.len() > limits.sources {
+        MORE_SOURCES
+    } else if bytes.sum::<u64>() > limits.all_source_bytes {
+        LARGER_SOURCES
+    } else {
+        return Ok(());
+    };
+    Err(StateFailure::Unreadable(dir.join(POINTER), why))
 }
 
 /// Write to `pending/` what `pointer`, that of `state`, names and is not in
@@ -1806,6 +1819,40 @@ mod tests {
             reads(3, 11, 31),
             refused("it names larger sources than a project may have")
         );
+    }
+
+    #[test]
+    fn no_state_is_written_that_could_not_be_read_again() {
+        // The copies of the first state hold 11, 11 and 10 bytes.
+        let within = |sources, all_source_bytes| StateLimits {
+            sources,
+            all_source_bytes,
+            ..LIMITS
+        };
+        for (limits, why) in [
+            (
+                within(2, 32),
+                "it names more sources than a project may have",
+            ),
+            (
+                within(3, 31),
+                "it names larger sources than a project may have",
+            ),
+        ] {
+            let dir = holding(&third());
+            let (before, pointer) = (files_in(dir.path()), dir.path().join(POINTER));
+            assert_eq!(
+                write_state(dir.path(), &third(), &first(), &limits),
+                Err(StateFailure::Unreadable(pointer, why))
+            );
+            assert_eq!(files_in(dir.path()), before);
+            let empty = tempfile::tempdir().unwrap();
+            assert!(create_state(empty.path(), &first(), &limits).is_err());
+            assert!(!empty.path().exists());
+        }
+        let dir = holding(&third());
+        write_state(dir.path(), &third(), &first(), &within(3, 32)).unwrap();
+        assert_eq!(present(dir.path()), first());
     }
 
     #[cfg(unix)]
