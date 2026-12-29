@@ -79,7 +79,7 @@ The exit code says the same as `status`, with `--json` and without it: `0` when 
 | `unknown_place` | 2 | `intlify sync --revise` names a place where no message is declared; `intlify status` shows the place of each |
 | `release_missing` | 2 | `intlify release verify` finds no Release manifest in the directory; build for production first, or name the build's output directory |
 | `invalid_config` | 1 | The configuration file is not one; `issues` names each member that is not right, and is empty when the file is not JSON, is too large, or is not a file |
-| `sources_not_captured` | 1 | A file under `src` cannot be [a source file](./configuration.md#which-files-are-source-files), or there are too many; `data.paths` names each whose name is why |
+| `sources_not_captured` | 1 | A file under `src` cannot be [a source file](./configuration.md#which-files-are-source-files), or they are too many or too large; `data.paths` names each whose name or size is why, the largest, or the directories that hold the most |
 | `blocking_diagnostics` | 1 | The sources cannot be read as they are; `issues` names each place |
 | `candidates_rejected` | 1 | A candidate the work set needs is missing, one is not valid, or an entry answers nothing or another translation than there is; `issues` names each item |
 | `config_exists`, `registry_exists` | 1 | `intlify init` or `intlify registry init` finds what it would write |

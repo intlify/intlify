@@ -32,7 +32,8 @@ use serde::{Deserialize, Serialize};
 
 const FORMAT: &str = "intlify-local-store";
 const REVISION: &str = "0";
-const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// The most bytes one file of the Store takes.
+pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const TEMPORARY_ATTEMPTS: usize = 64;
 
 /// One selected translation.
@@ -76,8 +77,9 @@ impl fmt::Display for StoreFailure {
             Self::Unreadable(path, reason) => write!(f, "{}: {reason}", path.display()),
             Self::TooLarge(path) => write!(
                 f,
-                "{}: the file would be larger than the {MAX_FILE_BYTES} bytes a Store file may hold",
-                path.display()
+                "{}: the file would be larger than the {} MiB a Store file may hold",
+                path.display(),
+                MAX_FILE_BYTES / (1024 * 1024)
             ),
         }
     }
@@ -173,11 +175,14 @@ impl fmt::Display for CandidateWarning {
     }
 }
 
+/// An Intent's ID, its revision, and a locale.
+type Key = (String, String, String);
+
 /// The selected translations of the requested locales.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Store {
     owner: Option<OwnerIdentity>,
-    by_requirement: BTreeMap<(String, String, String), Translation>,
+    by_requirement: BTreeMap<Key, Translation>,
 }
 
 /// The path of a locale's file in a Store directory.
@@ -188,14 +193,16 @@ pub fn locale_path(dir: &Path, locale: &str) -> PathBuf {
 /// The bytes of the file at `path`, when there is one: a regular file of at
 /// most [`MAX_FILE_BYTES`], read whole.
 fn bounded(path: &Path) -> Result<Option<Vec<u8>>, StoreFailure> {
-    let unbounded =
-        || StoreFailure::Unreadable(path.to_owned(), "not a bounded regular file".to_owned());
+    let refused = |why: String| Err(StoreFailure::Unreadable(path.to_owned(), why));
+    let too_large = format!(
+        "larger than the {} MiB a Store file may hold",
+        MAX_FILE_BYTES / (1024 * 1024)
+    );
     match fs::metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(StoreFailure::Io(path.to_owned(), error.kind())),
-        Ok(metadata) if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES => {
-            return Err(unbounded());
-        }
+        Ok(metadata) if !metadata.is_file() => return refused("not a regular file".to_owned()),
+        Ok(metadata) if metadata.len() > MAX_FILE_BYTES => return refused(too_large),
         Ok(_) => {}
     }
     let mut bytes = Vec::new();
@@ -204,7 +211,7 @@ fn bounded(path: &Path) -> Result<Option<Vec<u8>>, StoreFailure> {
         .map_err(|error| StoreFailure::Io(path.to_owned(), error.kind()))?;
     // The file may have grown since its size was read.
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(unbounded());
+        return refused(too_large);
     }
     Ok(Some(bytes))
 }
@@ -309,15 +316,21 @@ impl Store {
     /// selected for another revision than `requirement`'s, as after the
     /// source message changed.
     pub fn earlier(&self, requirement: &Requirement) -> Option<&Translation> {
-        // The records of one Intent are together, in the order of their keys.
-        let first = (requirement.intent_id.clone(), String::new(), String::new());
-        self.by_requirement
-            .range(first..)
-            .take_while(|((intent_id, _, _), _)| *intent_id == requirement.intent_id)
+        self.of_intent(&requirement.intent_id)
             .find(|((_, revision, locale), _)| {
                 *locale == requirement.locale && *revision != requirement.revision
             })
             .map(|(_, translation)| translation)
+    }
+
+    /// The translations of the Intent `intent_id`, with their keys.
+    fn of_intent(&self, intent_id: &str) -> impl Iterator<Item = (&Key, &Translation)> {
+        // They are together, in the order of their keys.
+        let intent_id = intent_id.to_owned();
+        let first = (intent_id.clone(), String::new(), String::new());
+        self.by_requirement
+            .range(first..)
+            .take_while(move |((of, _, _), _)| *of == intent_id)
     }
 
     /// The definition the Store supplies for `requirement`: the translation
@@ -362,9 +375,15 @@ impl Store {
     /// Intent and locale, at any revision.
     pub fn select(&mut self, translations: impl IntoIterator<Item = Translation>) {
         for translation in translations {
-            self.by_requirement.retain(|(id, _, locale), _| {
-                !(id == &translation.intent_id && locale == &translation.definition_locale)
-            });
+            let replaced: Vec<Key> = self
+                .of_intent(&translation.intent_id)
+                .map(|(key, _)| key)
+                .filter(|(_, _, locale)| *locale == translation.definition_locale)
+                .cloned()
+                .collect();
+            for key in &replaced {
+                self.by_requirement.remove(key);
+            }
             self.by_requirement
                 .insert(key_of(&translation), translation);
         }
@@ -378,12 +397,17 @@ impl Store {
     /// replacements themselves are one rename per file: a failure among
     /// them leaves the locales before it replaced.
     pub fn write(&self, dir: &Path, locales: &[String]) -> Result<(), StoreFailure> {
+        self.write_within(dir, locales, MAX_FILE_BYTES)
+    }
+
+    /// As [`Self::write`], where a file may hold `most` bytes.
+    fn write_within(&self, dir: &Path, locales: &[String], most: u64) -> Result<(), StoreFailure> {
         fs::create_dir_all(dir).map_err(|error| StoreFailure::Io(dir.to_owned(), error.kind()))?;
         let mut staged = Vec::with_capacity(locales.len());
         for locale in locales {
             let path = locale_path(dir, locale);
             let bytes = self.file_bytes(locale);
-            let temporary = if bytes.len() as u64 > MAX_FILE_BYTES {
+            let temporary = if bytes.len() as u64 > most {
                 Err(StoreFailure::TooLarge(path.clone()))
             } else {
                 stage(&path, &bytes).map_err(|error| StoreFailure::Io(path.clone(), error.kind()))
@@ -593,7 +617,7 @@ fn limits() -> AuthoringLimits {
     }
 }
 
-fn key_of(translation: &Translation) -> (String, String, String) {
+fn key_of(translation: &Translation) -> Key {
     (
         translation.intent_id.clone(),
         translation.intent_revision.clone(),
@@ -768,10 +792,26 @@ mod tests {
             .unwrap()
             .set_len(MAX_FILE_BYTES + 1)
             .unwrap();
-        assert!(matches!(
+        assert_eq!(
             Store::read_files(dir.path(), &locales()),
-            Err(StoreFailure::Unreadable(path, _)) if path == locale_path(dir.path(), "ja")
-        ));
+            Err(StoreFailure::Unreadable(
+                locale_path(dir.path(), "ja"),
+                "larger than the 256 MiB a Store file may hold".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_directory_in_the_place_of_a_file_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(locale_path(dir.path(), "ja")).unwrap();
+        assert_eq!(
+            Store::read_files(dir.path(), &locales()),
+            Err(StoreFailure::Unreadable(
+                locale_path(dir.path(), "ja"),
+                "not a regular file".to_owned()
+            ))
+        );
     }
 
     #[test]
@@ -803,11 +843,18 @@ mod tests {
         // would be larger than a Store file may be read.
         store.select([
             translation("a", "r1", "ja", "保存する"),
-            translation("b", "r1", "fr", &"x".repeat(MAX_FILE_BYTES as usize)),
+            translation("b", "r1", "fr", &"x".repeat(1024)),
         ]);
+        let french = locale_path(dir.path(), "fr");
+        let refused = store.write_within(dir.path(), &locales(), 1024);
+        let refused = refused.unwrap_err();
+        assert_eq!(refused, StoreFailure::TooLarge(french.clone()));
         assert_eq!(
-            store.write(dir.path(), &locales()),
-            Err(StoreFailure::TooLarge(locale_path(dir.path(), "fr")))
+            refused.to_string(),
+            format!(
+                "{}: the file would be larger than the 256 MiB a Store file may hold",
+                french.display()
+            )
         );
         assert_eq!(fs::read(locale_path(dir.path(), "ja")).unwrap(), before);
         assert_eq!(entries(dir.path()), ["fr.json", "ja.json"]);
@@ -884,6 +931,33 @@ mod tests {
             "保存する"
         );
         assert_eq!(store.translation(&requirement("a", "r2", "fr")), None);
+    }
+
+    #[test]
+    fn a_selection_leaves_every_other_intent_and_locale() {
+        let mut store = Store::default();
+        let others = [
+            translation("a", "r1", "fr", "Enregistrer"),
+            // One ID starts with the other.
+            translation("aa", "r1", "ja", "開く"),
+            translation("b", "r1", "ja", "閉じる"),
+        ];
+        store.select(others.clone());
+        // More than one revision may be selected, as a file edited by hand may
+        // hold them.
+        for revision in ["r1", "r3"] {
+            let one = translation("a", revision, "ja", "保存");
+            store.by_requirement.insert(key_of(&one), one);
+        }
+        let new = translation("a", "r2", "ja", "保存する");
+        store.select([new.clone()]);
+        let mut kept: Vec<Translation> = store.by_requirement.into_values().collect();
+        let mut expected = Vec::from(others);
+        expected.push(new);
+        let by_key = |one: &Translation, other: &Translation| key_of(one).cmp(&key_of(other));
+        kept.sort_by(by_key);
+        expected.sort_by(by_key);
+        assert_eq!(kept, expected);
     }
 
     #[test]

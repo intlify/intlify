@@ -5,7 +5,8 @@
 //! in one call by a caller with nothing to do between the steps.
 
 use intlify_authoring::{
-    AuthoringContext, Completeness, DeclarationFacts, Diagnostic, Occurrence, UnitOutcome,
+    AuthoringContext, AuthoringLimitKind, Completeness, DeclarationFacts, Diagnostic, Occurrence,
+    UnitOutcome,
 };
 
 use crate::analysis::{analyze_linked_unit, UnitAnalysis};
@@ -115,8 +116,9 @@ pub fn analyze_linked_scope(
     let mut workspace = JsAnalysisWorkspace::new();
     let mut analyses = Vec::with_capacity(admitted.len());
     for unit in &admitted {
-        let linked = linked.get(unit.snapshot().unit().as_str()).unwrap_or(&none);
-        analyses.push(analyze_linked_unit(
+        let name = unit.snapshot().unit();
+        let linked = linked.get(name.as_str()).unwrap_or(&none);
+        let analysis = analyze_linked_unit(
             context,
             profile,
             unit,
@@ -124,7 +126,8 @@ pub fn analyze_linked_scope(
             limits,
             &mut workspace,
             &|| false,
-        )?);
+        );
+        analyses.push(analysis.map_err(|failure| failure.in_unit(name))?);
     }
     settle_across(&mut analyses, limits)?;
     warn_undecided(&mut analyses, limits)?;
@@ -169,9 +172,11 @@ fn settle_across(
                 continue;
             }
             let record = &mut analysis.record;
-            let (references, outputs) = record.report(budget, |reporter| {
+            let settled = record.report(budget, |reporter| {
                 settle_uses(deferred, facts_of, reporter, &|| false)
-            })?;
+            });
+            let (references, outputs) =
+                settled.map_err(|failure| failure.in_unit(record.source.unit()))?;
             let blocks = record.diagnostics.iter().any(Diagnostic::is_blocking);
             if blocks && record.outcome == UnitOutcome::Checked {
                 record.outcome = UnitOutcome::Blocked;
@@ -186,7 +191,9 @@ fn settle_across(
     }
     // Only now is every use of each declaration known, in whichever unit.
     for analysis in analyses.iter_mut() {
-        warn_unassembled(&mut analysis.record, &analysis.outputs, &across, budget)?;
+        let record = &mut analysis.record;
+        warn_unassembled(record, &analysis.outputs, &across, budget)
+            .map_err(|failure| failure.in_unit(record.source.unit()))?;
     }
     Ok(())
 }
@@ -200,15 +207,18 @@ fn warn_undecided(
     limits: &JsAuthoringLimits,
 ) -> Result<(), ProducerFailure> {
     let reported = |analysis: &UnitAnalysis| analysis.diagnostics().len() as u64;
-    let mut room = limits
-        .authoring
-        .diagnostics
-        .saturating_sub(analyses.iter().map(reported).sum());
+    let others: u64 = analyses.iter().map(reported).sum();
     let mut asking: Vec<_> = analyses
         .iter_mut()
         .filter(|analysis| !analysis.undecided.is_empty())
         .collect();
     let mut later = asking.len() as u64;
+    let (found, most) = (others + later, limits.authoring.diagnostics);
+    if found > most {
+        let kind = AuthoringLimitKind::Diagnostics;
+        return Err(ProducerFailure::ScopeLimit { kind, found });
+    }
+    let mut room = most - others;
     for analysis in &mut asking {
         later -= 1;
         let before = reported(analysis);
@@ -221,13 +231,15 @@ fn warn_undecided(
 #[cfg(test)]
 mod tests {
     use crate::analysis::analyze_unit;
-    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind};
+    use intlify_authoring::AuthoringFailure;
 
     use super::*;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
     use crate::limits::JsLimitKind;
-    use crate::test_support::{context, nodes_profile, profile, snapshot, NODES_PRELUDE, PRELUDE};
+    use crate::test_support::{
+        context, nodes_profile, profile, snapshot, unit_name, NODES_PRELUDE, PRELUDE,
+    };
     use intlify_authoring::{Location, Outcome, ReferenceOutput};
 
     const SCOPE: &str = "storefront-web";
@@ -413,11 +425,14 @@ mod tests {
             ])
         );
         assert_eq!(asked(9), Ok(vec!["text-undecided-rest".to_owned()]));
+        // One is left for the unit that asks, which is one more than there may
+        // be.
         assert_eq!(
             asked(8),
-            Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                AuthoringLimitKind::Diagnostics
-            )))
+            Err(ProducerFailure::ScopeLimit {
+                kind: AuthoringLimitKind::Diagnostics,
+                found: 9
+            })
         );
     }
 
@@ -449,7 +464,7 @@ mod tests {
                 &generous()
             ),
             Err(ProducerFailure::MissingMember {
-                unit: crate::test_support::unit_name("b")
+                unit: unit_name("b")
             })
         );
     }
@@ -466,8 +481,45 @@ mod tests {
                 &supplied(&[("a", &a)]),
                 &limits
             ),
-            Err(ProducerFailure::Limit(JsLimitKind::AstNodes))
+            Err(ProducerFailure::Limit(JsLimitKind::AstNodes).in_unit(&unit_name("a")))
         );
+    }
+
+    #[test]
+    fn a_unit_that_exhausts_a_bound_is_named() {
+        // The second has the more syntax, and a value its message does not take.
+        let more = "intent('B', { extra: 1 })".to_owned() + &";".repeat(100);
+        let (a, b) = (text("intent('A')"), text(&more));
+        let after = |limits: &JsAuthoringLimits| {
+            let units = supplied(&[("a", &a), ("b", &b)]);
+            run(
+                Completeness::Complete,
+                &members(&["a", "b"]),
+                &units,
+                limits,
+            )
+            .unwrap_err()
+        };
+        let mut small = generous();
+        small.ast_nodes = 100;
+        let mut quiet = generous();
+        quiet.authoring.diagnostics = 0;
+        let mut mute = generous();
+        mute.authoring.declarations = 0;
+        let limit = |kind| ProducerFailure::Authoring(AuthoringFailure::Limit(kind));
+        for (limits, unit, failure) in [
+            (small, "b", ProducerFailure::Limit(JsLimitKind::AstNodes)),
+            (quiet, "b", limit(AuthoringLimitKind::Diagnostics)),
+            (mute, "a", limit(AuthoringLimitKind::Declarations)),
+        ] {
+            assert_eq!(
+                after(&limits),
+                ProducerFailure::UnitLimit {
+                    unit: unit_name(unit),
+                    failure: Box::new(failure)
+                }
+            );
+        }
     }
 
     #[test]
@@ -484,9 +536,10 @@ mod tests {
                 &supplied(&[("a", &a), ("b", &b)]),
                 &limits
             ),
-            Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                AuthoringLimitKind::Declarations
-            )))
+            Err(ProducerFailure::ScopeLimit {
+                kind: AuthoringLimitKind::Declarations,
+                found: 2
+            })
         );
     }
 
@@ -1030,14 +1083,38 @@ mod tests {
             &limits,
             &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
         );
-        assert!(
-            matches!(
-                result,
-                Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                    AuthoringLimitKind::Diagnostics
-                )))
-            ),
-            "{result:?}"
+        let exhausted = AuthoringFailure::Limit(AuthoringLimitKind::Diagnostics);
+        assert_eq!(
+            result,
+            Err(ProducerFailure::Authoring(exhausted).in_unit(&unit_name("app")))
+        );
+    }
+
+    #[test]
+    fn a_warning_of_markup_never_shown_counts_against_its_units_diagnostics() {
+        let page = text("import { help } from './help'\nintent(help)");
+        let units = [("help", HELP), ("page", page.as_str())];
+        let names: Vec<&str> = units.iter().map(|(unit, _)| *unit).collect();
+        let membership = members(&names);
+        let supplied = supplied(&units);
+        let mut limits = generous();
+        limits.authoring.diagnostics = 0;
+        let result = analyze_linked_scope(
+            &context(),
+            &nodes_profile(),
+            &ScopeUnits {
+                scope: SCOPE,
+                completeness: Completeness::Complete,
+                membership: &membership,
+                units: &supplied,
+            },
+            &limits,
+            &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+        );
+        let exhausted = AuthoringFailure::Limit(AuthoringLimitKind::Diagnostics);
+        assert_eq!(
+            result,
+            Err(ProducerFailure::Authoring(exhausted).in_unit(&unit_name("help")))
         );
     }
 

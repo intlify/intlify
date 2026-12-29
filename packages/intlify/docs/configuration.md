@@ -44,9 +44,9 @@ Each `.ts`, `.mts`, `.js`, and `.mjs` file under `src` is a source file, but for
 - No path holds a control character, a `\`, or bytes that are not UTF-8. Every other is taken as it is, such as `src/components/UserMenu.ts`, `src/routes/[id].ts`, `src/+page.ts`, and `src/保存.ts`.
 - No two paths differ only in how a letter with a mark is spelled, such as `é`, which is one character or two. Some systems, such as macOS, take the two for one file.
 - No file or directory under `src` is a symbolic link.
-- There are at most 256 source files, each of at most 1 MiB, and together of at most 16 MiB.
+- There are at most 4,096 source files, each of at most 4 MiB, and together of at most 64 MiB. Data that no reader sees, such as a table of icons, may go to a JSON file, which Intlify does not read.
 
-What the registry holds of the messages has a bound as well: it takes 6,000 short ones, but not 7,000, and fewer where they take values, such as 3,900 that take two each. These are the bounds for now.
+A project may have 16,384 messages, a text that several places share with `mf2` being one, but fewer when most of them have several forms or uses each, since what the registry keeps of them all is bounded as well. It keeps at most 65,536 IDs, those of messages that are gone included. A command that stops at a bound says how far past it the project is, and what to do.
 
 ## Files that are no source files
 

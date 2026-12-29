@@ -46,8 +46,8 @@ use intlify_authoring_identity::{
 };
 use intlify_local_host::host::{
     create_state, read_state, settle_state, write_state, Acquisition, DeriveFailure, HostFailure,
-    HostSetup, MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure, StateFailure,
-    StoredSource, StoredState, StoredStep,
+    HostLimits, HostSetup, MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure,
+    StateFailure, StoredSource, StoredState, StoredStep,
 };
 use intlify_local_host::test_authority::TestAuthority;
 use intlify_local_host::{Action, Principal, UpdateMode};
@@ -852,7 +852,7 @@ impl IdentityFailure {
         match self {
             Self::State(failure) => matches!(
                 failure,
-                StateFailure::Unreadable(..) | StateFailure::TooLarge(_)
+                StateFailure::Unreadable(..) | StateFailure::TooLarge(..)
             ),
             Self::Registry(_) | Self::Update(_) | Self::RetainedSources(_) => true,
             // The configuration changed, or another version made it.
@@ -1453,7 +1453,7 @@ pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
 /// An empty registry for the project.
 fn first_registry(config: &ProjectConfig) -> Result<Vec<u8>, IdentityFailure> {
     let context = analysis::context_for(config).map_err(IdentityFailure::Analysis)?;
-    let host = MemoryHost::new(setup(config, &context), OsRandomness)
+    let host = MemoryHost::new(setup(config, &context, host_limits()), OsRandomness)
         .map_err(|error| IdentityFailure::Restore(RestoreFailure::Destination(error)))?;
     host.enroll().map_err(IdentityFailure::Host)?;
     grant(&host)?;
@@ -1555,11 +1555,20 @@ fn update_in(
     mode: UpdateMode,
     choices: &[Choice],
 ) -> Result<UpdateOutcome, IdentityFailure> {
+    update_within(config, mode, choices, host_limits())
+}
+
+fn update_within(
+    config: &ProjectConfig,
+    mode: UpdateMode,
+    choices: &[Choice],
+    limits: HostLimits,
+) -> Result<UpdateOutcome, IdentityFailure> {
     let dir = state_dir(&config.root);
     let kept = read_kept(&dir)?;
     let context = analysis::context_for(config).map_err(IdentityFailure::Analysis)?;
     let host = MemoryHost::restore(
-        setup(config, &context),
+        setup(config, &context, limits),
         OsRandomness,
         restored(&context, &kept)?,
     )
@@ -2520,13 +2529,17 @@ fn current_registry(host: &MemoryHost<OsRandomness>) -> Result<Vec<u8>, Identity
     Ok(serde_json::to_vec(read.registry().artifact()).expect("a registry serializes"))
 }
 
-fn setup<'a>(config: &'a ProjectConfig, context: &TestContext) -> HostSetup<'a> {
+fn setup<'a>(
+    config: &'a ProjectConfig,
+    context: &TestContext,
+    limits: HostLimits,
+) -> HostSetup<'a> {
     HostSetup {
         binding: BINDING,
         owner: config.owner.clone(),
         scope: config.scope.as_str(),
         context: context.basis().clone(),
-        limits: host_limits(),
+        limits,
     }
 }
 
@@ -3763,34 +3776,27 @@ mod tests {
 
     #[test]
     fn an_update_that_could_not_be_read_again_is_not_written() {
-        // Each of 330 messages records each of 330 changed lines.
-        let (dir, config) = project_of(330);
+        let (dir, config) = project_of(2);
         let pointer = dir.path().join(STATE_DIR).join("current.json");
         let kept = std::fs::read(&pointer).unwrap();
+        // JSON writes each of these characters as six, which makes the text
+        // longer than one string of what is kept may be.
+        let line = format!("// {}\nimport {{", "\u{1}".repeat(1_500_000));
+        edit(dir.path(), "import {", &line);
+        assert_eq!(update(&config), Err(all_in_the_app(1)));
+        assert_eq!(std::fs::read(&pointer).unwrap(), kept);
+    }
+
+    #[test]
+    fn a_formatter_may_change_each_line_of_a_file_of_many_messages() {
+        // Each of 330 messages records each of 330 changed lines.
+        let (dir, config) = project_of(330);
         let path = dir.path().join("src/app.ts");
         let source = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, source.replace("intent('", "intent( '")).unwrap();
-        assert_eq!(update(&config), Err(all_in_the_app(330)));
-        assert_eq!(std::fs::read(&pointer).unwrap(), kept);
-        // A part of the edit at a time is taken.
-        for lines in [150, 331] {
-            let mixed: Vec<String> = source
-                .lines()
-                .enumerate()
-                .map(|(at, line)| {
-                    if at < lines {
-                        line.replace("intent('", "intent( '")
-                    } else {
-                        line.to_owned()
-                    }
-                })
-                .collect();
-            std::fs::write(&path, mixed.join("\n")).unwrap();
-            assert!(
-                matches!(update(&config), Ok(UpdateReport::Updated(changes)) if changes.kept == 330),
-                "{lines} lines"
-            );
-        }
+        assert!(
+            matches!(update(&config), Ok(UpdateReport::Updated(changes)) if changes.kept == 330)
+        );
     }
 
     #[test]
@@ -3971,11 +3977,18 @@ mod tests {
 
     #[test]
     fn an_update_of_more_replacements_than_the_bound_is_said_as_one_too_large() {
-        let (dir, config) = project_of(400);
+        let (dir, config) = project_of(10);
         let path = dir.path().join("src/app.ts");
         let source = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, source.replace("intent('", "intent( '")).unwrap();
-        assert_eq!(update(&config), Err(all_in_the_app(400)));
+        // Each of ten messages records each of ten changed lines.
+        let within = |replacements| {
+            let mut limits = host_limits();
+            limits.identity.replacements = replacements;
+            update_within(&config, UpdateMode::Manual, &[], limits).map(|outcome| outcome.report)
+        };
+        assert_eq!(within(99), Err(all_in_the_app(10)));
+        assert!(matches!(within(100), Ok(UpdateReport::Updated(changes)) if changes.kept == 10));
     }
 
     /// More lines than one derived edit may carry.
@@ -7427,7 +7440,7 @@ mod tests {
                 PathBuf::from("inventory.json"),
                 "an artifact that is not JSON",
             )),
-            IdentityFailure::State(StateFailure::TooLarge(PathBuf::from("update.json"))),
+            IdentityFailure::State(StateFailure::TooLarge(PathBuf::from("update.json"), 1)),
             IdentityFailure::Registry(IdentityAdmissionFailure::Limit(IdentityLimitKind::Entries)),
             IdentityFailure::Update(IdentityAdmissionFailure::Limit(
                 IdentityLimitKind::Decisions,
@@ -7455,7 +7468,7 @@ mod tests {
             IdentityFailure::State(StateFailure::Exists),
             IdentityFailure::State(StateFailure::Outdated(PathBuf::from("current.json"))),
             IdentityFailure::State(StateFailure::Overtaken),
-            IdentityFailure::Unsaved(StateFailure::TooLarge(PathBuf::from("update.json"))),
+            IdentityFailure::Unsaved(StateFailure::TooLarge(PathBuf::from("update.json"), 1)),
             IdentityFailure::Inventory(AdmissionFailure::BasisMismatch),
             IdentityFailure::Inventory(AdmissionFailure::OwnerMismatch),
             IdentityFailure::Inventory(AdmissionFailure::Unsupported),

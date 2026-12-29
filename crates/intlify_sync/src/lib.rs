@@ -48,7 +48,13 @@ use serde::{Deserialize, Serialize};
 
 const FORMAT: &str = "intlify-local-work-set";
 const REVISION: &str = "0";
-const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// The most bytes a work set takes before it is filled in, with room for its
+/// translations.
+pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+/// How many times as many bytes a filled one may take: a translation may have
+/// more letters than its source, and what fills it in may write each as an
+/// escape.
+const MOST_FILLED: u64 = 4;
 
 /// The most characters a rejection shows of one value of an item or entry.
 const SHOWN_CHARS: usize = 80;
@@ -353,8 +359,9 @@ impl fmt::Display for SyncFailure {
             Self::Unreadable(path, reason) => write!(f, "{}: {reason}", path.display()),
             Self::TooLarge(path) => write!(
                 f,
-                "{}: the file would be larger than the {MAX_FILE_BYTES} bytes a work set may hold",
-                path.display()
+                "{}: with room for its translations, the file would be larger than the {} MiB a work set may take",
+                path.display(),
+                MAX_FILE_BYTES / (1024 * 1024)
             ),
             Self::Rejected(rejections) => {
                 write!(
@@ -696,9 +703,16 @@ const fn is_bidi_mark(c: char) -> bool {
 }
 
 /// Write the work set as a request file; an empty work set removes it. The
-/// file is replaced whole, so an import reading it never sees part of it,
-/// and a work set larger than a request file may be read is not written.
+/// file is replaced whole, so an import reading it never sees part of it.
+/// One that is too large to fill in is not written, which goes by its items,
+/// however far they are filled in: none that was written once is refused
+/// while it is translated.
 pub fn export(path: &Path, items: &[WorkItem]) -> Result<(), SyncFailure> {
+    export_within(path, items, MAX_FILE_BYTES)
+}
+
+/// As [`export`], where the file may take `most` bytes before it is filled in.
+fn export_within(path: &Path, items: &[WorkItem], most: u64) -> Result<(), SyncFailure> {
     if items.is_empty() {
         return match fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
@@ -714,7 +728,13 @@ pub fn export(path: &Path, items: &[WorkItem]) -> Result<(), SyncFailure> {
     };
     let mut bytes = serde_json::to_vec_pretty(&file).expect("a work set serializes");
     bytes.push(b'\n');
-    if bytes.len() as u64 > MAX_FILE_BYTES {
+    // A translation has about as many letters as its source, and one of
+    // another script takes up to three bytes.
+    let room = |item: &WorkItem| 3 * item.source.chars().count();
+    let room: usize = items.iter().map(room).sum();
+    let filled: usize = items.iter().map(|item| written(&item.candidate)).sum();
+    let size = bytes.len();
+    if (size - filled + room) as u64 > most || size as u64 > MOST_FILLED * most {
         return Err(SyncFailure::TooLarge(path.to_owned()));
     }
     if let Some(parent) = path.parent() {
@@ -724,14 +744,25 @@ pub fn export(path: &Path, items: &[WorkItem]) -> Result<(), SyncFailure> {
     replace_file(path, &bytes).map_err(|error| SyncFailure::Io(path.to_owned(), error.kind()))
 }
 
+/// How many bytes a work set takes for `candidate`, without its quotes.
+fn written(candidate: &str) -> usize {
+    let text = serde_json::to_string(candidate).expect("a string serializes");
+    text.len() - 2
+}
+
 /// Read a filled request file.
 pub fn read_filled(path: &Path) -> Result<Vec<WorkItem>, SyncFailure> {
     let metadata =
         fs::metadata(path).map_err(|error| SyncFailure::Io(path.to_owned(), error.kind()))?;
-    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
-        return Err(SyncFailure::Unreadable(
-            path.to_owned(),
-            "not a bounded regular file".to_owned(),
+    let refused = |why: String| Err(SyncFailure::Unreadable(path.to_owned(), why));
+    if !metadata.is_file() {
+        return refused("not a regular file".to_owned());
+    }
+    let most = MOST_FILLED * MAX_FILE_BYTES;
+    if metadata.len() > most {
+        return refused(format!(
+            "larger than the {} MiB a filled work set may take",
+            most / (1024 * 1024)
         ));
     }
     let bytes = fs::read(path).map_err(|error| SyncFailure::Io(path.to_owned(), error.kind()))?;
@@ -1294,32 +1325,88 @@ mod tests {
     }
 
     #[test]
-    fn a_work_set_larger_than_a_request_file_may_be_read_is_not_written() {
+    fn a_work_set_larger_than_a_filled_one_may_be_read_is_not_written() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".intlify/work-set.json");
         let mut items = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         export(&path, &items).unwrap();
-        let before = fs::read(&path).unwrap();
+        let written = fs::metadata(&path).unwrap().len();
+        let most = 2 * written;
+        let export = |items: &[WorkItem]| export_within(&path, items, most);
         // Filled candidates kept by a sync make the work set larger.
-        items[0].candidate = "x".repeat(MAX_FILE_BYTES as usize);
+        items[0].candidate = "x".repeat((4 * most - written) as usize);
+        export(&items).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), 4 * most);
+        assert_eq!(read_filled(&path).unwrap(), items);
+        items[0].candidate.push('x');
+        assert_eq!(export(&items), Err(SyncFailure::TooLarge(path.clone())));
+        assert_eq!(fs::metadata(&path).unwrap().len(), 4 * most);
+    }
+
+    #[test]
+    fn a_work_set_without_room_for_its_translations_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".intlify/work-set.json");
+        let mut items = derived(&messages(), &locales(), "en", &Store::new(&owner()));
+        // Letters count, not their bytes.
+        items[0].source.push('é');
+        export(&path, &items).unwrap();
+        let written = fs::metadata(&path).unwrap().len();
+        let room = |item: &WorkItem| 3 * item.source.chars().count() as u64;
+        let most = written + items.iter().map(room).sum::<u64>();
+        let export = |items: &[WorkItem]| export_within(&path, items, most);
+        export(&items).unwrap();
+        let before = fs::read(&path).unwrap();
+        items[0].source.push('x');
+        let refused = export(&items).unwrap_err();
+        assert_eq!(refused, SyncFailure::TooLarge(path.clone()));
         assert_eq!(
-            export(&path, &items),
-            Err(SyncFailure::TooLarge(path.clone()))
+            refused.to_string(),
+            format!(
+                "{}: with room for its translations, the file would be larger than the 256 MiB a work set may take",
+                path.display()
+            )
         );
         assert_eq!(fs::read(&path).unwrap(), before);
-        // The bound is the size a request file may be read at.
-        items[0].candidate.clear();
-        let mut bytes = serde_json::to_vec_pretty(&WorkSetFile {
-            format: FORMAT.to_owned(),
-            revision: REVISION.to_owned(),
-            items: items.clone(),
-        })
-        .unwrap();
-        bytes.push(b'\n');
-        items[0].candidate = "x".repeat(MAX_FILE_BYTES as usize - bytes.len());
+        // What is filled in already leaves no more room for the others.
+        items[0].candidate.push('x');
+        assert_eq!(export(&items), Err(SyncFailure::TooLarge(path.clone())));
+    }
+
+    #[test]
+    fn a_work_set_that_was_written_is_written_however_far_it_is_filled_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".intlify/work-set.json");
+        let mut items = derived(&messages(), &locales(), "en", &Store::new(&owner()));
         export(&path, &items).unwrap();
-        assert_eq!(fs::metadata(&path).unwrap().len(), MAX_FILE_BYTES);
-        assert_eq!(read_filled(&path).unwrap(), items);
+        let written = fs::metadata(&path).unwrap().len();
+        let room = |item: &WorkItem| 3 * item.source.chars().count();
+        let most = written + items.iter().map(room).sum::<usize>() as u64;
+        // One that takes more than the room that is left for it, in signs that
+        // JSON writes as two.
+        for index in 0..items.len() {
+            items[index].candidate = "\"\n".repeat(room(&items[index]));
+            export_within(&path, &items, most).unwrap();
+            assert_eq!(read_filled(&path).unwrap(), items);
+        }
+        assert!(fs::metadata(&path).unwrap().len() > most);
+    }
+
+    #[test]
+    fn what_is_no_work_set_by_its_size_or_its_kind_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("work-set.json");
+        let read = || read_filled(&path).map(|items| items.len());
+        let refused = |why: &str| Err(SyncFailure::Unreadable(path.clone(), why.to_owned()));
+        fs::create_dir(&path).unwrap();
+        assert_eq!(read(), refused("not a regular file"));
+        fs::remove_dir(&path).unwrap();
+        let file = fs::File::create(&path).unwrap();
+        file.set_len(4 * MAX_FILE_BYTES + 1).unwrap();
+        assert_eq!(
+            read(),
+            refused("larger than the 1024 MiB a filled work set may take")
+        );
     }
 
     #[test]

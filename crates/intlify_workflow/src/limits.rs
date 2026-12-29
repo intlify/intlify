@@ -8,25 +8,47 @@
 //! kept has to be readable again, and the host has to acquire every captured
 //! unit. The tests check that they still nest.
 
+use std::fmt;
+
 use intlify_authoring::AuthoringLimits;
 use intlify_authoring_identity::IdentityLimits;
 use intlify_authoring_js::JsAuthoringLimits;
 use intlify_local_host::host::{HostLimits, StateLimits};
 use intlify_local_host::AuthorityLimits;
+use intlify_shared_json::decode;
 
 use crate::sources::CaptureLimits;
 
+/// A number of bytes as a person reads it.
+pub(crate) struct Bytes(pub(crate) u64);
+
+impl fmt::Display for Bytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const MEBIBYTE: u64 = 1024 * 1024;
+        if self.0.is_multiple_of(MEBIBYTE) {
+            write!(f, "{} MiB", self.0 / MEBIBYTE)
+        } else {
+            // Up to the next tenth, so that what is over a bound reads so.
+            let tenths = self.0.saturating_mul(10).div_ceil(MEBIBYTE);
+            write!(f, "{}.{} MiB", tenths / 10, tenths % 10)
+        }
+    }
+}
+
 /// How much of the project's sources one invocation captures.
 pub(crate) const CAPTURE_LIMITS: CaptureLimits = CaptureLimits {
-    units: 256,
-    unit_bytes: 1024 * 1024,
-    total_bytes: 16 * 1024 * 1024,
+    units: 4096,
+    unit_bytes: 4 * 1024 * 1024,
+    total_bytes: 64 * 1024 * 1024,
 };
 
 /// How much kept state one invocation reads.
 pub(crate) const STATE_LIMITS: StateLimits = StateLimits {
-    file_bytes: 64 * 1024 * 1024,
-    sources: 256,
+    file_bytes: decode::MAX_BYTES as u64,
+    // The state keeps a copy of each unit that was captured.
+    sources: CAPTURE_LIMITS.units,
+    source_bytes: CAPTURE_LIMITS.unit_bytes,
+    all_source_bytes: CAPTURE_LIMITS.total_bytes,
 };
 
 /// The most explicit choices one invocation confirms.
@@ -35,10 +57,10 @@ pub(crate) const CONFIRMATIONS: usize = 256;
 /// The bounds analysis works within.
 pub(crate) fn analysis_limits() -> JsAuthoringLimits {
     JsAuthoringLimits {
-        units: 256,
-        unit_bytes: 1024 * 1024,
-        total_bytes: 16 * 1024 * 1024,
-        ast_nodes: 1 << 20,
+        units: 4096,
+        unit_bytes: 4 * 1024 * 1024,
+        total_bytes: 64 * 1024 * 1024,
+        ast_nodes: 1 << 22,
         input_segments: 1 << 16,
         references: 1 << 14,
         exclusions: 1 << 14,
@@ -69,7 +91,7 @@ pub(crate) fn authoring_limits() -> AuthoringLimits {
         projection_depth: 64,
         // A project that begins to use Intlify may have each of its strings
         // to decide about.
-        diagnostics: 1 << 16,
+        diagnostics: 1 << 18,
     }
 }
 
@@ -77,19 +99,22 @@ pub(crate) fn authoring_limits() -> AuthoringLimits {
 /// invocation.
 pub(crate) fn identity_limits() -> IdentityLimits {
     IdentityLimits {
-        entries: 1 << 14,
-        decisions: 1 << 14,
+        // The IDs of messages that are gone stay.
+        entries: 1 << 16,
+        // Each message may give way to another, whose ID is new.
+        decisions: 1 << 15,
         lineage_links: 256,
         lineage_members: 1024,
         // Each decision carries the edit of its unit, so one line written at
         // the top of a unit gives as many edits as the unit has messages.
         // How much of this one file keeps is checked where it is written.
-        source_edits: 1 << 14,
-        replacements: 1 << 17,
-        replacement_bytes: 16 * 1024 * 1024,
+        source_edits: 1 << 15,
+        replacements: 1 << 19,
+        replacement_bytes: 64 * 1024 * 1024,
         history_steps: 64,
         candidates: 1 << 14,
-        diagnostics: 1 << 12,
+        // Each message, and each one that is gone, may need its ID chosen.
+        diagnostics: 1 << 15,
         targets: 1 << 14,
     }
 }
@@ -100,7 +125,7 @@ pub(crate) fn host_limits() -> HostLimits {
         identity: identity_limits(),
         authority: AuthorityLimits {
             principals: 1,
-            sources: 256,
+            sources: 4096,
             anchors: 4,
             // One for each explicit choice an invocation names.
             confirmations: CONFIRMATIONS as u64,
@@ -114,6 +139,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_number_of_bytes_is_said_in_mebibytes_up_to_the_next_tenth() {
+        let said = [
+            0,
+            1,
+            1024 * 1024,
+            1024 * 1024 + 1,
+            3 * 1024 * 1024,
+            4_141_900,
+        ]
+        .map(|bytes| Bytes(bytes).to_string());
+        assert_eq!(
+            said,
+            ["0 MiB", "0.1 MiB", "1 MiB", "1.1 MiB", "3 MiB", "4.0 MiB"]
+        );
+    }
+
+    #[test]
     fn everything_captured_can_be_analyzed() {
         let analysis = analysis_limits();
         assert!(CAPTURE_LIMITS.units as u64 <= analysis.units);
@@ -125,7 +167,11 @@ mod tests {
     fn everything_kept_can_be_read_again() {
         // The state keeps the captured units and their bytes, one file each.
         const { assert!(CAPTURE_LIMITS.units <= STATE_LIMITS.sources) };
-        const { assert!(CAPTURE_LIMITS.unit_bytes <= STATE_LIMITS.file_bytes) };
+        const { assert!(CAPTURE_LIMITS.unit_bytes <= STATE_LIMITS.source_bytes) };
+        const { assert!(CAPTURE_LIMITS.total_bytes <= STATE_LIMITS.all_source_bytes) };
+        // An edit may put in as much text as a unit has, of which JSON writes
+        // a quote or a line break as two bytes.
+        const { assert!(2 * CAPTURE_LIMITS.unit_bytes <= decode::MAX_ATOM_BYTES as u64) };
     }
 
     #[test]
@@ -137,11 +183,15 @@ mod tests {
     }
 
     #[test]
-    fn every_message_may_move_in_one_update() {
+    fn every_message_may_give_way_to_another_in_one_update() {
         let identity = identity_limits();
-        assert!(identity.decisions >= analysis_limits().authoring.declarations);
+        let messages = analysis_limits().authoring.declarations;
+        assert!(identity.entries >= 2 * messages);
+        assert!(identity.decisions >= 2 * messages);
+        assert!(identity.candidates >= messages);
         assert!(identity.source_edits >= identity.decisions);
         assert!(identity.replacements >= identity.source_edits);
+        assert!(identity.diagnostics >= 2 * messages);
     }
 
     #[test]

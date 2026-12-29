@@ -19,9 +19,11 @@ use intlify_authoring_identity::{
 use intlify_authoring_js::{detail, explanation, JsLimitKind, ProducerFailure};
 use intlify_local_host::host::{Blocked, DeriveFailure, HostFailure, RestoreFailure, StateFailure};
 use intlify_local_host::{AuthorityLimitKind, AuthorizationFailure, EstablishmentFailure};
+use intlify_shared_json::encoding::{self, EncodingFailure};
 use intlify_store::StoreFailure;
 
 use crate::identity::{BEFORE_IT_BROKE, IMPORTED_SINCE, NO_COPY};
+use crate::limits::{analysis_limits, authoring_limits, identity_limits, Bytes};
 
 /// Why a kept state cannot be read or written.
 pub(crate) fn state(failure: &StateFailure) -> String {
@@ -34,8 +36,12 @@ pub(crate) fn state(failure: &StateFailure) -> String {
             "{} has the form an earlier version of Intlify wrote, which is read no more",
             path.display()
         ),
-        StateFailure::TooLarge(path) => {
-            format!("{} is larger than the bound allows", path.display())
+        StateFailure::TooLarge(path, most) => {
+            format!(
+                "{} is larger than {}, the most it may be",
+                path.display(),
+                Bytes(*most)
+            )
         }
         StateFailure::Exists => "a state is already kept there".to_owned(),
         StateFailure::Overtaken => "another command updated it meanwhile".to_owned(),
@@ -225,9 +231,14 @@ pub(crate) const fn conflict(conflict: Conflict) -> &'static str {
     }
 }
 
-fn identity_limit(kind: IdentityLimitKind) -> String {
+pub(crate) fn identity_limit(kind: IdentityLimitKind) -> String {
     let what = match kind {
-        IdentityLimitKind::Entries => "registry entries",
+        IdentityLimitKind::Entries => {
+            return format!(
+            "more IDs than the {} the registry may keep, those of messages that are gone included",
+            identity_limits().entries
+        )
+        }
         IdentityLimitKind::Decisions => "decisions in one update",
         IdentityLimitKind::LineageLinks => "lineage links in one update",
         IdentityLimitKind::LineageMembers => "IDs across one update's lineage links",
@@ -302,6 +313,10 @@ pub(crate) fn producer(failure: &ProducerFailure) -> String {
             "the context's usage profile is not the Producer's".to_owned()
         }
         ProducerFailure::Limit(kind) => js_limit(*kind),
+        ProducerFailure::UnitLimit { unit, failure } => {
+            format!("{}: {}", unit.as_str(), producer(failure))
+        }
+        ProducerFailure::ScopeLimit { kind, found } => scope_limit(*kind, *found),
         ProducerFailure::DuplicateMember { unit } => {
             format!("the scope names the unit {} twice", unit.as_str())
         }
@@ -355,6 +370,10 @@ pub(crate) fn producer(failure: &ProducerFailure) -> String {
         ProducerFailure::Inventory(_) => {
             "the assembled inventory breaks a structural rule".to_owned()
         }
+        ProducerFailure::Sealing(EncodingFailure::Capacity) => format!(
+            "the registry would keep more than {} of the messages; {FEWER_MESSAGES}",
+            Bytes(encoding::MAX_BYTES)
+        ),
         ProducerFailure::Sealing(_) => "the inventory could not be sealed".to_owned(),
         ProducerFailure::Authoring(failure) => authoring(failure),
         ProducerFailure::Cancelled => "the analysis was asked to stop".to_owned(),
@@ -363,7 +382,19 @@ pub(crate) fn producer(failure: &ProducerFailure) -> String {
 
 /// What the bound `kind` of the analysis is on, and what to do at it.
 fn js_limit(kind: JsLimitKind) -> String {
-    format!("{}; {}", inner(at_bound(kind).meaning), way_past(kind))
+    let limits = analysis_limits();
+    let most = match kind {
+        JsLimitKind::AstNodes => Some(limits.ast_nodes),
+        JsLimitKind::References => Some(limits.references),
+        JsLimitKind::Exclusions => Some(limits.exclusions),
+        _ => None,
+    };
+    let most = most.map_or_else(String::new, |most| format!(", {most}"));
+    format!(
+        "{}{most}; {}",
+        inner(at_bound(kind).meaning),
+        way_past(kind)
+    )
 }
 
 /// What to do at the bound `kind` of the analysis, to go inside a sentence.
@@ -385,8 +416,43 @@ fn inner(text: &str) -> String {
     })
 }
 
+/// What to do about more messages than a project may have, or longer ones.
+const FEWER_MESSAGES: &str = "declare once, with `mf2`, a text that is shown in several places, and leave out with `sources.exclude` the files that never reach the page, such as tests";
+
+/// What to do about more diagnostics than one run tells of.
+const IN_PARTS: &str =
+    "leave out most of the files with `sources.exclude`, and take them in again part by part";
+
 fn authoring_limit(kind: AuthoringLimitKind) -> String {
-    format!("the bound on {} was reached", kind.as_str())
+    let limits = authoring_limits();
+    match kind {
+        AuthoringLimitKind::Declarations => format!(
+            "there are more messages than the {} a project may have; {FEWER_MESSAGES}",
+            limits.declarations
+        ),
+        AuthoringLimitKind::Diagnostics => format!(
+            "there is more to mend and to decide about than the {} places one run tells of; {IN_PARTS}",
+            limits.diagnostics
+        ),
+        _ => format!("the bound on {} was reached", kind.as_str()),
+    }
+}
+
+/// How far the source files together are over the bound `kind`, holding
+/// `found` of what it bounds, and what to do.
+fn scope_limit(kind: AuthoringLimitKind, found: u64) -> String {
+    let limits = authoring_limits();
+    match kind {
+        AuthoringLimitKind::Declarations => format!(
+            "there are {found} messages, and a project may have {}; {FEWER_MESSAGES}",
+            limits.declarations
+        ),
+        AuthoringLimitKind::Diagnostics => format!(
+            "there are {found} places to mend or to decide about, and one run tells of {}; {IN_PARTS}",
+            limits.diagnostics
+        ),
+        _ => authoring_limit(kind),
+    }
 }
 
 fn authoring(failure: &AuthoringFailure) -> String {
@@ -472,8 +538,11 @@ mod tests {
             format!("{}: entity not found", path.display())
         );
         assert_eq!(
-            state(&StateFailure::TooLarge(path.clone())),
-            format!("{} is larger than the bound allows", path.display())
+            state(&StateFailure::TooLarge(path.clone(), 4 * 1024 * 1024)),
+            format!(
+                "{} is larger than 4 MiB, the most it may be",
+                path.display()
+            )
         );
         assert_eq!(
             state(&StateFailure::Outdated(path.clone())),
@@ -516,20 +585,13 @@ mod tests {
     fn a_bound_is_named_by_what_it_bounds() {
         assert_eq!(
             producer(&ProducerFailure::Authoring(AuthoringFailure::Limit(
-                AuthoringLimitKind::Declarations
+                AuthoringLimitKind::VocabularyMembers
             ))),
-            format!(
-                "the bound on {} was reached",
-                AuthoringLimitKind::Declarations.as_str()
-            )
+            "the bound on vocabulary-members was reached"
         );
         assert_eq!(
             compile(&CompileFailure::Limit(IdentityLimitKind::Targets)),
             "more targets of one reference than the bound allows"
-        );
-        assert_eq!(
-            producer(&ProducerFailure::Limit(JsLimitKind::References)),
-            "a source file uses more messages than the analysis reads; split the code into smaller functions or files"
         );
         assert_eq!(
             compile(&CompileFailure::Evidence(ContinuityFailure::Limit(
@@ -539,7 +601,63 @@ mod tests {
         );
         assert_eq!(
             identity_admission::<()>(&IdentityAdmissionFailure::Limit(IdentityLimitKind::Entries)),
-            "more registry entries than the bound allows"
+            "more IDs than the 65536 the registry may keep, those of messages that are gone included"
+        );
+    }
+
+    #[test]
+    fn a_file_that_reaches_a_bound_is_named_with_what_to_do() {
+        let at = |failure| {
+            producer(&ProducerFailure::UnitLimit {
+                unit: UnitName::new("src/data.ts").unwrap(),
+                failure: Box::new(failure),
+            })
+        };
+        for (kind, said) in [
+            (
+                JsLimitKind::AstNodes,
+                "a source file has more syntax than the analysis reads, 4194304; split a file so large, or keep the data in it that no reader sees in a JSON file, which the analysis does not read",
+            ),
+            (
+                JsLimitKind::References,
+                "a source file uses more messages than the analysis reads, 16384; split the file into smaller ones",
+            ),
+            (
+                JsLimitKind::Exclusions,
+                "a source file has more `noIntent()` calls than the analysis reads, 16384; split the file into smaller ones",
+            ),
+        ] {
+            assert_eq!(
+                at(ProducerFailure::Limit(kind)),
+                format!("src/data.ts: {said}")
+            );
+        }
+        let limit = |kind| ProducerFailure::Authoring(AuthoringFailure::Limit(kind));
+        assert_eq!(
+            at(limit(AuthoringLimitKind::Declarations)),
+            "src/data.ts: there are more messages than the 16384 a project may have; declare once, with `mf2`, a text that is shown in several places, and leave out with `sources.exclude` the files that never reach the page, such as tests"
+        );
+        assert_eq!(
+            at(limit(AuthoringLimitKind::Diagnostics)),
+            "src/data.ts: there is more to mend and to decide about than the 262144 places one run tells of; leave out most of the files with `sources.exclude`, and take them in again part by part"
+        );
+    }
+
+    #[test]
+    fn what_the_files_hold_together_is_told_with_how_far_over_the_bound_it_is() {
+        let holding = |kind, found| producer(&ProducerFailure::ScopeLimit { kind, found });
+        assert_eq!(
+            holding(AuthoringLimitKind::Declarations, 17_012),
+            "there are 17012 messages, and a project may have 16384; declare once, with `mf2`, a text that is shown in several places, and leave out with `sources.exclude` the files that never reach the page, such as tests"
+        );
+        assert_eq!(
+            holding(AuthoringLimitKind::Diagnostics, 300_000),
+            "there are 300000 places to mend or to decide about, and one run tells of 262144; leave out most of the files with `sources.exclude`, and take them in again part by part"
+        );
+        // Messages may be few enough, and too long together.
+        assert_eq!(
+            producer(&ProducerFailure::Sealing(EncodingFailure::Capacity)),
+            "the registry would keep more than 128 MiB of the messages; declare once, with `mf2`, a text that is shown in several places, and leave out with `sources.exclude` the files that never reach the page, such as tests"
         );
     }
 

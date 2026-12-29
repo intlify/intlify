@@ -22,7 +22,8 @@ use sha2::{Digest as _, Sha256};
 use crate::token::{valid_identity, IdentityFailure};
 
 // Private reader capacity, not a new semantic JSON or project-policy limit.
-const MAX_BYTES: u64 = 32 * 1024 * 1024;
+/// The most bytes one encoded value takes.
+pub const MAX_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_DEPTH: usize = 128;
 
 /// Complete failure of a canonical encoding or digest operation.
@@ -292,6 +293,7 @@ pub fn hash_with_excluded_member(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decode;
     use serde_json::json;
 
     const RECORD_INTEGRITY: Domain = Domain("verification-record-integrity");
@@ -374,6 +376,15 @@ mod tests {
             encode(&Value::String(string)),
             Err(EncodingFailure::Capacity)
         );
+    }
+
+    #[test]
+    fn what_is_encoded_can_be_read_again() {
+        // Each atom, name, and container takes nine bytes here at the least,
+        // and is one token there.
+        const { assert!(MAX_BYTES / 9 <= decode::MAX_TOKENS as u64) };
+        // JSON writes a quote, a backslash, or a line break as two.
+        const { assert!(2 * MAX_BYTES <= decode::MAX_BYTES as u64) };
     }
 
     /// The length is what `encode` writes, and past the reader capacity it

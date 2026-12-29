@@ -590,21 +590,18 @@ fn reading<T: Default>(
     let Some(text) = unit.text() else {
         return Ok(T::default());
     };
-    let allocator = Allocator::default();
-    let parsed = match parse::read(
-        &allocator,
-        text,
-        unit.grammar(),
-        limits,
-        unit.snapshot().unit(),
-        &|| false,
-    )? {
-        Reading::Accepted(parsed) => parsed,
-        Reading::Rejected(_) => return Ok(T::default()),
+    let name = unit.snapshot().unit();
+    let read = || {
+        let allocator = Allocator::default();
+        let parsed = match parse::read(&allocator, text, unit.grammar(), limits, name, &|| false)? {
+            Reading::Accepted(parsed) => parsed,
+            Reading::Rejected(_) => return Ok(T::default()),
+        };
+        let mut reporter = Reporter::new(unit.snapshot().clone(), limits.authoring.diagnostics);
+        let intrinsics = binding::scan(parsed.program, profile.binding_set(), &mut reporter)?;
+        read(&parsed, &intrinsics, &reporter, text)
     };
-    let mut reporter = Reporter::new(unit.snapshot().clone(), limits.authoring.diagnostics);
-    let intrinsics = binding::scan(parsed.program, profile.binding_set(), &mut reporter)?;
-    read(&parsed, &intrinsics, &reporter, text)
+    read().map_err(|failure: ProducerFailure| failure.in_unit(name))
 }
 
 /// What each top-level binding of `unit` is traced as, by name, given what
