@@ -1408,7 +1408,7 @@ describe('the log of the dev server', () => {
     const { development, hook, update, server, logged, at } = serving()
     development.warnings.mockReturnValue(whole(MARKUP))
     update(join(at, 'src/app.ts'))
-    hook('buildEnd').call(context({ environment: server.environments.client }))
+    hook('closeBundle').call(context({ environment: server.environments.client }))
     vi.advanceTimersByTime(100)
     expect(logged).toEqual([])
   })
@@ -1419,7 +1419,7 @@ describe('the log of the dev server', () => {
     hook('configureServer')(other.server)
     development.warnings.mockReturnValue(whole(MARKUP))
     update(join(at, 'src/app.ts'))
-    hook('buildEnd').call(context({ environment: server.environments.client }))
+    hook('closeBundle').call(context({ environment: server.environments.client }))
     vi.advanceTimersByTime(100)
     expect(logged).toEqual([])
     expect(other.logged).toEqual([`warn [intlify] ${warned([MARKUP])}`])
@@ -2363,7 +2363,7 @@ describe('what the dev server serves from', () => {
     const other = devServer()
     hook('configureServer')(other.server)
     invalidated.splice(0)
-    hook('buildEnd').call(context({ environment: server.environments.client }))
+    hook('closeBundle').call(context({ environment: server.environments.client }))
     update(app)
     vi.advanceTimersByTime(100)
     expect(invalidated).toEqual([])
@@ -2372,10 +2372,14 @@ describe('what the dev server serves from', () => {
     expect(other.sent).toEqual([reload])
   })
 
-  test('a change still reaches a server when what ends is of none', () => {
-    const { hook, update, invalidated, sent } = serving()
+  test.each([
+    ['when what closes is of none', 'closeBundle', {}],
+    // Where Vite bundles the pages.
+    ['at the end of a bundle of its pages', 'buildEnd', undefined]
+  ] as const)('a change still reaches a server %s', (_name, ends, environment) => {
+    const { hook, update, server, invalidated, sent } = serving()
     invalidated.splice(0)
-    hook('buildEnd').call(context({ environment: {} }))
+    hook(ends).call(context({ environment: environment ?? server.environments.client }))
     update(app)
     vi.advanceTimersByTime(100)
     expect(invalidated).toEqual(all)
@@ -2470,14 +2474,13 @@ describe('what the dev server serves from', () => {
         expect(development.lookAgain).not.toHaveBeenCalled()
       })
 
-      test('an open page is given the project as it was, though its server bundles the pages', () => {
+      test('an open page is given the project as it was, though its server closes', () => {
         const { development, hook } = serving()
         const { server } = devServer(connection)
         hook('configureServer')(server)
-        // Vite calls this at the end of each bundle then, as when one closes.
         const page = context({ environment: server.environments.client })
         hook('configureServer')(devServer().server)
-        hook('buildEnd').call(page)
+        hook('closeBundle').call(page)
         development.lookAgain.mockClear()
         hook('load').call(page, '\0virtual:intlify/locale/ja')
         expect(development.lookAgain).not.toHaveBeenCalled()

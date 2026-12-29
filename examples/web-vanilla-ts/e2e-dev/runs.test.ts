@@ -57,7 +57,7 @@ function started(watch: boolean): Promise<Vitest> {
 }
 
 /**
- * What failed as a run of the test ran it last.
+ * What failed as a run of the test ran it last, or kept it from running.
  *
  * @param vitest - The run.
  * @returns What each failure says.
@@ -65,11 +65,13 @@ function started(watch: boolean): Promise<Vitest> {
 function failures(vitest: Vitest): string[] {
   const modules = vitest.state.getTestModules()
   expect(modules).toHaveLength(1)
-  return modules.flatMap(module =>
-    [...module.children.allTests()].flatMap(ran =>
-      (ran.result().errors ?? []).map(({ message }) => message)
-    )
-  )
+  return modules.flatMap(module => {
+    const tests = [...module.children.allTests()]
+    // A module that cannot be read has none, and says why itself.
+    const errors = [...module.errors(), ...tests.flatMap(ran => ran.result().errors ?? [])]
+    expect(tests.length + errors.length).toBeGreaterThan(0)
+    return errors.map(({ message }) => message)
+  })
 }
 
 /**

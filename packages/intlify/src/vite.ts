@@ -564,17 +564,7 @@ export default function intlify(
       }
     },
     buildEnd(error) {
-      if (development) {
-        const closing = owners.get(this.environment)
-        if (closing !== undefined) {
-          servers.delete(closing)
-        }
-        if (servers.size === 0) {
-          clearTimeout(log.timer)
-        }
-        return
-      }
-      if (error !== undefined) {
+      if (development || error !== undefined) {
         return
       }
       const { build, stopping, pages } = stateOf(this)
@@ -585,6 +575,18 @@ export default function intlify(
       }
       const outside = pages.size > 0 ? native().outsideWarnings([...pages.values()], []) : []
       stopAt(this, merged(stopping, outside))
+    },
+    // Vite calls this as a dev server closes, and only then. It calls
+    // `buildEnd` too, but also at the end of each bundle of its pages, where
+    // that server bundles them.
+    closeBundle() {
+      const closing = owners.get(this.environment)
+      if (closing !== undefined) {
+        servers.delete(closing)
+      }
+      if (servers.size === 0) {
+        clearTimeout(log.timer)
+      }
     },
     generateBundle(_options, bundle) {
       if (development) {
