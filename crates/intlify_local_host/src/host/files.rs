@@ -271,18 +271,32 @@ pub fn read_state(dir: &Path, limits: &StateLimits) -> Result<StateRead, StateFa
         }
         Some(_) => {}
     }
-    let state = read_whole(
-        || read_pointer(dir, limits),
-        |pointer| read_named(dir, pointer, limits),
-    )?;
-    match state {
-        Some(state) => Ok(StateRead::Present(state)),
-        None if holds_no_state(dir)? => Ok(StateRead::Absent),
-        None => Err(StateFailure::Unreadable(
-            dir.join(POINTER),
-            "files without current.json",
-        )),
+    let whole = || {
+        read_whole(
+            || read_pointer(dir, limits),
+            |pointer| read_named(dir, pointer, limits),
+        )
+    };
+    read_or_absent(whole, || holds_no_state(dir))?
+        .ok_or_else(|| StateFailure::Unreadable(dir.join(POINTER), "files without current.json"))
+}
+
+/// The state `whole` reads, or that none is kept where the directory
+/// `is_empty`, or nothing where it is neither.
+fn read_or_absent(
+    mut whole: impl FnMut() -> Result<Option<StoredState>, StateFailure>,
+    mut is_empty: impl FnMut() -> Result<bool, StateFailure>,
+) -> Result<Option<StateRead>, StateFailure> {
+    // What is there may be a first state, put there since it was looked for.
+    for _ in 0..LOOKS {
+        if let Some(state) = whole()? {
+            return Ok(Some(StateRead::Present(state)));
+        }
+        if is_empty()? {
+            return Ok(Some(StateRead::Absent));
+        }
     }
+    Ok(None)
 }
 
 /// Read what `named` finds of the state `pointer` says is kept, whatever
@@ -332,6 +346,9 @@ pub fn create_state(
     state: &StoredState,
     limits: &StateLimits,
 ) -> Result<(), StateFailure> {
+    if let Some(other) = no_directory(dir)? {
+        return Err(StateFailure::Unreadable(other, "not a directory"));
+    }
     create_dir(dir)?;
     let created = create_in(dir, state, limits);
     if !matches!(
@@ -364,9 +381,7 @@ pub fn write_state(
 ) -> Result<(), StateFailure> {
     let _lock = lock(dir)?;
     let pointer = Pointer::of(kept);
-    if read_pointer(dir, limits)?.as_ref() != Some(&pointer) {
-        return Err(StateFailure::Overtaken);
-    }
+    still_kept(dir, Some(&pointer), limits)?;
     if exists(&dir.join(PENDING))? {
         settle(dir, &pointer, limits)?;
     }
@@ -508,10 +523,8 @@ fn write(
     let replaced = write_pending(dir, state, &pointer, limits).and_then(|()| {
         // Version control, which takes no lock, may have put another state in
         // its place by now.
-        if read_pointer(dir, limits)?.as_ref() != kept {
-            return Err(StateFailure::Overtaken);
-        }
-        rename(&pending.join(POINTER), &dir.join(POINTER))
+        still_kept(dir, kept, limits)?;
+        place(dir, kept, POINTER, limits)
     });
     if let Err(failure) = replaced {
         let _ = remove_dir(&pending);
@@ -569,7 +582,7 @@ fn settle(dir: &Path, pointer: &Pointer, limits: &StateLimits) -> Result<(), Sta
     if holds_pending(&pending)? {
         for file in &files {
             if read_kept(&pending, file, limits)?.is_some() {
-                rename(&pending.join(&file.path), &dir.join(&file.path))?;
+                place(dir, Some(pointer), &file.path, limits)?;
             }
         }
     }
@@ -587,7 +600,7 @@ fn settle(dir: &Path, pointer: &Pointer, limits: &StateLimits) -> Result<(), Sta
     }
     let named: BTreeSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
     for path in others.iter().filter(|path| !named.contains(path.as_str())) {
-        remove_file(&dir.join(path))?;
+        remove(dir, pointer, path, limits)?;
     }
     remove_dir(&pending)
 }
@@ -698,26 +711,91 @@ fn create_dir(dir: &Path) -> Result<(), StateFailure> {
     once_allowed(|| fs::create_dir_all(dir)).map_err(|error| io_failure(dir, &error))
 }
 
-/// Move the file at `from` to `to`, over what is there.
-fn rename(from: &Path, to: &Path) -> Result<(), StateFailure> {
-    before(to, &[]);
-    once_allowed(|| fs::rename(from, to)).map_err(|error| io_failure(to, &error))
-}
-
-/// Remove the file at `path`, when one is there.
-fn remove_file(path: &Path) -> Result<(), StateFailure> {
-    before(path, &[]);
-    match once_allowed(|| fs::remove_file(path)) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_failure(path, &error)),
-        _ => Ok(()),
+/// That `kept` is what is named in `dir` still, or nothing.
+fn still_kept(
+    dir: &Path,
+    kept: Option<&Pointer>,
+    limits: &StateLimits,
+) -> Result<(), StateFailure> {
+    if read_pointer(dir, limits)?.as_ref() == kept {
+        Ok(())
+    } else {
+        Err(StateFailure::Overtaken)
     }
 }
 
-/// Remove the directory `dir` with all in it, when one is there. A link in
-/// its place is removed and not followed.
+/// Move the file at `path` in `pending/` to its place in `dir`, over what is
+/// there, where `kept` is what is named, or nothing.
+fn place(
+    dir: &Path,
+    kept: Option<&Pointer>,
+    path: &str,
+    limits: &StateLimits,
+) -> Result<(), StateFailure> {
+    let (from, to) = (dir.join(PENDING).join(path), dir.join(path));
+    change(dir, kept, &to, limits, || fs::rename(&from, &to))
+}
+
+/// Remove the file at `path` in `dir`, where `kept` is what is named, when one
+/// is there.
+fn remove(
+    dir: &Path,
+    kept: &Pointer,
+    path: &str,
+    limits: &StateLimits,
+) -> Result<(), StateFailure> {
+    let path = dir.join(path);
+    change(dir, Some(kept), &path, limits, || {
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            removed => removed,
+        }
+    })
+}
+
+/// Do `what` to the file at `path`, one that version control may change in
+/// `dir` too, where `kept` is what is named there, or nothing.
+///
+/// Where it is denied, what has the file open may be version control on its
+/// way to put another state there. So what is named is looked at again before
+/// it is done again.
+fn change(
+    dir: &Path,
+    kept: Option<&Pointer>,
+    path: &Path,
+    limits: &StateLimits,
+    what: impl Fn() -> io::Result<()>,
+) -> Result<(), StateFailure> {
+    before(path, &[]);
+    let mut is_again = false;
+    let mut is_kept = Ok(());
+    once_allowed(|| {
+        if is_again {
+            is_kept = still_kept(dir, kept, limits);
+            if is_kept.is_err() {
+                return Ok(());
+            }
+        }
+        is_again = true;
+        #[cfg(test)]
+        tests::denied()?;
+        what()
+    })
+    .map_err(|error| io_failure(path, &error))?;
+    is_kept
+}
+
+/// Remove the directory `dir` with all in it, when one is there, or what is in
+/// its place. A link there is not followed.
 fn remove_dir(dir: &Path) -> Result<(), StateFailure> {
     before(dir, &[]);
-    match once_allowed(|| fs::remove_dir_all(dir)) {
+    let removed = match once_allowed(|| fs::remove_dir_all(dir)) {
+        Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
+            once_allowed(|| fs::remove_file(dir))
+        }
+        removed => removed,
+    };
+    match removed {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_failure(dir, &error)),
         _ => Ok(()),
     }
@@ -739,6 +817,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
     use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use intlify_authoring::{OwnerIdentity, OwnerKind, VersionedIdentity};
 
@@ -760,6 +839,25 @@ mod tests {
         /// The files version control puts in the directory while a write is on
         /// its way to the change that decides.
         static MEANWHILE: RefCell<Option<(PathBuf, Files)>> = const { RefCell::new(None) };
+        /// How many more changes to the files of a state are made before one
+        /// is denied, once, and the files version control puts in the
+        /// directory while it is.
+        static DENIED: RefCell<Option<(usize, PathBuf, Files)>> = const { RefCell::new(None) };
+    }
+
+    /// Deny the change that is about to be made, when that is its turn.
+    pub(super) fn denied() -> io::Result<()> {
+        let turn = DENIED.with_borrow_mut(|denied| {
+            if let Some((left @ 1.., ..)) = denied {
+                *left -= 1;
+                return None;
+            }
+            denied.take()
+        });
+        turn.map_or(Ok(()), |(_, dir, files)| {
+            put_back(&dir, &files);
+            Err(io::ErrorKind::PermissionDenied.into())
+        })
     }
 
     /// Stop the write here, as a process that is killed stops, once it made
@@ -1253,6 +1351,65 @@ mod tests {
         }
     }
 
+    /// What becomes of [`first`] when [`second`] is to replace it and a change
+    /// is denied for a moment in which version control puts `files` there, for
+    /// each of the changes, one after another.
+    fn denied_at_each_change(files: &Files) -> Vec<(tempfile::TempDir, Result<(), StateFailure>)> {
+        let mut all = Vec::new();
+        loop {
+            let dir = holding(&first());
+            DENIED.set(Some((all.len(), dir.path().to_owned(), files.clone())));
+            let written = write_state(dir.path(), &first(), &second(), &LIMITS);
+            if DENIED.take().is_some() {
+                // `current.json` and five others are moved, and a copy is
+                // removed.
+                assert_eq!(all.len(), 7);
+                return all;
+            }
+            all.push((dir, written));
+        }
+    }
+
+    #[test]
+    fn what_is_denied_for_a_moment_is_changed_after_it() {
+        let whole = files_in(holding(&second()).path());
+        for (change, (dir, written)) in denied_at_each_change(&Files::new()).iter().enumerate() {
+            assert_eq!(*written, Ok(()), "{change}");
+            assert_eq!(files_in(dir.path()), whole, "{change}");
+        }
+    }
+
+    #[test]
+    fn a_state_version_control_puts_there_while_a_file_is_denied_is_not_written_over() {
+        // It has the copy that the write would remove.
+        let other = updated(
+            4,
+            &[
+                ("src/app.ts", "a = 'Fourth'\n"),
+                ("src/old.ts", "c = 'Old'\n"),
+            ],
+        );
+        let checked_out = files_in(holding(&other).path());
+        for (change, (dir, written)) in denied_at_each_change(&checked_out).iter().enumerate() {
+            assert_eq!(present(dir.path()), other, "{change}");
+            // Once `current.json` was replaced, the state was written.
+            let is_written = change > 0;
+            assert_eq!(*written == Ok(()), is_written, "{change}: {written:?}");
+            assert_eq!(
+                *written == Err(StateFailure::Overtaken),
+                !is_written,
+                "{change}: {written:?}"
+            );
+            // The next write is made from it, and leaves nothing of the other.
+            write_state(dir.path(), &other, &second(), &LIMITS).unwrap();
+            assert_eq!(
+                files_in(dir.path()),
+                files_in(holding(&second()).path()),
+                "{change}"
+            );
+        }
+    }
+
     #[test]
     fn nothing_is_written_while_another_writes() {
         let dir = holding(&first());
@@ -1278,10 +1435,12 @@ mod tests {
     #[test]
     fn a_state_that_is_replaced_while_it_is_read_is_read_as_one() {
         let dir = holding(&first());
-        std::thread::scope(|scope| {
+        // Else a write that fails would leave the reads waiting for a state.
+        let is_over = AtomicBool::new(false);
+        let written = std::thread::scope(|scope| {
             let reads = scope.spawn(|| {
                 let mut read = [0_usize; 2];
-                while read.iter().any(|times| *times < 50) {
+                while read.iter().any(|times| *times < 50) && !is_over.load(Ordering::Relaxed) {
                     match read_state(dir.path(), &LIMITS) {
                         Ok(StateRead::Present(now)) if now == first() => read[0] += 1,
                         Ok(StateRead::Present(now)) if now == second() => read[1] += 1,
@@ -1291,11 +1450,34 @@ mod tests {
                     }
                 }
             });
-            while !reads.is_finished() {
-                write_state(dir.path(), &first(), &second(), &LIMITS).unwrap();
-                write_state(dir.path(), &second(), &first(), &LIMITS).unwrap();
+            let mut written = Ok(());
+            while written.is_ok() && !reads.is_finished() {
+                written = write_state(dir.path(), &first(), &second(), &LIMITS)
+                    .and_then(|()| write_state(dir.path(), &second(), &first(), &LIMITS));
             }
+            is_over.store(true, Ordering::Relaxed);
+            written
         });
+        assert_eq!(written, Ok(()));
+    }
+
+    /// What [`read_or_absent`] gives where no state is found the first `none`
+    /// times and [`first`] is then, in a directory that `is_empty` or not.
+    fn found_after(none: usize, is_empty: bool) -> Option<StateRead> {
+        let mut looks = 0;
+        let whole = || {
+            looks += 1;
+            Ok((looks > none).then(first))
+        };
+        read_or_absent(whole, || Ok(is_empty)).unwrap()
+    }
+
+    #[test]
+    fn a_first_state_that_is_put_there_while_it_is_looked_for_is_read() {
+        assert_eq!(found_after(1, false), Some(StateRead::Present(first())));
+        assert_eq!(found_after(2, false), Some(StateRead::Present(first())));
+        assert_eq!(found_after(1, true), Some(StateRead::Absent));
+        assert_eq!(found_after(usize::MAX, false), None);
     }
 
     /// What [`read_whole`] gives where `kept` is said to be kept, one after
@@ -1330,7 +1512,7 @@ mod tests {
         let kept = [Some(first())];
         assert_eq!(read_as(&kept, 0), (Ok(Some(first())), 1));
         assert_eq!(read_as(&kept, 1), (Ok(Some(first())), 2));
-        assert_eq!(read_as(&kept, LOOKS - 1), (Ok(Some(first())), LOOKS));
+        assert_eq!(read_as(&kept, 2), (Ok(Some(first())), 3));
     }
 
     #[test]
@@ -1429,6 +1611,29 @@ mod tests {
             let link = dir.path().join("link");
             std::os::unix::fs::symlink(kept.path(), &link).unwrap();
             assert_eq!(unreadable(&link), "not a directory");
+        }
+    }
+
+    #[test]
+    fn a_state_is_created_in_a_directory_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("registry");
+        fs::write(&file, b"x").unwrap();
+        let refused = |path: &Path| Err(StateFailure::Unreadable(path.into(), "not a directory"));
+        assert_eq!(create_state(&file, &genesis(), &LIMITS), refused(&file));
+        assert_eq!(fs::read(&file).unwrap(), b"x");
+        #[cfg(unix)]
+        {
+            // What a write that was stopped would have left there is another's.
+            let elsewhere = tempfile::tempdir().unwrap();
+            fs::create_dir(elsewhere.path().join(PENDING)).unwrap();
+            fs::write(elsewhere.path().join(PENDING).join("a.txt"), b"mine").unwrap();
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(elsewhere.path(), &link).unwrap();
+            assert_eq!(create_state(&link, &genesis(), &LIMITS), refused(&link));
+            let kept = Files::from([("pending/a.txt".to_owned(), b"mine".to_vec())]);
+            assert_eq!(files_in(elsewhere.path()), kept);
+            assert!(link.is_symlink());
         }
     }
 
@@ -1563,6 +1768,15 @@ mod tests {
             fs::write(&directory, b"x").unwrap();
             assert_eq!(unreadable(dir.path()), "not a directory", "{place}");
         }
+    }
+
+    #[test]
+    fn a_file_in_the_place_of_what_is_pending_goes() {
+        let dir = holding(&first());
+        fs::write(dir.path().join(PENDING), b"x").unwrap();
+        assert_eq!(present(dir.path()), first());
+        write_state(dir.path(), &first(), &second(), &LIMITS).unwrap();
+        assert_eq!(files_in(dir.path()), files_in(holding(&second()).path()));
     }
 
     /// A registry that holds [`second`] and one more that does, where a link

@@ -19,16 +19,25 @@ const TRIES: usize = 40;
 /// How long is waited before each try but the first.
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// Do `what` with a file, once it is no longer denied only for a moment.
+/// `ERROR_SHARING_VIOLATION`: another has the file open, and does not share it.
+pub(super) const IN_USE: i32 = 32;
+
+/// Do `what` with a file, once it is no longer denied only for a moment. A
+/// test denies on every system.
 pub(super) fn once_allowed<T>(what: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    tried(cfg!(windows), what)
+    tried(cfg!(any(windows, test)), what)
+}
+
+/// Whether `error` is that a file is denied, for whichever reason.
+fn is_denied(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(IN_USE)
 }
 
 /// Do `what`, again where it is denied and that `may_pass`.
 fn tried<T>(may_pass: bool, mut what: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     for _ in 1..TRIES {
         match what() {
-            Err(error) if may_pass && error.kind() == io::ErrorKind::PermissionDenied => {
+            Err(error) if may_pass && is_denied(&error) => {
                 thread::sleep(PAUSE);
             }
             done => return done,
@@ -42,6 +51,8 @@ mod tests {
     use std::io::ErrorKind::{self, NotFound, PermissionDenied};
 
     use super::*;
+
+    use std::time::Instant;
 
     /// What comes of something that fails in each of these ways, one after
     /// another, and is done then, and how often it is tried.
@@ -68,10 +79,26 @@ mod tests {
 
     #[test]
     fn what_goes_on_being_denied_is_told_as_that() {
+        let start = Instant::now();
         assert_eq!(
             failing(true, &[PermissionDenied; TRIES]),
             (Err(PermissionDenied), TRIES)
         );
+        // Not sooner than what lasts for a moment ends.
+        assert!(start.elapsed() >= Duration::from_millis(190));
+    }
+
+    #[test]
+    fn what_another_has_open_is_done_once_it_is_closed() {
+        let mut tries = 0;
+        let done = tried(true, || {
+            tries += 1;
+            if tries < 3 {
+                return Err(io::Error::from_raw_os_error(IN_USE));
+            }
+            Ok(tries)
+        });
+        assert_eq!(done.unwrap(), 3);
     }
 
     #[test]

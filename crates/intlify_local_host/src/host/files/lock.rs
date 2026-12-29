@@ -70,12 +70,13 @@ impl Lock {
     fn try_take(dir: &Path) -> io::Result<Option<Self>> {
         use std::os::windows::fs::OpenOptionsExt;
 
-        use super::denied::once_allowed;
+        use super::denied::{once_allowed, IN_USE};
 
         /// `FILE_FLAG_DELETE_ON_CLOSE`.
         const DELETE_ON_CLOSE: u32 = 0x0400_0000;
-        /// `ERROR_SHARING_VIOLATION`: it is open elsewhere.
-        const IN_USE: i32 = 32;
+        /// `FILE_FLAG_OPEN_REPARSE_POINT`: a link itself is opened, and not
+        /// what it leads to, which would be removed.
+        const NOT_FOLLOWED: u32 = 0x0020_0000;
 
         let mut options = File::options();
         options
@@ -83,12 +84,13 @@ impl Lock {
             .create(true)
             .truncate(false)
             .share_mode(0)
-            .custom_flags(DELETE_ON_CLOSE);
-        match once_allowed(|| options.open(dir.join(LOCK))) {
+            .custom_flags(DELETE_ON_CLOSE | NOT_FOLLOWED);
+        once_allowed(|| match options.open(dir.join(LOCK)) {
             Ok(file) => Ok(Some(Self { _held: Some(file) })),
+            // Another holds the lock.
             Err(error) if error.raw_os_error() == Some(IN_USE) => Ok(None),
             Err(error) => Err(error),
-        }
+        })
     }
 }
 
@@ -117,6 +119,23 @@ mod tests {
             drop(first);
             assert!(second.join().unwrap().unwrap().is_some());
         });
+    }
+
+    /// The link goes when the lock is dropped, as a file there does.
+    #[cfg(windows)]
+    #[test]
+    fn what_a_link_in_the_place_of_the_lock_leads_to_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, file) = (dir.path().join("registry"), dir.path().join("mine.txt"));
+        std::fs::create_dir(&state).unwrap();
+        std::fs::write(&file, b"mine").unwrap();
+        // Windows lets not everyone make a link.
+        if std::os::windows::fs::symlink_file(&file, state.join(LOCK)).is_err() {
+            return;
+        }
+        drop(Lock::take(&state).unwrap().expect("nothing holds it"));
+        assert_eq!(std::fs::read(&file).unwrap(), b"mine");
+        assert_eq!(std::fs::read_dir(&state).unwrap().count(), 0);
     }
 
     #[test]
