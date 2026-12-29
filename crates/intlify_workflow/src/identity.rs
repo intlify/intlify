@@ -346,7 +346,7 @@ pub enum About {
     /// configuration, or some of the places that keep a text.
     Name(String),
     /// Other places, each as `path:line:column`, after what is said of them.
-    Places(&'static str, Vec<String>),
+    Places(Cow<'static, str>, Vec<String>),
 }
 
 impl About {
@@ -356,6 +356,24 @@ impl About {
         match self {
             Self::Name(name) => name.clone(),
             Self::Places(said, places) => format!("{said} {}", listing(places)),
+        }
+    }
+
+    /// The same without the line and the column of any place, as
+    /// [`Told::subject`] holds it.
+    fn subject(&self) -> String {
+        match self {
+            Self::Name(name) => name.clone(),
+            Self::Places(said, places) => {
+                let path = |place: &String| match place.rsplitn(3, ':').nth(2) {
+                    Some(path) => path.to_owned(),
+                    None => place.clone(),
+                };
+                format!(
+                    "{said} {}",
+                    listing(&places.iter().map(path).collect::<Vec<_>>())
+                )
+            }
         }
     }
 }
@@ -485,8 +503,8 @@ pub struct Told {
     /// The place, with what the diagnostic is about, when it is about more,
     /// and the text there.
     pub shown: String,
-    /// The same without the line and the column, so that a reader who was
-    /// told of it is not told again when an edit elsewhere in the file moves
+    /// The same without the lines and the columns, so that a reader who was
+    /// told of it is not told again when an edit elsewhere in a file moves
     /// it.
     pub subject: String,
 }
@@ -516,16 +534,17 @@ pub fn kinds<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a T>) -> Ve
             explained.map(|explained| (explained.meaning.as_str(), explained.fix.as_str())),
         );
         let place = item.place();
-        let line = |at: &str| {
-            let line = match explained.and_then(|explained| explained.about.as_ref()) {
+        let about = explained.and_then(|explained| explained.about.as_ref());
+        let line = |at: &str, about: Option<String>| {
+            let line = match about {
                 Some(about) => format!("{at}  ({about})  {}", place.text),
                 None => format!("{at}  {}", place.text),
             };
             line.trim_end().to_owned()
         };
         let told = Told {
-            shown: line(&place.location()),
-            subject: line(&place.path),
+            shown: line(&place.location(), about.map(ToString::to_string)),
+            subject: line(&place.path, about.map(About::subject)),
         };
         let index = *seen.entry((reason, means)).or_insert(kinds.len());
         if index == kinds.len() {
@@ -554,6 +573,15 @@ fn listed(f: &mut impl fmt::Write, groups: &[String]) -> fmt::Result {
         write!(f, "\n  {line}")?;
     }
     Ok(())
+}
+
+/// Each kind of diagnostic of `items`, as [`grouped`] gives them, below the
+/// line before.
+pub(crate) fn listed_as_kinds<'a, T: Reported + 'a>(
+    f: &mut impl fmt::Write,
+    items: impl IntoIterator<Item = &'a T>,
+) -> fmt::Result {
+    listed(f, &grouped(items))
 }
 
 /// After why something stopped, the project's `warnings`, when it has any.
@@ -635,7 +663,7 @@ impl Undeclared {
     /// Where else its text may be, for a reader, when it may be.
     pub(crate) fn about_others(&self) -> Option<About> {
         let others: Vec<String> = self.others.iter().map(Place::location).collect();
-        (!others.is_empty()).then_some(About::Places("or at", others))
+        (!others.is_empty()).then_some(About::Places("or at".into(), others))
     }
 }
 
@@ -787,7 +815,7 @@ pub(crate) fn uncomment_first(commented: &[(Place, String)]) -> Option<String> {
     Some(format!(
         "{} {are} commented out, {}: if {they} to come back, uncomment {them} first, which keeps {theirs}.",
         text::count(commented.len(), "message", "messages"),
-        About::Places("at", places)
+        About::Places("at".into(), places)
     ))
 }
 
@@ -2685,7 +2713,7 @@ mod tests {
             ),
         ] {
             let places: Vec<String> = (1..=count).map(|line| format!("a:{line}")).collect();
-            let about = About::Places("at", places);
+            let about = About::Places("at".into(), places);
             assert_eq!(
                 (about.to_string().as_str(), about.whole().as_str()),
                 (shown, whole)
@@ -2780,6 +2808,40 @@ mod tests {
                     told("src/app.ts:2:3  ($x)  'a'", "src/app.ts  ($x)  'a'"),
                 ],
             }]
+        );
+    }
+
+    #[test]
+    fn a_place_is_the_same_subject_wherever_the_places_it_is_about_are() {
+        let warning = |line, places: &[&str]| Warning {
+            place: place(line, 3, "'a'"),
+            reason: "code-a".to_owned(),
+            explained: Some(Explained {
+                about: Some(About::Places(
+                    "also at".into(),
+                    places.iter().map(|&place| place.to_owned()).collect(),
+                )),
+                ..explained("It is a.")
+            }),
+        };
+        let told = [
+            warning(9, &["src/app.ts:10:3", "src/a:b.ts:1:20"]),
+            warning(12, &["src/app.ts:13:3", "src/a:b.ts:7:1"]),
+            warning(12, &["src/app.ts:13:3"]),
+        ];
+        let places = kinds(&told).remove(0).places;
+        assert_eq!(
+            places[0].shown,
+            "src/app.ts:9:3  (also at src/app.ts:10:3 and src/a:b.ts:1:20)  'a'"
+        );
+        let subjects: Vec<&str> = places.iter().map(|told| told.subject.as_str()).collect();
+        assert_eq!(
+            subjects,
+            [
+                "src/app.ts  (also at src/app.ts and src/a:b.ts)  'a'",
+                "src/app.ts  (also at src/app.ts and src/a:b.ts)  'a'",
+                "src/app.ts  (also at src/app.ts)  'a'",
+            ]
         );
     }
 

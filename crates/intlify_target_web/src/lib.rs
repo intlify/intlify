@@ -30,6 +30,6 @@ pub use aot::{
 pub use lower::map::{Export, Import, ImportBinding, Links, StatementKind, TopStatement, UnitMap};
 pub use lower::named::NamedFiles;
 pub use lower::{
-    imports_values_from, lower_module, lower_module_for_release, lower_module_recording, Admission,
-    LoweringFailure, Site,
+    imports_values_from, lower_module, lower_module_for_release, lower_module_recording, refusals,
+    Admission, LoweringFailure, Need, Refusal, Refused, Site,
 };

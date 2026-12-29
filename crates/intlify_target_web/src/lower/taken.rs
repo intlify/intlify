@@ -26,6 +26,15 @@ impl<'a> Taken<'a> {
     fn by(name: Option<Cow<'a, str>>) -> Self {
         name.map_or(Self::Computed, Self::Name)
     }
+
+    /// What is taken out of `namespace`, as a statement's reads name it:
+    /// `page.render`, or `page.*` where it is taken by no name.
+    pub(super) fn read_from(&self, namespace: &str) -> String {
+        match self {
+            Self::Name(name) => format!("{namespace}.{name}"),
+            Self::Computed | Self::Others => format!("{namespace}.*"),
+        }
+    }
 }
 
 /// What the code around `given`, a read of a namespace, takes out of it, and
@@ -35,8 +44,7 @@ impl<'a> Taken<'a> {
 ///
 /// What is taken once the namespace is in a variable, an object, or an array,
 /// or once a function has it, is not here.
-pub(super) fn taken_from<'a>(nodes: &AstNodes<'a>, given: NodeId) -> Vec<(Taken<'a>, u32)> {
-    let start = nodes.kind(given).span().start;
+pub(super) fn taken_from<'a>(nodes: &AstNodes<'a>, given: NodeId) -> Vec<(Taken<'a>, Span)> {
     let mut taken = Vec::new();
     let mut value = given;
     loop {
@@ -50,11 +58,13 @@ pub(super) fn taken_from<'a>(nodes: &AstNodes<'a>, given: NodeId) -> Vec<(Taken<
             user => {
                 match user {
                     AstKind::StaticMemberExpression(member) => {
-                        taken.push((Taken::Name(member.property.name.as_str().into()), start));
+                        let name = member.property.name.as_str().into();
+                        taken.push((Taken::Name(name), member.span));
                     }
                     AstKind::ComputedMemberExpression(member) if member.object.span() == span => {
                         let name = member.static_property_name();
-                        taken.push((Taken::by(name.map(|name| name.as_str().into())), start));
+                        let name = name.map(|name| name.as_str().into());
+                        taken.push((Taken::by(name), member.span));
                     }
                     AstKind::VariableDeclarator(declared) => {
                         taken_by_pattern(&declared.id, &mut taken);
@@ -68,18 +78,21 @@ pub(super) fn taken_from<'a>(nodes: &AstNodes<'a>, given: NodeId) -> Vec<(Taken<
                     AstKind::AssignmentTargetWithDefault(default) => {
                         taken_by_target(&default.binding, &mut taken);
                     }
-                    // `{ ...namespace }`, and `for (const name in namespace)`.
-                    AstKind::SpreadElement(_) | AstKind::ForInStatement(_) => {
-                        taken.push((Taken::Others, start));
+                    // `{ ...namespace }`.
+                    AstKind::SpreadElement(spread) => {
+                        taken.push((Taken::Others, spread.span));
                     }
+                    // `for (const name in namespace)`.
+                    AstKind::ForInStatement(_) => taken.push((Taken::Others, span)),
                     AstKind::BinaryExpression(asked)
                         if asked.operator.is_in() && asked.right.span() == span =>
                     {
-                        taken.push((Taken::by(written_name(&asked.left)), start));
+                        taken.push((Taken::by(written_name(&asked.left)), asked.span));
                     }
                     // `import show = namespace.show`.
                     AstKind::TSQualifiedName(member) => {
-                        taken.push((Taken::Name(member.right.name.as_str().into()), start));
+                        let name = member.right.name.as_str().into();
+                        taken.push((Taken::Name(name), member.span));
                     }
                     _ => {}
                 }
@@ -125,20 +138,20 @@ fn written_name<'a>(expression: &Expression<'a>) -> Option<Cow<'a, str>> {
 }
 
 /// Add what `pattern` takes out of the namespace it is given.
-fn taken_by_pattern<'a>(pattern: &BindingPattern<'a>, taken: &mut Vec<(Taken<'a>, u32)>) {
+fn taken_by_pattern<'a>(pattern: &BindingPattern<'a>, taken: &mut Vec<(Taken<'a>, Span)>) {
     let BindingPattern::ObjectPattern(pattern) = pattern else {
         return;
     };
     for property in &pattern.properties {
-        taken.push((Taken::by(property.key.static_name()), property.span.start));
+        taken.push((Taken::by(property.key.static_name()), property.span));
     }
     if let Some(rest) = &pattern.rest {
-        taken.push((Taken::Others, rest.span.start));
+        taken.push((Taken::Others, rest.span));
     }
 }
 
 /// Add what an assignment to `target` takes out of the namespace it is given.
-fn taken_by_target<'a>(target: &AssignmentTarget<'a>, taken: &mut Vec<(Taken<'a>, u32)>) {
+fn taken_by_target<'a>(target: &AssignmentTarget<'a>, taken: &mut Vec<(Taken<'a>, Span)>) {
     let AssignmentTarget::ObjectAssignmentTarget(pattern) = target else {
         return;
     };
@@ -151,9 +164,9 @@ fn taken_by_target<'a>(target: &AssignmentTarget<'a>, taken: &mut Vec<(Taken<'a>
                 property.name.static_name()
             }
         };
-        taken.push((Taken::by(name), property.span().start));
+        taken.push((Taken::by(name), property.span()));
     }
     if let Some(rest) = &pattern.rest {
-        taken.push((Taken::Others, rest.span.start));
+        taken.push((Taken::Others, rest.span));
     }
 }

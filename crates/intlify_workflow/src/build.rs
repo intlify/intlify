@@ -46,14 +46,14 @@ use crate::config::ProjectConfig;
 use crate::describe;
 use crate::exclude::{Exclude, Pattern};
 use crate::html::{read_page, PageRead};
-use crate::identity::{also_warned, intlify_line, IdentityFailure, Warning};
+use crate::identity::{also_warned, intlify_line, listed_as_kinds, IdentityFailure, Warning};
 use crate::kept::{self, Kept};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
 use crate::names::composed;
 use crate::place::{place_in, Place, Places};
 use crate::project::{
-    capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir, warned,
-    warned_and_noted,
+    capture_and_analyze, edits_from_kept, fits, read_kept, refused as unmakeable, restored,
+    state_dir, warned, warned_and_noted,
 };
 use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
 use crate::sources::{capture_sources, CapturedUnit};
@@ -61,7 +61,7 @@ use crate::sync::store_dir;
 use crate::translations::{
     fallback_line, translation_mends, tried_clause, usable, Judged, TranslationProblem,
 };
-use crate::units::{to_lower, UnitBuild};
+use crate::units::{all_refused, to_lower, UnitBuild};
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
@@ -132,6 +132,9 @@ pub enum BuildFailure {
     /// A use chooses among messages that take one of its parameters as
     /// different kinds, so a value one of them takes may fail in another.
     MixedKinds(Box<MixedKinds>),
+    /// The module to lower holds what no build can make at its top level:
+    /// each place, as the project's warnings name it.
+    TopLevel(Vec<Warning>),
     /// A module could not be lowered.
     Lowering(Box<Refused>),
     /// The code to transform is not the code the build was prepared from.
@@ -259,6 +262,7 @@ impl BuildFailure {
             Self::Locale(message) => message.place.as_ref().filter(in_unit),
             Self::Unsupported(message) => message.place.as_ref().filter(in_unit),
             Self::MixedKinds(mixed) => Some(&mixed.place).filter(in_unit),
+            Self::TopLevel(refused) => refused.iter().map(|item| &item.place).find(in_unit),
             Self::Lowering(refused) => Some(&refused.place).filter(in_unit),
             _ => None,
         }
@@ -309,6 +313,10 @@ impl fmt::Display for BuildFailure {
                 mixed.kinds[0].noun(),
                 mixed.kinds[1].noun()
             ),
+            Self::TopLevel(refused) => {
+                f.write_str("a module cannot be built:")?;
+                listed_as_kinds(f, refused)
+            }
             Self::Lowering(refused) => {
                 write!(f, "{}: {}", refused.place.location(), refused.failure.reason)
             }
@@ -558,7 +566,12 @@ pub fn project_warnings(config: &ProjectConfig) -> Result<Vec<Warning>, BuildFai
     let context = analysis::context_for(config)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
     match capture_and_analyze(config, &context) {
-        Ok((units, analysis)) => Ok(warnings_of(config, &units, &analysis)),
+        Ok((units, analysis)) => Ok(warnings_of(
+            config,
+            &units,
+            &analysis,
+            unmakeable(&units, &analysis),
+        )),
         Err(IdentityFailure::Blocked(_, found)) => {
             Ok(config.warnings.iter().cloned().chain(found).collect())
         }
@@ -566,15 +579,16 @@ pub fn project_warnings(config: &ProjectConfig) -> Result<Vec<Warning>, BuildFai
     }
 }
 
-/// The warnings of the configuration, of the analysis of `units`, and of
-/// the page.
+/// The warnings of the configuration, of the analysis of `units`, of what no
+/// build can make in them, `refused`, and of the page.
 fn warnings_of(
     config: &ProjectConfig,
     units: &[CapturedUnit],
     analysis: &Analysis,
+    refused: Vec<Warning>,
 ) -> Vec<Warning> {
     let mut found = config.warnings.clone();
-    found.extend(warned(config, units, analysis));
+    found.extend(warned(config, units, analysis, refused));
     found
 }
 
@@ -705,11 +719,6 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
         scope,
     } = compile_project(config)?;
     let inventory = analysis.inventory.inventory();
-    let mut warnings = warnings_of(config, &units, &analysis);
-    // These are the warnings `intlify status` lists, but for its notes; the
-    // build's own about the translations it links, added below, stop nothing.
-    let listed = warnings.len();
-
     // Handles in Intent ID order.
     let intents = intents_in_id_order(&scope, inventory)?;
     let handles: BTreeMap<&Occurrence, usize> = intents
@@ -717,6 +726,12 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
         .enumerate()
         .map(|(handle, (intent, _))| (intent.declaration(), handle))
         .collect();
+    let lowerable = to_lower(&units, inventory, &handles)?;
+    let mut warnings = warnings_of(config, &units, &analysis, all_refused(&lowerable));
+    // These are the warnings `intlify status` lists, but for its notes; the
+    // build's own about the translations it links, added below, stop nothing.
+    let listed = warnings.len();
+
     let outputs = outputs_by_declaration(inventory);
     let messages: Vec<Message> = intents
         .iter()
@@ -787,10 +802,9 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
         Mode::Production => Some(released(basis.clone(), &linked, &messages, &mut modules)?),
         Mode::Development => None,
     };
-    let units = to_lower(&units, inventory, &handles)?;
     Ok(Build {
         mode,
-        units,
+        units: lowerable,
         locales: linked.locales,
         modules,
         untranslated,
@@ -1283,6 +1297,9 @@ impl Build {
                 .any(|module| imports_values_from(code, source_type, module))
         {
             return Ok(None);
+        }
+        if !unit.refused.is_empty() {
+            return Err(BuildFailure::TopLevel(unit.refused.clone()));
         }
         match (&self.release, record) {
             (Some(release), _) => lower_module_for_release(
@@ -2185,7 +2202,7 @@ mod tests {
         assert_eq!(place.text, "let label = intent('Hi')");
         assert!(
             failure.to_string().starts_with(
-                "src/page.ts:3:1: a `let` or `var` declaration that needs a Localizer"
+                "a module cannot be built:\n  top-level-declaration: A declaration at the top of a module"
             ),
             "{failure}"
         );
@@ -2197,6 +2214,51 @@ mod tests {
         let failure = build.transform("src/last.ts", last).unwrap_err();
         let place = failure.place().expect("a lowering failure is placed");
         assert_eq!(place.text, "let title = intent('Title')");
+    }
+
+    #[test]
+    fn a_module_no_build_can_make_names_each_place_in_it() {
+        let (dir, config) = project(APP);
+        let page = "import { intent } from 'intlify'\nlet label = intent('Hi')\nshow(label)\nshow(label, 2)\n";
+        fs::write(dir.path().join("src/page.ts"), page).unwrap();
+        fs::write(
+            dir.path().join("src/other.ts"),
+            "import { render } from './app'\nrender('Ada')\n",
+        )
+        .unwrap();
+        update(&config).unwrap();
+        for mode in [Mode::Production, Mode::Development] {
+            let build = prepare_for(&config, mode).unwrap();
+            let found: Vec<String> = warned(build.warnings())
+                .into_iter()
+                .filter(|warning| warning.starts_with("top-level"))
+                .collect();
+            assert_eq!(
+                found,
+                [
+                    "top-level-statement src/other.ts:2:1  render('Ada')",
+                    "top-level-declaration src/page.ts:2:1  let label = intent('Hi')",
+                    "top-level-statement src/page.ts:3:1  show(label)",
+                    "top-level-statement src/page.ts:4:1  show(label, 2)",
+                ]
+            );
+            // Each of them stops a production build.
+            assert!(build.stopping().eq(build.warnings()));
+            let failure = build.transform("src/page.ts", page).unwrap_err();
+            // What shows the failure points at the first.
+            assert_eq!(failure.place().map(|place| place.line), Some(2));
+            let said = failure.to_string();
+            for line in [
+                "a module cannot be built:\n  top-level-declaration: ",
+                "\n    src/page.ts:2:1  (holds a message)  let label = intent('Hi')\n  top-level-statement: ",
+                "\n    src/page.ts:3:1  (reads `label`)  show(label)\n    src/page.ts:4:1  (reads `label`)  show(label, 2)",
+            ] {
+                assert!(said.contains(line), "{said}");
+            }
+            assert!(!said.contains("other.ts"), "{said}");
+            // The other modules are made.
+            assert!(build.transform("src/app.ts", APP).is_ok());
+        }
     }
 
     #[test]

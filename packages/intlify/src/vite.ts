@@ -148,7 +148,9 @@ export interface IntlifyOptions {
    * Stop a production build while a warning remains that fails
    * `intlify status --check`, or when the build serves another page with
    * text a reader sees or bundles a module no analysis reads (default:
-   * `true`). The dev server never stops at a warning.
+   * `true`). The dev server stops at none of these. Whatever this is, both
+   * stop at a module they cannot make, such as one with a statement at its
+   * top that formats a message.
    */
   readonly stopOnWarnings?: boolean
   /**

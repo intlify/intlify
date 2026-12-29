@@ -1,8 +1,8 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The project's source units as lowering takes them: the sites of each, and
-//! what it needs to know of the units it imports from.
+//! The project's source units as lowering takes them: the sites of each, what
+//! it needs to know of the units it imports from, and what it refuses.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,8 +10,10 @@ use intlify_authoring::{AuthoringInventory, Occurrence, OccurrenceRole, Referenc
 use intlify_target_web::{Export, ImportBinding, Links, Site, UnitMap};
 
 use crate::build::{refused, BuildFailure};
+use crate::identity::Warning;
 use crate::imports::resolve_unit;
 use crate::sources::{CapturedUnit, UnitKind};
+use crate::top_level;
 
 /// A source unit, with what lowering it takes.
 #[derive(Debug, Clone)]
@@ -26,6 +28,9 @@ pub(crate) struct UnitBuild {
     /// Whether the unit has a site, or imports or exports from a unit with
     /// names that need a Localizer, so that lowering rewrites it.
     pub(crate) lowered: bool,
+    /// The warnings of what no build can make at its top level, for which
+    /// lowering refuses it.
+    pub(crate) refused: Vec<Warning>,
 }
 
 /// Each of `units` by its name, with the sites `inventory` gives it, the
@@ -38,6 +43,29 @@ pub(crate) fn to_lower(
     let mut units = sites_by_unit(units, inventory, handles)?;
     link_units(&mut units)?;
     Ok(units)
+}
+
+/// What no build can make at the top level of each of `units`, whether or not
+/// their messages have IDs: the messages are numbered in the order `inventory`
+/// has them, since which number one has decides nothing of it.
+pub(crate) fn refused_in(
+    units: &[CapturedUnit],
+    inventory: &AuthoringInventory,
+) -> Result<Vec<Warning>, BuildFailure> {
+    let declarations = inventory.declarations().iter().enumerate();
+    let handles = declarations.map(|(handle, facts)| (facts.occurrence(), handle));
+    Ok(all_refused(&to_lower(
+        units,
+        inventory,
+        &handles.collect(),
+    )?))
+}
+
+/// What no build can make at the top level of each of `units`, in the order
+/// of the sources.
+pub(crate) fn all_refused(units: &BTreeMap<String, UnitBuild>) -> Vec<Warning> {
+    let refused = units.values().flat_map(|unit| &unit.refused);
+    refused.cloned().collect()
 }
 
 /// Decide across units which exports need a Localizer, and give each unit
@@ -53,8 +81,7 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
     let names: BTreeSet<String> = units.keys().cloned().collect();
     let mut mapped: Mapped = BTreeMap::new();
     for (name, unit) in units.iter() {
-        let source = std::str::from_utf8(&unit.bytes)
-            .map_err(|_| BuildFailure::Compile(format!("{} is not UTF-8", unit.path)))?;
+        let source = source_of(unit)?;
         let map = UnitMap::of(source, unit.kind.grammar().source_type(), &unit.sites)
             .map_err(|failure| refused(&unit.path, source, failure))?;
         let specifiers = map.imports.iter().map(|import| &import.specifier).chain(
@@ -97,8 +124,19 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
         unit.links = links_of(resolved, &needing);
         unit.links.declarations = imported_declarations(map, resolved, &declared);
         unit.lowered = !unit.sites.is_empty() || unit.links.touches(map);
+        if unit.lowered {
+            let source = source_of(unit)?;
+            unit.refused = top_level::warnings_of(unit, source)
+                .map_err(|failure| refused(&unit.path, source, failure))?;
+        }
     }
     Ok(())
+}
+
+/// The source of `unit`, as text.
+fn source_of(unit: &UnitBuild) -> Result<&str, BuildFailure> {
+    std::str::from_utf8(&unit.bytes)
+        .map_err(|_| BuildFailure::Compile(format!("{} is not UTF-8", unit.path)))
 }
 
 /// Each unit's map and the units its specifiers resolve to, by its name.
@@ -313,6 +351,7 @@ fn sites_by_unit(
                     sites: Vec::new(),
                     links: Links::default(),
                     lowered: false,
+                    refused: Vec::new(),
                 },
             )
         })
@@ -448,6 +487,7 @@ mod tests {
             sites,
             links: Links::default(),
             lowered: false,
+            refused: Vec::new(),
         }
     }
 

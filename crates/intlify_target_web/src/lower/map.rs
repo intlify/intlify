@@ -28,6 +28,7 @@ use oxc_ast::ast::{
 use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{GetSpan, SourceType};
 
+use super::taken::{taken_from, Taken};
 use super::{parse, unwrapped, LoweringFailure, Site};
 
 /// The name a default export that declares no name of its own is known by
@@ -64,6 +65,18 @@ pub enum ImportBinding {
         /// The name the unit binds.
         local: String,
     },
+}
+
+impl ImportBinding {
+    /// The name the unit binds.
+    #[must_use]
+    pub fn local(&self) -> &str {
+        match self {
+            Self::Named { local, .. } | Self::Default { local } | Self::Namespace { local } => {
+                local
+            }
+        }
+    }
 }
 
 /// One value the unit exports, or the values it exports from another module.
@@ -129,8 +142,11 @@ pub struct TopStatement {
     /// The top-level names it declares, with [`DEFAULT`] for a default
     /// export that declares no name.
     pub declares: BTreeSet<String>,
-    /// The top-level names, imports included, it reads as values.
-    pub reads: BTreeSet<String>,
+    /// The top-level names, imports included, it reads as values, each with
+    /// the offset of its first read. What it takes out of the namespace of a
+    /// module is read too: as `page.render`, and as `page.*` where the code
+    /// makes the name, or takes every one.
+    pub reads: BTreeMap<String, usize>,
     /// Whether it holds a site that formats or declares a message.
     pub site: bool,
 }
@@ -183,10 +199,15 @@ impl UnitMap {
                 range: span.start as usize..span.end as usize,
                 kind,
                 declares,
-                reads: BTreeSet::new(),
+                reads: BTreeMap::new(),
                 site: false,
             });
         }
+        let bindings = map.imports.iter().flat_map(|import| &import.bindings);
+        let namespaces: BTreeSet<String> = bindings
+            .filter(|binding| matches!(binding, ImportBinding::Namespace { .. }))
+            .map(|binding| binding.local().to_owned())
+            .collect();
         let scoping = semantic.scoping();
         let nodes = semantic.nodes();
         for symbol in scoping.iter_bindings_in(scoping.root_scope_id()) {
@@ -202,8 +223,18 @@ impl UnitMap {
                     continue;
                 }
                 let at = nodes.kind(reference.node_id()).span().start as usize;
-                if let Some(index) = map.containing(at) {
-                    map.statements[index].reads.insert(name.to_owned());
+                let Some(index) = map.containing(at) else {
+                    continue;
+                };
+                let mut read = vec![name.to_owned()];
+                if namespaces.contains(name) {
+                    let taken = taken_from(nodes, reference.node_id());
+                    read.extend(taken.iter().map(|(taken, _)| taken.read_from(name)));
+                }
+                let reads = &mut map.statements[index].reads;
+                for name in read {
+                    // The references come in the order of the source.
+                    reads.entry(name).or_insert(at);
                 }
             }
         }
@@ -220,12 +251,7 @@ impl UnitMap {
             }
         }
         for site in sites {
-            let start = match site {
-                Site::Exclusion { .. } => continue,
-                Site::UiLiteral { range, .. } | Site::Mf2Declaration { range, .. } => range.start,
-                Site::InlineIntent { call, .. } | Site::DeclarationUse { call, .. } => call.start,
-            };
-            if let Some(index) = map.containing(start) {
+            if let Some(index) = site.message_at().and_then(|at| map.containing(at)) {
                 map.statements[index].site = true;
             }
         }
@@ -276,7 +302,7 @@ impl UnitMap {
                 {
                     continue;
                 }
-                if statement.site || statement.reads.iter().any(|name| names.contains(name)) {
+                if statement.site || statement.reads.keys().any(|name| names.contains(name)) {
                     needs[index] = true;
                     changed = true;
                     names.extend(statement.declares.iter().cloned());
@@ -490,25 +516,33 @@ pub struct Links {
 
 impl Links {
     /// The local names of `map`'s imports whose modules give them a
-    /// Localizer. A namespace is never one: it passes the module on.
+    /// Localizer. A namespace is never one, since it passes the module on, but
+    /// each such name taken out of it is, as [`TopStatement::reads`] names it.
     #[must_use]
     pub fn imported_locals(&self, map: &UnitMap) -> BTreeSet<String> {
-        map.imports
-            .iter()
-            .flat_map(|import| {
-                let needing = self.needing.get(&import.specifier);
-                import.bindings.iter().filter_map(move |binding| {
-                    let (name, local) = match binding {
-                        ImportBinding::Named { imported, local } => (imported.as_str(), local),
-                        ImportBinding::Default { local } => ("default", local),
-                        ImportBinding::Namespace { .. } => return None,
-                    };
-                    needing
-                        .is_some_and(|names| names.contains(name))
-                        .then(|| local.clone())
-                })
-            })
-            .collect()
+        let mut locals = BTreeSet::new();
+        for import in &map.imports {
+            let Some(needing) = self.needing.get(&import.specifier) else {
+                continue;
+            };
+            for binding in &import.bindings {
+                let name = match binding {
+                    ImportBinding::Named { imported, .. } => imported.as_str(),
+                    ImportBinding::Default { .. } => "default",
+                    ImportBinding::Namespace { local } => {
+                        locals.extend(needing.iter().flat_map(|name| {
+                            let taken = [Taken::Name(name.into()), Taken::Others];
+                            taken.map(|taken| taken.read_from(local))
+                        }));
+                        continue;
+                    }
+                };
+                if needing.contains(name) {
+                    locals.insert(binding.local().to_owned());
+                }
+            }
+        }
+        locals
     }
 
     /// The names `map` exports that need a Localizer: of its own bindings
@@ -601,6 +635,11 @@ mod tests {
         names.iter().map(|name| (*name).to_owned()).collect()
     }
 
+    /// The names `statement` reads.
+    fn read(statement: &TopStatement) -> BTreeSet<String> {
+        statement.reads.keys().cloned().collect()
+    }
+
     fn range(source: &str, needle: &str) -> Range<usize> {
         let start = source.find(needle).expect("the needle is in the source");
         start..start + needle.len()
@@ -628,14 +667,51 @@ mod tests {
         assert_eq!(map.statements[1].declares, names(&["LIMIT"]));
         assert_eq!(map.statements[2].declares, names(&["label"]));
         // A local of the function is no top-level name.
-        assert_eq!(map.statements[2].reads, names(&["LIMIT", "clamp"]));
-        assert_eq!(map.statements[3].reads, names(&["label"]));
+        assert_eq!(read(&map.statements[2]), names(&["LIMIT", "clamp"]));
+        assert_eq!(read(&map.statements[3]), names(&["label"]));
         assert_eq!(
             map.exports,
             [Export::Local {
                 exported: "App".to_owned(),
                 local: "App".to_owned()
             }]
+        );
+    }
+
+    #[test]
+    fn a_name_is_read_where_it_first_is() {
+        let source = "const one = 1\nconst two = 2\nshow(two, one, two)\n";
+        let map = map(source, &[]);
+        let at = |needle: &str| source.rfind(needle).expect("the needle is in the source");
+        assert_eq!(
+            map.statements[2].reads,
+            BTreeMap::from([
+                ("one".to_owned(), at("one, two)")),
+                ("two".to_owned(), at("two, one, two)")),
+            ])
+        );
+    }
+
+    #[test]
+    fn what_is_taken_out_of_a_namespace_is_read_with_it() {
+        let source = "import * as page from './page'\n\
+                      import other from './other'\n\
+                      page.render(other.title)\n\
+                      const { title: text } = page\n\
+                      show({ ...page })\n\
+                      page[text]()\n\
+                      show(page)\n";
+        let map = map(source, &[]);
+        let reads: Vec<BTreeSet<String>> = map.statements[2..].iter().map(read).collect();
+        assert_eq!(
+            reads,
+            [
+                names(&["other", "page", "page.render"]),
+                names(&["page", "page.title"]),
+                names(&["page", "page.*"]),
+                names(&["page", "page.*", "text"]),
+                names(&["page"]),
+            ]
         );
     }
 
@@ -884,7 +960,7 @@ mod tests {
             assembles: false,
         }];
         let map = map(source, &sites);
-        assert_eq!(map.statements[1].reads, names(&["label"]));
+        assert_eq!(read(&map.statements[1]), names(&["label"]));
         assert!(map.statements[2].site);
     }
 
@@ -960,7 +1036,7 @@ mod tests {
     }
 
     #[test]
-    fn only_named_and_default_imports_of_needing_names_need_a_localizer() {
+    fn an_import_needs_a_localizer_by_the_names_it_gives() {
         let map = map(
             "import show, { label, LIMIT } from './label'
 import * as all from './label'
@@ -969,7 +1045,10 @@ import { other } from './other'
             &[],
         );
         let links = links(&[("./label", &["default", "label"]), ("./other", &[])]);
-        assert_eq!(links.imported_locals(&map), names(&["label", "show"]));
+        assert_eq!(
+            links.imported_locals(&map),
+            names(&["all.*", "all.default", "all.label", "label", "show"])
+        );
         assert!(links.touches(&map));
         assert!(!Links::default().touches(&map));
     }

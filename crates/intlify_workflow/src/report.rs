@@ -2108,7 +2108,7 @@ mod tests {
             place: at(),
             reason: "message-repeated".to_owned(),
             explained: Some(Explained {
-                about: Some(About::Places("also at", places.into())),
+                about: Some(About::Places("also at".into(), places.into())),
                 meaning: "It is there too.".to_owned(),
                 fix: "Declare it once.".to_owned(),
             }),

@@ -4,18 +4,11 @@
 //! Splitting a unit's top level between what stays as written and what
 //! moves into the application factory.
 //!
-//! Only the declarations that need a Localizer move, and each only in a form
-//! whose evaluation runs no application code, so that evaluating it once for
-//! each instance changes nothing the module does: a function declaration; a
-//! class whose `extends` names a binding declared before it and that has no
-//! static block, computed key, or decorator, and only such values as static
-//! fields; or a `const` whose value is a function expression, an arrow
-//! function that does not read `arguments`, an `mf2` tag, a literal, a name
-//! imported or declared before it, an `intent()` without a parameter object,
-//! one of these that a `noIntent()` keeps, or an object or array literal of
-//! them. Everything else stays where it is written and is evaluated once,
-//! with the module; a statement that runs then and reads a name that needs a
-//! Localizer is refused.
+//! Only the declarations that need a Localizer move, and [`refusals`] leaves
+//! none whose evaluation runs application code, so that evaluating one for each
+//! instance changes nothing the module does. Everything else stays where it is
+//! written and is evaluated once, with the module, and nothing of it needs a
+//! Localizer.
 //!
 //! An import of a name that needs a Localizer becomes a namespace import of
 //! its module, and each read of the name, a read from the instance of that
@@ -38,8 +31,8 @@ use oxc_span::{GetSpan, Span};
 
 use super::edit::{Edit, Part};
 use super::map::{Export, ImportBinding, Links, StatementKind, UnitMap, DEFAULT};
-use super::top::CALLED_THROUGH_ONE;
-use super::{failure, unwrapped, Calls, LoweringFailure, Names, Site};
+use super::top::refusals;
+use super::{unwrapped, Calls, LoweringFailure, Names, Site};
 
 /// The name the lowered module exports its factory by.
 pub(super) const FACTORY: &str = "createApplication";
@@ -109,16 +102,8 @@ pub(super) fn split(
         .filter(|local| !links.declarations.contains_key(*local))
         .cloned()
         .collect();
-    if map.exports.iter().any(|export| match export {
-        Export::Local { exported, .. }
-        | Export::Named { exported, .. }
-        | Export::Namespace { exported, .. } => exported == FACTORY,
-        Export::All { .. } => false,
-    }) {
-        return Err(failure(
-            0,
-            &format!("`{FACTORY}` is the name a lowered module exports its factory by, so the module may not export it"),
-        ));
+    if let Some(first) = refusals(unit, &needs, &needing).into_iter().next() {
+        return Err(first.into());
     }
     let mut splitter = Splitter {
         unit,
@@ -142,26 +127,13 @@ pub(super) fn split(
                 if modules.contains(&import.source.value.as_str()) {
                     Placement::Remove
                 } else {
-                    splitter.import(import)?;
+                    splitter.import(import);
                     Placement::Stay
                 }
             }
             StatementKind::Declaration if needs[index] => {
-                unit.admit(statement, index)?;
                 splitter.unexport(statement, names);
                 Placement::Move
-            }
-            StatementKind::Other if needs[index] => {
-                return Err(match facts.reads.iter().find(|name| needing.contains(*name)) {
-                    Some(name) => failure(
-                        statement.span().start,
-                        &format!("this statement runs once, when the module is evaluated, and reads `{name}`, which needs a Localizer: move it into a function {CALLED_THROUGH_ONE}"),
-                    ),
-                    None => failure(
-                        statement.span().start,
-                        &format!("this statement runs once, when the module is evaluated, and formats a message: move it into a function {CALLED_THROUGH_ONE}"),
-                    ),
-                });
             }
             StatementKind::Export => splitter.export(statement),
             StatementKind::ReExport => {
@@ -174,7 +146,6 @@ pub(super) fn split(
         };
         placements.push(placement);
     }
-    unit.check_namespace_reads()?;
     splitter.rewrite_reads(&placements);
     splitter.return_exports(source);
     let bound = map
@@ -282,10 +253,10 @@ impl Splitter<'_, '_, '_> {
 
     /// Rewrite an import of names that need a Localizer: they are read
     /// through a namespace of their module, which the import binds.
-    fn import(&mut self, import: &ImportDeclaration<'_>) -> Result<(), LoweringFailure> {
+    fn import(&mut self, import: &ImportDeclaration<'_>) {
         let specifier = import.source.value.as_str();
         let Some(needing) = self.unit.needing_of(specifier).cloned() else {
-            return Ok(());
+            return;
         };
         let declarations = &self.unit.links.declarations;
         // A name that needs a Localizer is read through the namespace of its
@@ -319,13 +290,7 @@ impl Splitter<'_, '_, '_> {
             .iter()
             .any(|binding| bound(binding) || read(binding))
         {
-            return Ok(());
-        }
-        if import.with_clause.is_some() {
-            return Err(failure(
-                import.span.start,
-                "an import with attributes may not name a unit with names that need a Localizer",
-            ));
+            return;
         }
         let source = self.unit.source;
         let quoted = &source[span_range(import.source.span)];
@@ -373,7 +338,6 @@ impl Splitter<'_, '_, '_> {
             range: span_range(import.span),
             parts: vec![Part::Text(text)],
         });
-        Ok(())
     }
 
     /// Whether an import of the unit, or one an edit adds, binds the
