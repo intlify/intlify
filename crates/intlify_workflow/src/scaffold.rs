@@ -327,9 +327,8 @@ pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
         request.text_check,
     );
     write_new(&request.config, &text)?;
-    // The identity init makes the registry or writes nothing, and removes
-    // what it made when it stops, so the registry is this run's to remove
-    // only once it is made.
+    // The identity init makes the registry or leaves none, so the registry is
+    // this run's to remove only once it is made.
     let undo = |made: bool| {
         if made {
             let _ = fs::remove_dir_all(&registry);
@@ -1176,7 +1175,7 @@ mod tests {
         assert!(
             matches!(
                 &failure,
-                ScaffoldFailure::Identity(IdentityFailure::State(_))
+                ScaffoldFailure::Identity(IdentityFailure::Unsaved(_))
             ),
             "{failure:?}"
         );

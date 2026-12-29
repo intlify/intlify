@@ -30,10 +30,15 @@ pub(crate) fn state(failure: &StateFailure) -> String {
         StateFailure::Unreadable(path, why) => {
             format!("{} is not a complete state: {why}", path.display())
         }
+        StateFailure::Outdated(path) => format!(
+            "{} has the form an earlier version of Intlify wrote, which is read no more",
+            path.display()
+        ),
         StateFailure::TooLarge(path) => {
             format!("{} is larger than the bound allows", path.display())
         }
         StateFailure::Exists => "a state is already kept there".to_owned(),
+        StateFailure::Overtaken => "another command updated it meanwhile".to_owned(),
     }
 }
 
@@ -455,7 +460,7 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
 
-    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, Token};
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, UnitName};
 
     use super::*;
 
@@ -469,6 +474,13 @@ mod tests {
         assert_eq!(
             state(&StateFailure::TooLarge(path.clone())),
             format!("{} is larger than the bound allows", path.display())
+        );
+        assert_eq!(
+            state(&StateFailure::Outdated(path.clone())),
+            format!(
+                "{} has the form an earlier version of Intlify wrote, which is read no more",
+                path.display()
+            )
         );
     }
 
@@ -490,13 +502,13 @@ mod tests {
 
     #[test]
     fn a_producer_failure_names_its_unit() {
-        let unit = Token::new("src.app.ts").unwrap();
+        let unit = UnitName::new("src/app.ts").unwrap();
         assert_eq!(
             producer(&ProducerFailure::Snapshot {
                 unit,
                 mismatch: SnapshotMismatch::Utf8Digest
             }),
-            "the unit src.app.ts: the bytes do not hash to the digest their snapshot declares"
+            "the unit src/app.ts: the bytes do not hash to the digest their snapshot declares"
         );
     }
 

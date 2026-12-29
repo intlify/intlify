@@ -334,7 +334,7 @@
           "$ref": "#/definitions/Token"
         },
         "unit": {
-          "$ref": "#/definitions/Token"
+          "$ref": "#/definitions/UnitName"
         },
         "utf8Digest": {
           "$ref": "#/definitions/IntegrityDigest"
@@ -365,6 +365,10 @@
     "UnchangedSnapshotTag": {
       "description": "Discriminator of an unchanged-snapshot basis.",
       "enum": ["unchanged-snapshot"],
+      "type": "string"
+    },
+    "UnitName": {
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\\\]+$",
       "type": "string"
     },
     "VerifiedEdit": {

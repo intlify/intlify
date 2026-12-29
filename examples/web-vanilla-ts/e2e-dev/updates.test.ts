@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
@@ -14,7 +15,8 @@ import type { ViteDevServer } from 'vite-plus'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const app = join(root, 'src/app.ts')
-const created = join(root, 'src/created.ts')
+// A name such as a router reads, which a file keeps everywhere.
+const created = join(root, 'src/Created [id].ts')
 const kept = join(root, '.intlify')
 const backup = mkdtempSync(join(tmpdir(), 'intlify-dev-'))
 const source = readFileSync(app, 'utf8')
@@ -51,6 +53,17 @@ function activeIds(): string[] {
     .filter(entry => entry.state === 'active')
     .map(entry => entry.intentId.value)
     .toSorted((a, b) => a.localeCompare(b))
+}
+
+/**
+ * Where the registry keeps its copy of a source unit.
+ *
+ * @param unit - The path of the unit below the project root.
+ * @returns The path of the copy.
+ */
+function copyOf(unit: string): string {
+  const digest = createHash('sha256').update(unit).digest('hex')
+  return join(kept, `registry/sources/${digest.slice(0, 32)}.txt`)
 }
 
 let server: ViteDevServer
@@ -226,7 +239,7 @@ describe('after an edit to a source unit', () => {
   })
 
   test('the registry keeps a copy of the edited unit', () => {
-    expect(readFileSync(join(kept, 'registry/sources/src.app.ts'), 'utf8')).toBe(edited)
+    expect(readFileSync(copyOf('src/app.ts'), 'utf8')).toBe(edited)
   })
 
   test('the active Intent IDs stay the same', () => {
@@ -273,7 +286,7 @@ describe('after a source unit is created', () => {
   })
 
   test('the registry keeps a copy of the created unit', () => {
-    expect(existsSync(join(kept, 'registry/sources/src.created.ts'))).toBe(true)
+    expect(existsSync(copyOf('src/Created [id].ts'))).toBe(true)
   })
 
   test('the created message gets an Intent ID of its own', () => {
@@ -297,7 +310,7 @@ describe('after messages whose markup is only formatted to text are written', ()
 
   test('the dev server warns of each kind once, at each place, and still builds', async () => {
     expect(warnings).toContain(
-      `[intlify] 2 warning(s):\n  ${MARKUP_NOT_ASSEMBLED}\n    src/created.ts:8:17  'Read the {#b}docs{/b}'\n    src/created.ts:12:17  'Ask {#b}us{/b}'`
+      `[intlify] 2 warning(s):\n  ${MARKUP_NOT_ASSEMBLED}\n    src/Created [id].ts:8:17  'Read the {#b}docs{/b}'\n    src/Created [id].ts:12:17  'Ask {#b}us{/b}'`
     )
     await expect(server.transformRequest('virtual:intlify/locales')).resolves.not.toBeNull()
   })
@@ -315,7 +328,7 @@ describe('after a message is deleted', () => {
 
   test('the dev server names the ID it retired, with where the message was and its text', () => {
     expect(infos.at(-1)).toMatch(
-      /^\[intlify\] identity registry updated: 0 continued, 0 allocated, 1 retired\n {2}retired {4}[0-9a-f]{32} {2}was at src\/created\.ts:12:17 {2}'Ask \{#b\}us\{\/b\}'$/
+      /^\[intlify\] identity registry updated: 0 continued, 0 allocated, 1 retired\n {2}retired {4}[0-9a-f]{32} {2}was at src\/Created \[id\]\.ts:12:17 {2}'Ask \{#b\}us\{\/b\}'$/
     )
   })
 })
@@ -356,7 +369,7 @@ describe('after an edit that needs an explicit decision', () => {
     const config = join(root, 'intlify.config.json').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     expect(warnings.join('\n')).toMatch(
       new RegExp(
-        `\\n {2}intlify registry confirm --config '?${config}'? --profile web-app --continue `
+        `\\n {2}intlify registry confirm --config "?${config}"? --profile web-app --continue `
       )
     )
   })

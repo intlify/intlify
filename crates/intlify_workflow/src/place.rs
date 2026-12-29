@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use intlify_authoring::{ByteRange, Occurrence, SourceSnapshot};
 
+use crate::names::composed;
 use crate::sources::CapturedUnit;
 
 /// Where a declaration is, for a reader.
@@ -40,14 +41,29 @@ impl fmt::Display for Place {
     }
 }
 
-/// `location`, where a message was, for a reader. The path of a file that is
-/// read is below `src/`, so a name without a `/` is that of a unit whose file
-/// is gone, or excluded now.
-pub(crate) fn formerly(location: &str) -> String {
-    if location.contains('/') {
-        location.to_owned()
-    } else {
-        format!("{location}, in a file no longer read")
+/// Whether `one` and `other`, each a place as `path:line:column`, are the
+/// same, however each spells the path. A reader gives a place as an editor or
+/// a shell passes it on.
+pub(crate) fn is_same(one: &str, other: &str) -> bool {
+    composed(one) == composed(other)
+}
+
+/// Where a message was that is declared there no more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Former {
+    /// The place, as `path:line:column`.
+    pub location: String,
+    /// Whether the file is still read, and neither gone nor excluded now.
+    pub is_read: bool,
+}
+
+impl fmt::Display for Former {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.location)?;
+        if !self.is_read {
+            f.write_str(", in a file no longer read")?;
+        }
+        Ok(())
     }
 }
 
@@ -270,16 +286,23 @@ mod tests {
     }
 
     #[test]
-    fn a_place_in_a_file_that_is_read_is_told_as_it_is() {
-        assert_eq!(formerly("src/user/store.ts:8:19"), "src/user/store.ts:8:19");
+    fn where_a_message_was_says_whether_its_file_is_still_read() {
+        let former = |is_read| Former {
+            location: "src/user/store.ts:8:19".to_owned(),
+            is_read,
+        };
+        assert_eq!(former(true).to_string(), "src/user/store.ts:8:19");
+        assert_eq!(
+            former(false).to_string(),
+            "src/user/store.ts:8:19, in a file no longer read"
+        );
     }
 
     #[test]
-    fn a_place_in_a_file_that_is_gone_is_told_with_that() {
-        assert_eq!(
-            formerly("src.user.store.ts:8:19"),
-            "src.user.store.ts:8:19, in a file no longer read"
-        );
+    fn a_place_is_the_same_however_its_path_is_spelled() {
+        assert!(is_same("src/caf\u{e9}.ts:2:5", "src/cafe\u{301}.ts:2:5"));
+        assert!(!is_same("src/caf\u{e9}.ts:2:5", "src/caf\u{e9}.ts:2:6"));
+        assert!(!is_same("src/App.ts:2:5", "src/app.ts:2:5"));
     }
 
     #[test]
@@ -420,23 +443,24 @@ mod tests {
 
     #[test]
     fn a_whole_unit_is_named_by_its_file_and_one_not_captured_by_its_name() {
-        let units = [unit("src/a.b.ts", b"'a'\n")];
+        // A file whose name spells a letter in another way than its unit's.
+        let units = [unit("src/cafe\u{301}.ts", b"'a'\n")];
         let places = Places::new(&units);
         let named = |place: Place| (place.location(), place.text);
         let snapshot = &units[0].snapshot;
         assert_eq!(
             named(places.at(snapshot, Some(range(0, 3)))),
-            ("src/a.b.ts:1:1".to_owned(), "'a'".to_owned())
+            ("src/cafe\u{301}.ts:1:1".to_owned(), "'a'".to_owned())
         );
         assert_eq!(
             named(places.at(snapshot, None)),
-            ("src/a.b.ts:0:0".to_owned(), String::new())
+            ("src/cafe\u{301}.ts:0:0".to_owned(), String::new())
         );
         // The unit as it was, or another one, has no file here.
-        let before = unit("src/a.b.ts", b"'b'\n").snapshot;
+        let before = unit("src/cafe\u{301}.ts", b"'b'\n").snapshot;
         assert_eq!(
             named(places.at(&before, Some(range(0, 3)))),
-            ("src.a.b.ts:0:0".to_owned(), String::new())
+            ("src/caf\u{e9}.ts:0:0".to_owned(), String::new())
         );
     }
 }

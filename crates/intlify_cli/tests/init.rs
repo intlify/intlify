@@ -31,6 +31,104 @@ fn plain_project() -> tempfile::TempDir {
     dir
 }
 
+/// The paths of source files as frameworks, languages, and people name them.
+const NAMES: [&str; 8] = [
+    "src/components/UserMenu.ts",
+    "src/routes/[id].ts",
+    "src/routes/+page.ts",
+    "src/$store.ts",
+    "src/my page.ts",
+    "src/(shop)/it's.ts",
+    "src/保存.ts",
+    "src/cafe\u{301}.ts",
+];
+
+/// A unit that shows `text`.
+fn showing(text: &str) -> String {
+    format!("import {{ intent }} from 'intlify'\n\nexport function render(): string {{\n  return intent('{text}')\n}}\n")
+}
+
+#[test]
+fn a_file_keeps_its_name_from_init_to_its_translation() {
+    let dir = plain_project();
+    for (index, name) in NAMES.iter().enumerate() {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, showing(&format!("Message {index}"))).unwrap();
+    }
+    let init = intlify(dir.path(), &["init", "--target-locale", "ja"]);
+    assert_eq!(init.exit_code, 0, "{}", init.stderr);
+    let status = |args: &[&str]| -> serde_json::Value {
+        let result = intlify(dir.path(), &[&["status", "--json"], args].concat());
+        serde_json::from_str(&format!("{}{}", result.stdout, result.stderr)).unwrap()
+    };
+    let paths = |document: &serde_json::Value| -> Vec<String> {
+        document["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| message["place"]["path"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let told = paths(&status(&[]));
+    for name in NAMES {
+        assert!(told.contains(&name.to_owned()), "{name} in {told:?}");
+    }
+
+    // Each is translated by the place it is told at.
+    let sync = intlify(dir.path(), &["sync"]);
+    assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+    let work_set = dir.path().join(".intlify/work-set.json");
+    let filled = fs::read_to_string(&work_set)
+        .unwrap()
+        .replace("\"candidate\": \"\"", "\"candidate\": \"訳\"");
+    fs::write(&work_set, filled).unwrap();
+    let import = intlify(dir.path(), &["import"]);
+    assert_eq!(import.exit_code, 0, "{}", import.stderr);
+    for name in NAMES {
+        let place = format!("{name}:4:17");
+        let revise = intlify(dir.path(), &["sync", "--revise", &place]);
+        assert_eq!(revise.exit_code, 0, "{}", revise.stderr);
+    }
+}
+
+#[test]
+fn a_message_that_moves_between_files_of_any_name_keeps_its_id() {
+    for (from, to) in [(4, 5), (5, 6), (7, 1), (0, 3)] {
+        let dir = plain_project();
+        for name in [NAMES[from], NAMES[to]] {
+            let path = dir.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        fs::write(dir.path().join(NAMES[from]), showing("Archive")).unwrap();
+        let init = intlify(dir.path(), &["init", "--target-locale", "ja"]);
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        fs::write(dir.path().join(NAMES[from]), "").unwrap();
+        fs::write(dir.path().join(NAMES[to]), showing("Archive")).unwrap();
+        let stopped = intlify(dir.path(), &["registry", "update", "--json"]);
+        assert_eq!(stopped.exit_code, 2, "{}", stopped.stderr);
+        let document: serde_json::Value = serde_json::from_str(&stopped.stderr).unwrap();
+        // The command it names, as it names it.
+        let words: Vec<&str> = document["next"][0]["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .skip(1)
+            .map(|word| word.as_str().unwrap())
+            .collect();
+        assert_eq!(words[..3], ["registry", "confirm", "--continue"]);
+        assert_eq!(words[3], format!("{}:4:17", NAMES[to]));
+        let confirmed = intlify(dir.path(), &words);
+        assert_eq!(confirmed.exit_code, 0, "{}", confirmed.stderr);
+        assert!(
+            confirmed.stderr.contains("continued  1"),
+            "{}",
+            confirmed.stderr
+        );
+    }
+}
+
 #[test]
 fn a_project_is_ready_to_be_translated_after_init() {
     let dir = plain_project();
@@ -249,10 +347,8 @@ fn a_test_beside_the_code_is_no_source_and_an_excluded_file_retires_its_ids() {
         .find(|change| change["place"]["text"] == "'Sale today'")
         .map(|change| change["id"].as_str().unwrap().to_owned())
         .unwrap();
-    assert!(!dir
-        .path()
-        .join(".intlify/registry/sources/src.app.test.ts")
-        .exists());
+    let kept = fs::read_to_string(dir.path().join(".intlify/registry/current.json")).unwrap();
+    assert!(kept.contains("\"src/banner.ts\"") && !kept.contains("src/app.test.ts"));
 
     // Excluded later, the banner's message is gone, and its ID retires.
     fs::write(

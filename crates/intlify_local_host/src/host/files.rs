@@ -5,42 +5,54 @@
 //! binding from it.
 //!
 //! The directory holds the current registry, the update that produced it and
-//! the inventory that update was planned from, and the bytes of every source
+//! the inventory that update was planned from, and a copy of every source
 //! that inventory was analyzed from, which the next update derives its edit
-//! evidence against. A small `current.json` written last says the state is
-//! complete and lists those sources by snapshot.
+//! evidence against. `current.json` names each of them by its digest, so it
+//! alone says which state is kept: a file that is not the one it names is
+//! never taken for it. A state that lacks one is refused when it is read,
+//! never repaired, and never read as a new binding. The directory is meant to
+//! be kept under version control, which recovers it.
 //!
-//! The artifacts check each other: the registry names its update and the
-//! update its inventory by digest, and every source is checked against its
-//! snapshot when the state is admitted. So a partly written or edited state
-//! is refused when it is read back, never repaired, and never read as a new
-//! binding: only a directory that does not exist or is empty is absent.
+//! A write puts each file that changes into `pending/`, and leaves those of
+//! the state before it as they are. Then it replaces `current.json`, in one
+//! step, and only after that does it move each file from `pending/` to its
+//! place. So a write that is stopped, wherever that is, leaves either the
+//! state there was or the one it wrote: a file `current.json` names is read
+//! from `pending/` until it is in its place. The next write does what is left
+//! to do first.
 //!
-//! Each file is written to a new temporary file beside it and renamed over
-//! the old one, and `current.json` comes last. That keeps every file whole,
-//! but not the set: a write interrupted between two renames leaves a state
-//! the next read refuses. The directory is meant to be kept under version
-//! control, which recovers it.
+//! One write excludes another by a lock, and replaces only the state it was
+//! made from. A reader takes no lock. Where a write replaces the files while
+//! they are read, their digests tell, and the new state is read instead.
 
+mod lines;
+mod lock;
+
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use intlify_authoring::SourceSnapshot;
+use intlify_authoring::{IntegrityDigest, SourceSnapshot, UnitName};
+use intlify_shared_json::encoding::digest_bytes;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
+use self::lines::{laid_out, sealed};
+use self::lock::{Lock, LOCK};
 
 const POINTER: &str = "current.json";
 const REGISTRY: &str = "artifacts/registry.json";
 const UPDATE: &str = "artifacts/update.json";
 const INVENTORY: &str = "artifacts/inventory.json";
 const SOURCES: &str = "sources";
+/// Where a write puts its files before `current.json` names them.
+const PENDING: &str = "pending";
 const FORMAT: &str = "intlify-local-registry-state";
 const REVISION: &str = "0";
-/// How many names a temporary file tries before the write fails.
-const TEMPORARY_ATTEMPTS: usize = 64;
+/// How many digits of the digest of a unit's name its copy is named by.
+const COPY_DIGITS: usize = 32;
+/// How many times a state is read anew because a write replaced it meanwhile.
+const READS: usize = 16;
 
 /// The host state as bytes: what the caller admits before resuming a host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +87,8 @@ pub struct StoredSource {
 /// What reading a state directory found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StateRead {
-    /// No state: the directory does not exist or is empty.
+    /// No state: the directory does not exist, or holds nothing but what a
+    /// first write that was stopped left.
     Absent,
     /// A complete state, not yet admitted.
     Present(StoredState),
@@ -87,16 +100,23 @@ pub enum StateFailure {
     /// The file system refused an operation on this path.
     Io(PathBuf, io::ErrorKind),
     /// The directory holds something other than a complete state, such as
-    /// files without `current.json`, a file the pointer needs that is
-    /// missing, a link, or a pointer that is not well formed.
+    /// files without `current.json`, a missing file or another than the one
+    /// `current.json` names, a link, or a `current.json` that is not well
+    /// formed.
     Unreadable(PathBuf, &'static str),
+    /// This `current.json` has the form an earlier version wrote, which is
+    /// read no more.
+    Outdated(PathBuf),
     /// A file is larger than the bound.
     TooLarge(PathBuf),
     /// A state exists where a first one was to be created.
     Exists,
+    /// Another process writes the state, or replaced it since it was read.
+    Overtaken,
 }
 
-/// Inclusive bounds on what reading a state takes in.
+/// Inclusive bounds on what reading a state takes in, and so on what is
+/// written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateLimits {
     /// The largest file read.
@@ -105,184 +125,466 @@ pub struct StateLimits {
     pub sources: usize,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+/// What `current.json` holds: which state is kept.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Pointer {
     format: String,
     revision: String,
-    step: bool,
+    registry: IntegrityDigest,
+    step: Option<PointerStep>,
     sources: Vec<SourceSnapshot>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PointerStep {
+    update: IntegrityDigest,
+    inventory: IntegrityDigest,
+}
+
+/// What an earlier version wrote as `current.json`, which named no artifact
+/// by its digest.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OutdatedPointer {
+    format: String,
+    #[serde(rename = "revision")]
+    _revision: String,
+    #[serde(rename = "step")]
+    _step: bool,
+    #[serde(rename = "sources")]
+    _sources: serde::de::IgnoredAny,
+}
+
+/// A file of a state: where it is, below the directory, and the digest of
+/// what it holds.
+struct Named {
+    path: String,
+    digest: IntegrityDigest,
+    /// Whether it is an artifact, laid out for reading, and not a copy of a
+    /// source.
+    is_artifact: bool,
+}
+
+impl Named {
+    /// The bytes of the file, when what is `stored` in one is this.
+    fn read(&self, stored: Vec<u8>) -> Option<Vec<u8>> {
+        let bytes = if self.is_artifact {
+            sealed(&stored)
+        } else {
+            stored
+        };
+        (digest_of(&bytes) == self.digest).then_some(bytes)
+    }
+}
+
+impl Pointer {
+    fn of(state: &StoredState) -> Self {
+        Self {
+            format: FORMAT.to_owned(),
+            revision: REVISION.to_owned(),
+            registry: digest_of(&state.registry),
+            step: state.step.as_ref().map(|step| PointerStep {
+                update: digest_of(&step.update),
+                inventory: digest_of(&step.inventory),
+            }),
+            sources: state
+                .sources
+                .iter()
+                .map(|source| source.snapshot.clone())
+                .collect(),
+        }
+    }
+
+    /// What tells this state from every other: the digest of `current.json`
+    /// without its layout.
+    fn digest(&self) -> IntegrityDigest {
+        digest_of(&self.sealed())
+    }
+
+    fn sealed(&self) -> Vec<u8> {
+        serde_json::to_vec(self).expect("a pointer always serializes")
+    }
+
+    /// Each file of the state, in the order of [`StoredState::files`].
+    fn files(&self) -> Vec<Named> {
+        let artifact = |path: &str, digest: &IntegrityDigest| Named {
+            path: path.to_owned(),
+            digest: digest.clone(),
+            is_artifact: true,
+        };
+        let step = self.step.iter().flat_map(|step| {
+            [
+                artifact(UPDATE, &step.update),
+                artifact(INVENTORY, &step.inventory),
+            ]
+        });
+        let copies = self.sources.iter().map(|snapshot| Named {
+            path: format!("{SOURCES}/{}", copy_name(snapshot.unit())),
+            digest: snapshot.utf8_digest().clone(),
+            is_artifact: false,
+        });
+        std::iter::once(artifact(REGISTRY, &self.registry))
+            .chain(step)
+            .chain(copies)
+            .collect()
+    }
+}
+
+impl StoredState {
+    /// The digest that tells this state from every other, which
+    /// [`state_digest`] gives of a directory that keeps it.
+    #[must_use]
+    pub fn digest(&self) -> IntegrityDigest {
+        Pointer::of(self).digest()
+    }
+
+    /// The bytes of each file, in the order of [`Pointer::files`].
+    fn files(&self) -> impl Iterator<Item = &[u8]> {
+        let step = self
+            .step
+            .iter()
+            .flat_map(|step| [step.update.as_slice(), step.inventory.as_slice()]);
+        let copies = self.sources.iter().map(|source| source.bytes.as_slice());
+        std::iter::once(self.registry.as_slice())
+            .chain(step)
+            .chain(copies)
+    }
 }
 
 /// Read the state kept in `dir`.
 pub fn read_state(dir: &Path, limits: &StateLimits) -> Result<StateRead, StateFailure> {
     match fs::symlink_metadata(dir) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StateRead::Absent),
-        Err(error) => return Err(StateFailure::Io(dir.to_owned(), error.kind())),
+        Err(error) => return Err(io_failure(dir, &error)),
         Ok(metadata) if !metadata.is_dir() => {
             return Err(StateFailure::Unreadable(dir.to_owned(), "not a directory"));
         }
         Ok(_) => {}
     }
-    let pointer_path = dir.join(POINTER);
-    if !exists(&pointer_path)? {
-        return if is_empty(dir)? {
-            Ok(StateRead::Absent)
-        } else {
-            Err(StateFailure::Unreadable(
-                pointer_path,
-                "files without current.json",
-            ))
+    let mut kept = read_pointer(dir, limits)?;
+    for _ in 0..READS {
+        let Some(pointer) = kept else {
+            return if holds_no_state(dir)? {
+                Ok(StateRead::Absent)
+            } else {
+                Err(StateFailure::Unreadable(
+                    dir.join(POINTER),
+                    "files without current.json",
+                ))
+            };
         };
-    }
-    let pointer: Pointer = serde_json::from_slice(&read_file(&pointer_path, limits)?)
-        .map_err(|_| StateFailure::Unreadable(pointer_path.clone(), "not a state pointer"))?;
-    if pointer.format != FORMAT || pointer.revision != REVISION {
-        return Err(StateFailure::Unreadable(
-            pointer_path,
-            "another state format",
-        ));
-    }
-    if pointer.sources.len() > limits.sources {
-        return Err(StateFailure::TooLarge(pointer_path));
-    }
-    let registry = read_artifact(&dir.join(REGISTRY), limits)?;
-    let step = if pointer.step {
-        Some(StoredStep {
-            update: read_artifact(&dir.join(UPDATE), limits)?,
-            inventory: read_artifact(&dir.join(INVENTORY), limits)?,
-        })
-    } else {
-        for stale in [UPDATE, INVENTORY] {
-            if exists(&dir.join(stale))? {
-                return Err(StateFailure::Unreadable(
-                    dir.join(stale),
-                    "a step the pointer does not name",
-                ));
-            }
+        let read = read_named(dir, &pointer, limits);
+        if let Ok(state) = read {
+            return Ok(StateRead::Present(state));
         }
-        None
-    };
-    let mut sources = Vec::with_capacity(pointer.sources.len());
-    for snapshot in pointer.sources {
-        let path = dir.join(SOURCES).join(snapshot.unit().as_str());
-        let bytes = read_file(&path, limits)?;
-        sources.push(StoredSource { snapshot, bytes });
+        kept = read_pointer(dir, limits)?;
+        if kept.as_ref() == Some(&pointer) {
+            return read.map(StateRead::Present);
+        }
     }
-    Ok(StateRead::Present(StoredState {
-        registry,
-        step,
-        sources,
-    }))
+    Err(StateFailure::Overtaken)
 }
 
-/// Create the first state in `dir`, which must not hold one.
-pub fn create_state(dir: &Path, state: &StoredState) -> Result<(), StateFailure> {
-    if exists(dir)? && !is_empty(dir)? {
+/// The digest of the state kept in `dir`, or nothing where none is. It is that
+/// of what `current.json` names, which alone is read.
+pub fn state_digest(
+    dir: &Path,
+    limits: &StateLimits,
+) -> Result<Option<IntegrityDigest>, StateFailure> {
+    Ok(read_pointer(dir, limits)?.map(|pointer| pointer.digest()))
+}
+
+/// Create the first state in `dir`, which must not hold one. Where it cannot
+/// be written, no directory is left for it.
+pub fn create_state(
+    dir: &Path,
+    state: &StoredState,
+    limits: &StateLimits,
+) -> Result<(), StateFailure> {
+    create_dir(dir)?;
+    let created = create_in(dir, state, limits);
+    if !matches!(
+        created,
+        Ok(()) | Err(StateFailure::Exists | StateFailure::Overtaken)
+    ) {
+        // Only an empty one goes.
+        let _ = fs::remove_dir(dir);
+    }
+    created
+}
+
+/// Create the first state in `dir`, which is there.
+fn create_in(dir: &Path, state: &StoredState, limits: &StateLimits) -> Result<(), StateFailure> {
+    let _lock = lock(dir)?;
+    if !holds_no_state(dir)? {
         return Err(StateFailure::Exists);
     }
-    write_state(dir, state)
+    remove_dir(&dir.join(PENDING))?;
+    write(dir, None, state, limits)
 }
 
-/// Replace the state kept in `dir` with `state`.
-pub fn write_state(dir: &Path, state: &StoredState) -> Result<(), StateFailure> {
-    let sources_dir = dir.join(SOURCES);
-    create_dir(&dir.join("artifacts"))?;
-    create_dir(&sources_dir)?;
-    for source in &state.sources {
-        replace(
-            &sources_dir.join(source.snapshot.unit().as_str()),
-            &source.bytes,
-        )?;
+/// Replace the state kept in `dir`, which must be `kept` still, with `state`.
+/// Where it fails, what is kept is `kept`.
+pub fn write_state(
+    dir: &Path,
+    kept: &StoredState,
+    state: &StoredState,
+    limits: &StateLimits,
+) -> Result<(), StateFailure> {
+    let _lock = lock(dir)?;
+    let pointer = Pointer::of(kept);
+    if read_pointer(dir, limits)?.as_ref() != Some(&pointer) {
+        return Err(StateFailure::Overtaken);
     }
-    replace(
-        &dir.join(REGISTRY),
-        &pretty(&dir.join(REGISTRY), &state.registry)?,
-    )?;
-    if let Some(step) = &state.step {
-        replace(&dir.join(UPDATE), &pretty(&dir.join(UPDATE), &step.update)?)?;
-        replace(
-            &dir.join(INVENTORY),
-            &pretty(&dir.join(INVENTORY), &step.inventory)?,
-        )?;
-    } else {
-        remove(&dir.join(UPDATE))?;
-        remove(&dir.join(INVENTORY))?;
+    if exists(&dir.join(PENDING))? {
+        settle(dir, &pointer, limits)?;
     }
-    let pointer = Pointer {
-        format: FORMAT.to_owned(),
-        revision: REVISION.to_owned(),
-        step: state.step.is_some(),
-        sources: state
-            .sources
+    write(dir, Some(&pointer), state, limits)
+}
+
+/// Do what a write that was stopped left to do in `dir`, where nothing else
+/// writes. What is kept there stays as it is.
+pub fn settle_state(dir: &Path, limits: &StateLimits) -> Result<(), StateFailure> {
+    if !exists(&dir.join(PENDING))? {
+        return Ok(());
+    }
+    let _lock = lock(dir)?;
+    match read_pointer(dir, limits)? {
+        Some(pointer) => settle(dir, &pointer, limits),
+        None => Ok(()),
+    }
+}
+
+/// Take the lock on `dir`, unless another process goes on writing there.
+fn lock(dir: &Path) -> Result<Lock, StateFailure> {
+    Lock::take(dir)
+        .map_err(|error| io_failure(dir, &error))?
+        .ok_or(StateFailure::Overtaken)
+}
+
+/// Whether `dir` holds nothing, but for what a first write that was stopped
+/// left there and the lock.
+fn holds_no_state(dir: &Path) -> Result<bool, StateFailure> {
+    for entry in fs::read_dir(dir).map_err(|error| io_failure(dir, &error))? {
+        let entry = entry.map_err(|error| io_failure(dir, &error))?;
+        if ![PENDING, LOCK]
             .iter()
-            .map(|source| source.snapshot.clone())
-            .collect(),
-    };
-    let mut bytes = serde_json::to_vec_pretty(&pointer).expect("a pointer always serializes");
-    bytes.push(b'\n');
-    replace(&dir.join(POINTER), &bytes)?;
-    // Sources the new state does not retain go last, once nothing names them.
-    let kept: Vec<&str> = state
-        .sources
-        .iter()
-        .map(|source| source.snapshot.unit().as_str())
-        .collect();
-    for entry in fs::read_dir(&sources_dir).map_err(|error| io_failure(&sources_dir, &error))? {
-        let entry = entry.map_err(|error| io_failure(&sources_dir, &error))?;
-        let name = entry.file_name();
-        if !name.to_str().is_some_and(|name| kept.contains(&name)) {
-            remove(&entry.path())?;
+            .any(|name| entry.file_name() == *name)
+        {
+            return Ok(false);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
-/// Write an artifact indented for reading when reading it back gives the
-/// exact bytes it was sealed as, and as those bytes otherwise.
-///
-/// Sealed bytes hold no line break, since JSON escapes one inside a string,
-/// so a stored artifact with one was indented here. Bytes that hold one and
-/// do not survive the round trip cannot be kept exactly.
-fn pretty(path: &Path, bytes: &[u8]) -> Result<Vec<u8>, StateFailure> {
-    let value: Value = serde_json::from_slice(bytes)
-        .map_err(|_| StateFailure::Unreadable(path.to_owned(), "an artifact that is not JSON"))?;
-    let mut indented = serde_json::to_vec_pretty(&value).expect("a JSON value serializes");
-    indented.push(b'\n');
-    if compact(path, &indented)? == bytes {
-        Ok(indented)
-    } else if bytes.contains(&b'\n') {
-        Err(StateFailure::Unreadable(
-            path.to_owned(),
-            "an artifact this state cannot keep exactly",
-        ))
-    } else {
-        Ok(bytes.to_vec())
+/// Read which state is kept in `dir`, when one is.
+fn read_pointer(dir: &Path, limits: &StateLimits) -> Result<Option<Pointer>, StateFailure> {
+    let path = dir.join(POINTER);
+    let Some(bytes) = read_file(&path, limits)? else {
+        return Ok(None);
+    };
+    let Ok(pointer) = serde_json::from_slice::<Pointer>(&bytes) else {
+        let outdated = serde_json::from_slice::<OutdatedPointer>(&bytes);
+        return Err(match outdated {
+            Ok(pointer) if pointer.format == FORMAT => StateFailure::Outdated(path),
+            _ => StateFailure::Unreadable(path, "not a state pointer"),
+        });
+    };
+    if pointer.format != FORMAT || pointer.revision != REVISION {
+        return Err(StateFailure::Unreadable(path, "another state format"));
     }
+    if pointer.sources.len() > limits.sources {
+        return Err(StateFailure::TooLarge(path));
+    }
+    Ok(Some(pointer))
 }
 
-/// Read an artifact back as the exact bytes it was sealed as.
-fn read_artifact(path: &Path, limits: &StateLimits) -> Result<Vec<u8>, StateFailure> {
-    let stored = read_file(path, limits)?;
-    let compacted = compact(path, &stored)?;
-    Ok(if stored.contains(&b'\n') {
-        compacted
-    } else {
-        stored
+/// Read each file `pointer` names.
+fn read_named(
+    dir: &Path,
+    pointer: &Pointer,
+    limits: &StateLimits,
+) -> Result<StoredState, StateFailure> {
+    let pending = dir.join(PENDING);
+    let is_pending = exists(&pending)?;
+    let mut files = Vec::new();
+    for file in pointer.files() {
+        // One that is not in `pending/` was moved to its place before that
+        // was looked at, so there it is.
+        let found = if is_pending {
+            read_kept(&pending, &file, limits)?
+        } else {
+            None
+        };
+        let bytes = match found {
+            Some(bytes) => bytes,
+            None => read_kept(dir, &file, limits)?.ok_or_else(|| missing(dir, &file))?,
+        };
+        files.push(bytes);
+    }
+    let mut files = files.into_iter();
+    let mut next = || files.next().expect("a file was read for each one named");
+    Ok(StoredState {
+        registry: next(),
+        step: pointer.step.as_ref().map(|_| StoredStep {
+            update: next(),
+            inventory: next(),
+        }),
+        sources: pointer
+            .sources
+            .iter()
+            .map(|snapshot| StoredSource {
+                snapshot: snapshot.clone(),
+                bytes: next(),
+            })
+            .collect(),
     })
 }
 
-fn compact(path: &Path, bytes: &[u8]) -> Result<Vec<u8>, StateFailure> {
-    let value: Value = serde_json::from_slice(bytes)
-        .map_err(|_| StateFailure::Unreadable(path.to_owned(), "an artifact that is not JSON"))?;
-    Ok(serde_json::to_vec(&value).expect("a JSON value serializes"))
+/// Read `file` below `dir`, or nothing where there is none or another.
+fn read_kept(
+    dir: &Path,
+    file: &Named,
+    limits: &StateLimits,
+) -> Result<Option<Vec<u8>>, StateFailure> {
+    Ok(read_file(&dir.join(&file.path), limits)?.and_then(|stored| file.read(stored)))
 }
 
-fn read_file(path: &Path, limits: &StateLimits) -> Result<Vec<u8>, StateFailure> {
-    let metadata = match fs::symlink_metadata(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(StateFailure::Unreadable(path.to_owned(), "a missing file"));
+/// That `file` is not in `dir`, or another is in its place.
+fn missing(dir: &Path, file: &Named) -> StateFailure {
+    let path = dir.join(&file.path);
+    let why = if fs::symlink_metadata(&path).is_ok() {
+        "not what current.json names"
+    } else {
+        "a missing file"
+    };
+    StateFailure::Unreadable(path, why)
+}
+
+/// Make `state` the one kept in `dir`, where nothing is pending and `kept` is
+/// what is named, or nothing. Where it fails, what was kept is kept still.
+fn write(
+    dir: &Path,
+    kept: Option<&Pointer>,
+    state: &StoredState,
+    limits: &StateLimits,
+) -> Result<(), StateFailure> {
+    let pointer = Pointer::of(state);
+    let pending = dir.join(PENDING);
+    let replaced = write_pending(dir, state, &pointer, limits).and_then(|()| {
+        // Version control, which takes no lock, may have put another state in
+        // its place by now.
+        if read_pointer(dir, limits)?.as_ref() != kept {
+            return Err(StateFailure::Overtaken);
         }
+        rename(&pending.join(POINTER), &dir.join(POINTER))
+    });
+    if let Err(failure) = replaced {
+        let _ = remove_dir(&pending);
+        return Err(failure);
+    }
+    // The state is kept from here on, and read with its files where they are.
+    // So a failure to move one is none to keep it, and is the next write's to
+    // tell of, which does this first.
+    let _ = settle(dir, &pointer, limits);
+    Ok(())
+}
+
+/// Write to `pending/` what `pointer`, that of `state`, names and is not in
+/// its place yet, and `pointer` itself.
+fn write_pending(
+    dir: &Path,
+    state: &StoredState,
+    pointer: &Pointer,
+    limits: &StateLimits,
+) -> Result<(), StateFailure> {
+    let pending = dir.join(PENDING);
+    for directory in [&pending, &pending.join("artifacts"), &pending.join(SOURCES)] {
+        create_dir(directory)?;
+    }
+    for (file, bytes) in pointer.files().iter().zip(state.files()) {
+        if read_kept(dir, file, limits)?.is_some() {
+            continue;
+        }
+        let path = pending.join(&file.path);
+        if file.is_artifact {
+            let laid_out = laid_out(bytes);
+            if sealed(&laid_out) != bytes {
+                return Err(StateFailure::Unreadable(
+                    path,
+                    "an artifact this state cannot keep exactly",
+                ));
+            }
+            write_file(&path, &laid_out, limits)?;
+        } else {
+            write_file(&path, bytes, limits)?;
+        }
+    }
+    write_file(&pending.join(POINTER), &laid_out(&pointer.sealed()), limits)
+}
+
+/// Move each file `pointer` names that is in `pending/` to its place, remove
+/// those of the state before it that it does not name, and then `pending/`.
+/// While that is there, something is left to do.
+fn settle(dir: &Path, pointer: &Pointer, limits: &StateLimits) -> Result<(), StateFailure> {
+    let pending = dir.join(PENDING);
+    for directory in ["artifacts", SOURCES] {
+        create_dir(&dir.join(directory))?;
+    }
+    let files = pointer.files();
+    for file in &files {
+        if read_kept(&pending, file, limits)?.is_some() {
+            rename(&pending.join(&file.path), &dir.join(&file.path))?;
+        }
+    }
+    let mut others = vec![UPDATE.to_owned(), INVENTORY.to_owned()];
+    let copies = dir.join(SOURCES);
+    for entry in fs::read_dir(&copies).map_err(|error| io_failure(&copies, &error))? {
+        let name = entry
+            .map_err(|error| io_failure(&copies, &error))?
+            .file_name();
+        if let Some(name) = name.to_str().filter(|name| is_copy_name(name)) {
+            others.push(format!("{SOURCES}/{name}"));
+        }
+    }
+    let named: BTreeSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    for path in others.iter().filter(|path| !named.contains(path.as_str())) {
+        remove_file(&dir.join(path))?;
+    }
+    remove_dir(&pending)
+}
+
+/// The `sha256:` digest of `bytes`.
+fn digest_of(bytes: &[u8]) -> IntegrityDigest {
+    IntegrityDigest::from_hash(digest_bytes(bytes))
+}
+
+/// The name of the file that holds the copy of `unit`: the start of the digest
+/// of its name. A file system that takes `App.ts` for `app.ts`, or no name as
+/// long as a path is, keeps each apart, and no tool takes the copy for a
+/// source.
+fn copy_name(unit: &UnitName) -> String {
+    let digest = digest_of(unit.as_str().as_bytes());
+    let digits = digest.as_str().trim_start_matches("sha256:");
+    format!("{}.txt", &digits[..COPY_DIGITS])
+}
+
+/// Whether a file named `name` is one [`copy_name`] names.
+fn is_copy_name(name: &str) -> bool {
+    name.strip_suffix(".txt").is_some_and(|digits| {
+        digits.len() == COPY_DIGITS
+            && digits
+                .bytes()
+                .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+/// Read the regular file at `path`, or nothing where there is none.
+fn read_file(path: &Path, limits: &StateLimits) -> Result<Option<Vec<u8>>, StateFailure> {
+    let metadata = match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(io_failure(path, &error)),
         Ok(metadata) => metadata,
     };
@@ -292,20 +594,20 @@ fn read_file(path: &Path, limits: &StateLimits) -> Result<Vec<u8>, StateFailure>
             "not a regular file",
         ));
     }
-    if metadata.len() > limits.file_bytes {
-        return Err(StateFailure::TooLarge(path.to_owned()));
-    }
+    let file = match fs::File::open(path) {
+        // A write that goes on moved it to its place.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(io_failure(path, &error)),
+        Ok(file) => file,
+    };
     let mut bytes = Vec::new();
-    fs::File::open(path)
-        .and_then(|file| {
-            file.take(limits.file_bytes.saturating_add(1))
-                .read_to_end(&mut bytes)
-        })
+    file.take(limits.file_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
         .map_err(|error| io_failure(path, &error))?;
     if bytes.len() as u64 > limits.file_bytes {
         return Err(StateFailure::TooLarge(path.to_owned()));
     }
-    Ok(bytes)
+    Ok(Some(bytes))
 }
 
 fn exists(path: &Path) -> Result<bool, StateFailure> {
@@ -316,65 +618,51 @@ fn exists(path: &Path) -> Result<bool, StateFailure> {
     }
 }
 
-fn is_empty(dir: &Path) -> Result<bool, StateFailure> {
-    Ok(fs::read_dir(dir)
-        .map_err(|error| io_failure(dir, &error))?
-        .next()
-        .is_none())
+/// Write `bytes` to a new file at `path`, as large as can be read again.
+fn write_file(path: &Path, bytes: &[u8], limits: &StateLimits) -> Result<(), StateFailure> {
+    if bytes.len() as u64 > limits.file_bytes {
+        return Err(StateFailure::TooLarge(path.to_owned()));
+    }
+    before(path, bytes);
+    fs::File::create_new(path)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            // What this waits for, the disk, no test looks at.
+            if cfg!(test) {
+                Ok(())
+            } else {
+                file.sync_all()
+            }
+        })
+        .map_err(|error| io_failure(path, &error))
 }
 
 fn create_dir(dir: &Path) -> Result<(), StateFailure> {
+    before(dir, &[]);
     fs::create_dir_all(dir).map_err(|error| io_failure(dir, &error))
 }
 
-/// Write `bytes` to a new temporary file beside `path` and rename it over
-/// `path`.
-fn replace(path: &Path, bytes: &[u8]) -> Result<(), StateFailure> {
-    let (temporary, mut file) = create_temporary(path)?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(error) = written.and_then(|()| fs::rename(&temporary, path)) {
-        let _ = fs::remove_file(&temporary);
-        return Err(io_failure(path, &error));
-    }
-    Ok(())
+/// Move the file at `from` to `to`, over what is there.
+fn rename(from: &Path, to: &Path) -> Result<(), StateFailure> {
+    before(to, &[]);
+    fs::rename(from, to).map_err(|error| io_failure(to, &error))
 }
 
-/// Create a file beside `path` under a name this process has not used.
-///
-/// The file is created only where nothing exists, so whatever is already in
-/// the directory under that name, a link or a file the state keeps, is never
-/// followed or truncated: the next name is tried instead.
-fn create_temporary(path: &Path) -> Result<(PathBuf, fs::File), StateFailure> {
-    static COUNT: AtomicU64 = AtomicU64::new(0);
-    let name = path
-        .file_name()
-        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    for _ in 0..TEMPORARY_ATTEMPTS {
-        let temporary = path.with_file_name(format!(
-            ".{name}.{}-{}.tmp",
-            process::id(),
-            COUNT.fetch_add(1, Ordering::Relaxed)
-        ));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-        {
-            Ok(file) => return Ok((temporary, file)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(io_failure(&temporary, &error)),
-        }
-    }
-    Err(StateFailure::Io(
-        path.to_owned(),
-        io::ErrorKind::AlreadyExists,
-    ))
-}
-
-fn remove(path: &Path) -> Result<(), StateFailure> {
+/// Remove the file at `path`, when one is there.
+fn remove_file(path: &Path) -> Result<(), StateFailure> {
+    before(path, &[]);
     match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_failure(path, &error)),
+        _ => Ok(()),
+    }
+}
+
+/// Remove the directory `dir` with all in it, when one is there. A link in
+/// its place is removed and not followed.
+fn remove_dir(dir: &Path) -> Result<(), StateFailure> {
+    before(dir, &[]);
+    match fs::remove_dir_all(dir) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_failure(dir, &error)),
         _ => Ok(()),
     }
 }
@@ -383,10 +671,20 @@ fn io_failure(path: &Path, error: &io::Error) -> StateFailure {
     StateFailure::Io(path.to_owned(), error.kind())
 }
 
+/// Each change to the files comes here first, with where it is made and what
+/// is to be written there, so that a test can stop a write before any of them.
+#[cfg(not(test))]
+const fn before(_path: &Path, _bytes: &[u8]) {}
+#[cfg(test)]
+use self::tests::before;
+
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::{IntegrityDigest, OwnerIdentity, OwnerKind, VersionedIdentity};
-    use intlify_shared_json::encoding::digest_bytes;
+    use std::cell::{Cell, RefCell};
+    use std::collections::BTreeMap;
+    use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+
+    use intlify_authoring::{OwnerIdentity, OwnerKind, VersionedIdentity};
 
     use super::*;
 
@@ -395,6 +693,52 @@ mod tests {
         sources: 16,
     };
 
+    /// What each file below a directory holds, by its path there.
+    type Files = BTreeMap<String, Vec<u8>>;
+
+    thread_local! {
+        /// How many more changes are made before the write is stopped.
+        static LEFT: Cell<Option<usize>> = const { Cell::new(None) };
+        /// Each file written, in order.
+        static WRITTEN: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+        /// The files version control puts in the directory while a write is on
+        /// its way to the change that decides.
+        static MEANWHILE: RefCell<Option<(PathBuf, Files)>> = const { RefCell::new(None) };
+    }
+
+    /// Stop the write here, as a process that is killed stops, once it made
+    /// the changes it was let. A file that is being written may hold a part
+    /// by then.
+    pub(super) fn before(path: &Path, bytes: &[u8]) {
+        if LEFT.get() == Some(0) {
+            LEFT.set(None);
+            if !bytes.is_empty() {
+                fs::write(path, &bytes[..bytes.len() / 2]).unwrap();
+            }
+            resume_unwind(Box::new(()));
+        }
+        LEFT.set(LEFT.get().map(|left| left - 1));
+        let decides = |(dir, _): &mut (PathBuf, _)| *path == dir.join(PENDING).join(POINTER);
+        if let Some((dir, files)) = MEANWHILE.with_borrow_mut(|files| files.take_if(decides)) {
+            put_back(&dir, &files);
+        }
+        if !bytes.is_empty() {
+            WRITTEN.with_borrow_mut(|written| written.push(path.to_owned()));
+        }
+    }
+
+    /// Run `write` until it made `changes`, and stop it there. Whether it came
+    /// to its end before that.
+    fn stopped_after(
+        changes: usize,
+        write: impl FnOnce() -> Result<(), StateFailure>,
+    ) -> Option<()> {
+        LEFT.set(Some(changes));
+        let ended = catch_unwind(AssertUnwindSafe(write));
+        LEFT.set(None);
+        ended.ok().map(Result::unwrap)
+    }
+
     fn snapshot(unit: &str, bytes: &[u8]) -> SourceSnapshot {
         SourceSnapshot::new(
             OwnerIdentity::new(OwnerKind::Application, "storefront").unwrap(),
@@ -402,7 +746,7 @@ mod tests {
             "1",
             VersionedIdentity::literal("grammar", "1"),
             bytes.len() as u64,
-            IntegrityDigest::from_hash(digest_bytes(bytes)).as_str(),
+            digest_of(bytes).as_str(),
         )
         .unwrap()
     }
@@ -422,15 +766,55 @@ mod tests {
         }
     }
 
-    fn updated() -> StoredState {
+    /// The state an update numbered `number` gives, of `sources`.
+    fn updated(number: usize, sources: &[(&str, &str)]) -> StoredState {
         StoredState {
-            registry: br#"{"kind":"registry","entries":[{"id":"a"}]}"#.to_vec(),
+            registry: format!(r#"{{"kind":"registry","entries":[{{"id":"a{number}"}}]}}"#)
+                .into_bytes(),
             step: Some(StoredStep {
-                update: br#"{"kind":"update","n":1}"#.to_vec(),
-                inventory: br#"{"kind":"inventory","text":"\u00e9\n"}"#.to_vec(),
+                update: format!(r#"{{"kind":"update","n":{number}}}"#).into_bytes(),
+                inventory: format!(r#"{{"kind":"inventory","text":"\u00e9\n","n":[{number}]}}"#)
+                    .into_bytes(),
             }),
-            sources: vec![source("src.app.ts", "a = 'Save'\n")],
+            sources: sources
+                .iter()
+                .map(|(unit, text)| source(unit, text))
+                .collect(),
         }
+    }
+
+    fn first() -> StoredState {
+        updated(
+            1,
+            &[
+                ("src/app.ts", "a = 'Save'\n"),
+                ("src/lib/menu.ts", "b = 'Open'\n"),
+                ("src/old.ts", "c = 'Old'\n"),
+            ],
+        )
+    }
+
+    /// What [`first`] becomes once a source changed, one is gone and one new.
+    fn second() -> StoredState {
+        updated(
+            2,
+            &[
+                ("src/app.ts", "a = 'Save draft'\n"),
+                ("src/lib/menu.ts", "b = 'Open'\n"),
+                ("src/new.ts", "d = 'New'\n"),
+            ],
+        )
+    }
+
+    fn third() -> StoredState {
+        updated(3, &[("src/app.ts", "a = 'Third'\n")])
+    }
+
+    /// A directory that holds `state`.
+    fn holding(state: &StoredState) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        create_state(dir.path(), state, &LIMITS).unwrap();
+        dir
     }
 
     fn present(dir: &Path) -> StoredState {
@@ -440,49 +824,422 @@ mod tests {
         }
     }
 
+    /// Why no state can be read in `dir`.
+    fn unreadable(dir: &Path) -> &'static str {
+        match read_state(dir, &LIMITS) {
+            Err(StateFailure::Unreadable(_, why)) => why,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Each file below `dir`, by its path there.
+    fn files_in(dir: &Path) -> Files {
+        let mut files = BTreeMap::new();
+        let mut open = vec![(dir.to_owned(), String::new())];
+        while let Some((dir, below)) = open.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = format!("{below}{}", path.file_name().unwrap().to_str().unwrap());
+                if path.is_dir() {
+                    open.push((path, format!("{name}/")));
+                } else {
+                    files.insert(name, fs::read(&path).unwrap());
+                }
+            }
+        }
+        files
+    }
+
+    /// Put `files` back in `dir` as version control does, which leaves what it
+    /// does not know.
+    fn put_back(dir: &Path, files: &Files) {
+        for (path, bytes) in files {
+            let path = dir.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+    }
+
+    fn copy_of(unit: &str) -> String {
+        format!("{SOURCES}/{}", copy_name(&UnitName::new(unit).unwrap()))
+    }
+
     #[test]
     fn a_state_reads_back_as_the_exact_bytes_it_was_written_with() {
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("registry");
         assert_eq!(read_state(&state, &LIMITS).unwrap(), StateRead::Absent);
-        create_state(&state, &genesis()).unwrap();
+        create_state(&state, &genesis(), &LIMITS).unwrap();
         assert_eq!(present(&state), genesis());
-        write_state(&state, &updated()).unwrap();
-        assert_eq!(present(&state), updated());
-        // An artifact is indented for reading, yet reads back sealed; one
-        // that would not survive the round trip is kept as it is.
-        let registry = fs::read_to_string(state.join(REGISTRY)).unwrap();
-        assert!(registry.contains("\n  \"kind\": \"registry\""));
-        let inventory = fs::read(state.join(INVENTORY)).unwrap();
-        assert_eq!(inventory, updated().step.unwrap().inventory);
+        write_state(&state, &genesis(), &first(), &LIMITS).unwrap();
+        assert_eq!(present(&state), first());
+    }
+
+    #[test]
+    fn an_artifact_is_laid_out_and_a_copy_is_as_its_source() {
+        let dir = holding(&first());
+        let files = files_in(dir.path());
+        assert_eq!(
+            String::from_utf8_lossy(&files[INVENTORY]),
+            "{\n  \"kind\": \"inventory\",\n  \"text\": \"\\u00e9\\n\",\n  \"n\": [\n    1\n  ]\n}\n"
+        );
+        assert_eq!(files[&copy_of("src/app.ts")], b"a = 'Save'\n");
+    }
+
+    #[test]
+    fn the_pointer_names_each_file_by_its_digest_with_a_line_for_a_source() {
+        let dir = holding(&first());
+        let pointer = fs::read_to_string(dir.path().join(POINTER)).unwrap();
+        let digest = |bytes: &[u8]| digest_of(bytes).as_str().to_owned();
+        let step = first().step.unwrap();
+        for line in [
+            format!("  \"registry\": \"{}\",", digest(&first().registry)),
+            format!("    \"update\": \"{}\",", digest(&step.update)),
+            format!("    \"inventory\": \"{}\"", digest(&step.inventory)),
+        ] {
+            assert!(pointer.lines().any(|own| own == line), "{line}\n{pointer}");
+        }
+        let sources = pointer.lines().filter(|line| line.contains("\"unit\":"));
+        assert_eq!(sources.count(), 3);
+    }
+
+    #[test]
+    fn a_digest_tells_a_state_from_another_whatever_its_layout() {
+        let dir = holding(&first());
+        let digest = || state_digest(dir.path(), &LIMITS).unwrap();
+        assert_eq!(digest(), Some(first().digest()));
+        let (mut edited, mut planned) = (first(), first());
+        edited.sources[0] = source("src/app.ts", "a = 'Saved'\n");
+        planned.step = second().step;
+        for other in [second(), edited, planned, genesis()] {
+            assert_ne!(first().digest(), other.digest());
+        }
+        let path = dir.path().join(POINTER);
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, text.replace("  ", "\t")).unwrap();
+        assert_eq!(digest(), Some(first().digest()));
+        fs::remove_file(&path).unwrap();
+        assert_eq!(digest(), None);
+    }
+
+    #[test]
+    fn a_copy_is_named_by_the_digest_of_the_name_of_its_unit() {
+        // `printf src/app.ts | shasum -a 256`
+        assert_eq!(
+            copy_of("src/app.ts"),
+            "sources/841254fe75488c1bd4cd7f68f00b4be0.txt"
+        );
+    }
+
+    #[test]
+    fn units_that_differ_in_case_alone_or_by_a_directory_are_kept_apart() {
+        let state = updated(
+            1,
+            &[
+                ("src/App.ts", "a\n"),
+                ("src/a.b.ts", "b\n"),
+                ("src/a/b.ts", "c\n"),
+                ("src/app.ts", "d\n"),
+            ],
+        );
+        assert_eq!(present(holding(&state).path()), state);
     }
 
     #[test]
     fn an_artifact_that_cannot_be_kept_exactly_is_not_written() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut state = genesis();
+        let dir = holding(&first());
+        let mut state = second();
         state.registry = b"{\n\"kind\" : \"registry\"}".to_vec();
         assert!(matches!(
-            write_state(dir.path(), &state),
+            write_state(dir.path(), &first(), &state, &LIMITS),
             Err(StateFailure::Unreadable(
                 _,
                 "an artifact this state cannot keep exactly"
             ))
         ));
+        assert_eq!(files_in(dir.path()), files_in(holding(&first()).path()));
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_read_again_is_not_written() {
+        let dir = holding(&first());
+        let of_size = |bytes: u64| {
+            let text = "a".repeat(usize::try_from(bytes).unwrap());
+            updated(2, &[("src/app.ts", &text)])
+        };
+        let one_more = of_size(LIMITS.file_bytes + 1);
+        assert!(matches!(
+            write_state(dir.path(), &first(), &one_more, &LIMITS),
+            Err(StateFailure::TooLarge(_))
+        ));
+        assert_eq!(files_in(dir.path()), files_in(holding(&first()).path()));
+        // One as large as may be read is.
+        let most = of_size(LIMITS.file_bytes);
+        write_state(dir.path(), &first(), &most, &LIMITS).unwrap();
+        // Not shown when it differs, as it is large.
+        let is_most = present(dir.path()) == most;
+        assert!(is_most);
     }
 
     #[test]
     fn a_new_state_drops_what_it_no_longer_keeps() {
+        let dir = holding(&first());
+        write_state(dir.path(), &first(), &third(), &LIMITS).unwrap();
+        assert_eq!(files_in(dir.path()), files_in(holding(&third()).path()));
+        write_state(dir.path(), &third(), &genesis(), &LIMITS).unwrap();
+        assert_eq!(files_in(dir.path()), files_in(holding(&genesis()).path()));
+    }
+
+    #[test]
+    fn a_file_that_is_no_copy_is_left_where_it_is() {
+        let dir = holding(&first());
+        // The last two are nearly named as a copy is: too short, and no digest.
+        let long = format!("sources/{}.txt", "g".repeat(COPY_DIGITS));
+        let stray = [
+            "sources/notes.txt",
+            "sources/src.app.ts",
+            "README.md",
+            "sources/decade.txt",
+            &long,
+        ];
+        for stray in stray {
+            fs::write(dir.path().join(stray), "mine").unwrap();
+        }
+        write_state(dir.path(), &first(), &second(), &LIMITS).unwrap();
+        for stray in stray {
+            assert_eq!(fs::read(dir.path().join(stray)).unwrap(), b"mine");
+        }
+    }
+
+    #[test]
+    fn only_the_files_that_change_are_written() {
+        let dir = holding(&first());
+        WRITTEN.take();
+        write_state(dir.path(), &first(), &second(), &LIMITS).unwrap();
+        let pending = dir.path().join(PENDING);
+        let (app, new) = (copy_of("src/app.ts"), copy_of("src/new.ts"));
+        let changed = [REGISTRY, UPDATE, INVENTORY, &app, &new, POINTER];
+        assert_eq!(WRITTEN.take(), changed.map(|path| pending.join(path)));
+    }
+
+    #[test]
+    fn a_write_stopped_anywhere_leaves_the_state_there_was_or_the_one_it_wrote() {
+        let whole = files_in(holding(&third()).path());
+        let mut changes = 0;
+        let (mut kept, mut replaced) = (0, 0);
+        loop {
+            let dir = holding(&first());
+            let write = || write_state(dir.path(), &first(), &second(), &LIMITS);
+            let is_done = stopped_after(changes, write).is_some();
+            let now = present(dir.path());
+            if now == first() {
+                kept += 1;
+                assert_eq!(replaced, 0, "after {changes} changes");
+            } else {
+                replaced += 1;
+                assert_eq!(now, second(), "after {changes} changes");
+            }
+            // The next write does the rest, and leaves nothing of either.
+            write_state(dir.path(), &now, &third(), &LIMITS).unwrap();
+            assert_eq!(files_in(dir.path()), whole, "after {changes} changes");
+            if is_done {
+                break;
+            }
+            changes += 1;
+        }
+        // Six files are written and moved, and one copy is removed.
+        assert!(kept > 6 && replaced > 6, "{kept} {replaced}");
+    }
+
+    #[test]
+    fn a_write_stopped_while_it_does_the_rest_of_another_leaves_a_state_too() {
+        for first_stop in 0.. {
+            let dir = holding(&first());
+            let write = || write_state(dir.path(), &first(), &second(), &LIMITS);
+            let is_done = stopped_after(first_stop, write).is_some();
+            let files = files_in(dir.path());
+            let was = present(dir.path());
+            for second_stop in 0.. {
+                let dir = tempfile::tempdir().unwrap();
+                put_back(dir.path(), &files);
+                let write = || write_state(dir.path(), &was, &third(), &LIMITS);
+                let is_done = stopped_after(second_stop, write).is_some();
+                let now = present(dir.path());
+                assert!(now == was || now == third(), "{first_stop} {second_stop}");
+                if is_done {
+                    break;
+                }
+            }
+            if is_done {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn the_files_there_were_can_be_put_back_wherever_a_write_was_stopped() {
+        for changes in 0.. {
+            let dir = holding(&first());
+            let before = files_in(dir.path());
+            let write = || write_state(dir.path(), &first(), &second(), &LIMITS);
+            let is_done = stopped_after(changes, write).is_some();
+            put_back(dir.path(), &before);
+            assert_eq!(present(dir.path()), first(), "after {changes} changes");
+            write_state(dir.path(), &first(), &third(), &LIMITS).unwrap();
+            assert_eq!(present(dir.path()), third(), "after {changes} changes");
+            if is_done {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn a_first_write_that_was_stopped_can_be_made_again() {
+        for changes in 0.. {
+            let dir = tempfile::tempdir().unwrap();
+            let state = dir.path().join("registry");
+            let write = || create_state(&state, &genesis(), &LIMITS);
+            let is_done = stopped_after(changes, write).is_some();
+            match read_state(&state, &LIMITS).unwrap() {
+                StateRead::Absent => create_state(&state, &genesis(), &LIMITS).unwrap(),
+                StateRead::Present(now) => assert_eq!(now, genesis()),
+            }
+            assert_eq!(present(&state), genesis(), "after {changes} changes");
+            if is_done {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn a_first_state_that_cannot_be_written_leaves_no_directory() {
         let dir = tempfile::tempdir().unwrap();
-        write_state(dir.path(), &updated()).unwrap();
-        let mut next = updated();
-        next.sources = vec![source("src.main.ts", "main()\n")];
-        write_state(dir.path(), &next).unwrap();
-        assert!(!dir.path().join("sources/src.app.ts").exists());
-        assert_eq!(present(dir.path()), next);
-        write_state(dir.path(), &genesis()).unwrap();
-        assert!(!dir.path().join(UPDATE).exists());
-        assert_eq!(present(dir.path()), genesis());
+        let state = dir.path().join("registry");
+        let small = StateLimits {
+            file_bytes: 1,
+            ..LIMITS
+        };
+        let failure = create_state(&state, &genesis(), &small).unwrap_err();
+        assert!(matches!(failure, StateFailure::TooLarge(_)), "{failure:?}");
+        assert!(!state.exists());
+        // One that holds something stays, whatever that is.
+        fs::create_dir(&state).unwrap();
+        fs::write(state.join("notes.txt"), "kept").unwrap();
+        assert_eq!(
+            create_state(&state, &genesis(), &LIMITS),
+            Err(StateFailure::Exists)
+        );
+        assert!(state.join("notes.txt").exists());
+    }
+
+    #[test]
+    fn what_a_stopped_write_left_can_be_done_with_no_other_write() {
+        for changes in 0.. {
+            let dir = holding(&first());
+            let write = || write_state(dir.path(), &first(), &second(), &LIMITS);
+            let is_done = stopped_after(changes, write).is_some();
+            let now = present(dir.path());
+            settle_state(dir.path(), &LIMITS).unwrap();
+            assert_eq!(files_in(dir.path()), files_in(holding(&now).path()));
+            if is_done {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn a_state_replaced_since_it_was_read_is_not_written_over() {
+        let mut overtaken = 0;
+        for changes in 0.. {
+            let dir = holding(&first());
+            let write = || write_state(dir.path(), &first(), &second(), &LIMITS);
+            let is_done = stopped_after(changes, write).is_some();
+            // Its files may be pending still, which are not this write's to
+            // move, or to remove.
+            if present(dir.path()) == second() {
+                overtaken += 1;
+                assert_eq!(
+                    write_state(dir.path(), &first(), &third(), &LIMITS),
+                    Err(StateFailure::Overtaken)
+                );
+                assert_eq!(present(dir.path()), second());
+                settle_state(dir.path(), &LIMITS).unwrap();
+                assert_eq!(files_in(dir.path()), files_in(holding(&second()).path()));
+            }
+            if is_done {
+                break;
+            }
+        }
+        assert!(overtaken > 1);
+    }
+
+    #[test]
+    fn a_state_version_control_puts_there_during_a_write_is_not_written_over() {
+        let checked_out = files_in(holding(&third()).path());
+        let put_in = |dir: &Path| {
+            MEANWHILE.set(Some((dir.to_owned(), checked_out.clone())));
+        };
+        let dir = holding(&first());
+        put_in(dir.path());
+        assert_eq!(
+            write_state(dir.path(), &first(), &second(), &LIMITS),
+            Err(StateFailure::Overtaken)
+        );
+        let empty = tempfile::tempdir().unwrap();
+        put_in(empty.path());
+        assert_eq!(
+            create_state(empty.path(), &genesis(), &LIMITS),
+            Err(StateFailure::Overtaken)
+        );
+        for dir in [dir, empty] {
+            assert_eq!(present(dir.path()), third());
+            assert!(!dir.path().join(PENDING).exists());
+        }
+    }
+
+    #[test]
+    fn nothing_is_written_while_another_writes() {
+        let dir = holding(&first());
+        fs::create_dir(dir.path().join(PENDING)).unwrap();
+        let other = Lock::take(dir.path()).unwrap().unwrap();
+        let writes: [&(dyn Fn() -> Result<(), StateFailure> + Sync); 3] = [
+            &|| write_state(dir.path(), &first(), &second(), &LIMITS),
+            &|| create_state(dir.path(), &second(), &LIMITS),
+            &|| settle_state(dir.path(), &LIMITS),
+        ];
+        std::thread::scope(|scope| {
+            for write in writes.map(|write| scope.spawn(write)) {
+                assert_eq!(write.join().unwrap(), Err(StateFailure::Overtaken));
+            }
+        });
+        assert_eq!(present(dir.path()), first());
+        assert!(dir.path().join(PENDING).exists());
+        drop(other);
+        write_state(dir.path(), &first(), &second(), &LIMITS).unwrap();
+        assert_eq!(files_in(dir.path()), files_in(holding(&second()).path()));
+    }
+
+    #[test]
+    fn a_state_that_is_replaced_while_it_is_read_is_read_as_one() {
+        let dir = holding(&first());
+        std::thread::scope(|scope| {
+            let reads = scope.spawn(|| {
+                let mut read = [0_usize; 2];
+                while read.iter().any(|times| *times < 50) {
+                    match read_state(dir.path(), &LIMITS) {
+                        Ok(StateRead::Present(now)) if now == first() => read[0] += 1,
+                        Ok(StateRead::Present(now)) if now == second() => read[1] += 1,
+                        // Replaced again each time it was read anew.
+                        Err(StateFailure::Overtaken) => {}
+                        other => panic!("{other:?}"),
+                    }
+                }
+            });
+            while !reads.is_finished() {
+                write_state(dir.path(), &first(), &second(), &LIMITS).unwrap();
+                write_state(dir.path(), &second(), &first(), &LIMITS).unwrap();
+            }
+        });
     }
 
     #[test]
@@ -490,135 +1247,157 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read_state(dir.path(), &LIMITS).unwrap(), StateRead::Absent);
         fs::write(dir.path().join("stray"), b"x").unwrap();
-        assert!(matches!(
-            read_state(dir.path(), &LIMITS),
-            Err(StateFailure::Unreadable(_, "files without current.json"))
-        ));
+        assert_eq!(unreadable(dir.path()), "files without current.json");
         assert_eq!(
-            create_state(dir.path(), &genesis()),
+            create_state(dir.path(), &genesis(), &LIMITS),
             Err(StateFailure::Exists)
         );
     }
 
     #[test]
+    fn only_a_directory_holds_a_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("registry");
+        fs::write(&file, b"x").unwrap();
+        assert_eq!(unreadable(&file), "not a directory");
+        #[cfg(unix)]
+        {
+            let kept = holding(&first());
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(kept.path(), &link).unwrap();
+            assert_eq!(unreadable(&link), "not a directory");
+        }
+    }
+
+    #[test]
+    fn a_state_is_not_created_over_another() {
+        let dir = holding(&first());
+        assert_eq!(
+            create_state(dir.path(), &genesis(), &LIMITS),
+            Err(StateFailure::Exists)
+        );
+        assert_eq!(present(dir.path()), first());
+    }
+
+    #[test]
     fn a_damaged_state_is_refused_not_repaired() {
         type Damage = fn(&Path);
-        let cases: [(&str, Damage); 5] = [
-            ("a missing artifact", |dir| {
+        let copy = |dir: &Path| dir.join(copy_of("src/app.ts"));
+        let cases: [(&str, Damage); 8] = [
+            ("a missing file", |dir| {
                 fs::remove_file(dir.join(UPDATE)).unwrap();
             }),
-            ("a missing source", |dir| {
-                fs::remove_file(dir.join("sources/src.app.ts")).unwrap();
+            ("a missing file", |dir| {
+                fs::remove_file(dir.join(copy_of("src/app.ts"))).unwrap();
             }),
-            ("a pointer that is not one", |dir| {
+            ("not what current.json names", |dir| {
+                let other = files_in(holding(&second()).path());
+                fs::write(dir.join(REGISTRY), &other[REGISTRY]).unwrap();
+            }),
+            ("not what current.json names", |dir| {
+                fs::write(dir.join(copy_of("src/app.ts")), "a = 'Save'\r\n").unwrap();
+            }),
+            ("not a state pointer", |dir| {
                 fs::write(dir.join(POINTER), b"{}").unwrap();
             }),
-            ("another format", |dir| {
-                let text = fs::read_to_string(dir.join(POINTER)).unwrap();
-                fs::write(dir.join(POINTER), text.replace("\"0\"", "\"1\"")).unwrap();
+            ("not a state pointer", |dir| {
+                fs::write(dir.join(POINTER), b"<<<<<<< HEAD\n{}\n").unwrap();
             }),
-            ("an artifact that is not JSON", |dir| {
-                fs::write(dir.join(REGISTRY), b"{").unwrap();
+            ("another state format", |dir| {
+                let text = fs::read_to_string(dir.join(POINTER)).unwrap();
+                let other = text.replace("\"revision\": \"0\"", "\"revision\": \"1\"");
+                assert_ne!(other, text);
+                fs::write(dir.join(POINTER), other).unwrap();
+            }),
+            ("another state format", |dir| {
+                let text = fs::read_to_string(dir.join(POINTER)).unwrap();
+                let other = text.replace(FORMAT, "other-registry-state");
+                assert_ne!(other, text);
+                fs::write(dir.join(POINTER), other).unwrap();
             }),
         ];
-        for (label, damage) in cases {
-            let dir = tempfile::tempdir().unwrap();
-            write_state(dir.path(), &updated()).unwrap();
+        for (why, damage) in cases {
+            let dir = holding(&first());
+            assert!(copy(dir.path()).exists());
             damage(dir.path());
-            assert!(
-                matches!(
-                    read_state(dir.path(), &LIMITS),
-                    Err(StateFailure::Unreadable(..))
-                ),
-                "{label}"
-            );
+            assert_eq!(unreadable(dir.path()), why);
         }
-        // A step the pointer does not name is left over, not ignored.
+    }
+
+    #[test]
+    fn a_state_in_the_form_of_an_earlier_version_is_said_to_be_one() {
         let dir = tempfile::tempdir().unwrap();
-        write_state(dir.path(), &updated()).unwrap();
-        let text = fs::read_to_string(dir.path().join(POINTER)).unwrap();
-        fs::write(
-            dir.path().join(POINTER),
-            text.replace("\"step\": true", "\"step\": false"),
-        )
-        .unwrap();
-        assert!(matches!(
+        let pointer = dir.path().join(POINTER);
+        let earlier =
+            r#"{"format":"intlify-local-registry-state","revision":"0","step":true,"sources":[]}"#;
+        fs::write(&pointer, earlier).unwrap();
+        assert_eq!(
             read_state(dir.path(), &LIMITS),
-            Err(StateFailure::Unreadable(
-                _,
-                "a step the pointer does not name"
-            ))
-        ));
+            Err(StateFailure::Outdated(pointer.clone()))
+        );
+        fs::write(&pointer, earlier.replace("intlify-", "other-")).unwrap();
+        assert_eq!(unreadable(dir.path()), "not a state pointer");
+    }
+
+    #[test]
+    fn an_artifact_a_tool_laid_out_anew_is_read_as_it_was() {
+        let dir = holding(&first());
+        for path in [REGISTRY, UPDATE, INVENTORY, POINTER] {
+            let path = dir.path().join(path);
+            let text = fs::read_to_string(&path).unwrap();
+            fs::write(&path, text.replace('\n', "\r\n").replace("  ", "\t")).unwrap();
+        }
+        assert_eq!(present(dir.path()), first());
     }
 
     #[test]
     fn reading_stays_within_its_bounds() {
-        let dir = tempfile::tempdir().unwrap();
-        write_state(dir.path(), &updated()).unwrap();
-        let small = StateLimits {
-            file_bytes: 16,
-            ..LIMITS
+        let dir = holding(&first());
+        let pointer = dir.path().join(POINTER);
+        // The largest file of this state.
+        let largest = fs::metadata(&pointer).unwrap().len();
+        let reads = |file_bytes, sources| {
+            read_state(
+                dir.path(),
+                &StateLimits {
+                    file_bytes,
+                    sources,
+                },
+            )
         };
-        assert!(matches!(
-            read_state(dir.path(), &small),
-            Err(StateFailure::TooLarge(_))
-        ));
-        let few = StateLimits {
-            sources: 0,
-            ..LIMITS
-        };
-        assert!(matches!(
-            read_state(dir.path(), &few),
-            Err(StateFailure::TooLarge(_))
-        ));
+        let too_large = Err(StateFailure::TooLarge(pointer));
+        assert_eq!(reads(largest, 3), Ok(StateRead::Present(first())));
+        assert_eq!(reads(largest - 1, 3), too_large);
+        assert_eq!(reads(largest, 2), too_large);
         // The largest bound reads a file whole instead of overflowing.
-        let largest = StateLimits {
-            file_bytes: u64::MAX,
-            ..LIMITS
-        };
-        assert_eq!(
-            read_state(dir.path(), &largest).unwrap(),
-            StateRead::Present(updated())
-        );
-    }
-
-    #[test]
-    fn writing_never_truncates_a_kept_file_named_like_a_temporary_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut state = updated();
-        state.sources = vec![
-            source("src.app.ts.tmp", "kept = 'Kept'\n"),
-            source("src.app.ts", "a = 'Save'\n"),
-        ];
-        write_state(dir.path(), &state).unwrap();
-        assert_eq!(present(dir.path()), state);
+        assert_eq!(reads(u64::MAX, 3), Ok(StateRead::Present(first())));
     }
 
     #[cfg(unix)]
     #[test]
-    fn writing_never_follows_a_link_beside_a_state_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let state = dir.path().join("registry");
-        write_state(&state, &updated()).unwrap();
-        let outside = dir.path().join("outside.ts");
-        fs::write(&outside, b"untouched").unwrap();
-        std::os::unix::fs::symlink(&outside, state.join("artifacts/registry.json.tmp")).unwrap();
-        write_state(&state, &updated()).unwrap();
-        assert_eq!(fs::read(&outside).unwrap(), b"untouched");
-        assert_eq!(present(&state), updated());
+    fn writing_never_follows_a_link_in_the_place_of_a_file() {
+        let dir = holding(&first());
+        let outside = tempfile::tempdir().unwrap();
+        let (file, folder) = (outside.path().join("a.ts"), outside.path().join("b"));
+        fs::write(&file, b"untouched").unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("c.ts"), b"untouched").unwrap();
+        // The new source's copy, and the directory of what is pending.
+        std::os::unix::fs::symlink(&file, dir.path().join(copy_of("src/new.ts"))).unwrap();
+        std::os::unix::fs::symlink(&folder, dir.path().join(PENDING)).unwrap();
+        write_state(dir.path(), &first(), &second(), &LIMITS).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"untouched");
+        assert_eq!(fs::read(folder.join("c.ts")).unwrap(), b"untouched");
+        assert_eq!(files_in(dir.path()), files_in(holding(&second()).path()));
     }
 
     #[cfg(unix)]
     #[test]
     fn a_link_is_not_read_as_a_state_file() {
-        let dir = tempfile::tempdir().unwrap();
-        write_state(dir.path(), &updated()).unwrap();
+        let dir = holding(&first());
         let elsewhere = dir.path().join("elsewhere");
         fs::rename(dir.path().join(REGISTRY), &elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, dir.path().join(REGISTRY)).unwrap();
-        assert!(matches!(
-            read_state(dir.path(), &LIMITS),
-            Err(StateFailure::Unreadable(_, "not a regular file"))
-        ));
+        assert_eq!(unreadable(dir.path()), "not a regular file");
     }
 }

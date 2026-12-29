@@ -80,6 +80,30 @@ fn str_is_nonempty(value: &str) -> bool {
     !value.is_empty()
 }
 
+// The name of a source unit: the path of its file below what its owner calls
+// the root, with `/` between the directories, as the host that captures the
+// units writes it. A name takes any character that keeps it on one line and
+// that no platform reads as another separator, so a file keeps its own name.
+// It is compared as it is spelled: a host whose file systems spell one name in
+// several ways brings them to one before it names the unit.
+intlify_shared_json::shared_string_type!(
+    pub UnitName,
+    valid_unit_name,
+    "^[^\\u0000-\\u001f\\u007f-\\u009f\\\\]+$",
+    "invalid source unit name"
+);
+
+fn valid_unit_name(value: &str) -> bool {
+    !value.is_empty() && !value.contains(|ch: char| ch.is_control() || ch == '\\')
+}
+
+impl UnitName {
+    /// Validate and retain the name of one source unit.
+    pub fn new(name: &str) -> Result<Self, PrimitiveError> {
+        Ok(Self::from_validated(name)?)
+    }
+}
+
 /// Which owner domain an identity belongs to.
 ///
 /// The same identity token under the two kinds denotes different owners.
@@ -324,14 +348,14 @@ impl OccurrenceRole {
     }
 }
 
-// One immutable host source snapshot. The unit token is a caller-supplied
-// identity within the owner; it is not a file path or a persistent Intent ID,
-// and a move may change it without changing an established Intent identity.
+// One immutable host source snapshot. The unit's name is the caller's, within
+// the owner; it is not a persistent Intent ID, and a move may change it without
+// changing an established Intent identity.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SourceSnapshot {
     owner: OwnerIdentity,
-    unit: Token,
+    unit: UnitName,
     revision: Token,
     grammar: VersionedIdentity,
     #[schemars(with = "intlify_shared_json::quantity::Quantity")]
@@ -370,7 +394,7 @@ impl SourceSnapshot {
     ) -> Result<Self, PrimitiveError> {
         Ok(Self {
             owner,
-            unit: Token::new(unit)?,
+            unit: UnitName::new(unit)?,
             revision: Token::new(revision)?,
             grammar,
             byte_length,
@@ -385,9 +409,9 @@ impl SourceSnapshot {
         &self.owner
     }
 
-    /// Borrow the owner-local source unit token.
+    /// Borrow the name of the source unit within its owner.
     #[must_use]
-    pub const fn unit(&self) -> &Token {
+    pub const fn unit(&self) -> &UnitName {
         &self.unit
     }
 
@@ -597,6 +621,39 @@ mod tests {
             snapshot_of(&binary).verify(&binary),
             Err(SnapshotMismatch::Encoding)
         );
+    }
+
+    #[test]
+    fn a_unit_is_named_by_any_path_on_one_line_and_its_schema_says_the_same() {
+        let schema = serde_json::to_value(schemars::schema_for!(UnitName)).unwrap();
+        let validator = jsonschema::draft7::new(&schema).unwrap();
+        for (name, is_taken) in [
+            ("src/app.ts", true),
+            ("src/components/UserMenu.ts", true),
+            ("src/routes/[id].ts", true),
+            ("src/+page.ts", true),
+            ("src/$store (2), it's {new}; 100%.ts", true),
+            ("src/保存.ts", true),
+            ("src/cafe\u{301}.ts", true),
+            ("src/\u{1f600}.ts", true),
+            ("src/no-break\u{a0}space.ts", true),
+            ("checkout", true),
+            ("", false),
+            ("src\\app.ts", false),
+            ("src/tab\t.ts", false),
+            ("src/line\nbreak.ts", false),
+            ("src/app.ts\n", false),
+            ("src/\u{0}.ts", false),
+            ("src/\u{1f}.ts", false),
+            ("src/\u{7f}.ts", false),
+            ("src/\u{85}.ts", false),
+            ("src/\u{9f}.ts", false),
+        ] {
+            assert_eq!(UnitName::new(name).is_ok(), is_taken, "{name:?}");
+            assert_eq!(validator.is_valid(&json!(name)), is_taken, "{name:?}");
+            let read = serde_json::from_value::<UnitName>(json!(name));
+            assert_eq!(read.is_ok(), is_taken, "{name:?}");
+        }
     }
 
     #[test]

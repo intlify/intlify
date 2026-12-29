@@ -5,12 +5,13 @@
 //!
 //! The units are the JavaScript and TypeScript files under the project's
 //! `src` directory: `.ts` and `.mts` read as TypeScript modules, `.js` and
-//! `.mjs` as JavaScript modules, and declaration files are left out. A unit's
-//! identity is its path below the project root with `/` written as `.`, so
-//! `src/app.ts` is the unit `src.app.ts`; a path that cannot be written that
-//! way is refused rather than renamed. The path only locates the bytes: a
-//! moved file is another unit, unless both paths are written the same way,
-//! as `src/a.b.ts` and `src/a/b.ts` are. Two such files at once are refused.
+//! `.mjs` as JavaScript modules, and declaration files are left out. A unit is
+//! named by the path of its file below the project root, such as
+//! `src/routes/[id].ts`, with `/` between the directories on every system and
+//! its letters in one spelling, so a moved file is another unit. A path that
+//! holds a control character or a `\` names none, and two whose names are the
+//! same in that spelling are not told apart everywhere; both are refused,
+//! naming each such file, rather than given another name.
 //!
 //! Each file is read whole, under bounds, and frozen as one snapshot whose
 //! revision is taken from its digest, so the same bytes always give the same
@@ -20,20 +21,23 @@
 //! no unit, nor is anything in a directory they exclude whole; neither is
 //! opened.
 
+use std::collections::btree_map::{BTreeMap, Entry};
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::explanation::Explanation;
-use intlify_authoring::{IntegrityDigest, OwnerIdentity, SourceSnapshot, Token};
+use intlify_authoring::{IntegrityDigest, OwnerIdentity, SourceSnapshot, UnitName};
 use intlify_authoring_js::{Grammar, JsLimitKind};
 use intlify_shared_json::encoding::digest_bytes;
 
 use crate::describe;
 use crate::exclude::Exclude;
 use crate::identity::{About, Warning};
-use crate::place::Place;
+use crate::names::{composed, spelled_out};
+use crate::place::{on_one_line, Place};
 
 /// The directory below the project root that holds the units.
 pub const SOURCE_DIR: &str = "src";
@@ -119,10 +123,10 @@ pub enum CaptureFailure {
     /// A unit's path names something other than a regular file, such as a
     /// pipe.
     NotFile(PathBuf),
-    /// A path that cannot be written as a unit identity.
-    UnitName(String),
-    /// Two paths that give one unit identity.
-    SameUnit(String, String),
+    /// Paths that cannot name a unit.
+    UnitNames(Vec<String>),
+    /// Paths that give one name to two units, each beside the other of it.
+    SameUnits(Vec<(String, String)>),
     /// More units than the bound allows, which is this many.
     TooMany(usize),
     /// The unit at this path is larger than the bound allows, in bytes.
@@ -137,12 +141,12 @@ impl fmt::Display for CaptureFailure {
             Self::Io(path, kind) => write!(f, "cannot read {}: {kind}", path.display()),
             Self::Link(path) => write!(f, "{} is a link, which is not followed", path.display()),
             Self::NotFile(path) => write!(f, "{} is not a regular file", path.display()),
-            Self::UnitName(path) => write!(
-                f,
-                "{path} cannot name a source unit: use lowercase letters, digits, `.`, `_` and `-`"
-            ),
-            Self::SameUnit(first, second) => {
-                write!(f, "{first} and {second} would be the same source unit")
+            Self::UnitNames(_) | Self::SameUnits(_) => {
+                write!(f, "{}:", self.headline())?;
+                for line in self.listed() {
+                    write!(f, "\n  {line}")?;
+                }
+                Ok(())
             }
             Self::TooMany(units) => write!(
                 f,
@@ -165,6 +169,49 @@ impl fmt::Display for CaptureFailure {
     }
 }
 
+impl CaptureFailure {
+    /// What is wrong and what to do, without the files where
+    /// [`Self::listed`] names them.
+    pub(crate) fn headline(&self) -> String {
+        match self {
+            Self::UnitNames(paths) => {
+                let (names, them) = if paths.len() == 1 {
+                    ("the name of 1 source file holds", "it")
+                } else {
+                    ("the names of source files hold", "them")
+                };
+                format!("{names} a control character, a `\\`, or bytes that are not UTF-8, which the registry cannot keep; rename {them}")
+            }
+            Self::SameUnits(_) => "source files are named the same but for how a letter with a mark, such as `é`, is spelled, and some systems, such as macOS, keep only one of the two; rename one".to_owned(),
+            other => other.to_string(),
+        }
+    }
+
+    /// The paths of the files it is about, when there may be several.
+    pub(crate) fn paths(&self) -> Vec<String> {
+        match self {
+            Self::UnitNames(paths) => paths.clone(),
+            Self::SameUnits(pairs) => pairs
+                .iter()
+                .flat_map(|(one, other)| [one.clone(), other.clone()])
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The files it is about, a line for each, when there may be several.
+    pub(crate) fn listed(&self) -> Vec<String> {
+        match self {
+            Self::UnitNames(paths) => paths.iter().map(|path| on_one_line(path)).collect(),
+            Self::SameUnits(pairs) => pairs
+                .iter()
+                .map(|(one, other)| format!("{} and {}", spelled_out(one), spelled_out(other)))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// A number of bytes as a person reads it.
 struct Bytes(u64);
 
@@ -179,9 +226,9 @@ impl fmt::Display for Bytes {
     }
 }
 
-/// Capture every unit under `root`'s source directory for `owner`, in unit
-/// order, but those `exclude` excludes. A project without the directory has
-/// no units.
+/// Capture every unit under `root`'s source directory for `owner`, in the
+/// order of their names, but those `exclude` excludes. A project without the
+/// directory has no units.
 pub fn capture_sources(
     root: &Path,
     owner: &OwnerIdentity,
@@ -200,15 +247,21 @@ pub fn capture_sources(
         Ok(metadata) if metadata.file_type().is_symlink() => {
             return Err(CaptureFailure::Link(base))
         }
-        Ok(_) => walk(&base, SOURCE_DIR, exclude, &mut files)?,
-    }
-    let mut units = Vec::with_capacity(files.len());
-    let mut total = 0_u64;
-    for (path, kind) in files {
-        if units.len() == limits.units {
-            return Err(CaptureFailure::TooMany(limits.units));
+        Ok(_) => {
+            let below = Relative {
+                path: SOURCE_DIR.to_owned(),
+                is_whole: true,
+            };
+            walk(&base, &below, exclude, &mut files)?;
         }
-        let unit = unit_of(&path)?;
+    }
+    let named = named(files)?;
+    if named.len() > limits.units {
+        return Err(CaptureFailure::TooMany(limits.units));
+    }
+    let mut units = Vec::with_capacity(named.len());
+    let mut total = 0_u64;
+    for (unit, (path, kind)) in named {
         let Some(bytes) = read_bounded(&root.join(&path), limits.unit_bytes)? else {
             return Err(CaptureFailure::UnitTooLarge(path, limits.unit_bytes));
         };
@@ -224,15 +277,34 @@ pub fn capture_sources(
             snapshot,
         });
     }
-    units.sort_by(|left, right| left.snapshot.unit().cmp(right.snapshot.unit()));
-    if let Some(pair) = units
-        .windows(2)
-        .find(|pair| pair[0].snapshot.unit() == pair[1].snapshot.unit())
-    {
-        return Err(CaptureFailure::SameUnit(
-            pair[0].path.clone(),
-            pair[1].path.clone(),
-        ));
+    Ok(units)
+}
+
+/// Each of `files`, its path and what it is, by the name of its unit.
+fn named(
+    files: Vec<(Relative, UnitKind)>,
+) -> Result<BTreeMap<UnitName, (String, UnitKind)>, CaptureFailure> {
+    let mut units: BTreeMap<UnitName, (String, UnitKind)> = BTreeMap::new();
+    let mut unusable = Vec::new();
+    let mut same = Vec::new();
+    for (Relative { path, is_whole }, kind) in files {
+        let unit = if is_whole { unit_of(&path) } else { None };
+        let Some(unit) = unit else {
+            unusable.push(path);
+            continue;
+        };
+        match units.entry(unit) {
+            Entry::Vacant(free) => {
+                free.insert((path, kind));
+            }
+            Entry::Occupied(taken) => same.push((taken.get().0.clone(), path)),
+        }
+    }
+    if !unusable.is_empty() {
+        return Err(CaptureFailure::UnitNames(unusable));
+    }
+    if !same.is_empty() {
+        return Err(CaptureFailure::SameUnits(same));
     }
     Ok(units)
 }
@@ -240,7 +312,7 @@ pub fn capture_sources(
 /// The snapshot naming `bytes` as `unit`, at the revision its digest gives.
 pub fn snapshot_of(
     owner: &OwnerIdentity,
-    unit: &Token,
+    unit: &UnitName,
     grammar: Grammar,
     bytes: &[u8],
 ) -> SourceSnapshot {
@@ -255,21 +327,43 @@ pub fn snapshot_of(
         bytes.len() as u64,
         digest.as_str(),
     )
-    .expect("a token, hex digits and a digest make a snapshot")
+    .expect("a name, hex digits and a digest make a snapshot")
 }
 
-/// The unit identity a path below the project root gives.
-pub fn unit_of(path: &str) -> Result<Token, CaptureFailure> {
-    Token::new(&path.replace('/', ".")).map_err(|_| CaptureFailure::UnitName(path.to_owned()))
+/// The name of the unit whose file is at `path` below the project root, when
+/// it can name one: that path in one spelling.
+#[must_use]
+pub fn unit_of(path: &str) -> Option<UnitName> {
+    UnitName::new(&composed(path)).ok()
 }
 
-/// Collect the unit files under `dir`, whose path below the root is
-/// `relative`, but those `exclude` excludes.
+/// Where a file or a directory is, below the project root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Relative {
+    /// The path, with `/` separators.
+    path: String,
+    /// Whether that is the whole of it: the bytes of a name that are no text
+    /// are not in it.
+    is_whole: bool,
+}
+
+impl Relative {
+    /// Where what is named `name` in this directory is.
+    fn child(&self, name: &OsStr) -> Self {
+        Self {
+            path: format!("{}/{}", self.path, name.to_string_lossy()),
+            is_whole: self.is_whole && name.to_str().is_some(),
+        }
+    }
+}
+
+/// Collect the unit files under `dir`, which is at `below`, but those
+/// `exclude` excludes.
 fn walk(
     dir: &Path,
-    relative: &str,
+    below: &Relative,
     exclude: &Exclude,
-    files: &mut Vec<(String, UnitKind)>,
+    files: &mut Vec<(Relative, UnitKind)>,
 ) -> Result<(), CaptureFailure> {
     let entries =
         fs::read_dir(dir).map_err(|error| CaptureFailure::Io(dir.to_owned(), error.kind()))?;
@@ -279,19 +373,14 @@ fn walk(
     entries.sort_by_key(fs::DirEntry::file_name);
     for entry in entries {
         let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            return Err(CaptureFailure::UnitName(format!(
-                "{relative}/{}",
-                name.to_string_lossy()
-            )));
-        };
+        let child = below.child(&name);
+        let name = name.to_string_lossy();
         let path = entry.path();
         let file_type = entry
             .file_type()
             .map_err(|error| CaptureFailure::Io(path.clone(), error.kind()))?;
-        let child = format!("{relative}/{name}");
         // What is excluded is not looked at, a link or a pipe included.
-        if exclude.excluded_by(&child).is_some() {
+        if exclude.excluded_by(&child.path).is_some() {
             continue;
         }
         if file_type.is_symlink() {
@@ -300,7 +389,7 @@ fn walk(
             if !name.starts_with('.') && name != "node_modules" {
                 walk(&path, &child, exclude, files)?;
             }
-        } else if let Some(kind) = kind_of(name) {
+        } else if let Some(kind) = kind_of(&name) {
             // Opening a pipe could wait for a writer forever.
             if !file_type.is_file() {
                 return Err(CaptureFailure::NotFile(path));
@@ -434,7 +523,7 @@ mod tests {
             .filter(|(_, unit)| *unit)
             .map(|(path, _)| path.to_owned())
             .collect();
-        expected.sort_by_key(|path| path.replace('/', "."));
+        expected.sort();
         assert_eq!(units, expected);
     }
 
@@ -455,22 +544,22 @@ mod tests {
             captured(root),
             [
                 (
-                    "src.app.ts".to_owned(),
+                    "src/app.ts".to_owned(),
                     "src/app.ts".to_owned(),
                     UnitKind::Script(Grammar::TsModule)
                 ),
                 (
-                    "src.legacy.js".to_owned(),
+                    "src/legacy.js".to_owned(),
                     "src/legacy.js".to_owned(),
                     UnitKind::Script(Grammar::JsModule)
                 ),
                 (
-                    "src.lib.format.mjs".to_owned(),
+                    "src/lib/format.mjs".to_owned(),
                     "src/lib/format.mjs".to_owned(),
                     UnitKind::Script(Grammar::JsModule)
                 ),
                 (
-                    "src.main.mts".to_owned(),
+                    "src/main.mts".to_owned(),
                     "src/main.mts".to_owned(),
                     UnitKind::Script(Grammar::TsModule)
                 ),
@@ -551,9 +640,9 @@ mod tests {
         // In the order of the names of their units.
         let files = [
             "src/app.ts",
+            "src/legacy.ts",
             "src/legacy/banner.ts",
             "src/legacy/deep/old.ts",
-            "src/legacy.ts",
             "src/lib/a.ts",
             "src/player.spec.parts/play.ts",
         ];
@@ -597,23 +686,178 @@ mod tests {
         assert!(one.verify(b"a\n").is_ok());
     }
 
+    /// No file of such a name can be made on macOS.
+    #[cfg(unix)]
     #[test]
-    fn a_path_that_cannot_name_a_unit_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "src/App.ts", "a\n");
+    fn a_path_is_not_whole_below_a_name_that_is_no_text() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let src = Relative {
+            path: SOURCE_DIR.to_owned(),
+            is_whole: true,
+        };
+        let whole = |path: &str, is_whole| Relative {
+            path: path.to_owned(),
+            is_whole,
+        };
+        assert_eq!(src.child(OsStr::new("lib")), whole("src/lib", true));
+        let other = src.child(OsStr::from_bytes(b"men\xfc"));
+        assert_eq!(other, whole("src/men\u{fffd}", false));
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
-            Err(CaptureFailure::UnitName("src/App.ts".to_owned()))
+            other.child(OsStr::new("app.ts")),
+            whole("src/men\u{fffd}/app.ts", false)
         );
+    }
+
+    /// The names of the units `files` are, each a path and whether that is the
+    /// whole of it.
+    fn names(files: &[(&str, bool)]) -> Result<Vec<String>, CaptureFailure> {
+        let files = files.iter().map(|(path, is_whole)| {
+            let path = (*path).to_owned();
+            let kind = UnitKind::Script(Grammar::TsModule);
+            (
+                Relative {
+                    path,
+                    is_whole: *is_whole,
+                },
+                kind,
+            )
+        });
+        let units = named(files.collect())?;
+        Ok(units.keys().map(|unit| unit.as_str().to_owned()).collect())
+    }
+
+    #[test]
+    fn a_unit_is_named_by_the_path_of_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // In the order of the names, which is that of their bytes.
+        let files = [
+            "src/$store.ts",
+            "src/(shop)/cart.ts",
+            "src/+page.ts",
+            "src/App.ts",
+            "src/[id].ts",
+            "src/a b.ts",
+            "src/a#b.ts",
+            "src/a%20b.ts",
+            "src/caf\u{e9}.ts",
+            "src/components/UserMenu.ts",
+            "src/it's, {all}; & = @ ~.ts",
+            "src/\u{4fdd}\u{5b58}.ts",
+        ];
+        for file in files {
+            write(dir.path(), file, "a\n");
+        }
+        let kind = UnitKind::Script(Grammar::TsModule);
+        assert_eq!(
+            captured(dir.path()),
+            files.map(|file| (file.to_owned(), file.to_owned(), kind))
+        );
+    }
+
+    #[test]
+    fn a_directory_and_a_dot_in_a_name_are_two_things() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "src/a.b.ts", "a\n");
         write(dir.path(), "src/a/b.ts", "b\n");
+        let units: Vec<String> = captured(dir.path())
+            .into_iter()
+            .map(|(unit, ..)| unit)
+            .collect();
+        assert_eq!(units, ["src/a.b.ts", "src/a/b.ts"]);
+    }
+
+    #[test]
+    fn a_unit_is_named_in_one_spelling_and_its_file_is_read_by_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "src/cafe\u{301}.ts", "a\n");
+        let [(unit, path, _)] = &captured(dir.path())[..] else {
+            panic!("one unit");
+        };
+        assert_eq!(unit, "src/caf\u{e9}.ts");
+        assert_eq!(path, "src/cafe\u{301}.ts");
+    }
+
+    #[test]
+    fn each_file_whose_name_cannot_be_kept_is_named() {
         assert_eq!(
-            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()),
-            Err(CaptureFailure::SameUnit(
-                "src/a/b.ts".to_owned(),
-                "src/a.b.ts".to_owned()
+            names(&[
+                ("src/a\\b.ts", true),
+                ("src/app.ts", true),
+                ("src/line\nbreak.ts", true),
+                ("src/\u{fffd}.ts", false),
+                ("src/\u{9b}2J.ts", true),
+            ]),
+            Err(CaptureFailure::UnitNames(
+                [
+                    "src/a\\b.ts",
+                    "src/line\nbreak.ts",
+                    "src/\u{fffd}.ts",
+                    "src/\u{9b}2J.ts",
+                ]
+                .map(str::to_owned)
+                .to_vec()
             ))
+        );
+        // The character that stands for what is no text may be written too.
+        assert_eq!(
+            names(&[("src/\u{fffd}.ts", true)]),
+            Ok(vec!["src/\u{fffd}.ts".to_owned()])
+        );
+    }
+
+    #[test]
+    fn two_files_named_the_same_but_for_the_spelling_are_refused() {
+        let (one, other) = ("src/caf\u{e9}.ts", "src/cafe\u{301}.ts");
+        assert_eq!(
+            names(&[(one, true), ("src/cafe.ts", true), (other, true)]),
+            Err(CaptureFailure::SameUnits(vec![(
+                one.to_owned(),
+                other.to_owned()
+            )]))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_cannot_be_kept_is_refused_only_where_the_file_is_a_unit() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "src/app.ts", "a\n");
+        write(dir.path(), "src/a\\b.svg", "b\n");
+        write(dir.path(), "src/c\\d/e.css", "c\n");
+        assert_eq!(captured(dir.path()).len(), 1);
+        write(dir.path(), "src/c\\d/e.ts", "d\n");
+        write(dir.path(), "src/f\ng.ts", "e\n");
+        let failure =
+            capture_sources(dir.path(), &owner(), &LIMITS, &Exclude::default()).unwrap_err();
+        assert_eq!(
+            failure.to_string(),
+            concat!(
+                "the names of source files hold a control character, a `\\`, or bytes that are not UTF-8, which the registry cannot keep; rename them:",
+                "\n  src/c\\d/e.ts\n  src/f\\ng.ts"
+            )
+        );
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_kept_is_told_with_what_to_do() {
+        assert_eq!(
+            CaptureFailure::UnitNames(vec!["src/a\u{7}.ts".to_owned()]).to_string(),
+            concat!(
+                "the name of 1 source file holds a control character, a `\\`, or bytes that are not UTF-8, which the registry cannot keep; rename it:",
+                "\n  src/a\\x07.ts"
+            )
+        );
+        assert_eq!(
+            CaptureFailure::SameUnits(vec![(
+                "src/caf\u{e9}.ts".to_owned(),
+                "src/cafe\u{301}.ts".to_owned()
+            )])
+            .to_string(),
+            concat!(
+                "source files are named the same but for how a letter with a mark, such as `\u{e9}`, is spelled, and some systems, such as macOS, keep only one of the two; rename one:",
+                "\n  src/caf\\u{e9}.ts and src/cafe\\u{301}.ts"
+            )
         );
     }
 

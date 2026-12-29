@@ -7,7 +7,8 @@
 //! class, and the class says the failure's `status` and exit code: a usage
 //! error or missing input is `action_required` and exits 2, since the
 //! command stopped before it changed anything and other input lets it run;
-//! any other failure is `error` and exits 1. A reason of an issue or a
+//! any other failure is `error` and exits 1. It also says whether the same
+//! command may do it when it is run again. A reason of an issue or a
 //! warning names one problem the failure or the result holds. The codes of
 //! the analysis's diagnostics stay as they are, in kebab case, and are not
 //! listed here.
@@ -22,6 +23,9 @@ pub(crate) enum Class {
     MissingInput,
     /// The command found what stops it.
     Failed,
+    /// Another command came in between, and does not when this one is run
+    /// again.
+    Overtaken,
 }
 
 impl Class {
@@ -29,7 +33,7 @@ impl Class {
     pub(crate) fn status(self) -> &'static str {
         match self {
             Self::Usage | Self::MissingInput => "action_required",
-            Self::Failed => "error",
+            Self::Failed | Self::Overtaken => "error",
         }
     }
 
@@ -37,8 +41,13 @@ impl Class {
     pub(crate) fn exit_code(self) -> i32 {
         match self {
             Self::Usage | Self::MissingInput => 2,
-            Self::Failed => 1,
+            Self::Failed | Self::Overtaken => 1,
         }
+    }
+
+    /// Whether the command may succeed when it is run again as it is.
+    pub(crate) fn is_retryable(self) -> bool {
+        self == Self::Overtaken
     }
 }
 
@@ -86,8 +95,9 @@ reasons! {
     AGENTS_MARKERS_BROKEN = "agents_markers_broken", Failed;
     AGENTS_NOT_A_FILE = "agents_not_a_file", Failed;
     REGISTRY_EXISTS = "registry_exists", Failed;
-    REGISTRY_OCCUPIED = "registry_occupied", Failed;
     REGISTRY_UNREADABLE = "registry_unreadable", Failed;
+    REGISTRY_OUTDATED = "registry_outdated", Failed;
+    REGISTRY_CHANGED = "registry_changed", Overtaken;
     REGISTRY_NOT_ADMITTED = "registry_not_admitted", Failed;
     REGISTRY_DOES_NOT_FIT = "registry_does_not_fit", Failed;
     UPDATE_NOT_ADMITTED = "update_not_admitted", Failed;
@@ -206,21 +216,23 @@ mod tests {
     }
 
     #[test]
-    fn the_class_says_the_status_and_the_exit_code() {
-        for (class, status, code) in [
-            (Class::Usage, "action_required", 2),
-            (Class::MissingInput, "action_required", 2),
-            (Class::Failed, "error", 1),
+    fn the_class_says_the_status_the_exit_code_and_whether_to_run_it_again() {
+        for (class, status, code, is_retryable) in [
+            (Class::Usage, "action_required", 2, false),
+            (Class::MissingInput, "action_required", 2, false),
+            (Class::Failed, "error", 1, false),
+            (Class::Overtaken, "error", 1, true),
         ] {
             assert_eq!(
-                (class.status(), class.exit_code()),
-                (status, code),
+                (class.status(), class.exit_code(), class.is_retryable()),
+                (status, code, is_retryable),
                 "{class:?}"
             );
         }
         assert_eq!(UNKNOWN_OPTION.class, Class::Usage);
         assert_eq!(CONFIG_MISSING.class, Class::MissingInput);
         assert_eq!(INVALID_CONFIG.class, Class::Failed);
+        assert_eq!(REGISTRY_CHANGED.class, Class::Overtaken);
     }
 
     #[test]

@@ -15,11 +15,11 @@
 //! publication here is not evidence of disk durability. Two parts let a
 //! caller carry a binding across processes: [`read_state`] and
 //! [`write_state`] keep the current generation and the sources behind it in
-//! one directory, each file replaced whole, and [`MemoryHost::restore`]
-//! resumes a binding from it once the caller has admitted the artifacts. The
-//! set of files is not written atomically, and a damaged one is refused, not
-//! repaired. [`derive_edit`] gives the edit evidence between the sources a
-//! generation kept and the ones captured now.
+//! one directory, replaced as one whatever stops the write, and
+//! [`MemoryHost::restore`] resumes a binding from it once the caller has
+//! admitted the artifacts. A damaged one is refused, not repaired.
+//! [`derive_edit`] gives the edit evidence between the sources a generation
+//! kept and the ones captured now.
 
 mod derive;
 mod files;
@@ -32,8 +32,8 @@ mod session;
 
 pub use self::derive::{derive_edit, DeriveFailure, Side};
 pub use self::files::{
-    create_state, read_state, write_state, StateFailure, StateLimits, StateRead, StoredSource,
-    StoredState, StoredStep,
+    create_state, read_state, settle_state, state_digest, write_state, StateFailure, StateLimits,
+    StateRead, StoredSource, StoredState, StoredStep,
 };
 pub use self::memory::{
     Acquisition, BindingState, HostLimits, HostSetup, MemoryHost, RestoreFailure,

@@ -552,7 +552,7 @@ mod tests {
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
     use crate::syntax::static_literal;
-    use crate::test_support::{reporter, snapshot, token, UNIT};
+    use crate::test_support::{reporter, snapshot, unit_name, UNIT};
 
     /// One literal found in a source, and what cooking it gave.
     #[derive(Debug)]
@@ -1273,7 +1273,9 @@ mod tests {
         let (mut reporter, _) = settling();
         assert_eq!(
             settle(Err(CookFailure::Disagreement), LITERAL, &mut reporter),
-            Err(ProducerFailure::DecoderDisagreement { unit: token(UNIT) })
+            Err(ProducerFailure::DecoderDisagreement {
+                unit: unit_name(UNIT)
+            })
         );
         // This is not the author's to fix, so it is not reported to them.
         assert!(reporter.into_diagnostics().is_empty());

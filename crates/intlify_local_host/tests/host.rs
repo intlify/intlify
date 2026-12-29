@@ -18,7 +18,7 @@ mod support;
 
 use std::thread;
 
-use intlify_authoring::{AdmittedInventory, OwnerKind, Token, UnitResult};
+use intlify_authoring::{AdmittedInventory, OwnerKind, UnitName, UnitResult};
 use intlify_authoring_identity::{
     EntryState, ExplicitDecision, IdentityDecision, LineageKind, LineageLink, RetainedSources,
     SourceEdit,
@@ -166,7 +166,7 @@ impl Step {
     fn inputs<'a>(
         &'a self,
         sources: &'a RetainedSources<'a>,
-        membership: &'a [Token],
+        membership: &'a [UnitName],
     ) -> PrepareInputs<'a> {
         PrepareInputs {
             sources,
@@ -178,8 +178,11 @@ impl Step {
     }
 }
 
-fn membership() -> [Token; 2] {
-    [Token::new("checkout").unwrap(), Token::new("nav").unwrap()]
+fn membership() -> [UnitName; 2] {
+    [
+        UnitName::new("checkout").unwrap(),
+        UnitName::new("nav").unwrap(),
+    ]
 }
 
 fn prepare<R: Randomness>(

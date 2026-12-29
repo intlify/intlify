@@ -261,7 +261,8 @@ mod tests {
                 fs::remove_file(dir.join("src/menu.ts")).unwrap();
             }),
             ("the registry", |dir| {
-                fs::write(dir.join(".intlify/registry/notes.json"), "{}").unwrap();
+                save(dir, "src/app.ts", &APP.replace("Save", "Store"));
+                fs::write(dir.join("src/app.ts"), APP).unwrap();
             }),
             ("the Store", translate),
             ("the configuration", |dir| {
@@ -293,25 +294,6 @@ mod tests {
         assert!(serving.build.is_some());
         serving.changed();
         assert!(serving.build.is_none());
-    }
-
-    #[test]
-    fn a_registry_file_that_cannot_be_read_is_no_change_at_each_look() {
-        let (dir, mut serving) = served();
-        // One that no step of a build uses.
-        let notes = dir.path().join(".intlify/registry/notes.json");
-        let file = fs::File::create(&notes).unwrap();
-        file.set_len(crate::limits::STATE_LIMITS.file_bytes + 1)
-            .unwrap();
-        serving.build().unwrap();
-        assert!(!serving.look_again());
-        assert!(!serving.look_again());
-        // It hides no change to another file.
-        translate(dir.path());
-        assert!(serving.look_again());
-        serving.build().unwrap();
-        fs::remove_file(&notes).unwrap();
-        assert!(serving.look_again());
     }
 
     #[test]

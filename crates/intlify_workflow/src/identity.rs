@@ -28,7 +28,6 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::{self, Write as _};
 use std::fs;
-use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -36,7 +35,7 @@ use intlify_authoring::explanation::Explanation;
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
     AdmissionFailure, AdmittedInventory, AuthoringContext, AuthoringInventory, ByteRange,
-    DeclarationFacts, Diagnostic, MessageIntentId, Occurrence, SourceSnapshot, Token,
+    DeclarationFacts, Diagnostic, MessageIntentId, Occurrence, SourceSnapshot, UnitName,
 };
 use intlify_authoring_identity::{
     admit_update, detail, AdmittedRegistry, AllocationBasis, BasisGap, Classification,
@@ -46,8 +45,8 @@ use intlify_authoring_identity::{
     SourceEdit, Unresolved, UpdateFailure,
 };
 use intlify_local_host::host::{
-    create_state, read_state, write_state, Acquisition, DeriveFailure, HostFailure, HostSetup,
-    MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure, StateFailure, StateRead,
+    create_state, read_state, settle_state, write_state, Acquisition, DeriveFailure, HostFailure,
+    HostSetup, MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure, StateFailure,
     StoredSource, StoredState, StoredStep,
 };
 use intlify_local_host::test_authority::TestAuthority;
@@ -57,8 +56,9 @@ use crate::analysis::{self, AnalysisFailure, Strings};
 use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
 use crate::describe;
-use crate::limits::{host_limits, identity_limits, CONFIRMATIONS, STATE_LIMITS};
-use crate::place::{formerly, on_one_line, Lines, Place, Places};
+use crate::limits::{host_limits, identity_limits, CAPTURE_LIMITS, CONFIRMATIONS, STATE_LIMITS};
+use crate::names::composed;
+use crate::place::{is_same, on_one_line, Former, Lines, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
     STATE_DIR,
@@ -66,7 +66,7 @@ use crate::project::{
 use crate::remains::{Gone, Sources};
 use crate::replaced::{meets, Replaced};
 use crate::report::slashed;
-use crate::sources::{CaptureFailure, CapturedUnit};
+use crate::sources::{capture_sources, CaptureFailure, CapturedUnit};
 use crate::sync::STORE_DIR;
 use crate::text::{self, SHOWN};
 
@@ -110,8 +110,19 @@ pub struct Changes {
     /// Retired IDs a confirmation gave back, with the declaration each
     /// returns to.
     pub restored: Vec<(String, Place)>,
-    /// IDs whose declaration is gone, each with where it was.
-    pub retired: Vec<(String, Place)>,
+    /// IDs whose declaration is gone.
+    pub retired: Vec<Retired>,
+}
+
+/// An ID an update retired.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retired {
+    /// The Intent ID.
+    pub id: String,
+    /// Where its message was declared.
+    pub was: Former,
+    /// The source text it was declared by, shortened.
+    pub text: String,
 }
 
 impl Changes {
@@ -120,10 +131,7 @@ impl Changes {
     pub(crate) fn retirements(&self) -> Vec<String> {
         self.retired
             .iter()
-            .map(|(id, was)| {
-                let at = formerly(&was.location());
-                format!("retired    {id}  was at {at}  {}", was.text)
-            })
+            .map(|Retired { id, was, text }| format!("retired    {id}  was at {was}  {text}"))
             .collect()
     }
 
@@ -167,10 +175,10 @@ pub struct Candidate {
     /// Whether the declaration says all that its message did, in any quotes,
     /// or means the same.
     pub same: bool,
-    /// Where the update removed its declaration, as `path:line:column`, when
-    /// the message may have moved; none when the edit replaced it at the
-    /// stopped declaration's place.
-    pub removed: Option<String>,
+    /// Where the update removed its declaration, when the message may have
+    /// moved; none when the edit replaced it at the stopped declaration's
+    /// place.
+    pub removed: Option<Former>,
 }
 
 impl Unestablished {
@@ -188,12 +196,10 @@ impl Unestablished {
                             "\n    the edit replaced {} here: {}",
                             candidate.id, candidate.text
                         ),
-                        Some(location) => write!(
+                        Some(was) => write!(
                             told,
-                            "\n    the update removed {} from {}: {}",
-                            candidate.id,
-                            formerly(location),
-                            candidate.text
+                            "\n    the update removed {} from {was}: {}",
+                            candidate.id, candidate.text
                         ),
                     };
                 }
@@ -570,11 +576,10 @@ pub enum IdentityFailure {
     Uninitialized(PathBuf),
     /// A registry is already kept.
     AlreadyInitialized(PathBuf),
-    /// The registry's directory is there but holds no registry: another
-    /// init may be making one in it, or it was left behind.
-    Occupied(PathBuf),
     /// The kept state cannot be read.
     State(StateFailure),
+    /// The state cannot be written, so what was kept is kept still.
+    Unsaved(StateFailure),
     /// The kept registry is not admitted.
     Registry(IdentityAdmissionFailure<SnapshotFailure>),
     /// The kept update is not admitted.
@@ -795,17 +800,20 @@ impl fmt::Display for IdentityFailure {
                 "an identity registry is already kept in {}; use `intlify registry update`",
                 dir.display()
             ),
-            Self::Occupied(dir) => write!(
-                f,
-                "{} is there but holds no registry, so nothing was written: another `intlify init` or `intlify registry init` may be making one in it; otherwise remove it and run the command again",
-                dir.display()
-            ),
             Self::State(_)
             | Self::Registry(_)
             | Self::Update(_)
             | Self::Inventory(_)
             | Self::RetainedSources(_)
             | Self::Restore(_) => f.write_str(&self.kept_refused(None)),
+            Self::Unsaved(StateFailure::Overtaken) => f.write_str(
+                "another command updated the identity registry meanwhile, so nothing was written; once that is done, run `intlify registry update`, or save a source file again",
+            ),
+            Self::Unsaved(failure) => write!(
+                f,
+                "the identity registry could not be written, so it is as it was: {}",
+                describe::state(failure)
+            ),
             Self::Capture(failure) => write!(f, "{failure}"),
             Self::Analysis(failure) => write!(f, "{failure}"),
             Self::Blocked(items, warnings) => {
@@ -892,6 +900,8 @@ impl IdentityFailure {
             _ => return String::new(),
         };
         let recover = match self {
+            Self::State(StateFailure::Outdated(_)) => made_anew(options),
+            Self::State(StateFailure::Overtaken) => "run the command again".to_owned(),
             Self::Inventory(AdmissionFailure::BasisMismatch) => {
                 changed_since_init("`projectId` and `defaultSourceLocale`", options)
             }
@@ -1218,7 +1228,7 @@ pub fn settlement(
     let (refused, taken): (Vec<&Choice>, Vec<&Choice>) = choices.iter().partition(|choice| {
         stopped
             .iter()
-            .any(|(place, _)| place.location() == choice.place)
+            .any(|(place, _)| is_same(&place.location(), &choice.place))
     });
     let mut steps: Vec<Settle> = refused
         .iter()
@@ -1229,7 +1239,7 @@ pub fn settlement(
         .filter(|(place, _)| {
             refused
                 .iter()
-                .all(|choice| choice.place != place.location())
+                .all(|choice| !is_same(&choice.place, &place.location()))
         })
         .collect();
     let words = |command: &str| -> Vec<String> {
@@ -1361,59 +1371,51 @@ fn kept_translations(options: &[String]) -> String {
     )
 }
 
-/// `word` as one shell word: as it is when that is safe, else quoted.
+/// `word` as one shell word: as it is when that is safe, else quoted. Every
+/// shell reads double quotes, and `cmd.exe` of Windows no others, so single
+/// ones are for what some shell replaces within those.
 pub(crate) fn shell_word(word: &str) -> Cow<'_, str> {
     let plain = !word.is_empty()
         && word
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "_-./:@%+=,".contains(c));
+    let is_replaced =
+        word.contains(['"', '$', '`', '!']) || word.contains(r"\\") || word.ends_with('\\');
     if plain {
         Cow::Borrowed(word)
-    } else {
+    } else if is_replaced {
         Cow::Owned(format!("'{}'", word.replace('\'', r"'\''")))
+    } else {
+        Cow::Owned(format!("\"{word}\""))
     }
 }
 
-/// Create an empty registry for the project, where none is kept. Its
-/// directory is made here, and only here, so no two runs write one
-/// directory: a run that finds the directory there, made by another run or
-/// left behind, writes nothing, and a run that stops after making it
-/// removes it.
+/// Create an empty registry for the project, where none is kept.
 pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
     let dir = state_dir(&config.root);
-    claim(&dir)?;
-    fill(config, &dir).inspect_err(|_| {
-        let _ = fs::remove_dir_all(&dir);
-    })?;
-    Ok(dir.display().to_string())
-}
-
-/// Make the registry's directory `dir`, and the directory holding it when
-/// that is missing. One that is there already is not this run's; the
-/// failure says what it holds.
-fn claim(dir: &Path) -> Result<(), IdentityFailure> {
-    let failed = |at: &Path, error: io::Error| {
-        IdentityFailure::State(StateFailure::Io(at.to_owned(), error.kind()))
+    let first = StoredState {
+        registry: first_registry(config)?,
+        step: None,
+        sources: vec![],
     };
     if let Some(holder) = dir.parent() {
-        fs::create_dir_all(holder).map_err(|error| failed(holder, error))?;
+        fs::create_dir_all(holder).map_err(|error| {
+            IdentityFailure::Unsaved(StateFailure::Io(holder.to_owned(), error.kind()))
+        })?;
     }
-    match fs::create_dir(dir) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            Err(match read_state(dir, &STATE_LIMITS) {
-                Ok(StateRead::Present(_)) => IdentityFailure::AlreadyInitialized(dir.to_owned()),
-                Ok(StateRead::Absent) => IdentityFailure::Occupied(dir.to_owned()),
-                Err(failure) => IdentityFailure::State(failure),
-            })
-        }
-        Err(error) => Err(failed(dir, error)),
+    match create_state(&dir, &first, &STATE_LIMITS) {
+        Ok(()) => Ok(dir.display().to_string()),
+        Err(StateFailure::Exists) => Err(match read_state(&dir, &STATE_LIMITS) {
+            // What is there is no registry, and the failure says what it is.
+            Err(failure) => IdentityFailure::State(failure),
+            Ok(_) => IdentityFailure::AlreadyInitialized(dir),
+        }),
+        Err(failure) => Err(IdentityFailure::Unsaved(failure)),
     }
 }
 
-/// Write an empty registry into `dir`, the empty directory this run made
-/// for it.
-fn fill(config: &ProjectConfig, dir: &Path) -> Result<(), IdentityFailure> {
+/// An empty registry for the project.
+fn first_registry(config: &ProjectConfig) -> Result<Vec<u8>, IdentityFailure> {
     let context = analysis::context_for(config).map_err(IdentityFailure::Analysis)?;
     let host = MemoryHost::new(setup(config, &context), OsRandomness)
         .map_err(|error| IdentityFailure::Restore(RestoreFailure::Destination(error)))?;
@@ -1423,19 +1425,7 @@ fn fill(config: &ProjectConfig, dir: &Path) -> Result<(), IdentityFailure> {
     host.open(&principal, Acquisition::default())
         .and_then(|session| session.initialize())
         .map_err(IdentityFailure::Host)?;
-    let registry = current_registry(&host)?;
-    create_state(
-        dir,
-        &StoredState {
-            registry,
-            step: None,
-            sources: vec![],
-        },
-    )
-    .map_err(|failure| match failure {
-        StateFailure::Exists => IdentityFailure::AlreadyInitialized(dir.to_owned()),
-        other => IdentityFailure::State(other),
-    })
+    current_registry(&host)
 }
 
 /// The strings there were in each of `units`, as it was `kept`. What cannot be
@@ -1472,10 +1462,39 @@ pub fn update(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> 
 /// proven continuations, new declarations and retirements are published,
 /// and a plan that needs an explicit decision is refused as manual work. So
 /// is one that retires the ID of a message that is commented out, since it
-/// may be back at the next save. A refusal carries no warnings: the session
-/// tells of those by itself.
+/// may be back at the next save. One that was overtaken is not made again:
+/// what overtook it may be version control, which is still putting the files of
+/// another branch there, and a message whose file is not there yet would lose
+/// its ID. Where another session saw the same save, it made the update. A
+/// refusal carries no warnings: the session tells of those by itself.
 pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> {
-    update_in(config, UpdateMode::Development, &[]).map_err(IdentityFailure::without_warnings)
+    match update_in(config, UpdateMode::Development, &[]) {
+        Err(IdentityFailure::Unsaved(StateFailure::Overtaken))
+            if is_updated_from_the_sources(config) =>
+        {
+            Ok(UpdateOutcome {
+                report: UpdateReport::Unchanged,
+                warnings: Vec::new(),
+            })
+        }
+        updated => updated.map_err(IdentityFailure::without_warnings),
+    }
+}
+
+/// Whether the last update of the registry was made from the sources as they
+/// are now.
+fn is_updated_from_the_sources(config: &ProjectConfig) -> bool {
+    let units = capture_sources(
+        &config.root,
+        &config.owner,
+        &CAPTURE_LIMITS,
+        &config.exclude,
+    );
+    let (Ok(units), Ok(kept)) = (units, read_kept(&state_dir(&config.root))) else {
+        return false;
+    };
+    let kept = kept.sources.iter().map(|source| &source.snapshot);
+    units.iter().map(|unit| &unit.snapshot).eq(kept)
 }
 
 /// Keep each ID `choices` name through the edit to the declaration at its
@@ -1520,7 +1539,7 @@ fn update_in(
 
     let (edits, retained) = edits_from_kept(&kept, &units)?;
     let retained = RetainedSources::new(retained).map_err(IdentityFailure::RetainedSources)?;
-    let membership: Vec<Token> = units
+    let membership: Vec<UnitName> = units
         .iter()
         .map(|unit| unit.snapshot.unit().clone())
         .collect();
@@ -1625,10 +1644,12 @@ fn update_in(
     let gone = gone_in(&preparation);
     let prepared = match preparation {
         Preparation::Unchanged => {
+            // The registry is as it should be, whatever this does.
+            let _ = settle_state(&dir, &STATE_LIMITS);
             return Ok(UpdateOutcome {
                 report: UpdateReport::Unchanged,
                 warnings,
-            })
+            });
         }
         Preparation::Unresolved(report) => {
             let commented = commented(report.classification(), gone)?;
@@ -1695,13 +1716,18 @@ fn update_in(
     changes.retired = retired_by(plan.classification(), base)
         .into_iter()
         .map(|entry| {
-            let id = entry.intent_id().value().as_str().to_owned();
-            (id, were.place(&places, entry.declaration()))
+            let (was, text) = were.place(&places, entry.declaration());
+            Retired {
+                id: entry.intent_id().value().as_str().to_owned(),
+                was,
+                text,
+            }
         })
         .collect();
 
     write_state(
         &dir,
+        &kept,
         &StoredState {
             registry: current_registry(&host)?,
             step: Some(StoredStep {
@@ -1716,8 +1742,9 @@ fn update_in(
                 })
                 .collect(),
         },
+        &STATE_LIMITS,
     )
-    .map_err(IdentityFailure::State)?;
+    .map_err(IdentityFailure::Unsaved)?;
     Ok(UpdateOutcome {
         report: UpdateReport::Updated(changes),
         warnings,
@@ -1747,7 +1774,7 @@ fn decisions(
     let (mut named_places, mut named_ids) = (BTreeSet::new(), BTreeSet::new());
     let mut fitted = Vec::with_capacity(choices.len());
     for choice in choices {
-        if !named_places.insert(choice.place.as_str()) {
+        if !named_places.insert(composed(&choice.place)) {
             return refuse(ChoiceFailure::Repeated(choice.place.clone()));
         }
         if let Some(id) = choice.id() {
@@ -1760,7 +1787,7 @@ fn decisions(
             .declarations()
             .iter()
             .map(DeclarationFacts::occurrence)
-            .find(|occurrence| places.of(occurrence).location() == choice.place)
+            .find(|occurrence| is_same(&places.of(occurrence).location(), &choice.place))
         else {
             return refuse(ChoiceFailure::NoDeclaration(choice.place.clone()));
         };
@@ -1874,21 +1901,26 @@ impl<'a> KeptPlaces<'a> {
         })
     }
 
-    /// Where a kept declaration was: in its unit's captured path while the
-    /// unit is captured, else under the unit's name, and at line 0 when its
-    /// bytes are not kept.
-    fn place(&self, places: &Places<'_>, occurrence: &Occurrence) -> Place {
+    /// Where a kept declaration was, by its unit's captured path while the
+    /// unit is captured and by the unit's name else, and its source text,
+    /// shortened. The line is 0 when its bytes are not kept.
+    fn place(&self, places: &Places<'_>, occurrence: &Occurrence) -> (Former, String) {
         let unit = occurrence.source().unit().as_str();
-        let path = places.path(unit).unwrap_or(unit);
-        self.lines(occurrence).map_or_else(
+        let path = places.path(unit);
+        let place = self.lines(occurrence).map_or_else(
             || Place {
-                path: path.to_owned(),
+                path: path.unwrap_or(unit).to_owned(),
                 line: 0,
                 column: 0,
                 text: String::new(),
             },
-            |lines| lines.place(path, occurrence.range()),
-        )
+            |lines| lines.place(path.unwrap_or(unit), occurrence.range()),
+        );
+        let was = Former {
+            location: place.location(),
+            is_read: path.is_some(),
+        };
+        (was, place.text)
     }
 }
 
@@ -2053,8 +2085,8 @@ impl<'a> Stopped<'a> {
 /// An entry a stopped update left open.
 struct Left<'a> {
     entry: &'a RegistryEntry,
-    /// Where it was declared.
-    was: Place,
+    /// Where it was declared, and its source text.
+    was: (Former, String),
     /// What its text said, when that is kept.
     said: Option<Said<'a>>,
     /// What is there now, unless its unit is gone.
@@ -2194,9 +2226,9 @@ impl<'a> Offers<'a> {
                 let left = &self.left[index];
                 Candidate {
                     id: left.entry.intent_id().value().as_str().to_owned(),
-                    text: left.was.text.clone(),
+                    text: left.was.1.clone(),
                     same: own.contains(&index),
-                    removed: (!here.contains(&index)).then(|| left.was.location()),
+                    removed: (!here.contains(&index)).then(|| left.was.0.clone()),
                 }
             })
             .collect()
@@ -2500,10 +2532,11 @@ fn gap_reason(gap: BasisGap) -> &'static str {
 mod tests {
     use intlify_authoring::{OwnerIdentity, OwnerKind};
     use intlify_authoring_identity::Conflict;
+    use std::io;
 
     use crate::place::excerpt;
     use crate::project::STATE_DIR;
-    use crate::test_support::CONFIG;
+    use crate::test_support::{copy_of, former, retired_at, CONFIG};
 
     use super::*;
 
@@ -2532,6 +2565,11 @@ mod tests {
     /// The report of an update that stopped where no message is commented out.
     fn reported(items: &[Unestablished], options: &[String], choices: &[Choice]) -> String {
         unresolved_report(items, &[], options, choices)
+    }
+
+    /// Where the update removed the declaration of `candidate`.
+    fn removed_from(candidate: &Candidate) -> Option<&str> {
+        candidate.removed.as_ref().map(|was| was.location.as_str())
     }
 
     fn candidate(id: &str, text: &str) -> Candidate {
@@ -2808,7 +2846,7 @@ mod tests {
                 id: "0a1b".to_owned(),
                 text: "'Save'".to_owned(),
                 same: true,
-                removed: Some("src/app.ts:6:22".to_owned()),
+                removed: Some(former("src/app.ts:6:22")),
             }],
         );
         assert!(item
@@ -2855,11 +2893,11 @@ mod tests {
         );
         assert!(report.contains(concat!(
             "To keep candidate IDs, write one in place of each <ID>, or --allocate <PLACE> for a declaration that keeps none, and run:\n",
-            "  intlify registry confirm --config 'a b.json' --continue src/app.ts:3:7 --from <ID>",
+            "  intlify registry confirm --config \"a b.json\" --continue src/app.ts:3:7 --from <ID>",
             " --allocate src/app.ts:5:1 --continue src/app.ts:9:2 --from <ID>\n",
-            "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync --config 'a b.json'` asks for the others again.\n",
+            "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync --config \"a b.json\"` asks for the others again.\n",
             "To give each declaration a new ID instead, run:\n",
-            "  intlify registry confirm --config 'a b.json' --allocate src/app.ts:3:7 --allocate src/app.ts:5:1 --allocate src/app.ts:9:2\n",
+            "  intlify registry confirm --config \"a b.json\" --allocate src/app.ts:3:7 --allocate src/app.ts:5:1 --allocate src/app.ts:9:2\n",
             "A new ID starts without translations.\n",
         )), "{report}");
     }
@@ -3030,6 +3068,22 @@ mod tests {
         assert!(others.contains(
             "To confirm the other choices, run:\n  intlify registry confirm --allocate src/app.ts:5:1\n"
         ));
+    }
+
+    #[test]
+    fn a_refused_choice_is_known_by_its_place_in_any_spelling() {
+        let stopped_at = Place {
+            path: "src/cafe\u{301}.ts".to_owned(),
+            ..place(3, 7, "'a'")
+        };
+        let written = "src/caf\u{e9}.ts:3:7";
+        assert_eq!(
+            settlement(&[stopped(stopped_at, vec![])], &[], &[allocate(written)]),
+            Some(vec![
+                Settle::Refused(written.to_owned()),
+                Settle::Update(["intlify", "registry", "update"].map(str::to_owned).into()),
+            ])
+        );
     }
 
     #[test]
@@ -3352,9 +3406,21 @@ mod tests {
 
     #[test]
     fn a_word_a_shell_would_split_is_quoted() {
-        assert_eq!(shell_word("src/my app.ts:1:2"), "'src/my app.ts:1:2'");
-        assert_eq!(shell_word("it's"), r"'it'\''s'");
-        assert_eq!(shell_word(""), "''");
+        assert_eq!(shell_word("src/my app.ts:1:2"), r#""src/my app.ts:1:2""#);
+        assert_eq!(shell_word("src/[id].ts:1:2"), r#""src/[id].ts:1:2""#);
+        assert_eq!(shell_word("it's"), r#""it's""#);
+        assert_eq!(shell_word(r"C:\my app\a.json"), r#""C:\my app\a.json""#);
+        assert_eq!(shell_word(""), r#""""#);
+    }
+
+    #[test]
+    fn a_word_a_shell_would_change_within_double_quotes_is_in_single_ones() {
+        assert_eq!(shell_word("src/$id.ts:1:2"), "'src/$id.ts:1:2'");
+        assert_eq!(shell_word("src/`a`.ts"), "'src/`a`.ts'");
+        assert_eq!(shell_word("it's now!"), r"'it'\''s now!'");
+        assert_eq!(shell_word(r#"say "it""#), r#"'say "it"'"#);
+        assert_eq!(shell_word(r"\\host\apps"), r"'\\host\apps'");
+        assert_eq!(shell_word(r"C:\apps\"), r"'C:\apps\'");
     }
 
     #[test]
@@ -3433,27 +3499,22 @@ mod tests {
 
     /// The IDs an update retired.
     fn retired(changes: &Changes) -> Vec<&str> {
-        changes.retired.iter().map(|(id, _)| id.as_str()).collect()
+        changes.retired.iter().map(|one| one.id.as_str()).collect()
     }
 
     #[test]
-    fn init_makes_the_registry_directory_or_writes_nothing() {
+    fn init_makes_a_registry_where_there_is_none_and_writes_over_nothing() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
         let config =
             crate::config::read_config(&dir.path().join("intlify.config.json"), None).unwrap();
         let registry = dir.path().join(STATE_DIR);
-        // A directory that is there, empty, is another run's or left behind.
-        std::fs::create_dir_all(&registry).unwrap();
-        let failure = init(&config).unwrap_err();
-        assert!(
-            matches!(&failure, IdentityFailure::Occupied(at) if at == &registry),
-            "{failure:?}"
-        );
-        assert_eq!(std::fs::read_dir(&registry).unwrap().count(), 0);
-        // A registry that is there stays as it is.
-        std::fs::remove_dir(&registry).unwrap();
+        // What a run that was stopped left is in nothing's way.
+        std::fs::create_dir_all(registry.join("pending/artifacts")).unwrap();
+        std::fs::write(registry.join("pending/artifacts/registry.json"), "{").unwrap();
         init(&config).unwrap();
+        assert!(!registry.join("pending").exists());
+        // A registry that is there stays as it is.
         let pointer = std::fs::read(registry.join("current.json")).unwrap();
         let failure = init(&config).unwrap_err();
         assert!(
@@ -3483,10 +3544,48 @@ mod tests {
         std::fs::write(dir.path().join(".intlify"), "").unwrap();
         let failure = init(&config).unwrap_err();
         assert!(
-            matches!(&failure, IdentityFailure::State(StateFailure::Io(at, _)) if at == &dir.path().join(".intlify")),
+            matches!(&failure, IdentityFailure::Unsaved(StateFailure::Io(at, _)) if at == &dir.path().join(".intlify")),
             "{failure:?}"
         );
         assert!(dir.path().join(".intlify").is_file());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_registry_that_cannot_be_written_is_named_as_one_that_was_not() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let allow = |path: &Path, mode: u32| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let refused = |failure: IdentityFailure| {
+            matches!(
+                failure,
+                IdentityFailure::Unsaved(StateFailure::Io(_, io::ErrorKind::PermissionDenied))
+            )
+        };
+        let (dir, config) = project_of(1);
+        let registry = dir.path().join(STATE_DIR);
+        std::fs::write(dir.path().join("src/app.ts"), lines_of(2)).unwrap();
+        allow(&registry, 0o500);
+        let failure = update(&config).unwrap_err();
+        allow(&registry, 0o700);
+        assert!(refused(failure));
+        std::fs::remove_dir_all(&registry).unwrap();
+        let holder = registry.parent().unwrap();
+        allow(holder, 0o500);
+        let failure = init(&config).unwrap_err();
+        allow(holder, 0o700);
+        assert!(refused(failure));
+    }
+
+    #[test]
+    fn an_update_that_changes_nothing_removes_what_a_stopped_one_left() {
+        let (dir, config, _) = project();
+        let pending = dir.path().join(STATE_DIR).join("pending");
+        std::fs::create_dir(&pending).unwrap();
+        std::fs::write(pending.join("update.json"), "{").unwrap();
+        assert!(matches!(update(&config), Ok(UpdateReport::Unchanged)));
+        assert!(!pending.exists());
     }
 
     /// A unit that holds `count` messages, one on a line.
@@ -3698,7 +3797,7 @@ mod tests {
         let items = stopped_at(&config);
         let removed: Vec<&str> = candidates_at(&items, 2, 14)
             .iter()
-            .filter_map(|candidate| candidate.removed.as_deref())
+            .filter_map(removed_from)
             .collect();
         assert_eq!(
             removed,
@@ -3778,7 +3877,7 @@ mod tests {
         // An update that publishes keeps a copy of every unit.
         edit(dir.path(), "'Save'", "'Save now'");
         assert!(matches!(update(&config), Ok(UpdateReport::Updated(_))));
-        let copy = dir.path().join(STATE_DIR).join("sources/src.main.ts");
+        let copy = copy_of(dir.path(), "src/main.ts");
         assert!(copy.exists());
 
         std::fs::write(&main, format!("{}export const ready = true\n", filler())).unwrap();
@@ -3977,8 +4076,8 @@ mod tests {
         );
         assert!(
             report.contains(concat!(
-                "  intlify registry confirm --continue 'src/my app.ts:3:7' --from 0a1b",
-                " '--allocate=-my app.ts:9:2'\n"
+                "  intlify registry confirm --continue \"src/my app.ts:3:7\" --from 0a1b",
+                " \"--allocate=-my app.ts:9:2\"\n"
             )),
             "{report}"
         );
@@ -4354,7 +4453,7 @@ mod tests {
                 id: ids["'Save'"].clone(),
                 text: "'Save'".to_owned(),
                 same: true,
-                removed: Some("src/app.ts:6:22".to_owned()),
+                removed: Some(former("src/app.ts:6:22")),
             }],
         )));
         assert!(items.contains(&Unestablished::Entry(ids["'Save'"].clone(), moved)));
@@ -4383,7 +4482,7 @@ mod tests {
                 id: ids["'Save'"].clone(),
                 text: "'Save'".to_owned(),
                 same: true,
-                removed: Some("src/app.ts:6:22".to_owned()),
+                removed: Some(former("src/app.ts:6:22")),
             }],
         )));
         assert!(items.contains(&Unestablished::Entry(ids["'Save'"].clone(), moved)));
@@ -4403,6 +4502,101 @@ mod tests {
     /// What an update in a development session did.
     fn develop(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
         update_in_development(config).map(|outcome| outcome.report)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_development_session_that_is_overtaken_leaves_the_registry_as_it_is() {
+        let (dir, config, _) = project();
+        edit(dir.path(), "'Save'", "'Save it'");
+        let kept = std::fs::read(dir.path().join(STATE_DIR).join("current.json")).unwrap();
+        // The lock another command writes under, which is on the directory.
+        let held = std::fs::File::open(dir.path().join(STATE_DIR)).unwrap();
+        held.lock().unwrap();
+        assert!(matches!(
+            develop(&config),
+            Err(IdentityFailure::Unsaved(StateFailure::Overtaken))
+        ));
+        assert_eq!(
+            std::fs::read(dir.path().join(STATE_DIR).join("current.json")).unwrap(),
+            kept
+        );
+        drop(held);
+        assert!(matches!(develop(&config), Ok(UpdateReport::Updated(_))));
+    }
+
+    /// What an update in a development session does that another command
+    /// overtakes by `overtake`, after it read what is kept.
+    #[cfg(unix)]
+    fn develop_overtaken(
+        dir: &Path,
+        config: &ProjectConfig,
+        overtake: impl FnOnce(),
+    ) -> Result<UpdateReport, IdentityFailure> {
+        let held = std::fs::File::open(dir.join(STATE_DIR)).unwrap();
+        held.lock().unwrap();
+        std::thread::scope(|scope| {
+            let developed = scope.spawn(|| develop(config));
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            overtake();
+            drop(held);
+            developed.join().unwrap()
+        })
+    }
+
+    /// Copy what is in `from` over what is in `to`.
+    #[cfg(unix)]
+    fn copy_over(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+            let there = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_over(&entry.path(), &there);
+            } else {
+                std::fs::copy(entry.path(), there).unwrap();
+            }
+        }
+    }
+
+    /// The registry of a copy of the project at `root`, updated there.
+    #[cfg(unix)]
+    fn updated_elsewhere(root: &Path) -> (tempfile::TempDir, PathBuf) {
+        let other = tempfile::tempdir().unwrap();
+        copy_over(root, other.path());
+        let config = other.path().join("intlify.config.json");
+        let config = crate::config::read_config(&config, None).unwrap();
+        assert!(matches!(develop(&config), Ok(UpdateReport::Updated(_))));
+        let registry = other.path().join(STATE_DIR);
+        (other, registry)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_development_session_has_nothing_to_say_where_another_made_the_update() {
+        let (dir, config, _) = project();
+        // Another unit, before the first, comes with the same save.
+        std::fs::write(dir.path().join("src/a.ts"), "export const a = 1\n").unwrap();
+        edit(dir.path(), "'Save'", "'Save it'");
+        let (_other, registry) = updated_elsewhere(dir.path());
+        let overtake = || copy_over(&registry, &dir.path().join(STATE_DIR));
+        assert_eq!(
+            develop_overtaken(dir.path(), &config, overtake),
+            Ok(UpdateReport::Unchanged)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_development_session_that_another_overtakes_with_earlier_sources_says_so() {
+        let (dir, config, _) = project();
+        edit(dir.path(), "'Save'", "'Save it'");
+        let (_other, registry) = updated_elsewhere(dir.path());
+        edit(dir.path(), "'Save it'", "'Save all'");
+        let overtake = || copy_over(&registry, &dir.path().join(STATE_DIR));
+        assert!(matches!(
+            develop_overtaken(dir.path(), &config, overtake),
+            Err(IdentityFailure::Unsaved(StateFailure::Overtaken))
+        ));
     }
 
     #[test]
@@ -5697,10 +5891,36 @@ mod tests {
         assert_eq!(
             changes.retired,
             [
-                (ids["'Save'"].clone(), place(6, 22, "'Save'")),
-                (ids["'Welcome'"].clone(), place(7, 32, "'Welcome'")),
+                retired_at(&ids["'Save'"], &place(6, 22, "'Save'")),
+                retired_at(&ids["'Welcome'"], &place(7, 32, "'Welcome'")),
             ]
         );
+    }
+
+    #[test]
+    fn a_retired_message_is_told_by_the_name_its_file_has() {
+        let (dir, config) = project_from("");
+        let file = dir.path().join("src/cafe\u{301}.ts");
+        std::fs::write(&file, lines_of(2)).unwrap();
+        update(&config).unwrap();
+        let retired = || {
+            let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+                panic!("the update retires one");
+            };
+            let [retired] = &changes.retired[..] else {
+                panic!("{:?}", changes.retired);
+            };
+            retired.was.clone()
+        };
+        std::fs::write(&file, lines_of(1)).unwrap();
+        assert_eq!(retired(), former("src/cafe\u{301}.ts:3:32"));
+        // A file that is gone has the name the registry knows it by.
+        std::fs::remove_file(&file).unwrap();
+        let gone = Former {
+            is_read: false,
+            ..former("src/caf\u{e9}.ts:2:32")
+        };
+        assert_eq!(retired(), gone);
     }
 
     #[test]
@@ -5714,8 +5934,8 @@ mod tests {
             .retired
             .iter()
             .enumerate()
-            .map(|(index, (id, _))| {
-                let (line, message) = (index + 3, index + 1);
+            .map(|(index, one)| {
+                let (id, line, message) = (&one.id, index + 3, index + 1);
                 format!("retired    {id}  was at src/app.ts:{line}:32  'M{message}'")
             })
             .collect();
@@ -5742,7 +5962,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_of_a_file_that_is_gone_is_told_by_the_name_of_its_unit() {
+    fn a_message_of_a_file_that_is_gone_is_told_with_that() {
         let (dir, config) = project_from("");
         let path = dir.path().join("src/user/store.ts");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -5753,7 +5973,7 @@ mod tests {
         std::fs::write(dir.path().join("src/app.ts"), lines_of(1)).unwrap();
         let told = stopped_at(&config)[0].told(&[]);
         assert!(
-            told.ends_with(" from src.user.store.ts:2:32, in a file no longer read: 'M0'"),
+            told.ends_with(" from src/user/store.ts:2:32, in a file no longer read: 'M0'"),
             "{told}"
         );
         std::fs::write(dir.path().join("src/app.ts"), "").unwrap();
@@ -5762,7 +5982,7 @@ mod tests {
         };
         assert!(
             changes.retirements()[0]
-                .ends_with("  was at src.user.store.ts:2:32, in a file no longer read  'M0'"),
+                .ends_with("  was at src/user/store.ts:2:32, in a file no longer read  'M0'"),
             "{changes:?}"
         );
     }
@@ -5807,7 +6027,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            candidates_at(&items, 3, 17)[0].removed.as_deref(),
+            removed_from(&candidates_at(&items, 3, 17)[0]),
             Some("src/app.ts:4:17")
         );
         // The command gives each its own back.
@@ -5869,7 +6089,7 @@ mod tests {
             panic!("one candidate: {items:?}");
         };
         assert!(offered.same);
-        assert_eq!(offered.removed.as_deref(), Some("src/app.ts:2:34"));
+        assert_eq!(removed_from(offered), Some("src/app.ts:2:34"));
         assert_eq!(
             commands_for(&items)[0],
             format!(
@@ -5976,7 +6196,7 @@ mod tests {
         };
         assert_eq!(offered.text, "'It\\'s saved'");
         assert!(offered.same);
-        assert_eq!(offered.removed.as_deref(), Some("src/app.ts:2:35"));
+        assert_eq!(removed_from(offered), Some("src/app.ts:2:35"));
     }
 
     #[test]
@@ -6141,9 +6361,7 @@ mod tests {
         let Unestablished::Declaration(_, _, candidates) = &items[0] else {
             panic!("the first is a declaration");
         };
-        let removed = candidates
-            .iter()
-            .map(|candidate| candidate.removed.as_deref());
+        let removed = candidates.iter().map(removed_from);
         assert_eq!(removed.collect::<Vec<_>>(), [Some("src/app.ts:4:12")]);
         let command = &commands_for(&items)[0];
         assert!(
@@ -6466,7 +6684,7 @@ mod tests {
                     id: ids["'Save'"].clone(),
                     text: "'Save'".to_owned(),
                     same: true,
-                    removed: Some("src/app.ts:6:22".to_owned()),
+                    removed: Some(former("src/app.ts:6:22")),
                 },
                 candidate(&ids["'Draft'"], "'Draft'"),
             ]
@@ -6928,6 +7146,36 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_names_a_place_in_any_spelling_of_its_path() {
+        let (dir, config) = project_from("");
+        let file = dir.path().join("src/cafe\u{301}.ts");
+        let greeting = |argument: &str| {
+            format!("import {{ intent }} from 'intlify'\nexport const greet = (name: string) => intent({argument})\n")
+        };
+        std::fs::write(&file, greeting("'Welcome'")).unwrap();
+        update(&config).unwrap();
+        std::fs::write(&file, greeting("'Welcome {$name}', { name }")).unwrap();
+        let Err(IdentityFailure::Unresolved(items, _)) = update(&config) else {
+            panic!("the update stops at the message");
+        };
+        let Unestablished::Declaration(at, _, _) = &items[0] else {
+            panic!("the declaration stops: {items:?}");
+        };
+        assert_eq!(at.location(), "src/cafe\u{301}.ts:2:47");
+        let written = "src/caf\u{e9}.ts:2:47";
+        assert_eq!(
+            confirm(&config, &[allocate(&at.location()), allocate(written)]),
+            Err(IdentityFailure::Choice(ChoiceFailure::Repeated(
+                written.to_owned()
+            )))
+        );
+        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[allocate(written)]) else {
+            panic!("the allocation updates");
+        };
+        assert_eq!(changes.allocated.len(), 1);
+    }
+
+    #[test]
     fn a_choice_naming_no_declaration_is_refused() {
         let (_dir, config, ids) = project();
         assert_eq!(
@@ -7022,7 +7270,7 @@ mod tests {
             "--profile".to_owned(),
             "web".to_owned(),
         ];
-        let named = "`intlify registry init --config 'my app/intlify.config.json' --profile web` and `intlify registry update --config 'my app/intlify.config.json' --profile web`";
+        let named = "`intlify registry init --config \"my app/intlify.config.json\" --profile web` and `intlify registry update --config \"my app/intlify.config.json\" --profile web`";
         for (failure, members) in [(&context, context_members), (&owner, owner_members)] {
             let report = failure.report(&options);
             assert!(report.ends_with(&hint(members, named)), "{report}");
@@ -7081,7 +7329,7 @@ mod tests {
             );
             let report = damaged.report(&options);
             assert!(
-                report.ends_with(&recover(" --config 'my app.json'", "")),
+                report.ends_with(&recover(" --config \"my app.json\"", "")),
                 "{report}"
             );
         }
@@ -7091,6 +7339,9 @@ mod tests {
                 io::ErrorKind::PermissionDenied,
             )),
             IdentityFailure::State(StateFailure::Exists),
+            IdentityFailure::State(StateFailure::Outdated(PathBuf::from("current.json"))),
+            IdentityFailure::State(StateFailure::Overtaken),
+            IdentityFailure::Unsaved(StateFailure::TooLarge(PathBuf::from("update.json"))),
             IdentityFailure::Inventory(AdmissionFailure::BasisMismatch),
             IdentityFailure::Inventory(AdmissionFailure::OwnerMismatch),
             IdentityFailure::Inventory(AdmissionFailure::Unsupported),
@@ -7102,6 +7353,42 @@ mod tests {
                 !other.report(&options).contains("no copy from before"),
                 "{other}"
             );
+        }
+    }
+
+    #[test]
+    fn a_registry_another_command_kept_changing_is_read_again() {
+        let failure = IdentityFailure::State(StateFailure::Overtaken);
+        assert!(
+            failure.report(&[]).ends_with("; run the command again"),
+            "{}",
+            failure.report(&[])
+        );
+    }
+
+    #[test]
+    fn a_registry_an_earlier_version_wrote_is_told_to_be_made_anew() {
+        let failure = IdentityFailure::State(StateFailure::Outdated(PathBuf::from("current.json")));
+        assert_eq!(
+            failure.report(&["--cwd".to_owned(), "web".to_owned()]),
+            "the kept registry cannot be read: current.json has the form an earlier version of Intlify wrote, which is read no more; remove the .intlify/registry directory beside the configuration file, then run `intlify registry init --cwd web` and `intlify registry update --cwd web`, which give every message a new ID, so no translation in .intlify/store applies any more"
+        );
+    }
+
+    #[test]
+    fn an_update_that_could_not_be_written_says_that_nothing_changed() {
+        let path = PathBuf::from("pending");
+        for (failure, said) in [
+            (
+                StateFailure::Io(path.clone(), io::ErrorKind::PermissionDenied),
+                "the identity registry could not be written, so it is as it was: pending: permission denied",
+            ),
+            (
+                StateFailure::Overtaken,
+                "another command updated the identity registry meanwhile, so nothing was written; once that is done, run `intlify registry update`, or save a source file again",
+            ),
+        ] {
+            assert_eq!(IdentityFailure::Unsaved(failure).to_string(), said);
         }
     }
 
@@ -7129,7 +7416,7 @@ mod tests {
         );
         assert!(
             report.contains(
-                "  intlify registry confirm --config '/tmp/my project/intlify.config.json' --continue src/app.ts:3:7 --from 0a1b\n"
+                "  intlify registry confirm --config \"/tmp/my project/intlify.config.json\" --continue src/app.ts:3:7 --from 0a1b\n"
             ),
             "{report}"
         );

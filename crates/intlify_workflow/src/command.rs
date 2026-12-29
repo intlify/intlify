@@ -1663,13 +1663,13 @@ fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
     let mut results = placed("continued", &changes.continued);
     results.extend(placed("allocated", &changes.allocated));
     results.extend(placed("restored", &changes.restored));
-    results.extend(changes.retired.iter().map(|(id, was)| {
+    results.extend(changes.retired.iter().map(|retired| {
         json!({
             "change": "retired",
-            "id": id,
+            "id": retired.id,
             "place": null,
-            "removedFrom": was.location(),
-            "text": was.text,
+            "removedFrom": retired.was.location,
+            "text": retired.text,
         })
     }));
     results
@@ -2698,11 +2698,9 @@ mod tests {
     #[test]
     fn init_names_the_update_whatever_stops_it() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("src/a")).unwrap();
-        // Two files whose paths name one unit.
-        for file in ["src/a/b.ts", "src/a.b.ts"] {
-            std::fs::write(dir.path().join(file), "export const COUNT = 1\n").unwrap();
-        }
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        // A file larger than any that is read.
+        std::fs::write(dir.path().join("src/app.ts"), " ".repeat(1024 * 1024 + 1)).unwrap();
         let output = run(&args("init --project mail --json"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 1);
         let error = error_of(&output);
@@ -3176,7 +3174,17 @@ mod tests {
             continued: vec![("c".to_owned(), at(1))],
             allocated: vec![("a".to_owned(), at(2))],
             restored: vec![("r".to_owned(), at(3))],
-            retired: vec![("x".to_owned(), at(4))],
+            retired: vec![
+                crate::test_support::retired_at("x", &at(4)),
+                crate::identity::Retired {
+                    id: "y".to_owned(),
+                    was: crate::place::Former {
+                        location: "src/old.ts:5:3".to_owned(),
+                        is_read: false,
+                    },
+                    text: "'b'".to_owned(),
+                },
+            ],
         });
         let outcome = |report: &UpdateReport| UpdateOutcome {
             report: report.clone(),
@@ -3184,7 +3192,7 @@ mod tests {
         };
         assert_eq!(
             updated_json(&outcome(&report))["registry"]["counts"],
-            json!({ "kept": 4, "continued": 1, "allocated": 1, "restored": 1, "retired": 1 })
+            json!({ "kept": 4, "continued": 1, "allocated": 1, "restored": 1, "retired": 2 })
         );
         let unchanged = updated_json(&outcome(&UpdateReport::Unchanged));
         assert_eq!(
@@ -3208,6 +3216,13 @@ mod tests {
                     "place": null,
                     "removedFrom": "src/app.ts:4:3",
                     "text": "'a'",
+                }),
+                json!({
+                    "change": "retired",
+                    "id": "y",
+                    "place": null,
+                    "removedFrom": "src/old.ts:5:3",
+                    "text": "'b'",
                 }),
             ]
         );
@@ -5113,7 +5128,9 @@ mod tests {
             counts
         );
         changes.restored.push(("0a1b".to_owned(), at(2)));
-        changes.retired.push(("2c3d".to_owned(), at(7)));
+        changes
+            .retired
+            .push(crate::test_support::retired_at("2c3d", &at(7)));
         assert_eq!(
             reported(&UpdateReport::Updated(changes.clone()), &[]),
             counts
@@ -5129,7 +5146,11 @@ mod tests {
                 .collect()
         };
         changes.allocated = five("a");
-        changes.retired.extend(five("b"));
+        let gone = five("b");
+        changes.retired.extend(
+            gone.iter()
+                .map(|(id, at)| crate::test_support::retired_at(id, at)),
+        );
         let options = ["--config", "web.json"].map(str::to_owned);
         let cut = reported(&UpdateReport::Updated(changes), &options);
         assert!(
@@ -5343,7 +5364,7 @@ mod tests {
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
         assert!(
             init.stderr
-                .contains("\n    intlify registry update --config 'web config.json'\n"),
+                .contains("\n    intlify registry update --config \"web config.json\"\n"),
             "{}",
             init.stderr
         );
@@ -5367,7 +5388,7 @@ mod tests {
         assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
         assert!(
             sync.stderr
-                .ends_with("\n    intlify import --config 'web config.json'\n"),
+                .ends_with("\n    intlify import --config \"web config.json\"\n"),
             "{}",
             sync.stderr
         );

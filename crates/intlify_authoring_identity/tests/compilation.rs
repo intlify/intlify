@@ -18,7 +18,7 @@ use intlify_authoring::test_context::{admit_inventory, TestContext};
 use intlify_authoring::{
     AdmittedInventory, AnalysisWorkspace, AuthoringArtifact, Completeness, InventoryArtifact,
     MessageIntentId, OwnerIdentity, OwnerKind, SourceBytes, SourceSnapshot, SurfaceVocabulary,
-    Token,
+    UnitName,
 };
 use intlify_authoring_identity::{
     admit_intent, admit_reference, admit_registry, admit_update, compile, detail, reconcile,
@@ -275,7 +275,7 @@ fn reconciliation_allocates_every_declaration_from_the_genesis() {
     ];
     let texts = Texts::load();
     let sources = texts.retained();
-    let membership = [Token::new(UNIT).unwrap()];
+    let membership = [UnitName::new(UNIT).unwrap()];
     let inputs = ReconcileInputs {
         evidence: ContinuityInputs {
             sources: &sources,
@@ -362,7 +362,7 @@ fn the_same_source_and_registry_give_the_same_bytes_and_nothing_to_update() {
     let update = admit_update(&bytes(&vector("update-1")), &limits()).unwrap();
     let texts = Texts::load();
     let sources = texts.retained();
-    let membership = [Token::new(UNIT).unwrap()];
+    let membership = [UnitName::new(UNIT).unwrap()];
     let inputs = ReconcileInputs {
         evidence: ContinuityInputs {
             sources: &sources,

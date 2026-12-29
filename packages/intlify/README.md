@@ -18,7 +18,7 @@ The commands below are experimental: they exist only in a build of the command l
 
    `intlify init` writes `intlify.config.json` with one profile, `app`, which leaves the tests and the mocks under `src` out of the source files with [four patterns](./docs/configuration.md#files-that-are-no-source-files), and creates the registry in `.intlify/registry`. It also points coding agents at this package's guide, in a short section it adds to the `AGENTS.md` beside the configuration file, a file it creates when there is none; in a monorepo, that is the package's `AGENTS.md`, not the root's. A `CLAUDE.md` beside it keeps Claude Code from reading `AGENTS.md`, so one that is there gets the line `@AGENTS.md` at its top, unless it has the line already, with nothing above it that may open code or HTML. One that is a link, or that Git wrote as a file in place of one, is left alone: when it leads to another file than the `AGENTS.md` beside it, add the line to that file yourself. Do so, too, in a `CLAUDE.md` in another directory, such as `@../AGENTS.md` in `.claude/CLAUDE.md`. `--no-agents` leaves both files alone. `init` asks nothing and writes nothing over an existing configuration file or registry. When it cannot write one of these files, it tries to put the others back as they were, and tells you when the section may still be in `AGENTS.md`. `--source-locale` names the locale UI text is written in (`en` by default), `--target-locale` each locale to translate it into, and `--project` the project's ID (by default made from the `package.json` name, else the directory's name). A locale that shares most of its text with another, as `fr-CA` does with `fr`, may [fall back to it](./docs/configuration.md#falling-back-to-another-locale), so that only the messages that differ are translated.
 
-   Intlify reads each `.ts`, `.mts`, `.js`, and `.mjs` file under `src`, and for now takes only a path of lowercase letters, digits, `.`, `_`, and `-`. Rename a file such as `src/Header.ts` or `src/[id].ts` first, as every command and build stops at one, with UI text in it or not. [Which files are source files](./docs/configuration.md#which-files-are-source-files) says the rest, such as how many there may be.
+   Intlify reads each `.ts`, `.mts`, `.js`, and `.mjs` file under `src`. [Which files are source files](./docs/configuration.md#which-files-are-source-files) says more, such as how many there may be.
 
 2. Settle what `init` names. It reads the sources as `intlify registry update` does: it gives each message in them an ID, and names each place where text would be shown as written, and each string only its author can decide about. Of `src/counter.ts`,
 
@@ -297,14 +297,16 @@ The message's item in the work set shows it as its `description`. The statement 
 | `.intlify/store/` | The imported translations, one file for each locale | Yes |
 | `.intlify/work-set.json` | The work set `intlify sync` writes; `intlify import` removes it once it imports a translation from it | No: name it in `.gitignore` |
 
-The registry holds the sources byte for byte, so every command stops where a tool rewrote its files. Have a formatter leave `.intlify/` alone, and keep Git from converting line endings, as it does on Windows by default, with two lines in `.gitattributes`:
+The registry holds the sources byte for byte, so every command stops where a tool rewrote a copy. Keep Git from converting line endings, as it does on Windows by default, with two lines in `.gitattributes`:
 
 ```text
 * text=auto eol=lf
 .intlify/** -text
 ```
 
-The first is for the sources themselves, where a message written over several lines asks for a choice once its line endings change.
+The first is for the sources themselves, where a message written over several lines asks for a choice once its line endings change. Have a formatter leave `.intlify/` alone as well. It breaks nothing by laying out the JSON files its own way, but an update writes each one it changes in the way it was.
+
+An update takes effect in one step: one that is stopped halfway leaves the registry as it was or as updated. It may also leave a directory `.intlify/registry/pending`, which belongs to the registry until the next update clears it. Of two commands that update the registry at the same time, one writes nothing, and says to run it again.
 
 Two branches that each change UI text conflict in `.intlify/`, whose files cannot be merged by hand. Take all of it from one side, settle the conflicts of the sources, and update:
 

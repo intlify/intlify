@@ -10,34 +10,34 @@
 //! path with each unit extension added in Vite's order, `.mjs`, `.js`,
 //! `.mts`, `.ts`, and last the directory's `index` with each of them. The
 //! first that is a unit is the one imported. A specifier that is not
-//! relative, one with a query or a fragment, and one that leaves the project
-//! root name no unit, so the command line and the bundler read the same
-//! imports without asking the bundler.
+//! relative, one with a query, and one that leaves the project root name no
+//! unit, so the command line and the bundler read the same imports without
+//! asking the bundler. A `#` is a part of the path, as it is to Vite.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use intlify_target_web::NamedFiles;
 
+use crate::names::composed;
 use crate::sources::kind_of;
 
 /// The extensions a unit may have, in the order Vite tries them.
 const EXTENSIONS: [&str; 4] = [".mjs", ".js", ".mts", ".ts"];
 
-/// The unit among `units` that `specifier`, imported by the unit at
-/// `importer`, names, when it names one. Paths are below the project root,
-/// with `/` separators.
+/// The unit among `units` that `specifier`, imported by the unit `importer`,
+/// names, when it names one. Units are named by their paths below the project
+/// root, as [`unit_of`](crate::sources::unit_of) spells them, and a specifier
+/// may spell the same path in another way.
 #[must_use]
 pub fn resolve_unit(importer: &str, specifier: &str, units: &BTreeSet<String>) -> Option<String> {
-    if !(specifier.starts_with("./") || specifier.starts_with("../"))
-        || specifier.contains(['?', '#'])
-    {
+    if !(specifier.starts_with("./") || specifier.starts_with("../")) || specifier.contains('?') {
         return None;
     }
     let directory = importer
         .rsplit_once('/')
         .map_or("", |(directory, _)| directory);
-    let path = joined(directory, specifier)?;
+    let path = joined(directory, &composed(specifier))?;
     // Extensions are compared as the units' kinds are told apart.
     let typescript = matches!(
         Path::new(importer)
@@ -149,6 +149,32 @@ mod tests {
     }
 
     #[test]
+    fn a_specifier_names_a_unit_whatever_characters_its_name_holds() {
+        let all = units(&[
+            "src/app.ts",
+            "src/UserMenu.ts",
+            "src/routes/[id].ts",
+            "src/my page.ts",
+            "src/caf\u{e9}.ts",
+        ]);
+        for (specifier, unit) in [
+            ("./UserMenu", "src/UserMenu.ts"),
+            ("./routes/[id].js", "src/routes/[id].ts"),
+            ("./my page.ts", "src/my page.ts"),
+            // The two ways to spell the last letter.
+            ("../src/caf\u{e9}", "src/caf\u{e9}.ts"),
+            ("../src/cafe\u{301}", "src/caf\u{e9}.ts"),
+        ] {
+            assert_eq!(
+                resolve_unit("src/app.ts", specifier, &all).as_deref(),
+                Some(unit)
+            );
+        }
+        // Letters in another case make another name.
+        assert_eq!(resolve_unit("src/app.ts", "./usermenu", &all), None);
+    }
+
+    #[test]
     fn an_extension_left_out_is_tried_in_vites_order() {
         let all = units(&["src/app.ts", "src/inbox.ts", "src/both.js", "src/both.ts"]);
         assert_eq!(
@@ -245,14 +271,22 @@ mod tests {
     }
 
     #[test]
-    fn a_query_or_a_fragment_names_no_unit() {
+    fn a_query_names_no_unit() {
         let all = units(&["src/app.ts", "src/inbox.ts"]);
         assert_eq!(resolve_unit("src/app.ts", "./inbox.ts?raw", &all), None);
-        assert_eq!(resolve_unit("src/app.ts", "./inbox#part", &all), None);
         // Even where a unit's file name holds the character.
-        let named = units(&["src/app.ts", "src/a?b.ts", "src/c#d.ts"]);
+        let named = units(&["src/app.ts", "src/a?b.ts"]);
         assert_eq!(resolve_unit("src/app.ts", "./a?b.ts", &named), None);
-        assert_eq!(resolve_unit("src/app.ts", "./c#d.ts", &named), None);
+    }
+
+    #[test]
+    fn a_hash_is_a_part_of_the_path() {
+        let all = units(&["src/app.ts", "src/inbox.ts", "src/c#.ts"]);
+        assert_eq!(
+            resolve_unit("src/app.ts", "./c#.ts", &all).as_deref(),
+            Some("src/c#.ts")
+        );
+        assert_eq!(resolve_unit("src/app.ts", "./inbox#part", &all), None);
     }
 
     #[test]

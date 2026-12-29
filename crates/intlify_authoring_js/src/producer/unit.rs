@@ -19,7 +19,7 @@
 
 use intlify_authoring::{
     AuthoringContext, Completeness, ContextKind, PrimitiveError, SnapshotMismatch, SourceSnapshot,
-    Token,
+    Token, UnitName,
 };
 
 use super::failure::ProducerFailure;
@@ -48,7 +48,7 @@ impl<'b> SourceUnit<'b> {
 /// One unit the declared scope contains, at the revision it contains.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitMember {
-    unit: Token,
+    unit: UnitName,
     revision: Token,
 }
 
@@ -56,14 +56,14 @@ impl UnitMember {
     /// Validate and retain one member.
     pub fn new(unit: &str, revision: &str) -> Result<Self, PrimitiveError> {
         Ok(Self {
-            unit: Token::new(unit)?,
+            unit: UnitName::new(unit)?,
             revision: Token::new(revision)?,
         })
     }
 
     /// Borrow the member's unit identity.
     #[must_use]
-    pub const fn unit(&self) -> &Token {
+    pub const fn unit(&self) -> &UnitName {
         &self.unit
     }
 
@@ -170,7 +170,7 @@ pub(crate) fn bounded(
 /// Put what was supplied in unit order, refusing a unit supplied twice.
 pub(crate) fn sorted_by_unit<T>(
     items: &[T],
-    unit: impl Fn(&T) -> &Token,
+    unit: impl Fn(&T) -> &UnitName,
 ) -> Result<Vec<&T>, ProducerFailure> {
     let mut sorted: Vec<&T> = items.iter().collect();
     sorted.sort_unstable_by(|left, right| unit(left).cmp(unit(right)));
@@ -192,7 +192,7 @@ pub(crate) fn missing_member<T>(
     completeness: Completeness,
     members: &[&UnitMember],
     supplied: &[&T],
-    unit: impl Fn(&T) -> &Token,
+    unit: impl Fn(&T) -> &UnitName,
 ) -> Result<(), ProducerFailure> {
     if completeness == Completeness::Complete {
         if let Some(missing) = members.iter().find(|member| {
@@ -301,7 +301,7 @@ mod tests {
 
     use super::*;
     use crate::limits::tests::generous;
-    use crate::test_support::{context, owner, snapshot, token};
+    use crate::test_support::{context, owner, snapshot, unit_name};
 
     const A: &[u8] = b"const a = 1\n";
     const B: &[u8] = b"const b = 2\n";
@@ -358,8 +358,8 @@ mod tests {
     #[test]
     fn a_member_is_a_checked_unit_and_the_revision_the_scope_holds() {
         let member = UnitMember::new("checkout", "7").unwrap();
-        assert_eq!(member.unit(), &token("checkout"));
-        assert_eq!(member.revision(), &token("7"));
+        assert_eq!(member.unit(), &unit_name("checkout"));
+        assert_eq!(member.revision().as_str(), "7");
         assert!(UnitMember::new("", "1").is_err());
         assert!(UnitMember::new("checkout", "").is_err());
     }
@@ -379,7 +379,9 @@ mod tests {
         assert!(!is_member(&[&later], &snapshot("a", Grammar::JsModule, A)));
         assert_eq!(
             sorted_members(&[member("a"), member("a")]),
-            Err(ProducerFailure::DuplicateMember { unit: token("a") })
+            Err(ProducerFailure::DuplicateMember {
+                unit: unit_name("a")
+            })
         );
     }
 
@@ -391,7 +393,7 @@ mod tests {
         assert_eq!(
             complete(&[member("a")], &[claimed]),
             Err(ProducerFailure::Snapshot {
-                unit: token("a"),
+                unit: unit_name("a"),
                 mismatch: SnapshotMismatch::Utf8Digest
             })
         );
@@ -437,7 +439,9 @@ mod tests {
         assert_eq!(partial.len(), 1);
         assert_eq!(
             complete(&members, &units),
-            Err(ProducerFailure::MissingMember { unit: token("b") })
+            Err(ProducerFailure::MissingMember {
+                unit: unit_name("b")
+            })
         );
     }
 
@@ -466,7 +470,9 @@ mod tests {
                 &[member("a"), member("a")],
                 &[supplied("a", Grammar::JsModule, A)]
             ),
-            Err(ProducerFailure::DuplicateMember { unit: token("a") })
+            Err(ProducerFailure::DuplicateMember {
+                unit: unit_name("a")
+            })
         );
         assert_eq!(
             complete(
@@ -476,7 +482,9 @@ mod tests {
                     supplied("a", Grammar::JsModule, A)
                 ]
             ),
-            Err(ProducerFailure::DuplicateUnit { unit: token("a") })
+            Err(ProducerFailure::DuplicateUnit {
+                unit: unit_name("a")
+            })
         );
         let stranger = OwnerIdentity::new(OwnerKind::Application, "back-office").unwrap();
         assert_eq!(
@@ -487,7 +495,9 @@ mod tests {
                     A
                 )]
             ),
-            Err(ProducerFailure::ForeignOwner { unit: token("a") })
+            Err(ProducerFailure::ForeignOwner {
+                unit: unit_name("a")
+            })
         );
         let jsx = VersionedIdentity::literal("intlify-grammar-jsx-module", "0");
         assert_eq!(
@@ -495,21 +505,25 @@ mod tests {
                 &[member("a")],
                 &[SourceUnit::new(foreign("a", owner(), jsx, A), A)]
             ),
-            Err(ProducerFailure::UnregisteredGrammar { unit: token("a") })
+            Err(ProducerFailure::UnregisteredGrammar {
+                unit: unit_name("a")
+            })
         );
         assert_eq!(
             complete(
                 &[UnitMember::new("a", "2").unwrap()],
                 &[supplied("a", Grammar::JsModule, A)]
             ),
-            Err(ProducerFailure::NotAMember { unit: token("a") })
+            Err(ProducerFailure::NotAMember {
+                unit: unit_name("a")
+            })
         );
         let short = &A[..4];
         let wrong_length = SourceUnit::new(snapshot("a", Grammar::JsModule, A), short);
         assert_eq!(
             complete(&[member("a")], &[wrong_length]),
             Err(ProducerFailure::Snapshot {
-                unit: token("a"),
+                unit: unit_name("a"),
                 mismatch: SnapshotMismatch::ByteLength
             })
         );
@@ -571,7 +585,9 @@ mod tests {
         for units in [[a.clone(), b.clone()], [b, a]] {
             assert_eq!(
                 complete(&[member("a"), member("b")], &units),
-                Err(ProducerFailure::UnregisteredGrammar { unit: token("a") })
+                Err(ProducerFailure::UnregisteredGrammar {
+                    unit: unit_name("a")
+                })
             );
         }
         // Bytes are hashed last: `a`'s wrong bytes lose to `b`'s missing
@@ -582,7 +598,9 @@ mod tests {
                 &[member("a")],
                 &[wrong_bytes, supplied("b", Grammar::JsModule, B)]
             ),
-            Err(ProducerFailure::NotAMember { unit: token("b") })
+            Err(ProducerFailure::NotAMember {
+                unit: unit_name("b")
+            })
         );
     }
 }

@@ -778,7 +778,7 @@ mod tests {
                 "registry update init",
                 "Unexpected argument init for intlify registry update.",
             ),
-            ("sync 'a", "Unexpected argument ''\\''a' for intlify sync."),
+            ("sync 'a", "Unexpected argument \"'a\" for intlify sync."),
             (
                 "registry bogus",
                 "Unknown command bogus for intlify registry.",

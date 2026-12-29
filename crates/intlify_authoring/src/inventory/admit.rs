@@ -18,7 +18,6 @@
 use std::collections::BTreeSet;
 
 use intlify_shared_json::decode::DecodeFailure;
-use intlify_shared_json::token::Token;
 
 use super::artifact::InventoryArtifact;
 use super::model::{AuthoringInventory, InventoryFailure, UnitOutcome};
@@ -29,7 +28,7 @@ use crate::declaration::{
 };
 use crate::limits::{AuthoringLimitKind, AuthoringLimits};
 use crate::message::{analyze_message, MessageFailure, MessageInput};
-use crate::primitives::{ByteRange, Occurrence, SnapshotMismatch};
+use crate::primitives::{ByteRange, Occurrence, SnapshotMismatch, UnitName};
 use crate::specification::mf2_specification;
 use crate::workspace::AnalysisWorkspace;
 
@@ -108,7 +107,7 @@ impl From<MessageFailure> for AdmissionFailure {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdmittedInventory {
     artifact: InventoryArtifact,
-    unverified: Box<[Token]>,
+    unverified: Box<[UnitName]>,
 }
 
 impl AdmittedInventory {
@@ -136,7 +135,7 @@ impl AdmittedInventory {
     /// not against real bytes. That is a different, weaker result, and it is
     /// kept visible rather than folded into a single "admitted".
     #[must_use]
-    pub fn unverified_units(&self) -> &[Token] {
+    pub fn unverified_units(&self) -> &[UnitName] {
         &self.unverified
     }
 }
@@ -294,7 +293,7 @@ fn check_declaration(
 /// parameters do not match a declaration it may use did not resolve, so the
 /// claim and the record disagree. Blocked units make no such claim.
 fn check_references(inventory: &AuthoringInventory) -> Result<(), AdmissionFailure> {
-    let checked: BTreeSet<&Token> = inventory
+    let checked: BTreeSet<&UnitName> = inventory
         .units()
         .iter()
         .filter(|unit| unit.outcome() == UnitOutcome::Checked)
@@ -339,7 +338,7 @@ fn find_declaration<'a>(
 fn check_sources(
     inventory: &AuthoringInventory,
     sources: &[SourceBytes<'_>],
-) -> Result<Vec<Token>, AdmissionFailure> {
+) -> Result<Vec<UnitName>, AdmissionFailure> {
     let units = inventory.units();
     let mut verified = BTreeSet::new();
     for supplied in sources {
@@ -372,7 +371,7 @@ fn check_sources(
 /// Every range an inventory records inside one unit.
 fn ranges_in<'a>(
     inventory: &'a AuthoringInventory,
-    unit: &'a Token,
+    unit: &'a UnitName,
 ) -> impl Iterator<Item = ByteRange> + 'a {
     let inside = move |occurrence: &&Occurrence| occurrence.source().unit() == unit;
     let declarations = inventory.declarations().iter().flat_map(move |facts| {

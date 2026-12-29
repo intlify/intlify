@@ -16,7 +16,7 @@ use intlify_authoring::test_context::{admit_inventory, TestContext};
 use intlify_authoring::{
     AdmittedInventory, AnalysisWorkspace, AuthoringArtifact, AuthoringLimits, ByteRange,
     Completeness, IntegrityDigest, MessageIntentId, Opaque128, OwnerIdentity, OwnerKind,
-    SourceSnapshot, SurfaceVocabulary, Token,
+    SourceSnapshot, SurfaceVocabulary, UnitName,
 };
 use intlify_authoring_js::{
     admit_units, analyze_unit, assemble_inventory, DomGlobal, Grammar, Intrinsic, IntrinsicBinding,
@@ -566,7 +566,7 @@ fn candidates(first: u64, count: u64) -> Result<Vec<MessageIntentId>, Preparatio
 pub(super) struct Evidence {
     pub(super) sources: Vec<(SourceSnapshot, Vec<u8>)>,
     pub(super) edits: Vec<SourceEdit>,
-    pub(super) membership: Vec<Token>,
+    pub(super) membership: Vec<UnitName>,
     pub(super) previous: Option<(AdmittedUpdate, AdmittedInventory)>,
     pub(super) links: Vec<LineageLink>,
     pub(super) candidates: Vec<MessageIntentId>,
@@ -639,10 +639,10 @@ fn retained_sources(sources: &Sources) -> Vec<(SourceSnapshot, Vec<u8>)> {
         .collect()
 }
 
-fn scope(units: &[&str]) -> Result<Vec<Token>, PreparationFailure> {
+fn scope(units: &[&str]) -> Result<Vec<UnitName>, PreparationFailure> {
     units
         .iter()
-        .map(|unit| Token::new(unit).map_err(|_| PreparationFailure::Fixture))
+        .map(|unit| UnitName::new(unit).map_err(|_| PreparationFailure::Fixture))
         .collect()
 }
 

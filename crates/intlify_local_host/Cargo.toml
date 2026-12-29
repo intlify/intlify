@@ -17,7 +17,7 @@ default = []
 # a fresh identity, so nothing built from this crate can grant itself
 # registry powers until a later plan supplies checked 015 inputs and a 029
 # host adapter.
-test-authority = ["dep:getrandom", "dep:serde", "dep:serde_json"]
+test-authority = ["dep:getrandom", "dep:intlify_shared_json", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 # What a message is and what one analysis found are decided there.
@@ -25,6 +25,8 @@ intlify_authoring = { path = "../intlify_authoring" }
 # Whether an identity change holds is decided there. This crate decides only
 # who may make it, and never weakens a check made there.
 intlify_authoring_identity = { path = "../intlify_authoring_identity" }
+# The state a host keeps in a directory names each of its files by digest.
+intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"], optional = true }
 # Fresh Intent IDs and registry identities come from operating-system
 # randomness, and only the host draws them. No timestamp, counter or source
 # digest ever stands in.

@@ -12,7 +12,7 @@ use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
     AuthoringBasis, AuthoringContext, CanonicalLocale, Completeness, ContextKind,
     ExactInputBinding, LocaleData, LocaleFailure, OwnerIdentity, OwnerKind, SnapshotMismatch,
-    SourceSnapshot, SurfaceVocabulary, Token, VersionedIdentity,
+    SourceSnapshot, SurfaceVocabulary, UnitName, VersionedIdentity,
 };
 use intlify_authoring_js::{
     admit_units, AdmittedUnit, Grammar, JsAuthoringLimits, JsAuthoringProfile, JsLimitKind,
@@ -41,8 +41,8 @@ fn unit<'b>(name: &str, bytes: &'b [u8]) -> SourceUnit<'b> {
     SourceUnit::new(snapshot(name, Grammar::JsModule, bytes), bytes)
 }
 
-fn token(value: &str) -> Token {
-    Token::new(value).expect("a token")
+fn unit_name(value: &str) -> UnitName {
+    UnitName::new(value).expect("the name of a unit")
 }
 
 const A: &[u8] = b"f('a')\n";
@@ -175,7 +175,9 @@ fn a_unit_of_another_owner_is_refused() {
             &[SourceUnit::new(foreign, A)],
             &limits()
         ),
-        Err(ProducerFailure::ForeignOwner { unit: token("a") })
+        Err(ProducerFailure::ForeignOwner {
+            unit: unit_name("a")
+        })
     );
 }
 
@@ -202,7 +204,9 @@ fn a_grammar_outside_the_registry_is_refused() {
                 &[SourceUnit::new(unregistered, A)],
                 &limits()
             ),
-            Err(ProducerFailure::UnregisteredGrammar { unit: token("a") })
+            Err(ProducerFailure::UnregisteredGrammar {
+                unit: unit_name("a")
+            })
         );
     }
 }
@@ -219,7 +223,7 @@ fn bytes_that_are_not_the_snapshots_are_refused_and_say_how() {
             &limits()
         ),
         Err(ProducerFailure::Snapshot {
-            unit: token("a"),
+            unit: unit_name("a"),
             mismatch: SnapshotMismatch::ByteLength
         })
     );
@@ -234,7 +238,7 @@ fn bytes_that_are_not_the_snapshots_are_refused_and_say_how() {
             &limits()
         ),
         Err(ProducerFailure::Snapshot {
-            unit: token("a"),
+            unit: unit_name("a"),
             mismatch: SnapshotMismatch::Utf8Digest
         })
     );
@@ -267,7 +271,9 @@ fn a_unit_is_named_once_in_the_scope_and_once_in_the_supply() {
             &[unit("a", A)],
             &limits()
         ),
-        Err(ProducerFailure::DuplicateMember { unit: token("a") })
+        Err(ProducerFailure::DuplicateMember {
+            unit: unit_name("a")
+        })
     );
     assert_eq!(
         admit(
@@ -277,7 +283,9 @@ fn a_unit_is_named_once_in_the_scope_and_once_in_the_supply() {
             &[unit("a", A), unit("a", B)],
             &limits()
         ),
-        Err(ProducerFailure::DuplicateUnit { unit: token("a") })
+        Err(ProducerFailure::DuplicateUnit {
+            unit: unit_name("a")
+        })
     );
 }
 
@@ -291,7 +299,9 @@ fn a_unit_outside_the_declared_scope_is_refused() {
             &[unit("b", B)],
             &limits()
         ),
-        Err(ProducerFailure::NotAMember { unit: token("b") })
+        Err(ProducerFailure::NotAMember {
+            unit: unit_name("b")
+        })
     );
     // The scope contains the unit at another revision.
     assert_eq!(
@@ -302,7 +312,9 @@ fn a_unit_outside_the_declared_scope_is_refused() {
             &[unit("a", A)],
             &limits()
         ),
-        Err(ProducerFailure::NotAMember { unit: token("a") })
+        Err(ProducerFailure::NotAMember {
+            unit: unit_name("a")
+        })
     );
 }
 
@@ -316,7 +328,9 @@ fn a_complete_scope_needs_the_bytes_of_every_member() {
             &[unit("a", A)],
             &limits()
         ),
-        Err(ProducerFailure::MissingMember { unit: token("b") }),
+        Err(ProducerFailure::MissingMember {
+            unit: unit_name("b")
+        }),
         "the first missing member in unit order is named"
     );
     // A partial scope may supply a subset, and says so.
@@ -461,7 +475,9 @@ fn the_failure_reported_does_not_depend_on_supply_order() {
                 &units,
                 &limits()
             ),
-            Err(ProducerFailure::ForeignOwner { unit: token("a") })
+            Err(ProducerFailure::ForeignOwner {
+                unit: unit_name("a")
+            })
         );
     }
 }

@@ -144,30 +144,20 @@ fn assemble(
                 unit.snapshot.unit().as_str(),
                 unit.snapshot.revision().as_str(),
             )
-            .expect("a snapshot's unit and revision are tokens")
+            .expect("a snapshot has a unit and a revision")
         })
         .collect();
     let supplied: Vec<SourceUnit<'_>> = units
         .iter()
         .map(|unit| SourceUnit::new(unit.snapshot.clone(), &unit.bytes))
         .collect();
-    // The imports between units are resolved here, by their paths, and the
-    // analysis asks by the units' identities.
-    let paths: BTreeSet<String> = units.iter().map(|unit| unit.path.clone()).collect();
-    let path_of: BTreeMap<&str, &str> = units
+    // The imports between units are resolved here, by the units' names, which
+    // are their paths.
+    let names: BTreeSet<String> = units
         .iter()
-        .map(|unit| (unit.snapshot.unit().as_str(), unit.path.as_str()))
+        .map(|unit| unit.snapshot.unit().as_str().to_owned())
         .collect();
-    let identity_of: BTreeMap<&str, &str> = path_of
-        .iter()
-        .map(|(identity, path)| (*path, *identity))
-        .collect();
-    let resolve = |importer: &str, specifier: &str| {
-        let target = resolve_unit(path_of.get(importer)?, specifier, &paths)?;
-        identity_of
-            .get(target.as_str())
-            .map(|identity| (*identity).to_owned())
-    };
+    let resolve = |importer: &str, specifier: &str| resolve_unit(importer, specifier, &names);
     analyze_linked_scope(
         context,
         &profile,

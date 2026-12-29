@@ -272,7 +272,7 @@ fn a_unit_without_supplied_bytes_is_admitted_but_named_as_unverified() {
     let unverified: Vec<&str> = admitted
         .unverified_units()
         .iter()
-        .map(intlify_authoring::Token::as_str)
+        .map(intlify_authoring::UnitName::as_str)
         .collect();
     assert_eq!(unverified, ["checkout"]);
 }
