@@ -784,6 +784,12 @@ fn vite_config(dir: &Path) -> &'static str {
 /// `options`.
 fn steps_after_init(dir: &Path, config: &Path, warnings: &[Warning], options: &[String]) -> String {
     let command = |words: &str| intlify_line(words, options);
+    let mut plugin = vec!["import intlify from 'intlify/vite'".to_owned()];
+    if config != Path::new(DEFAULT_CONFIG) {
+        // It is `dir`, unless the configuration of Vite says another.
+        plugin.push("// `config` is a path from the `root` of Vite".to_owned());
+    }
+    plugin.push(format!("plugins: [{}]", plugin_call(config)));
     let mut steps = Vec::new();
     if warnings.iter().any(Warning::stops_a_check) {
         steps.push((
@@ -796,13 +802,9 @@ fn steps_after_init(dir: &Path, config: &Path, warnings: &[Warning], options: &[
         (
             format!(
                 "Add the plugin in {} (Vite and Vite+ only for now)",
-                // The plugin takes `config` from there too.
                 vite_config(dir)
             ),
-            vec![
-                "import intlify from 'intlify/vite'".to_owned(),
-                format!("plugins: [{}]", plugin_call(config)),
-            ],
+            plugin,
         ),
         (
             "Write UI text in the source, as \"Getting started\" in this file shows".to_owned(),
@@ -2599,9 +2601,9 @@ mod tests {
             let output = run(&words, dir.path()).unwrap();
             assert_eq!(output.exit_code, 0, "{}", output.stderr);
             let (_, after) = output.stderr.split_once("Add the plugin in ").unwrap();
-            let mut lines = after.lines();
-            let file = lines.next().unwrap().split(' ').next().unwrap().to_owned();
-            (file, lines.nth(1).unwrap().trim().to_owned())
+            let file = after.split(' ').next().unwrap().to_owned();
+            let call = after.lines().find(|line| line.contains("plugins: "));
+            (file, call.unwrap().trim().to_owned())
         };
         // Both say it from there, wherever the configuration of Intlify is.
         assert_eq!(
@@ -2635,7 +2637,11 @@ mod tests {
             .starts_with("Created web.json with the profile app\n"));
         assert!(!output.stderr.contains("AGENTS.md"));
         for line in [
-            "    plugins: [intlify({ config: \"web.json\", devUpdates: true })]\n",
+            concat!(
+                "    import intlify from 'intlify/vite'\n",
+                "    // `config` is a path from the `root` of Vite\n",
+                "    plugins: [intlify({ config: \"web.json\", devUpdates: true })]\n",
+            ),
             "    intlify registry update --config web.json\n",
             "    intlify sync --config web.json\n",
             "    intlify import --config web.json\n",
