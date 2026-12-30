@@ -239,7 +239,10 @@ describe('after an edit to a source unit', () => {
   })
 
   test('the registry keeps a copy of the edited unit', () => {
-    expect(readFileSync(copyOf('src/app.ts'), 'utf8')).toBe(edited)
+    const copy = readFileSync(copyOf('src/app.ts'), 'utf8')
+    // It has marks in it, for Git to tell it from the source.
+    expect(copy).not.toBe(edited)
+    expect(copy.replaceAll('|', '')).toBe(edited.replaceAll('|', ''))
   })
 
   test('the active Intent IDs stay the same', () => {

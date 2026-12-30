@@ -1,27 +1,27 @@
-/**
- * @license MIT
- * @author kazuya kawaguchi (a.k.a. kazupon)
- */
-
-import { mf2 } from 'intlify'
-import { intentNodes } from 'intlify/dom'
-
-import { elements } from './elements'
-
-const help = mf2`Read the {#link}documentation{/link} or {#strong}ask us{/strong}.`
-
-const reply = mf2`We reply within {#strong}one day{/strong}.`
-
-/**
- * Show where to find help: a sentence with a link to the documentation and
- * an emphasized way to ask, and when to expect a reply. Each translation
- * places the link and the emphasis where its word order puts them; the page
- * decides which elements they are, and the text inside them stays text.
- */
-export function render(): void {
-  const box = document.querySelector('#help')!
-  const answer = document.querySelector('#reply')!
-
-  box.replaceChildren(intentNodes(help, elements))
-  answer.replaceChildren(intentNodes(reply, elements))
-}
+|/**
+| * @license MIT
+| * @author kazuya kawaguchi (a.k.a. kazupon)
+| */
+|
+|import { mf2 } from 'intlify'
+|import { intentNodes } from 'intlify/dom'
+|
+|import { elements } from './elements'
+|
+|const help = mf2`Read the {#link}documentation{/link} or {#stro|ng}ask us{/strong}.`
+|
+|const reply = mf2`We reply within {#strong}one day{/strong}.`
+|
+|/**
+| * Show where to find help: a sentence with a link to the docum|entation and
+| * an emphasized way to ask, and when to expect a reply. Each t|ranslation
+| * places the link and the emphasis where its word order puts t|hem; the page
+| * decides which elements they are, and the text inside them st|ays text.
+| */
+|export function render(): void {
+|  const box = document.querySelector('#help')!
+|  const answer = document.querySelector('#reply')!
+|
+|  box.replaceChildren(intentNodes(help, elements))
+|  answer.replaceChildren(intentNodes(reply, elements))
+|}

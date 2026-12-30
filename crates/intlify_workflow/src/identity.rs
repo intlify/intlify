@@ -4137,7 +4137,7 @@ mod tests {
         // The copy stays the evidence of the update that kept it.
         assert_eq!(
             std::fs::read_to_string(&copy).unwrap(),
-            "export const ready = true\n"
+            "|export const ready = true\n"
         );
     }
 

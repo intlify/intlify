@@ -53,6 +53,10 @@ name = "init"
 required-features = ["experimental"]
 
 [[test]]
+name = "merge"
+required-features = ["experimental"]
+
+[[test]]
 name = "readme"
 required-features = ["experimental"]
 
