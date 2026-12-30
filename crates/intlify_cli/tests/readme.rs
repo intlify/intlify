@@ -175,8 +175,11 @@ fn no_example_shows_text_nobody_decided_about() {
     assert!(written > 20, "{written} examples were read");
     let result = init(dir.path(), &["--json"]);
     let mut said = said(&result);
-    // Two examples may show the same text, each a project of its own.
-    said.retain(|item| !item.starts_with("message-repeated "));
+    // Two examples may show the same text, each a project of its own, and one
+    // may leave out the function its statements belong in, as the README says.
+    said.retain(|item| {
+        !item.starts_with("message-repeated ") && !item.starts_with("top-level-statement ")
+    });
     assert_eq!(
         said, [""; 0],
         "each file is named by its line of the README"

@@ -30,6 +30,7 @@ use crate::identity::{About, Blocking, Explained, IdentityFailure, Warning};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
 use crate::place::{Place, Places};
 use crate::sources::{capture_sources, CapturedUnit};
+use crate::units::refused_in;
 
 /// Where the registry state is kept, below the project root.
 pub const STATE_DIR: &str = ".intlify/registry";
@@ -99,15 +100,25 @@ fn warnings(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Warning> 
 }
 
 /// The warnings of a project that nothing stops: those of its sources,
-/// `units`, analyzed as `analysis`, then those of its page.
+/// `units`, analyzed as `analysis`, then `refused`, what no build can make at
+/// their top levels, then those of its page.
 pub(crate) fn warned(
     config: &ProjectConfig,
     units: &[CapturedUnit],
     analysis: &Analysis,
+    refused: Vec<Warning>,
 ) -> Vec<Warning> {
     let mut found = warnings(units, &analysis.diagnostics);
+    found.extend(refused);
     found.extend(crate::html::page_warnings(&config.root));
     found
+}
+
+/// What no build can make at the top levels of the sources, `units`, analyzed
+/// as `analysis`. Sources that do not fit what was analyzed of them have none:
+/// a build says how, and nothing else is to be told of them before that.
+pub(crate) fn refused(units: &[CapturedUnit], analysis: &Analysis) -> Vec<Warning> {
+    refused_in(units, analysis.inventory.inventory()).unwrap_or_default()
 }
 
 /// What a command lists of such a project: what [`warned`] gives, then the
@@ -118,7 +129,7 @@ pub(crate) fn warned_and_noted(
     units: &[CapturedUnit],
     analysis: &Analysis,
 ) -> Vec<Warning> {
-    let mut found = warned(config, units, analysis);
+    let mut found = warned(config, units, analysis, refused(units, analysis));
     found.extend(crate::notes::of_project(
         units,
         analysis,

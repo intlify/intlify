@@ -38,7 +38,7 @@ vi.mock('virtual:intlify/locales', () => ({
 
 /** A module as the build integration lowers one. */
 const lowered = {
-  createApplication(binding: {
+  __intlifyFactory(binding: {
     format: (handle: object, use: number) => string
     handles: readonly object[]
   }) {

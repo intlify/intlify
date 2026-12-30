@@ -254,7 +254,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         own: &own,
     };
     let operation = match command.path {
-        ["init"] => return init(given, &config_path, &config, &context, reporter, terminal),
+        ["init"] => return init(given, &root, &config, &context, reporter, terminal),
         ["registry", "init"] => Operation::Init,
         ["registry", "update"] => Operation::Update,
         ["registry", "confirm"] => Operation::Confirm,
@@ -401,18 +401,17 @@ fn root_of(config: &Path) -> PathBuf {
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
-/// Run `intlify init` with the options `given`, writing the configuration
-/// file to `config_path`. `config` is the file as it is named, and
-/// `context` where the command runs.
+/// Run `intlify init` in `dir` with the options `given`, writing the
+/// configuration file that `config` names from there, as `context` says too.
 fn init(
     given: &Given,
-    config_path: &Path,
+    dir: &Path,
     config: &Path,
     context: &Context<'_>,
     reporter: Reporter,
     terminal: Terminal,
 ) -> CommandOutput {
-    let request = init_request(given, config_path.to_path_buf());
+    let request = init_request(given, context.config.to_path_buf());
     let written = match scaffold::scaffold(&request) {
         Ok(report) => report,
         Err(failure) => {
@@ -438,7 +437,7 @@ fn init(
         (Ok(outcome), Reporter::Text) => receipted(
             terminal,
             Some(&config.display().to_string()),
-            initialized(config, &written, outcome.as_ref(), context.located),
+            initialized(dir, config, &written, outcome.as_ref(), context.located),
         ),
         (Ok(outcome), Reporter::Json) => succeeded(&initialized_json(
             config,
@@ -453,7 +452,7 @@ fn init(
                 ..receipted(
                     terminal,
                     Some(&config.display().to_string()),
-                    uninitialized(config, &written, &stopped, &update),
+                    uninitialized(dir, config, &written, &stopped, &update),
                 )
             }
         }
@@ -629,10 +628,11 @@ fn plugin_call(config: &Path) -> String {
     }
 }
 
-/// What `intlify init` wrote, what the update that followed it did, unless
-/// it was not to run, and what to do next; each command it suggests is
-/// given `options`.
+/// What `intlify init`, run in `dir`, wrote, what the update that followed it
+/// did, unless it was not to run, and what to do next; each command it
+/// suggests is given `options`.
 fn initialized(
+    dir: &Path,
     config: &Path,
     written: &scaffold::Report,
     outcome: Option<&UpdateOutcome>,
@@ -666,14 +666,15 @@ fn initialized(
         out.push('\n');
         out.push_str(&text::warnings(warnings));
     }
-    out.push_str(&steps_after_init(config, warnings, options));
+    out.push_str(&steps_after_init(dir, config, warnings, options));
     out
 }
 
-/// What `intlify init` wrote before the update that followed it `stopped`,
-/// which stays, why it stopped, and what to do next; each command it
-/// suggests is given the options of `update`.
+/// What `intlify init`, run in `dir`, wrote before the update that followed it
+/// `stopped`, which stays, why it stopped, and what to do next; each command
+/// it suggests is given the options of `update`.
 fn uninitialized(
+    dir: &Path,
     config: &Path,
     written: &scaffold::Report,
     stopped: &Failure,
@@ -685,7 +686,12 @@ fn uninitialized(
         "Created an empty identity registry in {STATE_DIR}\nAll of this stays, so do not run intlify init again\n"
     );
     out.push_str(&text::error(stopped, &with_json(update)));
-    out.push_str(&steps_after_init(config, &stopped.warned, update.options));
+    out.push_str(&steps_after_init(
+        dir,
+        config,
+        &stopped.warned,
+        update.options,
+    ));
     out
 }
 
@@ -754,24 +760,51 @@ fn created(config: &Path, written: &scaffold::Report) -> String {
     out
 }
 
-/// What to do after `intlify init`, whose update gave `warnings`; each
-/// command is given `options`.
-fn steps_after_init(config: &Path, warnings: &[Warning], options: &[String]) -> String {
+/// The names a configuration of Vite may have, in the order Vite looks for
+/// them.
+const VITE_CONFIGS: [&str; 6] = [
+    "vite.config.js",
+    "vite.config.mjs",
+    "vite.config.ts",
+    "vite.config.cjs",
+    "vite.config.mts",
+    "vite.config.cts",
+];
+
+/// The configuration that Vite reads in `dir`, or the one to write there.
+fn vite_config(dir: &Path) -> &'static str {
+    VITE_CONFIGS
+        .into_iter()
+        .find(|name| dir.join(name).is_file())
+        .unwrap_or("vite.config.ts")
+}
+
+/// What to do after `intlify init`, which wrote `config` as named from `dir`,
+/// where it runs, and whose update gave `warnings`; each command is given
+/// `options`.
+fn steps_after_init(dir: &Path, config: &Path, warnings: &[Warning], options: &[String]) -> String {
     let command = |words: &str| intlify_line(words, options);
+    let mut plugin = vec!["import intlify from 'intlify/vite'".to_owned()];
+    if config != Path::new(DEFAULT_CONFIG) {
+        // It is `dir`, unless the configuration of Vite says another.
+        plugin.push("// `config` is a path from the `root` of Vite".to_owned());
+    }
+    plugin.push(format!("plugins: [{}]", plugin_call(config)));
     let mut steps = Vec::new();
     if warnings.iter().any(Warning::stops_a_check) {
         steps.push((
-            "Settle each warning, as \"Deciding about each string\" in this file says".to_owned(),
+            "Settle each warning as its fix says; this file helps decide about each string"
+                .to_owned(),
             vec!["node_modules/intlify/AGENTS.md".to_owned()],
         ));
     }
     steps.extend([
         (
-            "Add the plugin in vite.config.ts (Vite and Vite+ only for now)".to_owned(),
-            vec![
-                "import intlify from 'intlify/vite'".to_owned(),
-                format!("plugins: [{}]", plugin_call(config)),
-            ],
+            format!(
+                "Add the plugin in {} (Vite and Vite+ only for now)",
+                vite_config(dir)
+            ),
+            plugin,
         ),
         (
             "Write UI text in the source, as \"Getting started\" in this file shows".to_owned(),
@@ -2534,6 +2567,62 @@ mod tests {
     }
 
     #[test]
+    fn init_names_the_configuration_that_vite_reads() {
+        let named = |files: &[&str]| {
+            let dir = tempfile::tempdir().unwrap();
+            for file in files {
+                std::fs::write(dir.path().join(file), "").unwrap();
+            }
+            let output = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            let (_, after) = output.stderr.split_once("Add the plugin in ").unwrap();
+            after.split(' ').next().unwrap().to_owned()
+        };
+        assert_eq!(named(&["vite.config.mjs"]), "vite.config.mjs");
+        // The first that Vite looks for, of more than one.
+        assert_eq!(
+            named(&["vite.config.ts", "vite.config.js"]),
+            "vite.config.js"
+        );
+        assert_eq!(named(&["vite.config.json"]), "vite.config.ts");
+    }
+
+    #[test]
+    fn init_looks_for_the_configuration_of_vite_where_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        for part in ["conf", "app"] {
+            std::fs::create_dir(dir.path().join(part)).unwrap();
+        }
+        std::fs::write(dir.path().join("vite.config.mts"), "").unwrap();
+        std::fs::write(dir.path().join("conf/vite.config.mjs"), "").unwrap();
+        std::fs::write(dir.path().join("app/vite.config.cjs"), "").unwrap();
+        let said = |options: &str| {
+            let words = args(&format!("init --project mail --no-agents {options}"));
+            let output = run(&words, dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            let (_, after) = output.stderr.split_once("Add the plugin in ").unwrap();
+            let file = after.split(' ').next().unwrap().to_owned();
+            let call = after.lines().find(|line| line.contains("plugins: "));
+            (file, call.unwrap().trim().to_owned())
+        };
+        // Both say it from there, wherever the configuration of Intlify is.
+        assert_eq!(
+            said("--config conf/web.json"),
+            (
+                "vite.config.mts".to_owned(),
+                "plugins: [intlify({ config: \"conf/web.json\", devUpdates: true })]".to_owned()
+            )
+        );
+        assert_eq!(
+            said("--cwd app"),
+            (
+                "vite.config.cjs".to_owned(),
+                "plugins: [intlify({ devUpdates: true })]".to_owned()
+            )
+        );
+    }
+
+    #[test]
     fn init_names_another_configuration_in_what_to_do_next() {
         let dir = tempfile::tempdir().unwrap();
         let output = run(
@@ -2548,7 +2637,11 @@ mod tests {
             .starts_with("Created web.json with the profile app\n"));
         assert!(!output.stderr.contains("AGENTS.md"));
         for line in [
-            "    plugins: [intlify({ config: \"web.json\", devUpdates: true })]\n",
+            concat!(
+                "    import intlify from 'intlify/vite'\n",
+                "    // `config` is a path from the `root` of Vite\n",
+                "    plugins: [intlify({ config: \"web.json\", devUpdates: true })]\n",
+            ),
             "    intlify registry update --config web.json\n",
             "    intlify sync --config web.json\n",
             "    intlify import --config web.json\n",
@@ -2648,7 +2741,7 @@ mod tests {
         );
         // What to do about them comes first of what is left to do.
         assert!(
-            rest.contains("\nNext steps:\n  Settle each warning, as \"Deciding about each string\" in this file says:\n    node_modules/intlify/AGENTS.md\n  Add the plugin"),
+            rest.contains("\nNext steps:\n  Settle each warning as its fix says; this file helps decide about each string:\n    node_modules/intlify/AGENTS.md\n  Add the plugin"),
             "{rest}"
         );
         // Nothing is left for an update to do.
@@ -2737,7 +2830,7 @@ mod tests {
             "{stopped}"
         );
         assert!(
-            stopped.contains("\n\nNext steps:\n  Settle each warning, as"),
+            stopped.contains("\n\nNext steps:\n  Settle each warning as"),
             "{stopped}"
         );
         assert!(

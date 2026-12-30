@@ -39,7 +39,7 @@ const { createLocalizer, IntlifyError } = await import('../src/runtime.ts')
  */
 function unit(identity: string | undefined) {
   return {
-    createApplication(binding: {
+    __intlifyFactory(binding: {
       admit: (identity: string, unit: string) => void
       format: (handle: object, use: number) => string
       handles: readonly object[]

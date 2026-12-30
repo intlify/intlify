@@ -218,7 +218,20 @@ fn init_that_finds_text_it_cannot_localize_lists_it_and_keeps_what_it_wrote() {
     let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     assert!(
-        update.stderr.contains("  allocated  2\n") && !update.stderr.contains("Warning: "),
+        update.stderr.contains("  allocated  2\n"),
+        "{}",
+        update.stderr
+    );
+    // Only now is it known that the statement shows a message, which it may
+    // not at the top of a file: it is the one thing left.
+    assert!(
+        update
+            .stderr
+            .contains("\nWarning: The project has 1 warning that stops a production build\n")
+            && update.stderr.contains("  top-level-statement: ")
+            && update
+                .stderr
+                .contains("    src/main.ts:3:1  (holds a message)  "),
         "{}",
         update.stderr
     );

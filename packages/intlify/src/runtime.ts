@@ -103,8 +103,8 @@ export interface Localizer {
   instantiate<T extends object>(application: T): T
 }
 
-/** The name a lowered module exports its factory by. */
-const FACTORY = 'createApplication'
+/** The name a lowered module exports its factory by, which no application writes. */
+const FACTORY = '__intlifyFactory'
 
 /**
  * What a lowered module's factory receives: the formatting binding, the
@@ -210,8 +210,8 @@ function anotherBuild(module: string, carried: unknown): IntlifyError {
 /**
  * Give `instance` every export of the module `namespace`: the module's own,
  * read as the module holds them now, and those its factory returns for
- * `binding`. The factory is called as a plain function, so `this` in it is
- * `undefined`, as at a module's top level.
+ * `binding`, each in place of one of its name. The factory is called as a
+ * plain function, so `this` in it is `undefined`, as at a module's top level.
  *
  * @param instance - The instance to fill.
  * @param namespace - The module's namespace.
@@ -221,7 +221,10 @@ function fill(instance: object, namespace: object, binding: ApplicationBinding):
   const exports = namespace as Readonly<Record<string, unknown>>
   for (const key of keys(namespace)) {
     if (key !== FACTORY) {
-      defineProperty(instance, key, { enumerable: true, get: () => exports[key] })
+      // Configurable, for what the factory returns to take its place: where an
+      // export moved there, `export *` may give the module another of its name.
+      const get = (): unknown => exports[key]
+      defineProperty(instance, key, { configurable: true, enumerable: true, get })
     }
   }
   const factory = exports[FACTORY]

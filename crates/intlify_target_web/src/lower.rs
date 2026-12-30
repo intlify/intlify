@@ -47,12 +47,15 @@ use oxc_span::{GetSpan, SourceType, Span};
 use self::edit::{apply_ranges, check_nesting, Edit, Part};
 use self::map::{Links, UnitMap};
 use self::split::{Placement, Split, FACTORY};
+pub use self::top::{Need, Refusal, Refused};
 
 mod boundary;
 mod edit;
 pub mod map;
 pub mod named;
 mod split;
+mod taken;
+mod top;
 
 /// One recognized site of the module, by byte range.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +105,24 @@ pub enum Site {
         /// The call.
         call: Range<usize>,
     },
+}
+
+impl Site {
+    /// The text the site is recognized at.
+    fn range(&self) -> &Range<usize> {
+        match self {
+            Self::UiLiteral { range, .. } | Self::Mf2Declaration { range, .. } => range,
+            Self::InlineIntent { call, .. }
+            | Self::DeclarationUse { call, .. }
+            | Self::Exclusion { call } => call,
+        }
+    }
+
+    /// Where the site formats or declares a message; none for an exclusion,
+    /// which does neither.
+    fn message_at(&self) -> Option<usize> {
+        (!matches!(self, Self::Exclusion { .. })).then(|| self.range().start)
+    }
 }
 
 /// Why a module was not lowered.
@@ -159,6 +180,44 @@ pub fn lower_module_recording(
         links,
         Build::Recording(record),
     )
+}
+
+/// What lowering `source` refuses at its top level, whose sites are `sites`,
+/// knowing of the units it imports from what `links` says: each place, in the
+/// order of the source, so that a reader is told of all of them at once.
+/// [`lower_module`] fails at the first, and lowers a module that has none.
+///
+/// # Errors
+///
+/// When `source` does not parse.
+pub fn refusals(
+    source: &str,
+    source_type: SourceType,
+    sites: &[Site],
+    links: &Links,
+) -> Result<Vec<Refusal>, LoweringFailure> {
+    let allocator = Allocator::default();
+    let program = parse(&allocator, source, source_type)?;
+    let semantic = map::semantic(&program);
+    let map = UnitMap::read(&program, &semantic, sites);
+    let mut calls = Calls::default();
+    calls.visit_program(&program);
+    let reaching = links.imported_locals(&map);
+    let unit = split::Unit {
+        source,
+        program: &program,
+        semantic: &semantic,
+        map: &map,
+        links,
+        modules: &[],
+        sites,
+        calls: &calls,
+    };
+    Ok(top::refusals(
+        &unit,
+        &map.needing(&reaching),
+        &map.needing_names(&reaching),
+    ))
 }
 
 /// What a lowered unit of a production build asks a Localizer to admit.
@@ -265,19 +324,14 @@ fn lower(
         sites,
         calls: &calls,
     };
-    let Split {
-        placements,
-        mut edits,
-        returned,
-        bound,
-    } = split::split(&unit, &binding, &mut names)?;
+    let mut split = split::split(&unit, &binding, &mut names)?;
     for site in sites {
-        edits.push(site_edit(site, &calls, &called)?);
+        split.edits.push(site_edit(site, &calls, &called)?);
     }
     // A site may lie inside another, as the tag of `intent(mf2`...`)` does,
     // but two sites never cross.
-    check_nesting(&mut edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
-    boundary::keep_apart(&mut edits, &boundary::statement_starts(&program));
+    check_nesting(&mut split.edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
+    boundary::keep_apart(&mut split.edits, &boundary::statement_starts(&program));
     let mut opening = prologue(
         &factory,
         &binding,
@@ -287,18 +341,10 @@ fn lower(
         admission,
     );
     // A declaration of another unit is this instance's handle of it.
-    for (local, handle) in &bound {
+    for (local, handle) in &split.bound {
         let _ = writeln!(opening, "  const {local} = {handles}[{handle}]");
     }
-    let mut lowered = assemble(
-        source,
-        &map,
-        &placements,
-        &edits,
-        &factory,
-        &opening,
-        &returned,
-    )?;
+    let mut lowered = assemble(source, &map, &split, &factory, &opening)?;
     if let Some((kept, record)) = recorded {
         // At the end, so that every line before it keeps its number.
         if !lowered.ends_with('\n') {
@@ -313,24 +359,21 @@ fn lower(
     Ok(lowered)
 }
 
-/// The module with every edit applied: what stays, in its order, and then
-/// the factory `name`, which opens with `prologue`, holds what moves, in
-/// its order, and returns `returned`. A statement's leading text, from the
-/// end of the line of the one before, goes with it, except the first
-/// statement's, which is the module's own. Without anything that moves or
-/// is returned, the module has no factory.
+/// The module with every edit of `split` applied: what stays, in its order,
+/// and then the factory `name`, where the module has one, which opens with
+/// `prologue`, holds what moves, in its order, and returns what `split` says.
+/// A statement's leading text, from the end of the line of the one before,
+/// goes with it, except the first statement's, which is the module's own.
 fn assemble(
     source: &str,
     map: &UnitMap,
-    placements: &[Placement],
-    edits: &[Edit],
+    split: &Split,
     name: &str,
     prologue: &str,
-    returned: &[String],
 ) -> Result<String, LoweringFailure> {
     let mut ranges = Vec::with_capacity(map.statements.len() * 2 + 1);
     let mut previous = 0;
-    for (statement, placement) in map.statements.iter().zip(placements) {
+    for (statement, placement) in map.statements.iter().zip(&split.placements) {
         let end = after_newline(source, statement.range.end);
         ranges.push(previous..statement.range.start);
         if *placement != Placement::Remove {
@@ -339,7 +382,7 @@ fn assemble(
         previous = end;
     }
     ranges.push(previous..source.len());
-    let written = apply_ranges(source, edits, &ranges).map_err(|at| {
+    let written = apply_ranges(source, &split.edits, &ranges).map_err(|at| {
         failure(
             at as u32,
             "a site lies inside text that another site replaces",
@@ -348,7 +391,7 @@ fn assemble(
     let mut texts = written.into_iter();
     let mut out = String::with_capacity(source.len() + 256);
     let mut factory = String::new();
-    for (index, placement) in placements.iter().enumerate() {
+    for (index, placement) in split.placements.iter().enumerate() {
         let lead = texts.next().expect("a range for each lead");
         let body = if *placement == Placement::Remove {
             String::new()
@@ -371,6 +414,11 @@ fn assemble(
                 if index == 0 {
                     out.push_str(&lead);
                 } else {
+                    // The line break that ends what stays before it goes
+                    // along where a comment ends that line.
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
                     factory.push_str(&lead);
                 }
                 factory.push_str(&body);
@@ -382,7 +430,7 @@ fn assemble(
         }
     }
     out.push_str(&texts.next().expect("a range for the rest"));
-    if factory.is_empty() && returned.is_empty() {
+    if !split.factory {
         return Ok(out);
     }
     if !out.is_empty() && !out.ends_with('\n') {
@@ -390,7 +438,7 @@ fn assemble(
     }
     out.push_str(prologue);
     out.push_str(&factory);
-    let _ = write!(out, "  return {{ {} }}\n}}\n", returned.join(", "));
+    let _ = write!(out, "  return {{ {} }}\n}}\n", split.returned.join(", "));
     if name != FACTORY {
         let _ = writeln!(out, "export {{ {name} as {FACTORY} }}");
     }
@@ -847,8 +895,8 @@ mod tests {
         assert_eq!(
             released,
             plain.replace(
-                "export function createApplication(binding) {\n",
-                "export function createApplication(binding) {\n  binding.admit(\"sha256:00\", \"src/app.ts\")\n"
+                "export function __intlifyFactory(binding) {\n",
+                "export function __intlifyFactory(binding) {\n  binding.admit(\"sha256:00\", \"src/app.ts\")\n"
             )
         );
         assert!(!plain.contains("admit"), "{plain}");
@@ -1012,7 +1060,7 @@ mod tests {
             )
             .unwrap(),
             concat!(
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "\n",
@@ -1035,12 +1083,12 @@ mod tests {
 
     #[test]
     fn a_unit_has_its_own_by_the_name_of_the_factory() {
-        let imported = "import { createApplication } from './app'\n";
+        let imported = "import { __intlifyFactory } from './app'\n";
         for own in [
             imported,
-            "function createApplication() {}\n",
+            "function __intlifyFactory() {}\n",
             // Its text says the name with an escape.
-            "import { \\u0063reateApplication } from './app'\n",
+            "import { \\u005f_intlifyFactory } from './app'\n",
         ] {
             let source = format!(
                 "import {{ intent }} from 'intlify'\n{own}export function save() {{\n  return intent('Save')\n}}\n"
@@ -1057,7 +1105,7 @@ mod tests {
             assert_eq!(
                 lowered,
                 format!(
-                    "{own}function createApplication1(binding) {{\n  const format = binding.format\n  const handles = binding.handles\nfunction save() {{\n  return format(handles[0], 0)\n}}\n  return {{ save }}\n}}\nexport {{ createApplication1 as createApplication }}\n"
+                    "{own}function __intlifyFactory1(binding) {{\n  const format = binding.format\n  const handles = binding.handles\nfunction save() {{\n  return format(handles[0], 0)\n}}\n  return {{ save }}\n}}\nexport {{ __intlifyFactory1 as __intlifyFactory }}\n"
                 )
             );
         }
@@ -1131,287 +1179,57 @@ mod tests {
         }
     }
 
-    /// The reason a top-level declaration that needs a Localizer is refused
-    /// for a value it may not hold.
-    const HOLDS_ONLY: &str = "a top-level declaration that needs a Localizer may hold only";
-    /// The reason it is refused for a call.
-    const CALLS: &str =
-        "a top-level declaration that needs a Localizer may not call anything but `noIntent()`";
-    /// The reason a class that needs a Localizer is refused.
-    const CLASS: &str = "a top-level class that needs a Localizer";
-
     #[test]
-    fn a_module_that_needs_a_localizer_where_lowering_cannot_move_it_is_refused() {
-        // Each source holds one `intent('Hi')` or `mf2` tag, a site.
-        for (label, source, reason) in [
-            (
-                "a statement that formats",
-                "document.title = intent('Hi')\n",
-                "this statement runs once, when the module is evaluated, and formats a message",
-            ),
-            (
-                "a statement that reads a name that formats",
-                "const label = () => intent('Hi')\nconsole.log(label())\n",
-                "this statement runs once, when the module is evaluated, and reads `label`",
-            ),
-            (
-                "a `let`",
-                "let label = mf2`Hi`\n",
-                "a `let` or `var` declaration that needs a Localizer",
-            ),
-            (
-                "a call beside the message",
-                "const label = { text: intent('Hi'), at: Date.now() }\n",
-                "a top-level declaration that needs a Localizer may not call anything but `noIntent()`",
-            ),
-            (
-                "a destructuring `const`",
-                "const { a } = { a: intent('Hi') }\n",
-                "a top-level `const` that needs a Localizer binds one name to a value",
-            ),
-            (
-                "a static block",
-                "class App { static { console.log(1) } render() { return intent('Hi') } }\n",
-                "a top-level class that needs a Localizer",
-            ),
-            (
-                "a computed key",
-                "class App { ['render']() { return intent('Hi') } }\n",
-                "a top-level class that needs a Localizer",
-            ),
-            (
-                "a static field that calls",
-                "class App { static at = Date.now(); render() { return intent('Hi') } }\n",
-                "a top-level declaration that needs a Localizer may not call anything",
-            ),
-            (
-                "an enum",
-                "enum Label { Hi = intent('Hi') }\n",
-                "only a function, a class, or a `const` may need a Localizer at the top level",
-            ),
-            (
-                "a template with a placeholder",
-                "const label = { a: `${x}`, b: intent('Hi') }\n",
-                HOLDS_ONLY,
-            ),
-            (
-                "a tagged template that is no message",
-                "const greeting = mf2`Hi`\nconst label = { a: html`x`, b: greeting }\n",
-                HOLDS_ONLY,
-            ),
-            (
-                "a name declared after it",
-                "const label = { a: later, b: intent('Hi') }\nconst later = 1\n",
-                HOLDS_ONLY,
-            ),
-            (
-                "a global",
-                "const label = { a: location, b: intent('Hi') }\n",
-                HOLDS_ONLY,
-            ),
-            (
-                "a computed property name",
-                "const label = { [key]: intent('Hi') }\n",
-                HOLDS_ONLY,
-            ),
-            (
-                "a spread",
-                "const label = { ...rest, b: intent('Hi') }\n",
-                HOLDS_ONLY,
-            ),
-            (
-                "a member read",
-                "const label = { a: Math.PI, b: intent('Hi') }\n",
-                HOLDS_ONLY,
-            ),
-            (
-                "an arrow that reads `arguments`",
-                "const label = { a: () => arguments, b: intent('Hi') }\n",
-                HOLDS_ONLY,
-            ),
-            (
-                "an arrow that reads `arguments` after a function",
-                "const label = { a: () => [function () {}, arguments], b: intent('Hi') }\n",
-                HOLDS_ONLY,
-            ),
-            (
-                "a call in an array",
-                "const labels = [intent('Hi'), Date.now()]\n",
-                CALLS,
-            ),
-            (
-                "an exported `const` that calls",
-                "export const label = { at: Date.now(), text: intent('Hi') }\n",
-                CALLS,
-            ),
-            (
-                "a default value that calls",
-                "export default { at: Date.now(), text: intent('Hi') }\n",
-                CALLS,
-            ),
-            (
-                "an exported enum",
-                "export enum Label { Hi = intent('Hi') }\n",
-                "only a function, a class, or a `const` may need a Localizer at the top level",
-            ),
-            (
-                "an exported class with a static block",
-                "export class App { static { go() } render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a default class with a static block",
-                "export default class { static { go() } render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a decorated class",
-                "@sealed class App { render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a class that extends a global",
-                "class App extends HTMLElement { render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a class that extends a call",
-                "class App extends mixin(Base) { render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a decorated method",
-                "class App { @bound render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a computed field",
-                "class App { ['x'] = 1; render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a decorated field",
-                "class App { @tracked x = 1; render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a computed accessor",
-                "class App { accessor ['x'] = 1; render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a decorated accessor",
-                "class App { @tracked accessor x = 1; render() { return intent('Hi') } }\n",
-                CLASS,
-            ),
-            (
-                "a static accessor that calls",
-                "class App { static accessor at = Date.now(); render() { return intent('Hi') } }\n",
-                CALLS,
-            ),
-        ] {
-            let site = if source.contains("mf2`Hi`") {
-                Site::Mf2Declaration {
-                    range: range(source, "mf2`Hi`"),
-                    handle: 0,
-                }
-            } else {
-                Site::InlineIntent {
-                    call: range(source, "intent('Hi')"),
-                    handle: 0,
-                    use_index: 0,
-                    assembles: false,
-                }
-            };
-            let failure = lower_module(
-                source,
-                SourceType::ts(),
-                &["intlify"],
-                &[site],
-                &Links::default(),
-            )
-            .unwrap_err();
-            assert!(failure.reason.starts_with(reason), "{label}: {failure}");
-        }
-        assert!(lower_module(
-            "export function render( {}\n",
-            SourceType::ts(),
-            &["intlify"],
-            &[],
-            &Links::default()
-        )
-        .is_err());
-        let failure = lower_module(
-            "export function createApplication() {}\n",
-            SourceType::ts(),
-            &["intlify"],
-            &[],
-            &Links::default(),
-        )
-        .unwrap_err();
-        assert!(
-            failure
-                .reason
-                .starts_with("`createApplication` is the name"),
-            "{failure}"
+    fn a_module_is_refused_at_the_first_of_what_its_top_level_may_not_hold() {
+        let source = "const label = () => intent('Hi')\nconsole.log(label())\nlabel()\n";
+        assert_eq!(
+            lower_linked(source, &[]).unwrap_err(),
+            LoweringFailure {
+                at: source.find("console").expect("the statement is there"),
+                reason: "a statement at the top level reads `label`, and runs where there is no Localizer"
+                    .to_owned(),
+            }
         );
     }
 
     #[test]
-    fn a_stop_that_asks_for_a_function_says_who_calls_it() {
-        let inline = |source: &str, call: &str| Site::InlineIntent {
-            call: range(source, call),
-            handle: 0,
-            use_index: 0,
-            assembles: false,
-        };
-        for (label, source, call) in [
+    fn each_refusal_says_what_is_refused() {
+        let message = || Need::Message;
+        for (refused, said) in [
             (
-                "a statement that formats",
-                "document.title = intent('Hi')\n",
-                "intent('Hi')",
+                Refused::Statement(message()),
+                "a statement at the top level holds a message, and runs where there is no Localizer",
             ),
             (
-                "a statement that reads a name that formats",
-                "const label = () => intent('Hi')\nconsole.log(label())\n",
-                "intent('Hi')",
+                Refused::Declaration {
+                    need: message(),
+                    within: false,
+                    others: Vec::new(),
+                },
+                "a declaration at the top level holds a message, and would run this for each Localizer",
             ),
             (
-                "a value that calls a function that formats",
-                "const label = () => intent('Hi')\nconst shown = label()\n",
-                "intent('Hi')",
+                Refused::Attributes,
+                "an import of a name that needs a Localizer has attributes",
             ),
             (
-                "a value that spreads",
-                "const labels = [intent('Hi'), ...[]]\n",
-                "intent('Hi')",
+                Refused::Namespace(Some("import { label } from './inbox'".to_owned())),
+                "a name that needs a Localizer is taken out of a namespace: write `import { label } from './inbox'`",
             ),
             (
-                "an `intent()` with a parameter object",
-                "const label = intent('Hi {$n}', { n: 1 })\n",
-                "intent('Hi {$n}', { n: 1 })",
-            ),
-            (
-                "a custom element",
-                "class Card extends HTMLElement {\n  label = intent('Hi')\n}\n",
-                "intent('Hi')",
+                Refused::Namespace(None),
+                "a name that needs a Localizer may be taken out of a namespace: import each by its name",
             ),
         ] {
-            let failure = lower_module(
-                source,
-                SourceType::ts(),
-                &["intlify"],
-                &[inline(source, call)],
-                &Links::default(),
-            )
-            .unwrap_err();
-            assert!(
-                failure.reason.ends_with(
-                    " that another module calls through a Localizer, such as `localizer.instantiate(page).render()`"
-                ),
-                "{label}: {failure}"
-            );
+            assert_eq!(refused.to_string(), said);
         }
+    }
+
+    #[test]
+    fn a_module_that_does_not_parse_is_refused() {
+        let broken = "export function render( {}\n";
+        assert!(lower_linked(broken, &[]).is_err());
+        assert!(refusals(broken, SourceType::ts(), &[], &Links::default()).is_err());
     }
 
     #[test]
@@ -1470,70 +1288,6 @@ mod tests {
     }
 
     #[test]
-    fn a_value_kept_as_written_may_be_no_other_than_one_written_alone() {
-        for (kept, reason) in [
-            ("Date.now()", CALLS),
-            ("location", HOLDS_ONLY),
-            ("[later]", HOLDS_ONLY),
-            ("-later", HOLDS_ONLY),
-            ("~1", HOLDS_ONLY),
-        ] {
-            let source =
-                format!("const tab = {{ id: noIntent({kept}, 'why'), title: intent('Hi') }}\n");
-            let failure = lower_with_kept(&source).unwrap_err();
-            assert!(failure.reason.starts_with(reason), "{kept}: {failure}");
-        }
-    }
-
-    #[test]
-    fn a_call_beside_a_value_kept_as_written_is_refused_as_any_other() {
-        let failure = lower_with_kept(
-            "const tab = { id: noIntent('a', 'why'), at: day(1), title: intent('Hi') }\n",
-        )
-        .unwrap_err();
-        assert!(failure.reason.starts_with(CALLS), "{failure}");
-    }
-
-    #[test]
-    fn a_top_level_const_may_hold_a_use_of_one_declaration_but_not_a_choice() {
-        let lower = |source: &str, call: &str| {
-            let sites = [
-                Site::Mf2Declaration {
-                    range: range(source, "mf2`A`"),
-                    handle: 0,
-                },
-                Site::Mf2Declaration {
-                    range: range(source, "mf2`B`"),
-                    handle: 1,
-                },
-                Site::DeclarationUse {
-                    call: range(source, call),
-                    use_index: 0,
-                    assembles: false,
-                },
-            ];
-            lower_module(
-                source,
-                SourceType::ts(),
-                &["intlify"],
-                &sites,
-                &Links::default(),
-            )
-        };
-        let one = "const a = mf2`A`\nconst b = mf2`B`\nexport const label = intent(a)\n";
-        assert!(lower(one, "intent(a)").is_ok());
-        let choice =
-            "const a = mf2`A`\nconst b = mf2`B`\nexport const label = intent(flag ? a : b)\n";
-        let failure = lower(choice, "intent(flag ? a : b)").unwrap_err();
-        assert!(
-            failure.reason.starts_with(
-                "an `intent()` with a parameter object, an `intent()` choosing among declarations"
-            ),
-            "{failure}"
-        );
-    }
-
-    #[test]
     fn the_factory_starts_on_a_line_of_its_own() {
         let lowered = lower_linked(
             "export function show() { return intent('Hi') }\nconst LIMIT = 1",
@@ -1541,7 +1295,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            lowered.starts_with("const LIMIT = 1\nexport function createApplication"),
+            lowered.starts_with("const LIMIT = 1\nexport function __intlifyFactory"),
             "{lowered}"
         );
     }
@@ -1554,7 +1308,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            lowered.starts_with("// The end.\nexport function createApplication"),
+            lowered.starts_with("// The end.\nexport function __intlifyFactory"),
             "{lowered}"
         );
     }
@@ -1617,7 +1371,7 @@ mod tests {
                 "console.log('loaded')\n",
                 "\n",
                 "export const MAX = LIMIT\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "\n",
@@ -1720,7 +1474,11 @@ mod tests {
             })
             .into_iter()
             .collect();
-        lower_module(source, SourceType::ts(), &["intlify"], &sites, &links)
+        let lowered = lower_module(source, SourceType::ts(), &["intlify"], &sites, &links)?;
+        // Whatever else is asked of it, it is a module.
+        let parsed = parse(&Allocator::default(), &lowered, SourceType::ts()).map(|_| ());
+        assert_eq!(parsed, Ok(()), "{lowered}");
+        Ok(lowered)
     }
 
     #[test]
@@ -1736,7 +1494,7 @@ mod tests {
             concat!(
                 "import * as unit from './inbox'\n",
                 "import { LIMIT } from './inbox'\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const handles = binding.handles\n",
                 "class App {\n",
                 "  render(n: number) { return { label: (0, binding.instanceOf(unit).label), text: (0, binding.instanceOf(unit).label)(n), max: LIMIT, again: (0, binding.instanceOf(unit).default) } }\n",
@@ -1752,9 +1510,8 @@ mod tests {
         let source = "import { label } from './inbox'\nimport { other } from './inbox'\nexport function show() { return [label(), other()] }\n";
         let lowered = lower_linked(source, &[("./inbox", &["label", "other"])]).unwrap();
         assert!(
-            lowered.starts_with(
-                "import * as unit from './inbox'\n\nexport function createApplication"
-            ),
+            lowered
+                .starts_with("import * as unit from './inbox'\n\nexport function __intlifyFactory"),
             "{lowered}"
         );
         assert!(lowered.contains(
@@ -1765,7 +1522,7 @@ mod tests {
         let lowered = lower_linked(source, &[("./inbox", &["label"])]).unwrap();
         assert!(
             lowered.starts_with(
-                "import * as inbox from './inbox'\n\nexport function createApplication"
+                "import * as inbox from './inbox'\n\nexport function __intlifyFactory"
             ),
             "{lowered}"
         );
@@ -1831,7 +1588,7 @@ mod tests {
             lowered.starts_with(concat!(
                 "const parts = [1, 2]\n",
                 ";[3, 4].forEach(n => parts.push(n))\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
             )),
             "{lowered}"
         );
@@ -1874,7 +1631,7 @@ mod tests {
             ),
             concat!(
                 "import './messages'\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "  const greeting = handles[7]\n",
@@ -1894,7 +1651,7 @@ mod tests {
         );
         assert!(
             lowered.starts_with(
-                "import * as unit from './messages'\nexport function createApplication"
+                "import * as unit from './messages'\nexport function __intlifyFactory"
             ),
             "{lowered}"
         );
@@ -1940,7 +1697,7 @@ mod tests {
                 &["default", "welcome"],
             );
             assert!(
-                lowered.starts_with("import './messages'\nexport function createApplication"),
+                lowered.starts_with("import './messages'\nexport function __intlifyFactory"),
                 "{lowered}"
             );
             assert!(
@@ -2060,6 +1817,141 @@ mod tests {
     }
 
     #[test]
+    fn a_default_export_of_any_form_without_a_name_is_given_one() {
+        for value in [
+            "function() { return intent('Hi') }",
+            "function<T>(value: T) { return [value, intent('Hi')] }",
+            "function*() { yield intent('Hi') }",
+            "function * () { yield intent('Hi') }",
+            "async function() { return intent('Hi') }",
+            "async function*() { yield intent('Hi') }",
+            "class{ t() { return intent('Hi') } }",
+            "class<T>{ t() { return intent('Hi') } }",
+            "class extends Base{ t() { return intent('Hi') } }",
+            "abstract class{ t() { return intent('Hi') } }",
+            "() => intent('Hi')",
+            "(() => intent('Hi'))",
+            "async <T>(value: T) => [value, intent('Hi')]",
+            "[intent('Hi')]",
+            "/* a */ { hi: intent('Hi') } as const",
+        ] {
+            let source = format!("class Base {{}}\nexport default {value}\n");
+            let lowered = lower_linked(&source, &[]).unwrap();
+            assert!(!lowered.contains("export default"), "{lowered}");
+            assert!(
+                lowered.ends_with("  return { default: defaultExport }\n}\n"),
+                "{lowered}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_abstract_class_without_a_name_is_given_one() {
+        for (class, named) in [
+            ("abstract class {", "abstract class defaultExport {"),
+            (
+                "abstract class<T> implements Shown<T> {",
+                "abstract class defaultExport<T> implements Shown<T> {",
+            ),
+            (
+                "abstract /* a class */ class /* class */ {",
+                "abstract /* a class */ class defaultExport /* class */ {",
+            ),
+        ] {
+            let lowered = lower_linked(
+                &format!("export default {class} t() {{ return intent('Hi') }} }}\n"),
+                &[],
+            )
+            .unwrap();
+            assert!(lowered.contains(&format!("\n{named} t()")), "{lowered}");
+            assert!(
+                lowered.ends_with("  return { default: defaultExport }\n}\n"),
+                "{lowered}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_function_moves_without_its_signatures() {
+        for (export, name, moved, returned) in [
+            ("", " label", "function label(", "export { shown }\n"),
+            ("export ", " label", "function label(", "{ label }"),
+            (
+                "export default ",
+                " label",
+                "function label(",
+                "{ default: label }",
+            ),
+            (
+                "export default ",
+                "",
+                "function defaultExport(",
+                "{ default: defaultExport }",
+            ),
+        ] {
+            let source = format!(
+                "// One of them.\n\
+                 {export}function{name}(n: number): string\n\
+                 {export}function{name}(n: string): string\n\
+                 {export}function{name}(n: any): string {{ return intent('Hi') }}\n\
+                 const shown = 1\nexport {{ shown }}\n"
+            );
+            let lowered = lower_linked(&source, &[]).unwrap();
+            assert!(!lowered.contains("n: number"), "{lowered}");
+            assert!(!lowered.contains("n: string"), "{lowered}");
+            assert!(lowered.contains(&format!("\n{moved}n: any)")), "{lowered}");
+            assert!(lowered.contains(returned), "{lowered}");
+        }
+    }
+
+    #[test]
+    fn a_function_that_stays_keeps_its_signatures() {
+        let source = concat!(
+            "export function size(n: number): number\n",
+            "export function size(n: any): number { return 1 }\n",
+            "export function label() { return intent('Hi') }\n",
+        );
+        let lowered = lower_linked(source, &[]).unwrap();
+        let stays = source.split_once("export function label").unwrap().0;
+        assert!(lowered.starts_with(stays), "{lowered}");
+    }
+
+    #[test]
+    fn what_reads_a_function_of_several_signatures_moves_with_it() {
+        let lowered = lower_linked(
+            concat!(
+                "function label(n: number): string\n",
+                "function label(n: any): string { return intent('Hi') }\n",
+                "export function show() { return label(1) }\n",
+            ),
+            &[],
+        )
+        .unwrap();
+        assert!(!lowered.contains("export function show"), "{lowered}");
+        assert!(lowered.ends_with("  return { show }\n}\n"), "{lowered}");
+    }
+
+    #[test]
+    fn what_reads_a_value_with_the_name_of_a_type_moves_with_it() {
+        for (kind, value) in [
+            ("type Label = string", "const Label = { hi: intent('Hi') }"),
+            (
+                "interface Label { hi(): string }",
+                "class Label { hi() { return intent('Hi') } }",
+            ),
+        ] {
+            let lowered = lower_linked(
+                &format!("{kind}\n{value}\nexport function show() {{ return Label }}\n"),
+                &[],
+            )
+            .unwrap();
+            assert!(lowered.contains(kind), "{lowered}");
+            assert!(!lowered.contains("export function show"), "{lowered}");
+            assert!(lowered.ends_with("  return { show }\n}\n"), "{lowered}");
+        }
+    }
+
+    #[test]
     fn an_import_keeps_as_written_what_needs_no_localizer() {
         // An import of only such names, and a default or a namespace beside
         // a name that needs one.
@@ -2095,41 +1987,10 @@ mod tests {
         let lowered = lower_linked(source, &[("./config", &[])]).unwrap();
         assert!(
             lowered.starts_with(
-                "import * as config from './config'\nexport function createApplication"
+                "import * as config from './config'\nexport function __intlifyFactory"
             ),
             "{lowered}"
         );
-    }
-
-    #[test]
-    fn an_import_with_attributes_of_a_unit_with_names_that_need_a_localizer_is_refused() {
-        let failure = lower_linked(
-            "import { label } from './inbox' with { type: 'js' }\nexport function show() { return label() }\n",
-            &[("./inbox", &["label"])],
-        )
-        .unwrap_err();
-        assert!(
-            failure
-                .reason
-                .starts_with("an import with attributes may not name a unit"),
-            "{failure}"
-        );
-    }
-
-    #[test]
-    fn a_module_that_passes_on_the_name_of_the_factory_is_refused() {
-        for source in [
-            "export { other as createApplication } from './other'\n",
-            "export * as createApplication from './other'\n",
-        ] {
-            let failure = lower_linked(source, &[]).unwrap_err();
-            assert!(
-                failure
-                    .reason
-                    .starts_with("`createApplication` is the name"),
-                "{source}: {failure}"
-            );
-        }
     }
 
     #[test]
@@ -2196,7 +2057,7 @@ mod tests {
         let lowered = lower_linked(source, &[("./inbox", &["label"])]).unwrap();
         assert!(
             lowered
-                .starts_with("import * as unit from './inbox'\nexport function createApplication"),
+                .starts_with("import * as unit from './inbox'\nexport function __intlifyFactory"),
             "{lowered}"
         );
         assert!(
@@ -2239,6 +2100,38 @@ mod tests {
     }
 
     #[test]
+    fn a_module_that_would_give_on_the_factory_of_another_has_its_own() {
+        // Its own name hides the one that needs a Localizer, and `export *`
+        // leaves a default out, but neither keeps the factory back.
+        for (needing, own) in [
+            ("title", "export const title = 1\n"),
+            ("default", "export default 1\n"),
+            ("default", "export const size = 1\n"),
+        ] {
+            let source = format!("export * from './inbox'\n{own}");
+            let lowered = lower_linked(&source, &[("./inbox", &[needing])]).unwrap();
+            let factory = format!("{source}export function __intlifyFactory(");
+            assert!(lowered.contains(&factory), "{lowered}");
+            assert!(lowered.ends_with("  return {  }\n}\n"), "{lowered}");
+        }
+    }
+
+    #[test]
+    fn a_module_that_gives_on_no_factory_has_none() {
+        for source in [
+            // Of a unit that needs no Localizer, and of what is no unit.
+            "export * from './plain'\nexport const title = 1\n",
+            "export * from 'elsewhere'\nexport const title = 1\n",
+            // By its name, and as a namespace.
+            "export { size } from './inbox'\n",
+            "export * as inbox from './inbox'\n",
+        ] {
+            let needing: &[(&str, &[&str])] = &[("./inbox", &["title"]), ("./plain", &[])];
+            assert_eq!(lower_linked(source, needing).unwrap(), source);
+        }
+    }
+
+    #[test]
     fn a_type_only_specifier_stays_as_written() {
         let source = concat!(
             "import { type label, other } from './inbox'\n",
@@ -2270,248 +2163,6 @@ mod tests {
             ),
             "{lowered}"
         );
-    }
-
-    /// A function that runs `statement`, beside the namespace `inbox` of a unit
-    /// whose `label`, default export, and `the label` need a Localizer.
-    fn with_namespace(statement: &str) -> Result<String, LoweringFailure> {
-        lower_linked(
-            &format!(
-                "import * as inbox from './inbox'\nexport async function show(name: string, other: any) {{\n  {statement}\n}}\n"
-            ),
-            &[("./inbox", &["label", "default", "the label"])],
-        )
-    }
-
-    /// Each of `statements` is refused with `reason`, given the namespace.
-    fn refused_with_namespace(statements: &[&str], reason: &str) {
-        for statement in statements {
-            let failure = with_namespace(statement).expect_err(statement);
-            assert!(failure.reason.contains(reason), "{statement}: {failure}");
-        }
-    }
-
-    const LABEL_BY_NAME: &str =
-        "`label` needs a Localizer: import it by name, `import { label } from './inbox'`, ";
-
-    #[test]
-    fn a_name_that_needs_a_localizer_read_from_a_namespace_is_refused() {
-        refused_with_namespace(
-            &["return inbox.label()", "other(inbox.label)"],
-            LABEL_BY_NAME,
-        );
-    }
-
-    #[test]
-    fn a_name_that_needs_a_localizer_taken_out_of_a_namespace_is_refused() {
-        refused_with_namespace(
-            &[
-                "const { label } = inbox",
-                "const { LIMIT, label: text } = inbox",
-                "const { 'label': text } = inbox",
-                "for (const { label } = inbox; ;) {}",
-            ],
-            LABEL_BY_NAME,
-        );
-    }
-
-    #[test]
-    fn a_name_taken_out_of_a_namespace_is_refused_where_it_is_written() {
-        let before = "import * as inbox from './inbox'\nexport async function show(name: string, other: any) {\n  ";
-        for (statement, written) in [
-            ("const { LIMIT, label } = inbox", "const { LIMIT, "),
-            (
-                "({ LIMIT: other, label: other } = inbox)",
-                "({ LIMIT: other, ",
-            ),
-            ("const { LIMIT, ...rest } = inbox", "const { LIMIT, "),
-            ("({ LIMIT: other, ...other } = inbox)", "({ LIMIT: other, "),
-            ("other((inbox as any).label)", "other(("),
-            ("other({ LIMIT: 1, ...inbox })", "other({ LIMIT: 1, ..."),
-        ] {
-            let failure = with_namespace(statement).expect_err(statement);
-            assert_eq!(failure.at, before.len() + written.len(), "{statement}");
-        }
-    }
-
-    #[test]
-    fn a_name_assigned_out_of_a_namespace_is_refused() {
-        refused_with_namespace(
-            &[
-                "let label; ({ label } = inbox)",
-                "({ LIMIT: other, label: other } = inbox)",
-                "({ 'label': other } = inbox)",
-                "other(({ LIMIT: other } = inbox).label)",
-                "other((other = inbox).label)",
-            ],
-            LABEL_BY_NAME,
-        );
-    }
-
-    #[test]
-    fn a_name_a_default_takes_out_of_a_namespace_is_refused() {
-        refused_with_namespace(
-            &[
-                "function open({ label } = inbox) { return label() }",
-                "other(({ label } = inbox) => label())",
-                "const { page: { label } = inbox } = other",
-                "const [{ label } = inbox] = other",
-                "({ page: { label: other } = inbox } = other)",
-            ],
-            LABEL_BY_NAME,
-        );
-    }
-
-    #[test]
-    fn a_name_that_needs_a_localizer_is_refused_through_what_gives_the_namespace_on() {
-        refused_with_namespace(
-            &[
-                "inbox?.label()",
-                "inbox!.label()",
-                "(inbox).label()",
-                "(inbox as any).label()",
-                "(<any>inbox).label()",
-                "(inbox satisfies object).label()",
-                "(inbox ?? other).label()",
-                "(name ? inbox : other).label()",
-                "(0, inbox).label()",
-                "(other && inbox).label()",
-                "(inbox || other).label()",
-                "(await inbox).label()",
-                "const { label } = inbox as any",
-                "const { label } = await inbox",
-                "({ label: other } = inbox!)",
-            ],
-            LABEL_BY_NAME,
-        );
-    }
-
-    #[test]
-    fn what_a_namespace_is_only_asked_before_is_not_taken_out_of_it() {
-        for statement in [
-            "(inbox && other).label()",
-            "(inbox ? other : name).label()",
-            "(inbox, other).label()",
-            "const { label } = inbox && other",
-            "const all = { ...(inbox && other) }",
-            "for (const name in other) other(inbox)",
-        ] {
-            assert!(with_namespace(statement).is_ok(), "{statement}");
-        }
-    }
-
-    #[test]
-    fn a_name_a_namespace_is_asked_for_is_refused() {
-        refused_with_namespace(
-            &[
-                "return 'label' in inbox",
-                "return `label` in (inbox as any)",
-                "return ('label' as string) in inbox",
-            ],
-            LABEL_BY_NAME,
-        );
-        refused_with_namespace(
-            &["return name in inbox", "return `${name}` in inbox"],
-            "may not be read by a computed name",
-        );
-        for statement in [
-            "return 'LIMIT' in inbox",
-            "return inbox in other",
-            "return other === inbox",
-            "return other instanceof inbox",
-        ] {
-            assert!(with_namespace(statement).is_ok(), "{statement}");
-        }
-    }
-
-    #[test]
-    fn the_names_of_a_namespace_are_not_listed() {
-        refused_with_namespace(
-            &[
-                "for (const key in inbox) other(key)",
-                "for (other in inbox) other()",
-            ],
-            "may not be taken together",
-        );
-    }
-
-    #[test]
-    fn a_name_an_alias_takes_out_of_a_namespace_is_refused() {
-        let aliased = |alias: &str| {
-            lower_linked(
-                &format!("import * as inbox from './inbox'\n{alias}\nexport const LIMIT = 1\n"),
-                &[("./inbox", &["label"])],
-            )
-        };
-        let failure = aliased("import label = inbox.label").unwrap_err();
-        assert!(failure.reason.contains(LABEL_BY_NAME), "{failure}");
-        for alias in [
-            "import limit = inbox.LIMIT",
-            "type Label = typeof inbox.label",
-            "type Label = inbox.label",
-        ] {
-            assert!(aliased(alias).is_ok(), "{alias}");
-        }
-    }
-
-    #[test]
-    fn a_name_written_as_a_key_of_a_namespace_is_read_by_its_name() {
-        refused_with_namespace(&["inbox['label']()", "inbox[`label`]()"], LABEL_BY_NAME);
-        assert!(with_namespace("return inbox['LIMIT']").is_ok());
-    }
-
-    #[test]
-    fn a_name_no_import_can_bind_is_imported_as_another() {
-        refused_with_namespace(
-            &["inbox.default()", "const { default: open } = inbox"],
-            "`default` needs a Localizer: import it by name, `import name from './inbox'`, ",
-        );
-        refused_with_namespace(
-            &["inbox['the label']()"],
-            "by name, `import { \"the label\" as name } from './inbox'`, ",
-        );
-    }
-
-    #[test]
-    fn a_name_computed_in_what_takes_a_namespace_apart_is_refused() {
-        refused_with_namespace(
-            &[
-                "inbox[name]()",
-                "const { [name]: text } = inbox",
-                "({ [name]: other } = inbox)",
-            ],
-            "`inbox` names a unit with names that need a Localizer, so its members may not be read by a computed name",
-        );
-    }
-
-    #[test]
-    fn the_other_names_of_a_namespace_are_not_taken_together() {
-        refused_with_namespace(
-            &[
-                "const { LIMIT, ...rest } = inbox",
-                "({ LIMIT: other, ...other } = inbox)",
-                "const settings = { ...inbox }",
-                "const settings = { ...(inbox as any) }",
-            ],
-            "`inbox` names a unit with names that need a Localizer, so its members may not be taken together: take each by its name",
-        );
-    }
-
-    #[test]
-    fn a_namespace_is_given_whole_and_a_name_that_needs_none_is_taken_out_of_it() {
-        for statement in [
-            "other(inbox)",
-            "const pages = { inbox, others: [inbox] }",
-            "const whole = inbox",
-            "other[inbox]",
-            "const { LIMIT } = inbox",
-            "const { LIMIT: limit = 3 } = inbox",
-            "({ LIMIT: other } = inbox)",
-            "const [first] = other[inbox.LIMIT]",
-            "return (inbox as any).LIMIT",
-        ] {
-            assert!(with_namespace(statement).is_ok(), "{statement}");
-        }
     }
 
     #[test]
@@ -2582,7 +2233,7 @@ mod tests {
             )
             .unwrap(),
             concat!(
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "function render(name: string): string[] {\n",
@@ -2631,7 +2282,7 @@ mod tests {
             .unwrap(),
             concat!(
                 "/// <reference types=\"vite/client\" />\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "const greeting = handles[0]\n",
@@ -2795,7 +2446,7 @@ mod tests {
         assert_eq!(
             lowered,
             concat!(
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const nodes1 = binding.nodes\n",
                 "  const handles = binding.handles\n",
@@ -2842,9 +2493,8 @@ mod tests {
         )
         .unwrap();
         assert!(
-            lowered.starts_with(
-                "import { helper } from './helper'\nexport function createApplication"
-            ),
+            lowered
+                .starts_with("import { helper } from './helper'\nexport function __intlifyFactory"),
             "{lowered}"
         );
         assert!(lowered.contains("return helper(format(handles[0], 0))"));
@@ -2954,7 +2604,7 @@ mod tests {
         )
         .unwrap();
         assert!(lowered.starts_with(concat!(
-            "export function createApplication(binding) {\n",
+            "export function __intlifyFactory(binding) {\n",
             "  const nodes1 = binding.nodes\n",
             "  const handles = binding.handles\n",
         )));
@@ -3026,7 +2676,7 @@ mod tests {
             lower_shared(mapping).unwrap(),
             [
                 mapping,
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const nodes = binding.nodes\n",
                 "  const handles = binding.handles\n",
                 "\n",
@@ -3114,33 +2764,6 @@ mod tests {
         )
         .unwrap();
         assert!(lowered.contains("const elements = { link: () => document.createElement('a') }\n"));
-    }
-
-    #[test]
-    fn a_top_level_arrow_that_formats_and_reads_the_modules_arguments_is_refused() {
-        for source in [
-            "const label = () => arguments[0] + intent('Hi')\n",
-            "const labels = { hi: () => [function () {}, arguments, intent('Hi')] }\n",
-            "const label = () => class { static x = arguments; y = intent('Hi') }\n",
-        ] {
-            let failure = lower_linked(source, &[]).unwrap_err();
-            assert!(
-                failure
-                    .reason
-                    .starts_with("a top-level declaration that needs a Localizer may hold only"),
-                "{source}: {failure}"
-            );
-        }
-        // `this` reads `undefined` at the top level and in the factory
-        // alike, and a function that is not an arrow has its own
-        // `arguments`, wherever it is.
-        for source in [
-            "const label = () => this?.prefix + intent('Hi')\n",
-            "const label = function () { return arguments[0] + intent('Hi') }\n",
-            "const label = () => function () { return arguments[0] + intent('Hi') }\n",
-        ] {
-            assert!(lower_linked(source, &[]).is_ok(), "{source}");
-        }
     }
 
     /// A module whose top level holds the object `shared`, and whose `render`

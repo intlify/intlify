@@ -85,7 +85,7 @@ pub(crate) fn of_project(
         if let [first, others @ ..] = places.as_slice() {
             if !others.is_empty() {
                 let others = others.iter().map(Place::location).collect();
-                let about = About::Places("also at", others);
+                let about = About::Places("also at".into(), others);
                 notes.push(Warning::explained_by(
                     first.clone(),
                     &MESSAGE_REPEATED,
@@ -123,7 +123,7 @@ fn kept_by_text(
     }
     kept.into_iter()
         .map(|(text, places)| {
-            let kept = About::Places("kept at", places).to_string();
+            let kept = About::Places("kept at".into(), places).to_string();
             (text, About::Name(kept))
         })
         .collect()

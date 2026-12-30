@@ -13,9 +13,10 @@
 //!
 //! A statement needs a Localizer when it holds such a site or reads a name
 //! that needs one: a name that a statement needing one declares, or an
-//! imported name whose module gives it one. Within the unit this is repeated
-//! until nothing changes. An export list and a re-export read nothing in
-//! this sense: they only pass names on.
+//! imported name whose module gives it one. So does another statement that
+//! declares such a name, as a namespace does that of a function. Within the
+//! unit this is repeated until nothing changes. An export list and a
+//! re-export read nothing in this sense: they only pass names on.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -28,6 +29,7 @@ use oxc_ast::ast::{
 use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{GetSpan, SourceType};
 
+use super::taken::{taken_from, Taken};
 use super::{parse, unwrapped, LoweringFailure, Site};
 
 /// The name a default export that declares no name of its own is known by
@@ -64,6 +66,18 @@ pub enum ImportBinding {
         /// The name the unit binds.
         local: String,
     },
+}
+
+impl ImportBinding {
+    /// The name the unit binds.
+    #[must_use]
+    pub fn local(&self) -> &str {
+        match self {
+            Self::Named { local, .. } | Self::Default { local } | Self::Namespace { local } => {
+                local
+            }
+        }
+    }
 }
 
 /// One value the unit exports, or the values it exports from another module.
@@ -112,8 +126,8 @@ pub enum StatementKind {
     Export,
     /// An export from another module.
     ReExport,
-    /// A type, an ambient declaration, or an empty statement, which never
-    /// runs.
+    /// A type, an ambient declaration, a signature of a function whose body a
+    /// later statement has, or an empty statement, which never runs.
     Inert,
     /// Anything else, which runs when the module is evaluated.
     Other,
@@ -129,8 +143,11 @@ pub struct TopStatement {
     /// The top-level names it declares, with [`DEFAULT`] for a default
     /// export that declares no name.
     pub declares: BTreeSet<String>,
-    /// The top-level names, imports included, it reads as values.
-    pub reads: BTreeSet<String>,
+    /// The top-level names, imports included, it reads as values, each with
+    /// the offset of its first read. What it takes out of the namespace of a
+    /// module is read too: as `page.render`, and as `page.*` where the code
+    /// makes the name, or takes every one.
+    pub reads: BTreeMap<String, usize>,
     /// Whether it holds a site that formats or declares a message.
     pub site: bool,
 }
@@ -175,26 +192,41 @@ impl UnitMap {
         // Whether each statement exports every name it declares.
         let mut exported = Vec::with_capacity(program.body.len());
         for statement in &program.body {
-            let span = statement.span();
             let mut declares = BTreeSet::new();
             let (kind, exports_all) = map.classify(statement, &mut declares);
             exported.push(exports_all);
             map.statements.push(TopStatement {
-                range: span.start as usize..span.end as usize,
+                range: range_of(statement),
                 kind,
                 declares,
-                reads: BTreeSet::new(),
+                reads: BTreeMap::new(),
                 site: false,
             });
         }
+        let bindings = map.imports.iter().flat_map(|import| &import.bindings);
+        let namespaces: BTreeSet<String> = bindings
+            .filter(|binding| matches!(binding, ImportBinding::Namespace { .. }))
+            .map(|binding| binding.local().to_owned())
+            .collect();
         let scoping = semantic.scoping();
         let nodes = semantic.nodes();
         for symbol in scoping.iter_bindings_in(scoping.root_scope_id()) {
             let name = scoping.symbol_name(symbol);
-            if let Some(index) = map.containing(scoping.symbol_span(symbol).start as usize) {
-                let statement = &mut map.statements[index];
-                if statement.kind == StatementKind::Declaration {
-                    statement.declares.insert(name.to_owned());
+            // A type, and a namespace, may have the name of what has a value.
+            // One that holds types alone has none itself.
+            let all = scoping.symbol_redeclarations(symbol);
+            let only = all.is_empty().then(|| scoping.symbol_span(symbol));
+            let declared = all
+                .iter()
+                .filter(|one| !one.flags.is_namespace_module())
+                .map(|one| one.span)
+                .chain(only);
+            for span in declared {
+                if let Some(index) = map.containing(span.start as usize) {
+                    let statement = &mut map.statements[index];
+                    if statement.kind == StatementKind::Declaration {
+                        statement.declares.insert(name.to_owned());
+                    }
                 }
             }
             for reference in scoping.get_resolved_references(symbol) {
@@ -202,8 +234,18 @@ impl UnitMap {
                     continue;
                 }
                 let at = nodes.kind(reference.node_id()).span().start as usize;
-                if let Some(index) = map.containing(at) {
-                    map.statements[index].reads.insert(name.to_owned());
+                let Some(index) = map.containing(at) else {
+                    continue;
+                };
+                let mut read = vec![name.to_owned()];
+                if namespaces.contains(name) {
+                    let taken = taken_from(nodes, reference.node_id());
+                    read.extend(taken.iter().map(|(taken, _)| taken.read_from(name)));
+                }
+                let reads = &mut map.statements[index].reads;
+                for name in read {
+                    // The references come in the order of the source.
+                    reads.entry(name).or_insert(at);
                 }
             }
         }
@@ -220,12 +262,7 @@ impl UnitMap {
             }
         }
         for site in sites {
-            let start = match site {
-                Site::Exclusion { .. } => continue,
-                Site::UiLiteral { range, .. } | Site::Mf2Declaration { range, .. } => range.start,
-                Site::InlineIntent { call, .. } | Site::DeclarationUse { call, .. } => call.start,
-            };
-            if let Some(index) = map.containing(start) {
+            if let Some(index) = site.message_at().and_then(|at| map.containing(at)) {
                 map.statements[index].site = true;
             }
         }
@@ -276,7 +313,8 @@ impl UnitMap {
                 {
                     continue;
                 }
-                if statement.site || statement.reads.iter().any(|name| names.contains(name)) {
+                let mut names_in_it = statement.reads.keys().chain(&statement.declares);
+                if statement.site || names_in_it.any(|name| names.contains(name)) {
                     needs[index] = true;
                     changed = true;
                     names.extend(statement.declares.iter().cloned());
@@ -386,6 +424,9 @@ impl UnitMap {
             Statement::ExportDefaultDeclaration(export) => {
                 let named = match &export.declaration {
                     ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
+                        if function.body.is_none() {
+                            return (StatementKind::Inert, false);
+                        }
                         function.id.as_ref().map(|id| id.name.to_string())
                     }
                     ExportDefaultDeclarationKind::ClassDeclaration(class) => {
@@ -490,25 +531,33 @@ pub struct Links {
 
 impl Links {
     /// The local names of `map`'s imports whose modules give them a
-    /// Localizer. A namespace is never one: it passes the module on.
+    /// Localizer. A namespace is never one, since it passes the module on, but
+    /// each such name taken out of it is, as [`TopStatement::reads`] names it.
     #[must_use]
     pub fn imported_locals(&self, map: &UnitMap) -> BTreeSet<String> {
-        map.imports
-            .iter()
-            .flat_map(|import| {
-                let needing = self.needing.get(&import.specifier);
-                import.bindings.iter().filter_map(move |binding| {
-                    let (name, local) = match binding {
-                        ImportBinding::Named { imported, local } => (imported.as_str(), local),
-                        ImportBinding::Default { local } => ("default", local),
-                        ImportBinding::Namespace { .. } => return None,
-                    };
-                    needing
-                        .is_some_and(|names| names.contains(name))
-                        .then(|| local.clone())
-                })
-            })
-            .collect()
+        let mut locals = BTreeSet::new();
+        for import in &map.imports {
+            let Some(needing) = self.needing.get(&import.specifier) else {
+                continue;
+            };
+            for binding in &import.bindings {
+                let name = match binding {
+                    ImportBinding::Named { imported, .. } => imported.as_str(),
+                    ImportBinding::Default { .. } => "default",
+                    ImportBinding::Namespace { local } => {
+                        locals.extend(needing.iter().flat_map(|name| {
+                            let taken = [Taken::Name(name.into()), Taken::Others];
+                            taken.map(|taken| taken.read_from(local))
+                        }));
+                        continue;
+                    }
+                };
+                if needing.contains(name) {
+                    locals.insert(binding.local().to_owned());
+                }
+            }
+        }
+        locals
     }
 
     /// The names `map` exports that need a Localizer: of its own bindings
@@ -575,14 +624,35 @@ impl Links {
     }
 }
 
-/// What a declaration is: inert when it is only a type or ambient.
+/// The range of `statement`, with the decorators of a class that stand before
+/// its `export`, which its own span leaves out.
+fn range_of(statement: &Statement<'_>) -> Range<usize> {
+    let class = match statement {
+        Statement::ExportNamedDeclaration(export) => match &export.declaration {
+            Some(Declaration::ClassDeclaration(class)) => Some(class),
+            _ => None,
+        },
+        Statement::ExportDefaultDeclaration(export) => match &export.declaration {
+            ExportDefaultDeclarationKind::ClassDeclaration(class) => Some(class),
+            _ => None,
+        },
+        _ => None,
+    };
+    let span = statement.span();
+    let first = class.and_then(|class| class.decorators.first());
+    let start = first.map_or(span.start, |first| first.span.start.min(span.start));
+    start as usize..span.end as usize
+}
+
+/// What a declaration is: inert when it is only a type, or a signature, or
+/// ambient.
 fn declaration_kind(declaration: &Declaration<'_>) -> StatementKind {
-    if declaration.declare()
-        || matches!(
-            declaration,
-            Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_)
-        )
-    {
+    let is_type = match declaration {
+        Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_) => true,
+        Declaration::FunctionDeclaration(function) => function.body.is_none(),
+        _ => false,
+    };
+    if is_type || declaration.declare() {
         StatementKind::Inert
     } else {
         StatementKind::Declaration
@@ -599,6 +669,11 @@ mod tests {
 
     fn names(names: &[&str]) -> BTreeSet<String> {
         names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    /// The names `statement` reads.
+    fn read(statement: &TopStatement) -> BTreeSet<String> {
+        statement.reads.keys().cloned().collect()
     }
 
     fn range(source: &str, needle: &str) -> Range<usize> {
@@ -628,8 +703,8 @@ mod tests {
         assert_eq!(map.statements[1].declares, names(&["LIMIT"]));
         assert_eq!(map.statements[2].declares, names(&["label"]));
         // A local of the function is no top-level name.
-        assert_eq!(map.statements[2].reads, names(&["LIMIT", "clamp"]));
-        assert_eq!(map.statements[3].reads, names(&["label"]));
+        assert_eq!(read(&map.statements[2]), names(&["LIMIT", "clamp"]));
+        assert_eq!(read(&map.statements[3]), names(&["label"]));
         assert_eq!(
             map.exports,
             [Export::Local {
@@ -637,6 +712,74 @@ mod tests {
                 local: "App".to_owned()
             }]
         );
+    }
+
+    #[test]
+    fn a_name_is_read_where_it_first_is() {
+        let source = "const one = 1\nconst two = 2\nshow(two, one, two)\n";
+        let map = map(source, &[]);
+        let at = |needle: &str| source.rfind(needle).expect("the needle is in the source");
+        assert_eq!(
+            map.statements[2].reads,
+            BTreeMap::from([
+                ("one".to_owned(), at("one, two)")),
+                ("two".to_owned(), at("two, one, two)")),
+            ])
+        );
+    }
+
+    #[test]
+    fn what_is_taken_out_of_a_namespace_is_read_with_it() {
+        let source = "import * as page from './page'\n\
+                      import other from './other'\n\
+                      page.render(other.title)\n\
+                      const { title: text } = page\n\
+                      show({ ...page })\n\
+                      page[text]()\n\
+                      show(page)\n";
+        let map = map(source, &[]);
+        let reads: Vec<BTreeSet<String>> = map.statements[2..].iter().map(read).collect();
+        assert_eq!(
+            reads,
+            [
+                names(&["other", "page", "page.render"]),
+                names(&["page", "page.title"]),
+                names(&["page", "page.*"]),
+                names(&["page", "page.*", "text"]),
+                names(&["page"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_that_is_no_identifier_is_taken_out_of_a_namespace_as_it_is_written() {
+        let source = "import * as page from './page'\n\
+                      page['*'](page['save as'])\n\
+                      page[name]()\n";
+        let map = map(source, &[]);
+        assert_eq!(
+            read(&map.statements[1]),
+            names(&["page", "page[\"*\"]", "page[\"save as\"]"])
+        );
+        // An export of that name is not every export.
+        assert_eq!(read(&map.statements[2]), names(&["page", "page.*"]));
+    }
+
+    #[test]
+    fn the_decorators_before_an_export_are_part_of_its_statement() {
+        let classes = [
+            "@mark(size) @one export class First {}",
+            "@mark(size)\nexport default abstract class {}",
+            "@mark(size) export default class Named {}",
+            "export @mark(size) class After {}",
+            "@mark(size) class Alone {}",
+        ];
+        for class in classes {
+            let source = format!("const size = 1\n{class}\nconst last = 2\n");
+            let map = map(&source, &[]);
+            assert_eq!(&source[map.statements[1].range.clone()], class);
+            assert_eq!(read(&map.statements[1]), names(&["size"]), "{class}");
+        }
     }
 
     #[test]
@@ -757,6 +900,87 @@ mod tests {
         );
         // An export list passes names on; it is no declaration that reads them.
         assert_eq!(map.statements[5].kind, StatementKind::Export);
+    }
+
+    #[test]
+    fn each_statement_that_declares_a_name_has_it() {
+        let source = "type Label = string\n\
+                      const Label = 'a'\n\
+                      interface App {}\n\
+                      export class App {}\n\
+                      function go() {}\n\
+                      namespace go { export const a = 1 }\n\
+                      enum Side { Left }\n\
+                      enum Side { Right = 1 }\n\
+                      class Card {}\n\
+                      namespace Card { export interface Props {} }\n\
+                      namespace Row { export namespace Of { type Cell = string } }\n\
+                      function Row() {}\n\
+                      namespace Both { export type Kind = string }\n\
+                      namespace Both { export const kind = 'a' }\n";
+        let map = map(source, &[]);
+        let declares: Vec<BTreeSet<String>> = map
+            .statements
+            .iter()
+            .map(|statement| statement.declares.clone())
+            .collect();
+        assert_eq!(
+            declares,
+            [
+                names(&[]),
+                names(&["Label"]),
+                names(&[]),
+                names(&["App"]),
+                names(&["go"]),
+                names(&["go"]),
+                names(&["Side"]),
+                names(&["Side"]),
+                names(&["Card"]),
+                names(&[]),
+                names(&[]),
+                names(&["Row"]),
+                names(&[]),
+                names(&["Both"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_signature_of_a_function_declares_nothing_and_exports_nothing() {
+        for (export, name, exported) in [
+            ("", "go", None),
+            ("export ", "go", Some("go")),
+            ("export default ", "go", Some("default")),
+            ("export default ", "", Some("default")),
+        ] {
+            let source = format!(
+                "{export}function {name}(a: string): string\n\
+                 {export}function {name}(a: number): string\n\
+                 {export}function {name}(a: any): string {{ return a }}\n"
+            );
+            let map = map(&source, &[]);
+            let local = if name.is_empty() { DEFAULT } else { name };
+            let kinds: Vec<_> = map.statements.iter().map(|it| it.kind).collect();
+            assert_eq!(
+                kinds,
+                [
+                    StatementKind::Inert,
+                    StatementKind::Inert,
+                    StatementKind::Declaration
+                ],
+                "{source}"
+            );
+            assert_eq!(map.statements[0].declares, names(&[]), "{source}");
+            assert_eq!(map.statements[2].declares, names(&[local]), "{source}");
+            let exports: Vec<_> = exported
+                .map(|exported| Export::Local {
+                    exported: exported.to_owned(),
+                    local: local.to_owned(),
+                })
+                .into_iter()
+                .collect();
+            assert_eq!(map.exports, exports, "{source}");
+        }
     }
 
     #[test]
@@ -884,7 +1108,7 @@ mod tests {
             assembles: false,
         }];
         let map = map(source, &sites);
-        assert_eq!(map.statements[1].reads, names(&["label"]));
+        assert_eq!(read(&map.statements[1]), names(&["label"]));
         assert!(map.statements[2].site);
     }
 
@@ -960,7 +1184,7 @@ mod tests {
     }
 
     #[test]
-    fn only_named_and_default_imports_of_needing_names_need_a_localizer() {
+    fn an_import_needs_a_localizer_by_the_names_it_gives() {
         let map = map(
             "import show, { label, LIMIT } from './label'
 import * as all from './label'
@@ -969,9 +1193,22 @@ import { other } from './other'
             &[],
         );
         let links = links(&[("./label", &["default", "label"]), ("./other", &[])]);
-        assert_eq!(links.imported_locals(&map), names(&["label", "show"]));
+        assert_eq!(
+            links.imported_locals(&map),
+            names(&["all.*", "all.default", "all.label", "label", "show"])
+        );
         assert!(links.touches(&map));
         assert!(!Links::default().touches(&map));
+    }
+
+    #[test]
+    fn a_name_that_is_no_identifier_needs_a_localizer_by_itself() {
+        let map = map("import * as all from './label'\n", &[]);
+        let links = links(&[("./label", &["*", "the label"])]);
+        assert_eq!(
+            links.imported_locals(&map),
+            names(&["all.*", "all[\"*\"]", "all[\"the label\"]"])
+        );
     }
 
     #[test]

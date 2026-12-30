@@ -60,7 +60,7 @@ const { createLocalizer, IntlifyError, MessageError } = await import('../src/run
  */
 function greeting(use: number) {
   return {
-    createApplication(binding: {
+    __intlifyFactory(binding: {
       format: (handle: object, use: number, parameters?: unknown) => string
       handles: readonly object[]
     }) {
@@ -73,7 +73,7 @@ function greeting(use: number) {
 
 /** A module as the build integration lowers one. */
 const lowered = {
-  createApplication(binding: {
+  __intlifyFactory(binding: {
     format: (handle: object, use: number, parameters?: unknown) => string
     handles: readonly object[]
   }) {
@@ -112,6 +112,14 @@ describe('createLocalizer', () => {
     expect(instance.clamp(120)).toBe(99)
   })
 
+  test('calls none of the functions of a module without a factory', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    const createApplication = vi.fn(() => 'made')
+    const instance = en.instantiate({ createApplication })
+    expect(createApplication).not.toHaveBeenCalled()
+    expect(instance.createApplication()).toBe('made')
+  })
+
   test('refuses what is not a module namespace', async () => {
     const en = await createLocalizer({ locale: 'en' })
     expect(() => en.instantiate(undefined as never)).toThrow(IntlifyError)
@@ -127,14 +135,14 @@ describe('createLocalizer', () => {
     const en = await createLocalizer({ locale: 'en' })
     const ja = await createLocalizer({ locale: 'ja' })
     en.instantiate({
-      createApplication(binding: { handles: readonly object[] }) {
+      __intlifyFactory(binding: { handles: readonly object[] }) {
         foreign = binding.handles[0]
         return {}
       }
     } as never)
     expect(() =>
       ja.instantiate({
-        createApplication(binding: { format: (handle: object, use: number) => string }) {
+        __intlifyFactory(binding: { format: (handle: object, use: number) => string }) {
           return binding.format(foreign as object, 7)
         }
       } as never)
@@ -144,7 +152,7 @@ describe('createLocalizer', () => {
 
 /** A module as the build integration lowers one, which shows the time zone its messages read. */
 const zoned = {
-  createApplication(binding: {
+  __intlifyFactory(binding: {
     format: (handle: object, use: number, parameters?: unknown) => string
     handles: readonly object[]
   }) {
@@ -275,7 +283,7 @@ describe('createLocalizer, when a value fails', () => {
       const onError = vi.fn<(error: unknown) => void>()
       const en = await built.createLocalizer({ locale: 'en', onError })
       const app = en.instantiate({
-        createApplication: (binding: {
+        __intlifyFactory: (binding: {
           format: (handle: object, use: number, parameters?: unknown) => string
           handles: readonly object[]
         }) => ({ text: binding.format(binding.handles[0], 16, { name: undefined }) })
@@ -286,7 +294,7 @@ describe('createLocalizer, when a value fails', () => {
       const strict = await built.createLocalizer({ locale: 'en', errors: 'throw' })
       expect(() =>
         strict.instantiate({
-          createApplication: (binding: {
+          __intlifyFactory: (binding: {
             format: (handle: object, use: number, parameters?: unknown) => string
             handles: readonly object[]
           }) => binding.format(binding.handles[0], 16, { name: undefined })
@@ -314,7 +322,7 @@ describe('createLocalizer, instances', () => {
     const ja = await createLocalizer({ locale: 'ja' })
     let made = 0
     const module = {
-      createApplication(binding: {
+      __intlifyFactory(binding: {
         format: (handle: object, use: number) => string
         handles: readonly object[]
       }) {
@@ -334,7 +342,7 @@ describe('createLocalizer, instances', () => {
     const en = await createLocalizer({ locale: 'en' })
     const receivers: unknown[] = []
     en.instantiate({
-      createApplication(this: unknown) {
+      __intlifyFactory(this: unknown) {
         receivers.push(this)
         return {}
       }
@@ -346,7 +354,7 @@ describe('createLocalizer, instances', () => {
     const en = await createLocalizer({ locale: 'en' })
     const module = {
       LIMIT: 99,
-      createApplication(binding: {
+      __intlifyFactory(binding: {
         format: (handle: object, use: number) => string
         handles: readonly object[]
       }) {
@@ -365,6 +373,19 @@ describe('createLocalizer, instances', () => {
     expect(Object.isFrozen(instance)).toBe(true)
   })
 
+  test('gives what the factory returns in place of what the module holds by that name', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    // `export *` gives the module another `label`, which its own hid.
+    const module = {
+      label: () => 0,
+      __intlifyFactory: () => ({ label: () => 'Inbox' })
+    }
+    const instance = en.instantiate(module as never) as unknown as { label(): string }
+    expect(Object.keys(instance)).toEqual(['label'])
+    expect(instance.label()).toBe('Inbox')
+    expect(Object.isFrozen(instance)).toBe(true)
+  })
+
   test("reads the module's own exports when they are read", async () => {
     const en = await createLocalizer({ locale: 'en' })
     const module: Record<string, unknown> = { count: 1 }
@@ -377,7 +398,7 @@ describe('createLocalizer, instances', () => {
     const en = await createLocalizer({ locale: 'en' })
     let current = 'first'
     const instance = en.instantiate({
-      createApplication() {
+      __intlifyFactory() {
         return {
           get later() {
             return current
@@ -392,7 +413,7 @@ describe('createLocalizer, instances', () => {
   test('refuses a unit of a production build in a development build', async () => {
     const en = await createLocalizer({ locale: 'en' })
     const released = {
-      createApplication(binding: { admit: (identity: string, unit: string) => void }) {
+      __intlifyFactory(binding: { admit: (identity: string, unit: string) => void }) {
         binding.admit('sha256:a', 'src/app.ts')
         return {}
       }
@@ -406,7 +427,7 @@ describe('createLocalizer, instances', () => {
     const en = await createLocalizer({ locale: 'en' })
     let given: object | undefined
     en.instantiate({
-      createApplication(binding: object) {
+      __intlifyFactory(binding: object) {
         given = binding
         return {}
       }
@@ -423,12 +444,12 @@ describe('createLocalizer, instances', () => {
       instanceOf: (namespace: object) => Record<string, () => string>
     }
     const inbox = {
-      createApplication(binding: Binding) {
+      __intlifyFactory(binding: Binding) {
         return { save: () => binding.format(binding.handles[0], 0) }
       }
     }
     const app = {
-      createApplication(binding: Binding) {
+      __intlifyFactory(binding: Binding) {
         return { render: () => binding.instanceOf(inbox).save() }
       }
     }
@@ -443,11 +464,11 @@ describe('createLocalizer, instances', () => {
     type Binding = { instanceOf: (namespace: object) => object }
     const a: Record<string, unknown> = {}
     const b = {
-      createApplication(binding: Binding) {
+      __intlifyFactory(binding: Binding) {
         return { a: binding.instanceOf(a) }
       }
     }
-    a.createApplication = (binding: Binding) => ({ b: binding.instanceOf(b) })
+    a.__intlifyFactory = (binding: Binding) => ({ b: binding.instanceOf(b) })
     const instance = en.instantiate(a as never) as { b: { a: unknown } }
     expect(instance.b.a).toBe(instance)
   })
