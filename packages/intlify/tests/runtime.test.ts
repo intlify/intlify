@@ -373,6 +373,19 @@ describe('createLocalizer, instances', () => {
     expect(Object.isFrozen(instance)).toBe(true)
   })
 
+  test('gives what the factory returns in place of what the module holds by that name', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    // `export *` gives the module another `label`, which its own hid.
+    const module = {
+      label: () => 0,
+      __intlifyFactory: () => ({ label: () => 'Inbox' })
+    }
+    const instance = en.instantiate(module as never) as unknown as { label(): string }
+    expect(Object.keys(instance)).toEqual(['label'])
+    expect(instance.label()).toBe('Inbox')
+    expect(Object.isFrozen(instance)).toBe(true)
+  })
+
   test("reads the module's own exports when they are read", async () => {
     const en = await createLocalizer({ locale: 'en' })
     const module: Record<string, unknown> = { count: 1 }

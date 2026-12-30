@@ -324,19 +324,14 @@ fn lower(
         sites,
         calls: &calls,
     };
-    let Split {
-        placements,
-        mut edits,
-        returned,
-        bound,
-    } = split::split(&unit, &binding, &mut names)?;
+    let mut split = split::split(&unit, &binding, &mut names)?;
     for site in sites {
-        edits.push(site_edit(site, &calls, &called)?);
+        split.edits.push(site_edit(site, &calls, &called)?);
     }
     // A site may lie inside another, as the tag of `intent(mf2`...`)` does,
     // but two sites never cross.
-    check_nesting(&mut edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
-    boundary::keep_apart(&mut edits, &boundary::statement_starts(&program));
+    check_nesting(&mut split.edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
+    boundary::keep_apart(&mut split.edits, &boundary::statement_starts(&program));
     let mut opening = prologue(
         &factory,
         &binding,
@@ -346,18 +341,10 @@ fn lower(
         admission,
     );
     // A declaration of another unit is this instance's handle of it.
-    for (local, handle) in &bound {
+    for (local, handle) in &split.bound {
         let _ = writeln!(opening, "  const {local} = {handles}[{handle}]");
     }
-    let mut lowered = assemble(
-        source,
-        &map,
-        &placements,
-        &edits,
-        &factory,
-        &opening,
-        &returned,
-    )?;
+    let mut lowered = assemble(source, &map, &split, &factory, &opening)?;
     if let Some((kept, record)) = recorded {
         // At the end, so that every line before it keeps its number.
         if !lowered.ends_with('\n') {
@@ -372,24 +359,21 @@ fn lower(
     Ok(lowered)
 }
 
-/// The module with every edit applied: what stays, in its order, and then
-/// the factory `name`, which opens with `prologue`, holds what moves, in
-/// its order, and returns `returned`. A statement's leading text, from the
-/// end of the line of the one before, goes with it, except the first
-/// statement's, which is the module's own. Without anything that moves or
-/// is returned, the module has no factory.
+/// The module with every edit of `split` applied: what stays, in its order,
+/// and then the factory `name`, where the module has one, which opens with
+/// `prologue`, holds what moves, in its order, and returns what `split` says.
+/// A statement's leading text, from the end of the line of the one before,
+/// goes with it, except the first statement's, which is the module's own.
 fn assemble(
     source: &str,
     map: &UnitMap,
-    placements: &[Placement],
-    edits: &[Edit],
+    split: &Split,
     name: &str,
     prologue: &str,
-    returned: &[String],
 ) -> Result<String, LoweringFailure> {
     let mut ranges = Vec::with_capacity(map.statements.len() * 2 + 1);
     let mut previous = 0;
-    for (statement, placement) in map.statements.iter().zip(placements) {
+    for (statement, placement) in map.statements.iter().zip(&split.placements) {
         let end = after_newline(source, statement.range.end);
         ranges.push(previous..statement.range.start);
         if *placement != Placement::Remove {
@@ -398,7 +382,7 @@ fn assemble(
         previous = end;
     }
     ranges.push(previous..source.len());
-    let written = apply_ranges(source, edits, &ranges).map_err(|at| {
+    let written = apply_ranges(source, &split.edits, &ranges).map_err(|at| {
         failure(
             at as u32,
             "a site lies inside text that another site replaces",
@@ -407,7 +391,7 @@ fn assemble(
     let mut texts = written.into_iter();
     let mut out = String::with_capacity(source.len() + 256);
     let mut factory = String::new();
-    for (index, placement) in placements.iter().enumerate() {
+    for (index, placement) in split.placements.iter().enumerate() {
         let lead = texts.next().expect("a range for each lead");
         let body = if *placement == Placement::Remove {
             String::new()
@@ -446,7 +430,7 @@ fn assemble(
         }
     }
     out.push_str(&texts.next().expect("a range for the rest"));
-    if factory.is_empty() && returned.is_empty() {
+    if !split.factory {
         return Ok(out);
     }
     if !out.is_empty() && !out.ends_with('\n') {
@@ -454,7 +438,7 @@ fn assemble(
     }
     out.push_str(prologue);
     out.push_str(&factory);
-    let _ = write!(out, "  return {{ {} }}\n}}\n", returned.join(", "));
+    let _ = write!(out, "  return {{ {} }}\n}}\n", split.returned.join(", "));
     if name != FACTORY {
         let _ = writeln!(out, "export {{ {name} as {FACTORY} }}");
     }
@@ -2113,6 +2097,38 @@ mod tests {
             )),
             "{lowered}"
         );
+    }
+
+    #[test]
+    fn a_module_that_would_give_on_the_factory_of_another_has_its_own() {
+        // Its own name hides the one that needs a Localizer, and `export *`
+        // leaves a default out, but neither keeps the factory back.
+        for (needing, own) in [
+            ("title", "export const title = 1\n"),
+            ("default", "export default 1\n"),
+            ("default", "export const size = 1\n"),
+        ] {
+            let source = format!("export * from './inbox'\n{own}");
+            let lowered = lower_linked(&source, &[("./inbox", &[needing])]).unwrap();
+            let factory = format!("{source}export function __intlifyFactory(");
+            assert!(lowered.contains(&factory), "{lowered}");
+            assert!(lowered.ends_with("  return {  }\n}\n"), "{lowered}");
+        }
+    }
+
+    #[test]
+    fn a_module_that_gives_on_no_factory_has_none() {
+        for source in [
+            // Of a unit that needs no Localizer, and of what is no unit.
+            "export * from './plain'\nexport const title = 1\n",
+            "export * from 'elsewhere'\nexport const title = 1\n",
+            // By its name, and as a namespace.
+            "export { size } from './inbox'\n",
+            "export * as inbox from './inbox'\n",
+        ] {
+            let needing: &[(&str, &[&str])] = &[("./inbox", &["title"]), ("./plain", &[])];
+            assert_eq!(lower_linked(source, needing).unwrap(), source);
+        }
     }
 
     #[test]

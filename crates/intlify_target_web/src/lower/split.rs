@@ -65,6 +65,10 @@ pub(super) struct Split {
     /// the factory binds to its handle: the import's local name, and the
     /// handle, in the order of the imports.
     pub(super) bound: Vec<(String, usize)>,
+    /// Whether the module has a factory: where something moves into it or is
+    /// returned, and where `export *` would give on the one of another unit,
+    /// which returns what that unit exports.
+    pub(super) factory: bool,
 }
 
 /// What splitting reads of the unit.
@@ -166,11 +170,19 @@ pub(super) fn split(
             ImportBinding::Namespace { .. } => None,
         })
         .collect();
+    let gives_on = |export: &Export| match export {
+        Export::All { specifier } => unit.needing_of(specifier).is_some(),
+        _ => false,
+    };
+    let factory = placements.contains(&Placement::Move)
+        || !splitter.returned.is_empty()
+        || map.exports.iter().any(gives_on);
     Ok(Split {
         placements,
         edits: splitter.edits,
         returned: splitter.returned,
         bound,
+        factory,
     })
 }
 
