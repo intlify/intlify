@@ -8,7 +8,7 @@ Coding agents: read [AGENTS.md](./AGENTS.md) in this package before changing UI 
 
 ## Getting started
 
-The commands below are experimental: they exist only in a build of the command line with its `experimental` feature, and what they write is marked as test-owned. Intlify builds an application only with Vite for now, Vite+ included, through its plugin `intlify/vite`. An application written without Intlify has [some code to move](#an-application-that-is-there-already) before these steps.
+The commands below are experimental: they exist only in a build of the command line with its `experimental` feature, and what they write is marked as test-owned. Intlify builds an application only with Vite for now, Vite+ included, through its plugin `intlify/vite`. An application written without Intlify has [some code to move](#adding-intlify-to-an-existing-application) before these steps.
 
 1. Create the configuration file, and have Intlify read the sources:
 
@@ -116,11 +116,11 @@ The commands below are experimental: they exist only in a build of the command l
 
 7. Build. A production build stops while a translation it needs is missing, stale (the message changed since it was translated), or not valid, and names each by its message and locale, with the commands that make it. It stops too while [a warning](./docs/diagnostics.md#warnings) remains that fails `intlify status --check`, whether the application loads the runtime or not, and at what only it sees: the text of another page it serves than `index.html`, and a module it bundles that Intlify does not read, such as one outside `src`. The dev server logs the same, and stops at none, except at a module it cannot make, whose code [Files and Localizers](#files-and-localizers) rules out, such as a statement at its top that formats a message. A build makes every module from one state of the project, the one it began with: where the configuration, the identity registry, the Store, or a source is no longer the same at its end, it stops and names what changed, such as `the Store changed during the build`. Into its output directory, it writes `intlify-release.json`, the Release manifest, which records what the build read, the definition each message selected in each locale, and the digest of each file that holds a generated module or a lowered unit, but for those of a worker, which Vite builds apart; two builds of the same project write the same manifest. `intlify release verify <dir>` checks a copy of the output, such as a deployment, against it (`dir` is `dist` unless named): it names each file that is missing, differs, or is not a regular file inside the directory, as a link that leads out of it, and a manifest changed after the build, and exits `1`.
 
-### An application that is there already
+### Adding Intlify to an existing application
 
 An application written without Intlify takes the steps above, after one of its own. Take them on a branch, since a production build passes only once all of its text is settled.
 
-First, move the code that runs while a module loads into functions. There is no [Localizer](#files-and-localizers) yet when it runs, so it can show no message. The entry module is the usual place for it. Leave the code in its file, but put all of it, except for the imports and the types, in one function, an `async` one where the code waits with `await`:
+First, move the code that runs while a module loads into functions. There is no [Localizer](#files-and-localizers) yet when it runs, so it can show no message. The entry module is the usual place for it. Leave the code in its file, but put all of it in one function, an `async` one where the code waits with `await`. Its types go in with it, as a type outside the function cannot name what the code declares. Only the imports stay outside, and each statement with `declare`, such as `declare global`, with the types it names:
 
 ```ts
 // src/main.ts, the entry module until now
