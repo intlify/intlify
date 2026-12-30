@@ -19,6 +19,7 @@
 //! array element, is not followed.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use oxc_ast::ast::{
     ArrowFunctionExpression, BindingPattern, Class, Expression, Function, FunctionBody,
@@ -38,9 +39,29 @@ pub enum Traced {
     Value,
     /// A function every `return` of which gives such a value.
     Function,
-    /// An object literal of such values and further such objects, by
-    /// property name.
-    Table(BTreeMap<String, Traced>),
+    /// An object literal of such values and further such objects.
+    Table(Table),
+}
+
+/// What an object literal holds, by property name. Its clones share it, so
+/// that a table many others hold is there once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table {
+    entries: Arc<BTreeMap<String, Traced>>,
+    /// Whether it holds text, itself or in a table in it.
+    holds_text: bool,
+}
+
+impl From<BTreeMap<String, Traced>> for Traced {
+    fn from(entries: BTreeMap<String, Traced>) -> Self {
+        let holds_text = entries
+            .values()
+            .any(|held| matches!(held, Self::Value) || held.holds_text());
+        Self::Table(Table {
+            entries: Arc::new(entries),
+            holds_text,
+        })
+    }
 }
 
 impl Traced {
@@ -48,27 +69,26 @@ impl Traced {
     /// there.
     pub(super) fn member(&self, name: &str) -> Option<&Self> {
         match self {
-            Self::Table(entries) => entries.get(name),
+            Self::Table(table) => table.entries.get(name),
             _ => None,
         }
     }
 
     /// What a table holds, by property name. Nothing else has members.
     pub(super) fn members(&self) -> impl Iterator<Item = (&str, &Self)> {
-        let entries = match self {
-            Self::Table(entries) => Some(entries),
+        let table = match self {
+            Self::Table(table) => Some(table),
             _ => None,
         };
-        entries
+        table
             .into_iter()
-            .flatten()
+            .flat_map(|table| table.entries.iter())
             .map(|(name, held)| (name.as_str(), held))
     }
 
     /// Whether this is a table that holds text, itself or in a table in it.
     pub(super) fn holds_text(&self) -> bool {
-        self.members()
-            .any(|(_, held)| matches!(held, Self::Value) || held.holds_text())
+        matches!(self, Self::Table(table) if table.holds_text)
     }
 }
 
@@ -208,7 +228,7 @@ impl Reader<'_> {
                         }
                     }
                 }
-                Some(Traced::Table(properties))
+                Some(properties.into())
             }
             _ => None,
         }
@@ -424,6 +444,30 @@ mod tests {
     #[test]
     fn a_table_member_read_by_its_name_is_traced() {
         assert!(traced(&format!("{TABLE}sink = t.form.title\n")));
+    }
+
+    /// A chain of tables that starts at `first`, each of which holds the one
+    /// before it twice, so that a copy of each would double with every line.
+    fn doubled(first: &str) -> String {
+        let chain = (1..=60).map(|level| {
+            let before = level - 1;
+            format!("const t{level} = {{ left: t{before}, right: t{before} }}\n")
+        });
+        format!("const t0 = {first}\n{}", chain.collect::<String>())
+    }
+
+    #[test]
+    fn a_table_that_others_hold_many_times_is_there_once() {
+        let text = doubled("{ save: intent('Save') }");
+        let path = ".left.right".repeat(30);
+        assert!(traced(&format!("{text}sink = t60{path}.save\n")));
+        assert!(!traced(&format!("{text}sink = t60{path}.cancel\n")));
+        assert!(held_by(&text, "t60").unwrap().holds_text());
+    }
+
+    #[test]
+    fn a_table_of_tables_without_text_is_told_from_one_with_text() {
+        assert!(!held_by(&doubled("{}"), "t60").unwrap().holds_text());
     }
 
     #[test]

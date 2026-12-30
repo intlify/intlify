@@ -999,7 +999,7 @@ mod tests {
                 ("label".to_owned(), Traced::Function),
                 (
                     "labels".to_owned(),
-                    Traced::Table(BTreeMap::from([("save".to_owned(), Traced::Value)]))
+                    BTreeMap::from([("save".to_owned(), Traced::Value)]).into()
                 ),
                 ("loud".to_owned(), Traced::Function),
                 ("show".to_owned(), Traced::Function),

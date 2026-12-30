@@ -12,9 +12,9 @@
 //! aliases in the same function, and its evidence has to hold on every path
 //! that reaches the write. Such a literal is displayed text: it becomes a
 //! `ui-literal` declaration whose usage names the sink, `text-content` or the
-//! attribute, used where it is written. An empty literal clears the text
-//! rather than displaying a message, so it becomes nothing, and is not
-//! reported even where the receiver is not proven.
+//! attribute, used where it is written. A literal without a letter, such as
+//! an empty one, shows no text, so it becomes nothing, and is not reported
+//! even where the receiver is not proven.
 //!
 //! A conditional expression is read branch by branch when every branch is a
 //! literal, an explicit `intent()` or `noIntent()`, or such a conditional:
@@ -76,7 +76,8 @@ pub(crate) struct Found {
     pub(crate) declarations: Vec<Declared>,
     /// Each use, with the index of its declaration in `declarations`.
     pub(crate) uses: Vec<Used>,
-    /// Literals written to a sink of a receiver with no known origin.
+    /// Literals with text in them, written to a sink of a receiver with no
+    /// known origin.
     pub(crate) outside_profile: u64,
     /// Steps every function's proof took, together.
     pub(crate) proof_steps: u64,
@@ -263,8 +264,8 @@ fn classify(
             };
             return reporter.at(unsupported, computed, *span);
         }
-        // An empty literal clears the text wherever it is written.
-        literal if !displays(literal) => return Ok(()),
+        // No branch shows text left as written.
+        Value::Conditional(branches) if branches.is_empty() => return Ok(()),
         Value::Literal { .. } | Value::Conditional(_) => {}
     }
     match evidence {
@@ -298,7 +299,7 @@ fn classify(
 }
 
 /// Declare one displayed literal at `span`, with the usage of its sink, and
-/// its use at `used`, unless it is empty, which clears the text.
+/// its use at `used`.
 fn display(
     span: Span,
     cooked: &Result<Cooked, CookFailure>,
@@ -310,9 +311,6 @@ fn display(
     let Some(cooked) = settle(cooked.clone(), span, reporter)? else {
         return Ok(());
     };
-    if cooked.text.is_empty() {
-        return Ok(());
-    }
     let occurrence = reporter.occurrence(span, OccurrenceRole::UiLiteral)?;
     found.declarations.push(Declared {
         occurrence,
@@ -332,21 +330,6 @@ fn display(
         elements: None,
     });
     Ok(())
-}
-
-/// Whether `value` shows text that a receiver nobody proved would leave
-/// unlocalized. An empty literal clears the text instead, and a literal that
-/// cannot be decoded is still meant to be shown.
-fn displays(value: &Value) -> bool {
-    let shown = |cooked: &Result<Cooked, CookFailure>| match cooked {
-        Ok(cooked) => !cooked.text.is_empty(),
-        Err(_) => true,
-    };
-    match value {
-        Value::Literal { cooked, .. } => shown(cooked),
-        Value::Conditional(branches) => branches.iter().any(|branch| shown(&branch.cooked)),
-        Value::Descriptor(_) | Value::Dynamic { .. } => false,
-    }
 }
 
 /// Prepare the walk of each function that has a followed sink.
@@ -607,16 +590,16 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_literal_clears_the_text_and_declares_nothing() {
+    fn a_literal_without_a_letter_declares_nothing_and_a_letter_makes_a_message() {
         let text = "const pay = document.querySelector('#pay')\npay.textContent = ''\n\
-                    pay.textContent = ``\npay.textContent = ' '\n";
+                    pay.textContent = ``\npay.textContent = ' '\npay.textContent = 0\n\
+                    pay.textContent = '4 h'\n";
         let (found, records) = found(text, &generous());
         assert_eq!(records, []);
-        // Only the space is text to display.
         let [declared] = &found.declarations[..] else {
             panic!("one declaration");
         };
-        assert_eq!(declared.text, " ");
+        assert_eq!(declared.text, "4 h");
         assert_eq!(found.uses.len(), 1);
     }
 
@@ -627,7 +610,7 @@ mod tests {
         let (found, records) = found(text, &generous());
         assert_eq!(records, []);
         let texts: Vec<&str> = found.declarations.iter().map(|d| d.text.as_str()).collect();
-        // The empty branch clears the text and is not declared.
+        // The empty branch shows no text and is not declared.
         assert_eq!(texts, ["Loading", "Done"]);
         let uses: Vec<(u64, u64)> = found
             .uses
@@ -747,7 +730,9 @@ mod tests {
                     ;[labels.form.title] = ['y']\n\
                     labels['save']++\n\
                     const other = { a: 1 }\n\
-                    other.a = 2\n";
+                    other.a = 2\n\
+                    Object.assign(labels.form, other)\n\
+                    Object.assign(other, { a: 3 })\n";
         let (_, records) = found(text, &generous());
         // `member` where it starts `context`, which occurs once.
         let inside = |context: &str, member: &str| {
@@ -769,6 +754,10 @@ mod tests {
                     inside("[labels.form.title] =", "labels.form.title")
                 ),
                 ("table-written", at(text, "labels['save']")),
+                (
+                    "table-written",
+                    at(text, "Object.assign(labels.form, other)")
+                ),
             ]
         );
     }
@@ -877,7 +866,7 @@ mod tests {
             ("label".to_owned(), Traced::Function),
             (
                 "labels".to_owned(),
-                Traced::Table(BTreeMap::from([("save".to_owned(), Traced::Value)])),
+                BTreeMap::from([("save".to_owned(), Traced::Value)]).into(),
             ),
             ("title".to_owned(), Traced::Value),
         ]);
@@ -905,6 +894,7 @@ mod tests {
         let text = "const status = document.querySelector('#status')\n\
                     status.textContent = failed ? error.message : 'Done'\n\
                     status.textContent = a ? 'A' : b ? label() : 'C'\n\
+                    status.textContent = c ? 'C' : (detail)\n\
                     status.textContent = name || 'Anonymous'\n";
         let (found, records) = found(text, &generous());
         assert!(found.declarations.is_empty());
@@ -913,6 +903,7 @@ mod tests {
             [
                 ("sink-value-dynamic", at(text, "error.message")),
                 ("sink-value-dynamic", at(text, "label()")),
+                ("sink-value-dynamic", at(text, "detail")),
                 ("sink-value-dynamic", at(text, "name || 'Anonymous'")),
             ]
         );
@@ -936,6 +927,29 @@ mod tests {
                 at(text, "status.textContent = pending ? 'Loading' : 'Done'")
             )]
         );
+    }
+
+    #[test]
+    fn a_text_is_found_among_any_number_of_values_without_reading_them_again() {
+        // Read again for each of them, they would take minutes. A value in so
+        // many others takes more of the stack than a test has.
+        let find = || {
+            for value in ["''", "intent('Save')"] {
+                for shown in [
+                    format!("x ? {value} : ").repeat(4000) + "'Shown'",
+                    "'Shown'".to_owned() + &format!(" || {value}").repeat(4000),
+                ] {
+                    let text = format!(
+                        "import {{ intent }} from 'fixture-authoring'\n\
+                         document.body.append({shown})\n"
+                    );
+                    let (_, records) = found(&text, &generous());
+                    assert_eq!(records, [("text-unfollowed", at(&text, &shown))]);
+                }
+            }
+        };
+        let thread = std::thread::Builder::new().stack_size(1 << 28);
+        thread.spawn(find).unwrap().join().unwrap();
     }
 
     #[test]

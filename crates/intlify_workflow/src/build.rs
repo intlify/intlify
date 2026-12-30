@@ -529,11 +529,16 @@ pub struct Listing<M> {
     pub warnings: Vec<Warning>,
     /// The text the sources and the page keep as written on purpose.
     pub kept: Vec<Kept>,
+    /// Each string of the sources that nothing decides about and that is not
+    /// asked about, as it reads as a name; `None` where the configuration has
+    /// no string asked about.
+    pub unasked: Option<Vec<Place>>,
 }
 
 /// Every message the sources declare, as [`source_messages`] gives them,
-/// the warnings their analysis gave, and what they keep as written, from one
-/// compilation: what `intlify status` shows. Nothing is written.
+/// the warnings their analysis gave, what they keep as written, and what is
+/// not asked about, from one compilation: what `intlify status` shows. Nothing
+/// is written.
 pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFailure> {
     let compiled = compile_project(config)?;
     let mut found = config.warnings.clone();
@@ -548,10 +553,20 @@ pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFai
         &compiled.analysis.kept,
     );
     kept.extend(crate::html::page_kept(&config.root));
+    let unasked = config.text_check.then(|| {
+        let places = Places::new(&compiled.units);
+        let units = compiled.analysis.unasked.iter();
+        let strings = units.flat_map(|unit| {
+            let strings = unit.strings().iter();
+            strings.map(|range| places.at(unit.source(), Some(*range)))
+        });
+        strings.collect()
+    });
     Ok(Listing {
         messages: messages_of(config, &compiled)?,
         warnings: found,
         kept,
+        unasked,
     })
 }
 
@@ -1961,7 +1976,11 @@ mod tests {
         update(&config).unwrap();
         // The build checked the values the table holds, which a write of one
         // of its properties would replace.
-        for write in ["labels.save = 'Saved'", "delete labels.save"] {
+        for write in [
+            "labels.save = 'Saved'",
+            "delete labels.save",
+            "Object.assign(labels, { save: 'Saved' })",
+        ] {
             let written = page.replace("}\n", &format!("  {write}\n}}\n"));
             fs::write(dir.path().join("src/page.ts"), &written).unwrap();
             let failure = update(&config).unwrap_err().to_string();
@@ -4280,6 +4299,28 @@ mod tests {
             let build = prepare_for(&config, mode).unwrap();
             assert_eq!(reasons(build.warnings()), [""; 0], "{mode:?}");
         }
+    }
+
+    #[test]
+    fn what_is_not_asked_about_is_listed_only_where_strings_are_asked_about() {
+        let (dir, config) = project(APP);
+        fs::write(
+            dir.path().join("src/modes.ts"),
+            "export const MODES = ['dark', 'light']\n",
+        )
+        .unwrap();
+        update(&config).unwrap();
+        let unasked = |text_check: bool| {
+            let config = ProjectConfig {
+                text_check,
+                ..config.clone()
+            };
+            let places = listed(&config).unwrap().unasked?;
+            Some(places.iter().map(ToString::to_string).collect::<Vec<_>>())
+        };
+        let places = ["src/modes.ts:1:23  'dark'", "src/modes.ts:1:31  'light'"];
+        assert_eq!(unasked(true), Some(places.map(str::to_owned).to_vec()));
+        assert_eq!(unasked(false), None);
     }
 
     #[test]

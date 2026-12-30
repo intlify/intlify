@@ -64,7 +64,7 @@ export function warned(kinds: readonly WarningKind[]): string {
  * @returns The text.
  */
 export function stopped(kinds: readonly WarningKind[]): string {
-  return `${countOf(kinds)} warning(s) stop a production build: fix each where it is, or pass \`stopOnWarnings: false\` to intlify() to build anyway${listed(kinds)}`
+  return `${countOf(kinds)} warning(s) stop a production build: fix each where it is${listed(kinds)}`
 }
 
 /**

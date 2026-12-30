@@ -5,12 +5,12 @@
 //!
 //! A table is an object literal of traced values that a `const` holds, and a
 //! sink reads its text as it is declared. Code that writes a member of a
-//! table that holds text, by assignment, `delete`, or an update, could put
-//! any text there, so it is found. So is code that puts such a table in
-//! another object, by assignment or with `Object.assign()`: a write through
-//! that object would change the table where nothing here sees it. A table
-//! that holds no text has none to lose, so what is done with it is left
-//! alone.
+//! table that holds text, by assignment, `delete`, an update, or
+//! `Object.assign()`, could put any text there, so it is found. So is code
+//! that puts such a table in another object, by assignment or with
+//! `Object.assign()`: a write through that object would change the table where
+//! nothing here sees it. A table that holds no text has none to lose, so what
+//! is done with it is left alone.
 //!
 //! Which table an expression gives is read from the names that hold one, the
 //! members of those, the objects and arrays the expression makes, and what
@@ -41,7 +41,8 @@ use crate::syntax::{sets_prototype, static_string, transparent};
 /// What a unit does with a table that holds text that may change the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum TableUse {
-    /// It writes a member of the table.
+    /// It writes a member of the table, or fills the table with
+    /// `Object.assign()`.
     Written,
     /// It puts the table in another object, through which a write is not
     /// found.
@@ -50,7 +51,8 @@ pub(super) enum TableUse {
 
 /// What `program`, whose bindings hold what `traces` says, does with the
 /// tables that hold text that may change the text, in source order: where a
-/// member it writes is, and where a table it puts in another object is given.
+/// member it writes is, or the call that fills the table, and where a table it
+/// puts in another object is given.
 ///
 /// A value written at one of `shown`, or in parentheses or an assertion there,
 /// is made text, so it puts no table anywhere.
@@ -640,17 +642,19 @@ impl<'t> Uses<'t> {
         let Some((filled, sources)) = self.values.object_assign(call) else {
             return;
         };
-        // An object made there is in no other yet. Where the call gives it is
-        // what puts it in one.
-        if !matches!(
+        let mut given = self.values.given(filled);
+        if !given.tables.is_empty() && !sources.is_empty() {
+            self.found.insert((call.span, TableUse::Written));
+        } else if !matches!(
             transparent(filled),
+            // An object made there is in no other yet. Where the call gives it
+            // is what puts it in one.
             Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
         ) {
             let mut put = Members::default();
             self.values.copy_each(&mut put, sources);
             self.store(&put.into());
         }
-        let mut given = self.values.given(filled);
         let mut members = given
             .made
             .take()
@@ -885,13 +889,56 @@ mod tests {
             "[t][0].save = 'x'",
             "({ a: t }).a.save = 'x'",
             "({ ...t }).form.title = 'x'",
-            "Object.assign(t, other).save = 'x'",
             "Object.assign(other, { form: t }).form.save = 'x'",
             "(t?.form!).title = 'x'",
             "(await t).save = 'x'",
         ] {
             let text = format!("{TABLE};{text}\n");
             assert_eq!(written(&text).len(), 1, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_table_that_a_call_fills_is_written_there() {
+        for call in [
+            "Object.assign(t, other)",
+            "Object.assign(t.form, { title: 'x' })",
+            "Object.assign(flag ? other : t, other)",
+            "Object.assign?.(t, ...others)",
+            // Whatever is put in it, a table that holds text too.
+            "Object.assign(t, { form: t.form })",
+        ] {
+            assert_eq!(
+                uses(&format!("{TABLE}value = {call}.length\n")),
+                [(call.to_owned(), TableUse::Written)],
+                "{call}"
+            );
+        }
+        // The call gives the table, so that a member of it is one of the table.
+        assert_eq!(
+            written(&format!("{TABLE}Object.assign(t, other).save = 'x'\n")),
+            [
+                "Object.assign(t, other)".to_owned(),
+                "Object.assign(t, other).save".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn a_call_that_fills_no_table_that_holds_text_writes_none() {
+        for call in [
+            // Nothing is put in it.
+            "Object.assign(t)",
+            "Object.assign({}, t.form)",
+            "Object.assign(other, t.form)",
+            "Object.assign(empty, { a: 1 })",
+            "Object.assign({ ...t }, { save: 'x' })",
+            "Object.assign([t], { a: 1 })",
+            "Object.freeze(t)",
+            "own.assign(t, other)",
+        ] {
+            let text = format!("{TABLE}const empty = {{ of: {{}} }}\n{call}\n");
+            assert_eq!(written(&text), NONE, "{call}");
         }
     }
 
@@ -1145,7 +1192,6 @@ mod tests {
             "cache.form = { ...t, ...r }\n",
             "cache.form = Object.assign({}, t, r)\n",
             // `r` has the table of `t` by the time it is copied to itself.
-            "Object.assign(r, t, r)\n",
             "cache.form = Object.assign(r, t, r).form\n",
         ] {
             let text = format!("const r = {{ form: intent('New') }}\n;{text}");

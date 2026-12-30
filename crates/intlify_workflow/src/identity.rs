@@ -5262,6 +5262,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_message_that_reads_as_a_name_keeps_its_id_though_no_warning_asks_about_it() {
+        for text_check in [true, false] {
+            for run in [update, develop] {
+                let (dir, config) = project_from(
+                    "const save = document.querySelector('#save')!\nsave.textContent = 'save'\n",
+                );
+                let config = ProjectConfig {
+                    text_check,
+                    ..config
+                };
+                edit(dir.path(), "save.textContent", "save.textContents");
+                let Err(IdentityFailure::Undeclared(messages)) = run(&config) else {
+                    panic!("the update stops");
+                };
+                let places: Vec<&Place> = messages.iter().map(|message| &message.place).collect();
+                assert_eq!(places, [&place(2, 21, "'save'")]);
+            }
+        }
+    }
+
     const IMPORTS: &str = "import { intent, noIntent } from 'intlify'\n";
     const ANNOTATION: &str = "/* @intlify { \"noIntent\": \"Values for the server\" } */\n";
 

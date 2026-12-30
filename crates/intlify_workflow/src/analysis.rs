@@ -21,7 +21,7 @@ use intlify_authoring::{
 use intlify_authoring_js::{
     analyze_linked_scope, detail, AssembledInventory, DomGlobal, Intrinsic, IntrinsicBinding,
     JsAuthoringLimits, JsAuthoringProfile, KeptStrings, KeptText, ProducerFailure, ScopeUnits,
-    SourceUnit, UnitMember,
+    SourceUnit, UnaskedStrings, UnitMember,
 };
 use intlify_execution::{source_kinds, Kind};
 
@@ -62,6 +62,9 @@ pub struct Analysis {
     pub kept: Vec<KeptStrings>,
     /// The text of each string an annotation or `noIntent()` keeps.
     pub kept_texts: Vec<KeptText>,
+    /// The strings nothing decides about that are not asked about, as each
+    /// reads as a name; none where the configuration has none asked about.
+    pub unasked: Vec<UnaskedStrings>,
 }
 
 /// Why the units cannot be analyzed into an inventory.
@@ -186,6 +189,7 @@ pub fn analyze(
     );
     let kept = assembled.kept().to_vec();
     let kept_texts = assembled.kept_texts().to_vec();
+    let unasked = assembled.unasked().to_vec();
     let Some(checked) = assembled.checked_inventory() else {
         return Err(AnalysisFailure::Blocked(diagnostics));
     };
@@ -211,6 +215,7 @@ pub fn analyze(
         diagnostics,
         kept,
         kept_texts,
+        unasked,
     })
 }
 
@@ -283,7 +288,8 @@ fn dates_given(inventory: &AuthoringInventory) -> BTreeSet<(&str, ByteRange)> {
 /// `noIntent()` nor the place they are written in decides about.
 #[derive(Debug, Default)]
 pub(crate) struct Strings {
-    /// Where each is that nothing decides about.
+    /// Where each is that nothing decides about, whether it is asked about or
+    /// not, as it reads as a name.
     pub(crate) undecided: Vec<(SourceSnapshot, ByteRange)>,
     /// Those that each annotation keeps as written.
     pub(crate) kept: Vec<KeptStrings>,
@@ -306,7 +312,7 @@ impl Strings {
         limits.authoring.diagnostics = limits.total_bytes;
         let assembled = assemble(&asking, context, units, &limits)?;
         Ok(Self {
-            undecided: undecided_of(assembled.diagnostics()),
+            undecided: undecided_of(assembled.diagnostics(), assembled.unasked()),
             kept: assembled.kept().to_vec(),
         })
     }
@@ -326,7 +332,7 @@ impl Strings {
             return Self::of(config, context, units);
         }
         Ok(Self {
-            undecided: undecided_of(&analysis.diagnostics),
+            undecided: undecided_of(&analysis.diagnostics, &analysis.unasked),
             kept: analysis.kept.clone(),
         })
     }
@@ -337,16 +343,24 @@ impl Strings {
     }
 }
 
-/// Where each string is that `diagnostics` say nothing decides about.
-fn undecided_of(diagnostics: &[Diagnostic]) -> Vec<(SourceSnapshot, ByteRange)> {
-    diagnostics
+/// Where each string is that nothing decides about: those `diagnostics` ask
+/// about, and those of `unasked`.
+fn undecided_of(
+    diagnostics: &[Diagnostic],
+    unasked: &[UnaskedStrings],
+) -> Vec<(SourceSnapshot, ByteRange)> {
+    let asked = diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.detail() == Some(detail::text_undecided()))
         .filter_map(|diagnostic| {
             let at = diagnostic.location();
             Some((at.source().clone(), at.range()?))
-        })
-        .collect()
+        });
+    let unasked = unasked.iter().flat_map(|unit| {
+        let strings = unit.strings().iter();
+        strings.map(|range| (unit.source().clone(), *range))
+    });
+    asked.chain(unasked).collect()
 }
 
 /// Admit an inventory kept earlier, against the bytes of its units.
@@ -532,9 +546,9 @@ mod tests {
     fn a_string_written_for_a_date_is_still_asked_about() {
         let units = [(
             "src/a.ts",
-            "const texts = [\n  intent('Due {$due :date}', { due: day.toLocaleDateString() }),\n  intent('Due {$due :date}', { due: 'tomorrow' }),\n]",
+            "const texts = [\n  intent('Due {$due :date}', { due: day.toLocaleDateString() }),\n  intent('Due {$due :date}', { due: 'Tomorrow' }),\n]",
         )];
-        assert_eq!(warned_with("text-undecided", &units), ["'tomorrow'"]);
+        assert_eq!(warned_with("text-undecided", &units), ["'Tomorrow'"]);
         assert_eq!(preformatted(&units), [""; 0]);
     }
 
@@ -569,6 +583,37 @@ mod tests {
             };
             let start = source.find("'Draft'").unwrap() as u64;
             assert_eq!((range.start(), range.end()), (start, start + 7));
+        }
+    }
+
+    #[test]
+    fn a_string_that_reads_as_a_name_is_one_nothing_decides_about_and_not_asked_about() {
+        let source = "const kinds = [pick('draft'), pick('Draft')]\n";
+        let units = [unit("src/a.ts", source), unit("src/b.ts", "const no = 1\n")];
+        for (text_check, warnings, unasked) in [(true, 1, &["src/a.ts"][..]), (false, 0, &[])] {
+            let config = ProjectConfig {
+                text_check,
+                ..config()
+            };
+            let context = context_for(&config).unwrap();
+            let analysis = analyze(&config, &context, &units).unwrap();
+            assert_eq!(analysis.diagnostics.len(), warnings);
+            let unasked_in = analysis
+                .unasked
+                .iter()
+                .map(|unit| unit.source().unit().as_str());
+            assert_eq!(unasked_in.collect::<Vec<_>>(), unasked);
+            // What looks for the text of a message has both, whether the
+            // configuration has strings asked about or not.
+            let found = Strings::of_analyzed(&config, &context, &units, &analysis).unwrap();
+            let mut starts: Vec<u64> = found
+                .undecided
+                .iter()
+                .map(|(_, range)| range.start())
+                .collect();
+            starts.sort_unstable();
+            let at = |string: &str| source.find(string).unwrap() as u64;
+            assert_eq!(starts, [at("'draft'"), at("'Draft'")]);
         }
     }
 

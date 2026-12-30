@@ -22,6 +22,9 @@ pub(crate) struct UnitRecord {
     pub(crate) outcome: UnitOutcome,
     pub(crate) facts: UnitFacts,
     pub(crate) kept: Keeps,
+    /// Where each string is that nothing decides about and that is not asked
+    /// about.
+    pub(crate) unasked: Box<[ByteRange]>,
     pub(crate) diagnostics: Box<[Diagnostic]>,
     /// What the unit was read under, so that an inventory is never assembled
     /// from units read under different contexts or profiles.
@@ -137,6 +140,32 @@ impl KeptStrings {
     }
 }
 
+/// The strings of one unit that nothing decides about and that are not asked
+/// about, as each reads as a name: it is in ASCII, with no space and no markup
+/// in it, and no capital begins it.
+///
+/// A reader may see one all the same, such as `none`. They are for one who
+/// checks that, and for what looks for a text that is a message no more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnaskedStrings {
+    pub(crate) source: SourceSnapshot,
+    pub(crate) strings: Box<[ByteRange]>,
+}
+
+impl UnaskedStrings {
+    /// Borrow the unit they are written in.
+    #[must_use]
+    pub const fn source(&self) -> &SourceSnapshot {
+        &self.source
+    }
+
+    /// Borrow where each of them is, in source order.
+    #[must_use]
+    pub const fn strings(&self) -> &[ByteRange] {
+        &self.strings
+    }
+}
+
 /// The facts one unit established, each list in canonical occurrence order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UnitFacts {
@@ -190,6 +219,7 @@ mod tests {
             outcome: UnitOutcome::Checked,
             facts: UnitFacts::default(),
             kept: Keeps::default(),
+            unasked: Box::default(),
             diagnostics: Box::default(),
             basis: context().basis().clone(),
             profile: profile(),

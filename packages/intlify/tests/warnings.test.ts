@@ -69,10 +69,10 @@ describe('warned', () => {
 })
 
 describe('stopped', () => {
-  test('says how to build anyway, and names each warning itself', () => {
+  test('says that each is to be fixed, and names each itself', () => {
     expect(stopped([kind(PAGE_TEXT, "index.html:1:8  'Inbox'")])).toBe(
       [
-        '1 warning(s) stop a production build: fix each where it is, or pass `stopOnWarnings: false` to intlify() to build anyway',
+        '1 warning(s) stop a production build: fix each where it is',
         '  page-text: It is not read.',
         '  fix: Mark it.',
         "    index.html:1:8  'Inbox'"

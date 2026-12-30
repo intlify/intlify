@@ -36,7 +36,7 @@ use crate::identity::{
     UpdateOutcome, UpdateReport, Warning,
 };
 use crate::kept::{self, Kept};
-use crate::place::{excerpt, on_one_line};
+use crate::place::{excerpt, on_one_line, Place};
 use crate::project::STATE_DIR;
 use crate::release::{self, Verification, MANIFEST_FILE};
 use crate::report::{self, next_json, Context, Failure, InitAgain, Next};
@@ -260,10 +260,23 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         ["registry", "confirm"] => Operation::Confirm,
         ["sync"] => Operation::Sync,
         ["import"] => Operation::Import,
-        _ => Operation::Status {
-            check: given.switch(&table::CHECK),
-            kept: given.switch(&table::KEPT),
-        },
+        _ => {
+            let [kept, unasked] =
+                [&table::KEPT, &table::UNASKED].map(|option| given.switch(option));
+            if kept && unasked {
+                let message =
+                    "Can't use --kept with --unasked: each is listed in place of the messages.";
+                return misused(&Misuse::new(command, message.to_owned()), reporter);
+            }
+            Operation::Status {
+                check: given.switch(&table::CHECK),
+                shows: match (kept, unasked) {
+                    (true, _) => Shows::Kept,
+                    (_, true) => Shows::Unasked,
+                    _ => Shows::Messages,
+                },
+            }
+        }
     };
     let revise = given.list(&table::REVISE);
     let choices = if operation == Operation::Confirm {
@@ -829,10 +842,19 @@ enum Operation {
     /// analysis fails the command.
     Status {
         check: bool,
-        /// Whether the text kept as written is listed, in place of the
-        /// messages.
-        kept: bool,
+        shows: Shows,
     },
+}
+
+/// What `intlify status` lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shows {
+    /// Each message, with the state of its translations.
+    Messages,
+    /// The text kept as written.
+    Kept,
+    /// The strings that are not asked about.
+    Unasked,
 }
 
 /// What the command line names for a command to work on.
@@ -991,8 +1013,8 @@ fn execute(
             ),
             Err(failure) => sync_failed(&failure),
         },
-        Operation::Status { check, kept } => match sync::list(&config) {
-            Ok(listing) => listed_text(&listing, context, terminal, check, kept),
+        Operation::Status { check, shows } => match sync::list(&config) {
+            Ok(listing) => listed_text(&listing, context, terminal, check, shows),
             Err(failure) => sync_failed(&failure),
         },
     }
@@ -1186,10 +1208,33 @@ fn kept_json(kept: &[Kept]) -> serde_json::Value {
         .collect()
 }
 
+/// The strings that are not asked about, as a table: where each is.
+fn unasked_table(unasked: &[Place], terminal: bool) -> String {
+    let header = ["Place", "Text"].map(str::to_owned);
+    let rows: Vec<Vec<String>> = unasked
+        .iter()
+        .map(|place| vec![place.location(), place.text.clone()])
+        .collect();
+    text::table(&header, &rows, terminal)
+}
+
+/// How many strings are not asked about, as JSON, and each of them when it
+/// `lists` them; `null` where the configuration has no string asked about.
+fn unasked_json(unasked: Option<&[Place]>, lists: bool) -> serde_json::Value {
+    let Some(unasked) = unasked else {
+        return serde_json::Value::Null;
+    };
+    let mut counted = json!({ "count": unasked.len() });
+    if lists {
+        counted["places"] = unasked.iter().map(report::place).collect();
+    }
+    counted
+}
+
 /// Each message with the state of its translations, as a table on
-/// standard output, or, with `list_kept`, the text kept as written in its
-/// place; and on standard error, the warnings of the analysis, how much is
-/// kept as written, and how many messages lack a current translation, with
+/// standard output, or what `shows` names in its place; and on standard
+/// error, the warnings of the analysis, how much is kept as written and not
+/// asked about, and how many messages lack a current translation, with
 /// what to run when some do. On a terminal, a blank line parts the table
 /// from what follows it.
 fn listed_text(
@@ -1197,12 +1242,13 @@ fn listed_text(
     context: &Context<'_>,
     terminal: Terminal,
     check: bool,
-    list_kept: bool,
+    shows: Shows,
 ) -> CommandOutput {
     let Listing {
         messages,
         warnings,
         kept,
+        unasked,
     } = listing;
     let locales: Vec<String> = messages
         .first()
@@ -1236,10 +1282,10 @@ fn listed_text(
     let warning_block = text::warnings(warnings);
     // On a terminal, the table and what follows it share the screen, so a
     // blank line parts them.
-    let listed = if list_kept {
-        !kept.is_empty()
-    } else {
-        !messages.is_empty()
+    let listed = match shows {
+        Shows::Messages => !messages.is_empty(),
+        Shows::Kept => !kept.is_empty(),
+        Shows::Unasked => unasked.as_ref().is_some_and(|unasked| !unasked.is_empty()),
     };
     let mut stderr = if terminal.stdout && listed {
         "\n".to_owned()
@@ -1258,19 +1304,52 @@ fn listed_text(
             let _ = writeln!(
                 stderr,
                 "Kept as written: {counted}{}",
-                if list_kept { "" } else { "; --kept lists each" }
+                if shows == Shows::Kept {
+                    ""
+                } else {
+                    "; --kept lists each"
+                }
             );
         }
-        None if list_kept => stderr.push_str("Nothing is kept as written\n"),
+        None if shows == Shows::Kept => stderr.push_str("Nothing is kept as written\n"),
         None => {}
+    }
+    match unasked.as_deref() {
+        None if shows == Shows::Unasked => {
+            stderr.push_str("No string is asked about: \"textCheck\" is \"off\"\n");
+        }
+        Some([]) if shows == Shows::Unasked => {
+            stderr.push_str("Each string nothing decides about is asked about\n");
+        }
+        None | Some([]) => {}
+        Some(unasked) => {
+            let _ = writeln!(
+                stderr,
+                "Not asked about: {}{}",
+                if unasked.len() == 1 {
+                    "1 string that reads as a name".to_owned()
+                } else {
+                    format!("{} strings that read as names", unasked.len())
+                },
+                if shows == Shows::Unasked {
+                    ""
+                } else {
+                    "; --unasked lists each"
+                }
+            );
+        }
     }
     // On a terminal, a table without rows is not worth its header.
     let stdout = if terminal.stdout && !listed {
         String::new()
-    } else if list_kept {
-        kept_table(kept, terminal.stdout)
     } else {
-        text::table(&header, &rows, terminal.stdout)
+        match shows {
+            Shows::Messages => text::table(&header, &rows, terminal.stdout),
+            Shows::Kept => kept_table(kept, terminal.stdout),
+            Shows::Unasked => {
+                unasked_table(unasked.as_deref().unwrap_or_default(), terminal.stdout)
+            }
+        }
     };
     let missing = messages.iter().filter(|listed| lacking(listed)).count();
     let warned = if warnings.is_empty() {
@@ -1453,7 +1532,7 @@ fn execute_json(
             })),
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
-        Operation::Status { check, .. } => match sync::list(&config) {
+        Operation::Status { check, shows } => match sync::list(&config) {
             Ok(listing) => {
                 let Listing {
                     messages, warnings, ..
@@ -1467,9 +1546,13 @@ fn execute_json(
                             &headline,
                             options,
                         )
-                        .with("kept", kept_json(&listing.kept)),
+                        .with("kept", kept_json(&listing.kept))
+                        .with(
+                            "unasked",
+                            unasked_json(listing.unasked.as_deref(), shows == Shows::Unasked),
+                        ),
                     ),
-                    None => succeeded(&listed_json(&listing, options)),
+                    None => succeeded(&listed_json(&listing, options, shows)),
                 }
             }
             Err(failure) => failed(&report::sync_failure(&failure, context)),
@@ -1556,13 +1639,20 @@ fn translatable(listed: &sync::Listed) -> bool {
 }
 
 /// Each message with the state of its translations, the text kept as
-/// written, the warnings of the analysis, and the sync to run when a translation would give a message
-/// what it lacks, as a JSON document; the sync is given `options`.
-fn listed_json(listing: &Listing<sync::Listed>, options: &[String]) -> serde_json::Value {
+/// written, how many strings are not asked about, and each when `shows` names
+/// them, the warnings of the analysis, and the sync to run when a translation
+/// would give a message what it lacks, as a JSON document; the sync is given
+/// `options`.
+fn listed_json(
+    listing: &Listing<sync::Listed>,
+    options: &[String],
+    shows: Shows,
+) -> serde_json::Value {
     let Listing {
         messages,
         warnings,
         kept,
+        unasked,
     } = listing;
     let next = if messages.iter().any(translatable) {
         vec![Next::of(
@@ -1577,6 +1667,7 @@ fn listed_json(listing: &Listing<sync::Listed>, options: &[String]) -> serde_jso
         "messages": messages.iter().map(message_json).collect::<Vec<_>>(),
         "summary": listed_summary(messages),
         "kept": kept_json(kept),
+        "unasked": unasked_json(unasked.as_deref(), shows == Shows::Unasked),
         "warnings": warnings.iter().map(report::warning).collect::<Vec<_>>(),
         "next": next_json(&next),
     })
@@ -1749,7 +1840,6 @@ mod tests {
     use crate::identity::About;
     use crate::kept::KeptBy;
     use crate::limits::CAPTURE_LIMITS;
-    use crate::place::Place;
 
     /// What `line` asks of `intlify registry confirm`: its choices, or the
     /// usage error it makes.
@@ -3786,6 +3876,7 @@ mod tests {
             messages: messages.to_vec(),
             warnings: warnings.to_vec(),
             kept: Vec::new(),
+            unasked: None,
         }
     }
 
@@ -3888,18 +3979,18 @@ mod tests {
             kept(KeptBy::Annotation, 2, &["'b'", "'c'"], Some("Modes")),
             kept(KeptBy::Translate, 3, &["'d'"], None),
         ];
-        let status = |found: &Listing<sync::Listed>, stdout, list| {
-            in_context(|context| listed_text(found, context, Terminal { stdout }, false, list))
+        let status = |found: &Listing<sync::Listed>, stdout, shows| {
+            in_context(|context| listed_text(found, context, Terminal { stdout }, false, shows))
         };
         let count = "Kept as written: 1 value with noIntent(), 1 statement with an annotation, and 1 text of index.html with translate=\"no\"";
-        let counted = status(&found, false, false);
+        let counted = status(&found, false, Shows::Messages);
         assert_eq!(counted.stdout, "Place\tText\tID\n");
         assert_eq!(
             counted.stderr,
             format!("No messages in the sources\n{count}; --kept lists each\n")
         );
         // Listed, it takes the table's place, each cell on its own line.
-        let listed = status(&found, false, true);
+        let listed = status(&found, false, Shows::Kept);
         assert_eq!(
             listed.stdout,
             concat!(
@@ -3914,7 +4005,7 @@ mod tests {
             format!("No messages in the sources\n{count}\n")
         );
         // On a terminal, a blank line parts the table from what follows it.
-        let shown = status(&found, true, true);
+        let shown = status(&found, true, Shows::Kept);
         assert!(
             shown.stdout.starts_with("Place           Text"),
             "{}",
@@ -3928,16 +4019,113 @@ mod tests {
         // Nothing kept is said only when it is asked for.
         found.kept.clear();
         assert_eq!(
-            status(&found, false, false).stderr,
+            status(&found, false, Shows::Messages).stderr,
             "No messages in the sources\n"
         );
-        let none = status(&found, true, true);
+        let none = status(&found, true, Shows::Kept);
         assert_eq!(
             (none.stdout.as_str(), none.stderr.as_str()),
             (
                 "",
                 "No messages in the sources\nNothing is kept as written\n"
             )
+        );
+    }
+
+    #[test]
+    fn status_counts_what_is_not_asked_about_and_lists_it_when_asked() {
+        let mut found = listing(&[], &[]);
+        let place = |line, text: &str| Place {
+            path: "src/app.ts".to_owned(),
+            line,
+            column: 5,
+            text: text.to_owned(),
+        };
+        let status = |found: &Listing<sync::Listed>, stdout, shows| {
+            in_context(|context| listed_text(found, context, Terminal { stdout }, false, shows))
+        };
+        let none = "No messages in the sources\n";
+        found.unasked = Some(vec![place(1, "'done'")]);
+        assert_eq!(
+            status(&found, false, Shows::Messages).stderr,
+            format!("{none}Not asked about: 1 string that reads as a name; --unasked lists each\n")
+        );
+        found.unasked = Some(vec![place(1, "'done'"), place(12, "`tab-${id}`")]);
+        let count = "Not asked about: 2 strings that read as names";
+        let counted = status(&found, false, Shows::Messages);
+        assert_eq!(counted.stdout, "Place\tText\tID\n");
+        assert_eq!(
+            counted.stderr,
+            format!("{none}{count}; --unasked lists each\n")
+        );
+        // Listed, it takes the table's place.
+        let listed = status(&found, false, Shows::Unasked);
+        assert_eq!(
+            (listed.stdout.as_str(), listed.stderr),
+            (
+                "Place\tText\nsrc/app.ts:1:5\t'done'\nsrc/app.ts:12:5\t`tab-${id}`\n",
+                format!("{none}{count}\n")
+            )
+        );
+        // The other list leaves it counted.
+        assert!(status(&found, false, Shows::Kept)
+            .stderr
+            .ends_with("; --unasked lists each\n"));
+        // On a terminal, a blank line parts the table from what follows it.
+        let shown = status(&found, true, Shows::Unasked);
+        assert!(
+            shown.stdout.starts_with("Place            Text") && shown.stderr.starts_with('\n'),
+            "{shown:?}"
+        );
+    }
+
+    #[test]
+    fn status_says_why_no_string_is_listed_as_not_asked_about_only_when_asked() {
+        let mut found = listing(&[], &[]);
+        for (unasked, said) in [
+            (
+                Some(Vec::new()),
+                "Each string nothing decides about is asked about\n",
+            ),
+            (None, "No string is asked about: \"textCheck\" is \"off\"\n"),
+        ] {
+            found.unasked = unasked;
+            let status = |shows| {
+                let terminal = Terminal { stdout: true };
+                in_context(|context| listed_text(&found, context, terminal, false, shows))
+            };
+            let none = "No messages in the sources\n";
+            assert_eq!(status(Shows::Messages).stderr, none);
+            let listed = status(Shows::Unasked);
+            assert_eq!(
+                (listed.stdout.as_str(), listed.stderr),
+                ("", format!("{none}{said}"))
+            );
+        }
+    }
+
+    #[test]
+    fn a_document_counts_what_is_not_asked_about_and_lists_it_when_asked() {
+        let place = Place {
+            path: "src/app.ts".to_owned(),
+            line: 3,
+            column: 5,
+            text: "'done'".to_owned(),
+        };
+        assert_eq!(unasked_json(None, true), json!(null));
+        assert_eq!(unasked_json(Some(&[]), false), json!({ "count": 0 }));
+        assert_eq!(
+            unasked_json(Some(&[]), true),
+            json!({ "count": 0, "places": [] })
+        );
+        let unasked = [place];
+        assert_eq!(unasked_json(Some(&unasked), false), json!({ "count": 1 }));
+        assert_eq!(
+            unasked_json(Some(&unasked), true),
+            json!({
+                "count": 1,
+                "places": [{ "path": "src/app.ts", "line": 3, "column": 5, "text": "'done'" }],
+            })
         );
     }
 
@@ -3952,7 +4140,7 @@ mod tests {
                 context,
                 Terminal::default(),
                 false,
-                false,
+                Shows::Messages,
             )
         });
         assert_eq!(
@@ -3969,7 +4157,7 @@ mod tests {
                 context,
                 Terminal { stdout: true },
                 false,
-                false,
+                Shows::Messages,
             )
         });
         assert_eq!(
@@ -3977,11 +4165,12 @@ mod tests {
             ("", "No messages in the sources\n")
         );
         assert_eq!(
-            listed_json(&listing(&messages, &[]), &[]),
+            listed_json(&listing(&messages, &[]), &[], Shows::Messages),
             json!({
                 "messages": [],
                 "summary": { "messages": 0, "translated": 0, "fallback": 0, "missing": 0, "stale": 0, "invalid": 0 },
                 "kept": [],
+                "unasked": null,
                 "warnings": [],
                 "next": [],
             })
@@ -4736,7 +4925,7 @@ mod tests {
                     context,
                     Terminal::default(),
                     check,
-                    false,
+                    Shows::Messages,
                 )
             })
         };
@@ -4766,7 +4955,7 @@ mod tests {
             lacking.stderr
         );
         // The document names the state, and what is shown beside it.
-        let document = listed_json(&listing(&messages, &[]), &[]);
+        let document = listed_json(&listing(&messages, &[]), &[], Shows::Messages);
         assert_eq!(document["summary"]["fallback"], 2);
         assert_eq!(document["next"], json!([]));
         assert_eq!(document["messages"][1]["locales"]["ja"], "fallback");
@@ -4778,7 +4967,8 @@ mod tests {
                 "message": "'Hi' has only a translation of an earlier revision in ja",
             } })
         );
-        let none = listed_json(&listing(&[listed_at("src/a.ts:3:1", "1b")], &[]), &[]);
+        let translated = [listed_at("src/a.ts:3:1", "1b")];
+        let none = listed_json(&listing(&translated, &[]), &[], Shows::Messages);
         assert_eq!(none["messages"][0]["fallbacks"], json!({}));
     }
 
@@ -4802,7 +4992,7 @@ mod tests {
                     context,
                     Terminal::default(),
                     false,
-                    false,
+                    Shows::Messages,
                 )
                 .stderr
             })
@@ -4832,7 +5022,7 @@ mod tests {
                 context,
                 Terminal::default(),
                 false,
-                false,
+                Shows::Messages,
             )
             .stderr
         });
@@ -4847,7 +5037,7 @@ mod tests {
                 context,
                 Terminal { stdout: true },
                 false,
-                false,
+                Shows::Messages,
             )
         });
         assert_eq!(
@@ -4860,7 +5050,7 @@ mod tests {
                 context,
                 Terminal::default(),
                 false,
-                false,
+                Shows::Messages,
             )
         });
         assert_eq!(

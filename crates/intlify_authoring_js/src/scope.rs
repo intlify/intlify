@@ -344,7 +344,7 @@ mod tests {
     /// decides about, how many of them it lists and how many records stand
     /// for the others, where the scope may have `records`.
     fn listed(names: &[&str], records: u64) -> Vec<(usize, usize)> {
-        let words = "export const WORDS = ['a', 'b', 'c', 'd', 'e', 'f']\n";
+        let words = "export const WORDS = ['A', 'B', 'C', 'D', 'E', 'F']\n";
         let units = supplied(&names.iter().map(|name| (*name, words)).collect::<Vec<_>>());
         let membership = members(names);
         let mut limits = generous();
@@ -383,7 +383,7 @@ mod tests {
             "import { greeting } from './messages'\n\
              intent(greeting, { name, a, b, c, d, e, f, g, h })",
         );
-        let words = "export const WORDS = ['a', 'b', 'c', 'd', 'e', 'f']\n";
+        let words = "export const WORDS = ['A', 'B', 'C', 'D', 'E', 'F']\n";
         let units = [
             ("app", app.as_str()),
             ("messages", MESSAGES),
@@ -603,6 +603,24 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn the_strings_not_asked_about_are_given_by_the_unit_they_are_in() {
+        let units = [
+            ("modes", "export const MODES = ['dark', 'light']\n"),
+            ("app", "export const LABELS = ['Primary']\n"),
+            ("tabs", "export const tab = (id) => `tab-${id}`\n"),
+        ];
+        let assembled = linked_with(&profile().with_text_check(true), &units);
+        let unasked: Vec<(&str, usize)> = assembled
+            .unasked()
+            .iter()
+            .map(|unit| (unit.source().unit().as_str(), unit.strings().len()))
+            .collect();
+        // One without any is not listed.
+        assert_eq!(unasked, [("modes", 2), ("tabs", 1)]);
+        assert_eq!(linked(&units).unasked(), []);
     }
 
     const MESSAGES: &str = "import { intent, mf2, noIntent } from 'fixture-authoring'\n\

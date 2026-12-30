@@ -17,8 +17,8 @@
 //! the survey records it too, for the analysis to stop there: a value
 //! written to a sink of a receiver with no known origin, and one shown
 //! through a DOM API outside the profile, such as `innerHTML` or `append()`.
-//! Explicit authoring, a value traced to it, and an empty literal, which
-//! clears the text, leave nothing as written wherever they are shown.
+//! Explicit authoring, a value traced to it, a literal without a letter, and
+//! a number leave no text as written wherever they are shown.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,7 +40,7 @@ use crate::limits::JsAuthoringLimits;
 use crate::profile::{
     shown_attribute, shown_property, sink_attribute, sink_property, TEXT_CONTENT_USAGE,
 };
-use crate::syntax::{static_literal, static_string, transparent};
+use crate::syntax::{shows_no_text, static_literal, static_string, transparent};
 
 use super::traced::Traces;
 
@@ -174,7 +174,8 @@ pub(super) struct Survey {
     /// Bindings a module exports, which other modules can reach.
     pub(super) exported: BTreeSet<SymbolId>,
     pub(super) candidates: Vec<Candidate>,
-    /// Literals written to a sink of a receiver with no known origin.
+    /// Literals with text in them, written to a sink of a receiver with no
+    /// known origin.
     pub(super) outside_profile: u64,
     /// Values shown through a DOM API outside the profile, in source order.
     pub(super) unfollowed: Vec<Unfollowed>,
@@ -529,24 +530,14 @@ impl Surveyor<'_> {
     }
 
     /// Collect the literal branches of `expression`, one branch of a
-    /// conditional value, into `branches`. A branch of another form makes
-    /// the whole value dynamic; its span is returned.
+    /// conditional value, into `branches`, but for those that show no text. A
+    /// branch of another form makes the whole value dynamic; its span is
+    /// returned.
     fn branches(
         &self,
         expression: &Expression<'_>,
         branches: &mut Vec<Branch>,
     ) -> Result<(), Span> {
-        if let Some(literal) = static_literal(expression) {
-            let cooked = cook_static(self.text, literal, self.limits).ok_or(literal.span())?;
-            branches.push(Branch {
-                span: literal.span(),
-                cooked,
-            });
-            return Ok(());
-        }
-        if self.is_explicit(expression) || self.is_traced(expression) {
-            return Ok(());
-        }
         match transparent(expression) {
             Expression::ConditionalExpression(conditional) => {
                 self.branches(&conditional.consequent, branches)?;
@@ -556,7 +547,16 @@ impl Surveyor<'_> {
                 self.branches(&logical.left, branches)?;
                 self.branches(&logical.right, branches)
             }
-            other => Err(other.span()),
+            _ if self.is_settled(expression) => Ok(()),
+            other => {
+                let literal = static_literal(expression).ok_or(other.span())?;
+                let cooked = cook_static(self.text, literal, self.limits).ok_or(literal.span())?;
+                branches.push(Branch {
+                    span: literal.span(),
+                    cooked,
+                });
+                Ok(())
+            }
         }
     }
 
@@ -703,7 +703,7 @@ impl Surveyor<'_> {
         if shown_property(name) || (name == "title" && self.is_document(&member.object)) {
             if !compound {
                 self.show(&assignment.right);
-            } else if !is_empty(&assignment.right) {
+            } else if !shows_no_text(&assignment.right) {
                 // What is added builds the text from pieces, whatever it is.
                 self.found.unfollowed.push(Unfollowed {
                     span: assignment.span,
@@ -907,13 +907,14 @@ impl Surveyor<'_> {
         }
     }
 
-    /// Whether nothing of `value` is left as written where it is shown: it is
-    /// explicit authoring, traced to it, or empty, or it is a conditional or
-    /// a logical expression each operand it may give of which is.
+    /// Whether no text of `value` is left as written where it is shown: it is
+    /// explicit authoring, traced to it, or shows none, or it is a conditional
+    /// or a logical expression each operand it may give of which is.
+    ///
+    /// The operands come first, here and wherever else a value is read operand
+    /// by operand: what is asked of a whole value reads all of it, and would
+    /// read it again for each condition it is in.
     fn is_settled(&self, value: &Expression<'_>) -> bool {
-        if is_empty(value) || self.is_explicit(value) || self.is_traced(value) {
-            return true;
-        }
         match transparent(value) {
             Expression::ConditionalExpression(conditional) => {
                 self.is_settled(&conditional.consequent) && self.is_settled(&conditional.alternate)
@@ -921,7 +922,7 @@ impl Surveyor<'_> {
             Expression::LogicalExpression(logical) => {
                 self.is_settled(&logical.left) && self.is_settled(&logical.right)
             }
-            _ => false,
+            _ => shows_no_text(value) || self.is_explicit(value) || self.is_traced(value),
         }
     }
 
@@ -1012,15 +1013,7 @@ impl Surveyor<'_> {
     /// logical or a comma expression that may give one of these. What a name
     /// or a call gives may be a node.
     fn inserts_text(&self, value: &Expression<'_>) -> bool {
-        if self.is_settled(value) {
-            return false;
-        }
-        if self.is_descriptor(value) || self.is_raw_string(value) {
-            return true;
-        }
         match transparent(value) {
-            Expression::StringLiteral(_) | Expression::TemplateLiteral(_) => true,
-            Expression::BinaryExpression(_) => self.is_string(value),
             Expression::ConditionalExpression(conditional) => {
                 self.inserts_text(&conditional.consequent)
                     || self.inserts_text(&conditional.alternate)
@@ -1032,7 +1025,10 @@ impl Surveyor<'_> {
                 .expressions
                 .last()
                 .is_some_and(|last| self.inserts_text(last)),
-            _ => false,
+            _ if self.is_settled(value) => false,
+            Expression::StringLiteral(_) | Expression::TemplateLiteral(_) => true,
+            Expression::BinaryExpression(_) => self.is_string(value),
+            _ => self.is_descriptor(value) || self.is_raw_string(value),
         }
     }
 
@@ -1087,10 +1083,10 @@ impl Surveyor<'_> {
             .traced(expression, self.scoping, self.intrinsics)
     }
 
-    /// Record one write of `value` to a sink of `object`, unless the value is
-    /// explicit authoring, which its own recognizer reads, or a value traced
-    /// to it, written whole, or an empty literal added to the text there.
-    /// Anything else added builds the text from pieces.
+    /// Record one write of `value` to a sink of `object`, unless the value
+    /// shows no text, or is, written whole, explicit authoring, which its own
+    /// recognizer reads, or a value traced to it. Text added builds the text
+    /// from pieces, whatever it is.
     fn write(&mut self, object: &Expression<'_>, value: &Expression<'_>, write: Written) {
         let Written {
             at,
@@ -1098,12 +1094,8 @@ impl Surveyor<'_> {
             usage,
             element,
         } = write;
-        let settled = if compound {
-            is_empty(value)
-        } else {
-            self.is_explicit(value) || self.is_traced(value)
-        };
-        if settled {
+        let is_authored = !compound && (self.is_explicit(value) || self.is_traced(value));
+        if is_authored || shows_no_text(value) {
             return;
         }
         let receiver = self.receiver(object);
@@ -1135,12 +1127,6 @@ struct Written {
     usage: &'static str,
     /// Whether only an element can be the receiver.
     element: bool,
-}
-
-/// Whether `expression` is an empty literal, which clears text rather than
-/// showing any.
-fn is_empty(expression: &Expression<'_>) -> bool {
-    static_string(expression).is_some_and(str::is_empty)
 }
 
 impl<'a> Visit<'a> for Surveyor<'_> {

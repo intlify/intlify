@@ -3,7 +3,9 @@
 
 //! How the recognizers read an expression.
 
-use oxc_ast::ast::{Expression, ObjectProperty, PropertyKind, StringLiteral, TemplateLiteral};
+use oxc_ast::ast::{
+    Expression, ObjectProperty, PropertyKind, StringLiteral, TemplateLiteral, UnaryOperator,
+};
 use oxc_span::Span;
 
 /// Return the expression transparent wrappers enclose.
@@ -74,6 +76,48 @@ pub(crate) fn static_string<'x>(expression: &'x Expression<'_>) -> Option<&'x st
             }
             element.value.cooked.as_deref()
         }
+    }
+}
+
+/// Whether `text`, the value of a literal the parser read, holds a letter.
+///
+/// A lone surrogate is no character, so the parser spells one, in a literal
+/// that has any, as U+FFFD and four hexadecimal digits.
+pub(crate) fn has_letter(text: &str, lone_surrogates: bool) -> bool {
+    let mut characters = text.chars();
+    while let Some(character) = characters.next() {
+        if lone_surrogates && character == char::REPLACEMENT_CHARACTER {
+            characters.nth(3);
+        } else if character.is_alphabetic() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `expression` shows no text wherever it is shown, as what it shows
+/// reads the same in every locale: it is spelled as a string without a letter,
+/// such as an empty one, `'×'` or `'12:30'`, as a number, or as a conditional
+/// or a logical expression of such operands.
+pub(crate) fn shows_no_text(expression: &Expression<'_>) -> bool {
+    match transparent(expression) {
+        Expression::NumericLiteral(_) | Expression::BigIntLiteral(_) => true,
+        Expression::UnaryExpression(signed) => {
+            matches!(
+                signed.operator,
+                UnaryOperator::UnaryNegation | UnaryOperator::UnaryPlus
+            ) && matches!(
+                transparent(&signed.argument),
+                Expression::NumericLiteral(_) | Expression::BigIntLiteral(_)
+            )
+        }
+        Expression::ConditionalExpression(either) => {
+            shows_no_text(&either.consequent) && shows_no_text(&either.alternate)
+        }
+        Expression::LogicalExpression(either) => {
+            shows_no_text(&either.left) && shows_no_text(&either.right)
+        }
+        _ => static_string(expression).is_some_and(|text| !has_letter(text, false)),
     }
 }
 
@@ -285,5 +329,88 @@ mod tests {
         // The value is not a Rust string, so it is not a module specifier.
         assert_eq!(spelled("'\x5cuD800'"), None);
         assert_eq!(spelled("`\x5cuDC00`"), None);
+    }
+
+    #[test]
+    fn a_letter_of_any_script_is_a_letter() {
+        for text in ["a", "É", "保存", "4 а"] {
+            assert!(has_letter(text, false), "{text}");
+        }
+        for text in ["", " ", "123", "×", "…", "—", "\u{FFFD}"] {
+            assert!(!has_letter(text, false), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_digits_that_spell_a_lone_surrogate_are_no_letters() {
+        for text in ["\u{FFFD}d800", "\u{FFFD}fffd", "1\u{FFFD}d800\u{FFFD}dbff"] {
+            assert!(!has_letter(text, true), "{text:?}");
+        }
+        for text in [
+            "\u{FFFD}d800a",
+            "a\u{FFFD}d800",
+            "\u{FFFD}d800 \u{FFFD}dbff É",
+        ] {
+            assert!(has_letter(text, true), "{text:?}");
+        }
+        // They are letters in a literal that has none.
+        assert!(has_letter("\u{FFFD}d800", false));
+    }
+
+    #[test]
+    fn a_string_without_a_letter_and_a_number_show_no_text() {
+        let shows = |text: &str| {
+            let mut none = false;
+            with_expression(text, |expression| none = shows_no_text(expression));
+            !none
+        };
+        for text in [
+            "''",
+            "``",
+            "' '",
+            "'×'",
+            "`…`",
+            "'12:30'",
+            "'$5.00'",
+            "'😀'",
+            "('→' as string)",
+            "0",
+            "1.5",
+            "0x10",
+            "10n",
+            "-1",
+            "+1",
+            "-(1)",
+            "-1n",
+            "(0)!",
+            "x ? '▲' : '▼'",
+            "x ? 0 : (y ? '' : '—')",
+            "'' || '—'",
+        ] {
+            assert!(!shows(text), "{text}");
+        }
+        for text in [
+            "'a'",
+            "`É`",
+            "'5 kg'",
+            "'保'",
+            "`${x}`",
+            "`×${x}`",
+            "'×' + x",
+            "x",
+            "-x",
+            "!0",
+            "~1",
+            "null",
+            "true",
+            "'\\ud800'",
+            "'×\\udfff'",
+            "x ? 'a' : ''",
+            "x ? '' : 'a'",
+            "x || '—'",
+            "'' || x",
+        ] {
+            assert!(shows(text), "{text}");
+        }
     }
 }

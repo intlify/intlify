@@ -417,13 +417,15 @@ pub struct Listed {
 }
 
 /// Each message the sources declare, in the order they have them, with the
-/// state of its translations, the warnings of the analysis, and the text the
-/// project keeps as written, in the same order. Nothing is written.
+/// state of its translations, the warnings of the analysis, the text the
+/// project keeps as written, and the strings that are not asked about, in the
+/// same order. Nothing is written.
 pub fn list(config: &ProjectConfig) -> Result<Listing<Listed>, SyncError> {
     let Listing {
         mut messages,
         warnings,
         mut kept,
+        unasked,
     } = listed(config).map_err(SyncError::Build)?;
     messages.sort_by(|left, right| place_key(&left.place).cmp(&place_key(&right.place)));
     kept.sort_by(|left, right| {
@@ -436,6 +438,7 @@ pub fn list(config: &ProjectConfig) -> Result<Listing<Listed>, SyncError> {
         messages: states(config, &store, messages),
         warnings,
         kept,
+        unasked,
     })
 }
 
