@@ -331,11 +331,9 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
 
     /// Whether `name` may be given another value once the statement at `index`
     /// has read it: by that one or a later one, which may declare a `var`
-    /// again with one, or by a function or a class, which may do so at any
-    /// time.
+    /// again with one, or by what waits for a call, which may come at any time.
     fn changes(&self, name: &str, index: usize) -> bool {
         let scoping = self.unit.semantic.scoping();
-        let nodes = self.unit.semantic.nodes();
         let Some(symbol) = scoping.get_binding(scoping.root_scope_id(), name.into()) else {
             return false;
         };
@@ -349,15 +347,26 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
         let writes = scoping.get_resolved_references(symbol);
         writes.filter(|write| write.is_write()).any(|write| {
             let id = write.node_id();
-            nodes.kind(id).span().start as usize >= start
-                || nodes.ancestor_kinds(id).any(|kind| {
-                    matches!(
-                        kind,
-                        AstKind::Function(_)
-                            | AstKind::ArrowFunctionExpression(_)
-                            | AstKind::Class(_)
-                    )
-                })
+            let at = self.unit.semantic.nodes().kind(id).span();
+            at.start as usize >= start || self.waits_for_a_call(id)
+        })
+    }
+
+    /// Whether the node `id` is evaluated only once something calls for it: in
+    /// a function, or in the value of a field that each instance of a class
+    /// has. The rest of a class is evaluated where the class stands.
+    fn waits_for_a_call(&self, id: NodeId) -> bool {
+        let nodes = self.unit.semantic.nodes();
+        let at = nodes.kind(id).span();
+        let is_in = |value: &Option<Expression<'_>>| {
+            let value = value.as_ref().map(GetSpan::span);
+            value.is_some_and(|value| value.contains_inclusive(at))
+        };
+        nodes.ancestor_kinds(id).any(|kind| match kind {
+            AstKind::Function(_) | AstKind::ArrowFunctionExpression(_) => true,
+            AstKind::PropertyDefinition(field) => !field.r#static && is_in(&field.value),
+            AstKind::AccessorProperty(field) => !field.r#static && is_in(&field.value),
+            _ => false,
         })
     }
 
@@ -987,6 +996,7 @@ mod tests {
             "const next = () => { n = 1 }",
             "const next = { get id() { return n++ } }",
             "class Next { id = n++ }",
+            "class Next { static id = n++ }",
         ] {
             refused_at(
                 &format!("let n = 0\nconst a = {{ id: n, text: intent('Hi') }}\n{change}\n"),
@@ -1012,12 +1022,16 @@ mod tests {
                 false,
             );
         }
-        // What a function or a class does may be done after it, wherever that
-        // stands.
+        // What waits for a call may be done after it, wherever it stands.
         for before in [
             "function next() { n = 1 }",
             "const next = () => n++",
             "class Next { id = n++ }",
+            "class Next { accessor id = n++ }",
+            "class Next { make() { n = 1 } }",
+            "class Next { static make = () => { n = 1 } }",
+            "class Next { id = class { static id = n++ } }",
+            "class Next { static { const make = () => { n = 1 } } }",
         ] {
             refused_at(
                 &format!("let n = 0\n{before}\nconst a = [n, intent('Hi')]\n"),
@@ -1041,6 +1055,14 @@ mod tests {
             "let n\nn = 1\nconst a = { id: n, text: intent('Hi') }\n",
             "let n = 0\nfor (const one of [1, 2]) { n += one }\nconst a = [n, intent('Hi')]\n",
             "var n = 0\nvar n = 1\nconst a = [n, intent('Hi')]\n",
+            // A class runs all but what it gives an instance where it stands.
+            "let n = 0\nclass Set { static { n = 1 } }\nconst a = [n, intent('Hi')]\n",
+            "let n = 0\nclass Set { static id = n++ }\nconst a = [n, intent('Hi')]\n",
+            "let n = 0\nclass Set { static accessor id = n++ }\nconst a = [n, intent('Hi')]\n",
+            "let n = 0\nclass Set { [n++] = 1 }\nconst a = [n, intent('Hi')]\n",
+            "let n = 0\nclass Set { accessor [n++] = 1 }\nconst a = [n, intent('Hi')]\n",
+            "let n = 0\nclass Set { @mark(n++) id = 1 }\nconst a = [n, intent('Hi')]\n",
+            "let n = 0\nclass Set extends make(n++) {}\nconst a = [n, intent('Hi')]\n",
             // One without a value keeps the one it has.
             "var n = 0\nconst a = [n, intent('Hi')]\nvar n\n",
             "var n = 0\nconst a = [n, intent('Hi')]\nif (Math.random() > 0) { var m = 1, n }\n",
