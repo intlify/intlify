@@ -911,8 +911,8 @@ mod tests {
         assert_eq!(
             released,
             plain.replace(
-                "export function createApplication(binding) {\n",
-                "export function createApplication(binding) {\n  binding.admit(\"sha256:00\", \"src/app.ts\")\n"
+                "export function __intlifyFactory(binding) {\n",
+                "export function __intlifyFactory(binding) {\n  binding.admit(\"sha256:00\", \"src/app.ts\")\n"
             )
         );
         assert!(!plain.contains("admit"), "{plain}");
@@ -1076,7 +1076,7 @@ mod tests {
             )
             .unwrap(),
             concat!(
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "\n",
@@ -1099,12 +1099,12 @@ mod tests {
 
     #[test]
     fn a_unit_has_its_own_by_the_name_of_the_factory() {
-        let imported = "import { createApplication } from './app'\n";
+        let imported = "import { __intlifyFactory } from './app'\n";
         for own in [
             imported,
-            "function createApplication() {}\n",
+            "function __intlifyFactory() {}\n",
             // Its text says the name with an escape.
-            "import { \\u0063reateApplication } from './app'\n",
+            "import { \\u005f_intlifyFactory } from './app'\n",
         ] {
             let source = format!(
                 "import {{ intent }} from 'intlify'\n{own}export function save() {{\n  return intent('Save')\n}}\n"
@@ -1121,7 +1121,7 @@ mod tests {
             assert_eq!(
                 lowered,
                 format!(
-                    "{own}function createApplication1(binding) {{\n  const format = binding.format\n  const handles = binding.handles\nfunction save() {{\n  return format(handles[0], 0)\n}}\n  return {{ save }}\n}}\nexport {{ createApplication1 as createApplication }}\n"
+                    "{own}function __intlifyFactory1(binding) {{\n  const format = binding.format\n  const handles = binding.handles\nfunction save() {{\n  return format(handles[0], 0)\n}}\n  return {{ save }}\n}}\nexport {{ __intlifyFactory1 as __intlifyFactory }}\n"
                 )
             );
         }
@@ -1236,10 +1236,6 @@ mod tests {
                 Refused::Namespace(None),
                 "a name that needs a Localizer may be taken out of a namespace: import each by its name",
             ),
-            (
-                Refused::Factory,
-                "`createApplication` is the name a lowered module exports its factory by",
-            ),
         ] {
             assert_eq!(refused.to_string(), said);
         }
@@ -1315,7 +1311,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            lowered.starts_with("const LIMIT = 1\nexport function createApplication"),
+            lowered.starts_with("const LIMIT = 1\nexport function __intlifyFactory"),
             "{lowered}"
         );
     }
@@ -1328,7 +1324,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            lowered.starts_with("// The end.\nexport function createApplication"),
+            lowered.starts_with("// The end.\nexport function __intlifyFactory"),
             "{lowered}"
         );
     }
@@ -1391,7 +1387,7 @@ mod tests {
                 "console.log('loaded')\n",
                 "\n",
                 "export const MAX = LIMIT\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "\n",
@@ -1514,7 +1510,7 @@ mod tests {
             concat!(
                 "import * as unit from './inbox'\n",
                 "import { LIMIT } from './inbox'\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const handles = binding.handles\n",
                 "class App {\n",
                 "  render(n: number) { return { label: (0, binding.instanceOf(unit).label), text: (0, binding.instanceOf(unit).label)(n), max: LIMIT, again: (0, binding.instanceOf(unit).default) } }\n",
@@ -1530,9 +1526,8 @@ mod tests {
         let source = "import { label } from './inbox'\nimport { other } from './inbox'\nexport function show() { return [label(), other()] }\n";
         let lowered = lower_linked(source, &[("./inbox", &["label", "other"])]).unwrap();
         assert!(
-            lowered.starts_with(
-                "import * as unit from './inbox'\n\nexport function createApplication"
-            ),
+            lowered
+                .starts_with("import * as unit from './inbox'\n\nexport function __intlifyFactory"),
             "{lowered}"
         );
         assert!(lowered.contains(
@@ -1543,7 +1538,7 @@ mod tests {
         let lowered = lower_linked(source, &[("./inbox", &["label"])]).unwrap();
         assert!(
             lowered.starts_with(
-                "import * as inbox from './inbox'\n\nexport function createApplication"
+                "import * as inbox from './inbox'\n\nexport function __intlifyFactory"
             ),
             "{lowered}"
         );
@@ -1609,7 +1604,7 @@ mod tests {
             lowered.starts_with(concat!(
                 "const parts = [1, 2]\n",
                 ";[3, 4].forEach(n => parts.push(n))\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
             )),
             "{lowered}"
         );
@@ -1652,7 +1647,7 @@ mod tests {
             ),
             concat!(
                 "import './messages'\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "  const greeting = handles[7]\n",
@@ -1672,7 +1667,7 @@ mod tests {
         );
         assert!(
             lowered.starts_with(
-                "import * as unit from './messages'\nexport function createApplication"
+                "import * as unit from './messages'\nexport function __intlifyFactory"
             ),
             "{lowered}"
         );
@@ -1718,7 +1713,7 @@ mod tests {
                 &["default", "welcome"],
             );
             assert!(
-                lowered.starts_with("import './messages'\nexport function createApplication"),
+                lowered.starts_with("import './messages'\nexport function __intlifyFactory"),
                 "{lowered}"
             );
             assert!(
@@ -2008,7 +2003,7 @@ mod tests {
         let lowered = lower_linked(source, &[("./config", &[])]).unwrap();
         assert!(
             lowered.starts_with(
-                "import * as config from './config'\nexport function createApplication"
+                "import * as config from './config'\nexport function __intlifyFactory"
             ),
             "{lowered}"
         );
@@ -2078,7 +2073,7 @@ mod tests {
         let lowered = lower_linked(source, &[("./inbox", &["label"])]).unwrap();
         assert!(
             lowered
-                .starts_with("import * as unit from './inbox'\nexport function createApplication"),
+                .starts_with("import * as unit from './inbox'\nexport function __intlifyFactory"),
             "{lowered}"
         );
         assert!(
@@ -2222,7 +2217,7 @@ mod tests {
             )
             .unwrap(),
             concat!(
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "function render(name: string): string[] {\n",
@@ -2271,7 +2266,7 @@ mod tests {
             .unwrap(),
             concat!(
                 "/// <reference types=\"vite/client\" />\n",
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const handles = binding.handles\n",
                 "const greeting = handles[0]\n",
@@ -2435,7 +2430,7 @@ mod tests {
         assert_eq!(
             lowered,
             concat!(
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const format = binding.format\n",
                 "  const nodes1 = binding.nodes\n",
                 "  const handles = binding.handles\n",
@@ -2482,9 +2477,8 @@ mod tests {
         )
         .unwrap();
         assert!(
-            lowered.starts_with(
-                "import { helper } from './helper'\nexport function createApplication"
-            ),
+            lowered
+                .starts_with("import { helper } from './helper'\nexport function __intlifyFactory"),
             "{lowered}"
         );
         assert!(lowered.contains("return helper(format(handles[0], 0))"));
@@ -2594,7 +2588,7 @@ mod tests {
         )
         .unwrap();
         assert!(lowered.starts_with(concat!(
-            "export function createApplication(binding) {\n",
+            "export function __intlifyFactory(binding) {\n",
             "  const nodes1 = binding.nodes\n",
             "  const handles = binding.handles\n",
         )));
@@ -2666,7 +2660,7 @@ mod tests {
             lower_shared(mapping).unwrap(),
             [
                 mapping,
-                "export function createApplication(binding) {\n",
+                "export function __intlifyFactory(binding) {\n",
                 "  const nodes = binding.nodes\n",
                 "  const handles = binding.handles\n",
                 "\n",

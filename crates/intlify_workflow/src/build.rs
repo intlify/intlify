@@ -1721,7 +1721,7 @@ mod tests {
 
         let lowered = build.transform("src/app.ts", APP).unwrap().unwrap();
         assert!(!lowered.contains("from 'intlify'"));
-        assert!(lowered.starts_with("export function createApplication(binding) {"));
+        assert!(lowered.starts_with("export function __intlifyFactory(binding) {"));
         assert!(lowered.contains(&format!("const greeting = handles[{greeting}]")));
         assert!(lowered.contains(&format!("save.textContent = format(handles[{save}], 0)")));
         assert!(lowered.contains(&format!(
@@ -2038,16 +2038,6 @@ mod tests {
         let build = prepare(&config).unwrap();
         let lowered = build.transform("src/unused.ts", unused).unwrap().unwrap();
         assert!(!lowered.contains("from 'intlify'"));
-        // It is made for no Localizer, so its exports keep their names.
-        let own = unused.replace("render", "createApplication");
-        fs::write(dir.path().join("src/unused.ts"), &own).unwrap();
-        update(&config).unwrap();
-        let build = prepare(&config).unwrap();
-        assert_eq!(build.warnings(), []);
-        assert_eq!(
-            build.transform("src/unused.ts", &own).unwrap().as_deref(),
-            Some("export function createApplication() {}\n")
-        );
         // One that names only types is left to the TypeScript compiler,
         // though lowering would refuse its exported type.
         let types = "import { type MessageParameters } from 'intlify'\n\

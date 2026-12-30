@@ -117,12 +117,12 @@ function localizer(name) {
       instance = {}
       instances.set(namespace, instance)
       for (const key of Object.keys(namespace)) {
-        if (key !== 'createApplication') {
+        if (key !== '__intlifyFactory') {
           Object.defineProperty(instance, key, { get: () => namespace[key], enumerable: true })
         }
       }
-      if (typeof namespace.createApplication === 'function') {
-        const factory = namespace.createApplication
+      if (typeof namespace.__intlifyFactory === 'function') {
+        const factory = namespace.__intlifyFactory
         Object.defineProperties(instance, Object.getOwnPropertyDescriptors(factory(binding)))
       }
     }
@@ -198,10 +198,10 @@ console.log(JSON.stringify({{
 
 #[test]
 fn a_unit_calls_its_own_function_by_the_name_of_the_factory() {
-    let app = "export function createApplication() { return 'made' }\n";
+    let app = "export function __intlifyFactory() { return 'made' }\n";
     let page = "import { intent } from 'intlify'\n\
-                import { createApplication } from './app.mjs'\n\
-                export function render() { return [createApplication(), intent('Hi')] }\n";
+                import { __intlifyFactory } from './app.mjs'\n\
+                export function render() { return [__intlifyFactory(), intent('Hi')] }\n";
     let modules = [
         ("app", app.to_owned()),
         (

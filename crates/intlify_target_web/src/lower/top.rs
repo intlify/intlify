@@ -17,8 +17,7 @@
 //! may not be given another value later, which it would have in the factory.
 //!
 //! The lowered module does not export a name that needs a Localizer, so code
-//! reads one by an import of it, and not from the namespace of its unit; and
-//! where it has a factory, the name it exports that by is taken.
+//! reads one by an import of it, and not from the namespace of its unit.
 //!
 //! Every such place is found, for a reader to be told of all of them at once.
 
@@ -32,10 +31,11 @@ use oxc_ast::ast::{
     VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_ast::AstKind;
+use oxc_semantic::NodeId;
 use oxc_span::{GetSpan, Span};
 
 use super::map::{ImportBinding, StatementKind};
-use super::split::{is_identifier, key, span_range, Unit, FACTORY};
+use super::split::{is_identifier, key, span_range, Unit};
 use super::taken::{taken_from, Taken};
 use super::{reads_arguments, unwrapped, LoweringFailure, Site};
 
@@ -73,8 +73,6 @@ pub enum Refused {
     /// with the import that gives it; or none, where the code makes the name,
     /// or takes every one.
     Namespace(Option<String>),
-    /// An export of the name the lowered module exports its factory by.
-    Factory,
 }
 
 /// Why something needs a Localizer.
@@ -115,10 +113,6 @@ impl fmt::Display for Refused {
             ),
             Self::Namespace(None) => f.write_str(
                 "a name that needs a Localizer may be taken out of a namespace: import each by its name",
-            ),
-            Self::Factory => write!(
-                f,
-                "`{FACTORY}` is the name a lowered module exports its factory by"
             ),
         }
     }
@@ -176,11 +170,6 @@ pub(super) fn refusals(
         }
     }
     found.extend(top.namespace_reads());
-    // A module has a factory where something in it needs a Localizer, or where
-    // it exports a name that does.
-    if needs.contains(&true) || !unit.links.exported_needing(unit.map, needing).is_empty() {
-        found.extend(top.factory_names());
-    }
     found.sort_by_key(|refusal| refusal.range.start);
     found
 }
@@ -342,7 +331,8 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
 
     /// Whether `name` may be given another value once the statement at `index`
     /// has read it: by that one or a later one, which may declare a `var`
-    /// again, or by a function or a class, which may do so at any time.
+    /// again with one, or by a function or a class, which may do so at any
+    /// time.
     fn changes(&self, name: &str, index: usize) -> bool {
         let scoping = self.unit.semantic.scoping();
         let nodes = self.unit.semantic.nodes();
@@ -351,9 +341,8 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
         };
         let start = self.unit.map.statements[index].range.start;
         let mut declarations = scoping.symbol_redeclarations(symbol).iter();
-        let is_declared_again = declarations.any(|again| {
-            again.flags.is_function_scoped_declaration() && again.span.start as usize >= start
-        });
+        let is_declared_again = declarations
+            .any(|again| again.span.start as usize >= start && self.gives_value(again.declaration));
         if is_declared_again {
             return true;
         }
@@ -370,6 +359,21 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
                     )
                 })
         })
+    }
+
+    /// Whether the declaration `id` gives a value to what it declares, as that
+    /// of a `var` does by an initializer, or at the head of a loop.
+    fn gives_value(&self, id: NodeId) -> bool {
+        let nodes = self.unit.semantic.nodes();
+        let list = nodes.parent_id(id);
+        let is_head = match nodes.parent_kind(list) {
+            AstKind::ForInStatement(each) => each.left.span() == nodes.kind(list).span(),
+            AstKind::ForOfStatement(each) => each.left.span() == nodes.kind(list).span(),
+            _ => false,
+        };
+        let is_given =
+            matches!(nodes.kind(id), AstKind::VariableDeclarator(one) if one.init.is_some());
+        is_head || is_given
     }
 
     /// Note each part of `value`, of the statement at `index`, that runs
@@ -543,42 +547,6 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
                         refused: Refused::Namespace(import),
                     });
                 }
-            }
-        }
-        found
-    }
-
-    /// Each place that exports the name the lowered module exports its factory
-    /// by.
-    fn factory_names(&self) -> Vec<Refusal> {
-        let mut found = Vec::new();
-        let mut refuse = |at: Span| {
-            found.push(Refusal {
-                range: span_range(at),
-                refused: Refused::Factory,
-            });
-        };
-        let statements = &self.unit.map.statements;
-        for (statement, facts) in self.unit.program.body.iter().zip(statements) {
-            match statement {
-                Statement::ExportNamedDeclaration(export) if export.export_kind.is_value() => {
-                    if export.declaration.is_some() && facts.declares.contains(FACTORY) {
-                        refuse(export.span);
-                    }
-                    for specifier in &export.specifiers {
-                        if specifier.export_kind.is_value() && specifier.exported.name() == FACTORY
-                        {
-                            refuse(specifier.span);
-                        }
-                    }
-                }
-                Statement::ExportAllDeclaration(export) if export.export_kind.is_value() => {
-                    let exported = export.exported.as_ref();
-                    if exported.is_some_and(|exported| exported.name() == FACTORY) {
-                        refuse(export.span);
-                    }
-                }
-                _ => {}
             }
         }
         found
@@ -1034,6 +1002,8 @@ mod tests {
             "var { n } = { n: 1 }",
             "if (Math.random() > 0) { var n = 1 }",
             "for (var n of [1]) {}",
+            "for (var n in { a: 1 }) {}",
+            "for (var { n } of [{ n: 1 }]) {}",
         ] {
             refused_at(
                 &format!("var n = 0\nconst a = {{ id: n, text: intent('Hi') }}\n{again}\n"),
@@ -1071,6 +1041,11 @@ mod tests {
             "let n\nn = 1\nconst a = { id: n, text: intent('Hi') }\n",
             "let n = 0\nfor (const one of [1, 2]) { n += one }\nconst a = [n, intent('Hi')]\n",
             "var n = 0\nvar n = 1\nconst a = [n, intent('Hi')]\n",
+            // One without a value keeps the one it has.
+            "var n = 0\nconst a = [n, intent('Hi')]\nvar n\n",
+            "var n = 0\nconst a = [n, intent('Hi')]\nif (Math.random() > 0) { var m = 1, n }\n",
+            "var n = 0\nconst a = [n, intent('Hi')]\nfor (const one of [1]) var n\n",
+            "var n = 0\nconst a = [n, intent('Hi')]\nfor (const one in { a: 1 }) var n\n",
             "var n = 'a'\nconst a = [n, intent('Hi')]\ntype n = string\n",
             // Another of the same name.
             "let n = 0\nconst a = [n, intent('Hi')]\nfunction next(n) { n++ }\n",
@@ -1165,85 +1140,6 @@ mod tests {
         assert!(!with("{ LIMIT }"));
         assert!(!with("{ type label }"));
         assert!(!with("* as inbox"));
-    }
-
-    #[test]
-    fn an_export_by_the_name_of_the_factory_is_refused() {
-        let label = "const label = () => intent('Hi')\n";
-        for (source, part) in [
-            (
-                "export function createApplication() {}\n",
-                "export function createApplication() {}",
-            ),
-            (
-                "export { other as createApplication } from './other'\n",
-                "other as createApplication",
-            ),
-            (
-                "const one = 1\nexport { one, one as createApplication }\n",
-                "one as createApplication",
-            ),
-            (
-                "export * as createApplication from './other'\n",
-                "export * as createApplication from './other'",
-            ),
-        ] {
-            assert_eq!(
-                found(&format!("{source}{label}"), &[]),
-                [(part.to_owned(), Refused::Factory)]
-            );
-        }
-    }
-
-    #[test]
-    fn a_module_that_passes_on_what_needs_a_localizer_has_a_factory() {
-        let own = "export function createApplication() {}";
-        for passed in [
-            "import { label } from './inbox'\nexport { label }\n",
-            "export { label } from './inbox'\n",
-            "export * from './inbox'\n",
-        ] {
-            assert_eq!(
-                found(&format!("{passed}{own}\n"), &[("./inbox", &["label"])]),
-                [(own.to_owned(), Refused::Factory)],
-                "{passed}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_module_without_a_factory_may_export_by_its_name() {
-        for source in [
-            "",
-            "import { intent } from 'intlify'\n",
-            "const brand = noIntent('Acme', 'A brand name')\n",
-            // None of these gives the module a name that needs one, or passes
-            // such a name on.
-            "import { label } from './inbox'\n",
-            "import { LIMIT } from './inbox'\nexport { LIMIT }\n",
-            "export { LIMIT } from './inbox'\n",
-            "export * as inbox from './inbox'\n",
-            "export * from './inbox'\nexport const label = 1\n",
-        ] {
-            let source = format!("{source}export function createApplication() {{}}\n");
-            assert_eq!(found(&source, &[("./inbox", &["label"])]), [], "{source}");
-        }
-    }
-
-    #[test]
-    fn a_name_of_the_factory_that_is_not_exported_is_not_refused() {
-        let label = "const label = () => intent('Hi')\n";
-        for source in [
-            "function createApplication() {}\n",
-            "export { createApplication as start } from './other'\n",
-            "export type createApplication = string\n",
-            "export type { createApplication } from './other'\n",
-            "export { type createApplication } from './other'\n",
-            "export type * as createApplication from './other'\n",
-        ] {
-            let source = format!("{source}{label}");
-            assert_eq!(found(&source, &[]), [], "{source}");
-        }
     }
 
     /// What is refused in a function that runs `statement`, beside the
@@ -1515,7 +1411,6 @@ mod tests {
     #[test]
     fn every_place_is_found_in_the_order_of_the_source() {
         let source = "import { title } from './inbox' with { type: 'js' }\n\
-                      export { title as createApplication }\n\
                       let label = intent('Hi')\n\
                       const at = { text: title, now: Date.now(), then: Date.now() }\n\
                       document.title = title()\n\
@@ -1526,7 +1421,6 @@ mod tests {
             texts,
             [
                 "import { title } from './inbox' with { type: 'js' }",
-                "title as createApplication",
                 "let label = intent('Hi')",
                 // One for each declaration.
                 "Date.now()",

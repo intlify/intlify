@@ -285,14 +285,14 @@ impl UnitMap {
     }
 
     /// The names the unit exports from its own bindings, or from its
-    /// imports, that need a Localizer, where `needing` holds the names in it
-    /// that do.
+    /// imports, that need a Localizer.
     #[must_use]
-    pub fn exported_needing(&self, needing: &BTreeSet<String>) -> BTreeSet<String> {
+    pub fn exported_needing(&self, imported: &BTreeSet<String>) -> BTreeSet<String> {
+        let names = self.needing_names(imported);
         self.exports
             .iter()
             .filter_map(|export| match export {
-                Export::Local { exported, local } if needing.contains(local) => {
+                Export::Local { exported, local } if names.contains(local) => {
                     Some(exported.clone())
                 }
                 _ => None,
@@ -566,17 +566,7 @@ impl Links {
     /// the default for `export *`.
     #[must_use]
     pub fn exported(&self, map: &UnitMap) -> BTreeSet<String> {
-        self.exported_needing(map, &map.needing_names(&self.imported_locals(map)))
-    }
-
-    /// As [`Self::exported`] says, where `needing` holds the names in `map`
-    /// that need a Localizer.
-    pub(super) fn exported_needing(
-        &self,
-        map: &UnitMap,
-        needing: &BTreeSet<String>,
-    ) -> BTreeSet<String> {
-        let mut names = map.exported_needing(needing);
+        let mut names = map.exported_needing(&self.imported_locals(map));
         // A name the unit exports itself, needing a Localizer or not, is
         // the one an import of it reads, not one `export *` passes on.
         let own: BTreeSet<&str> = map
@@ -1120,12 +1110,11 @@ mod tests {
             needs,
             [false, false, false, true, true, true, true, true, false, false]
         );
-        let needing = map.needing_names(&names(&["unread"]));
         assert_eq!(
-            needing,
+            map.needing_names(&names(&["unread"])),
             names(&["both", "count", "greeting", "hello", "shout", "unread"])
         );
-        assert_eq!(map.exported_needing(&needing), names(&["both"]));
+        assert_eq!(map.exported_needing(&names(&["unread"])), names(&["both"]));
         // Without the imported name, `count` needs nothing.
         assert_eq!(
             map.needing(&BTreeSet::new()),
@@ -1248,8 +1237,10 @@ export * as space from './space'
             "import { label, LIMIT } from './label'\nexport { label, LIMIT }\nexport default label\n",
             &[],
         );
-        let needing = map.needing_names(&names(&["label"]));
-        assert_eq!(map.exported_needing(&needing), names(&["default", "label"]));
+        assert_eq!(
+            map.exported_needing(&names(&["label"])),
+            names(&["default", "label"])
+        );
     }
 
     #[test]

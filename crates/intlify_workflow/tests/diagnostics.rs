@@ -31,7 +31,6 @@ fn the_table_of_diagnostics_lists_every_code_with_what_a_report_says() {
             &intlify_workflow::top_level::TOP_LEVEL_DECLARATION,
             &intlify_workflow::top_level::NAMESPACE_READ,
             &intlify_workflow::top_level::IMPORT_ATTRIBUTES,
-            &intlify_workflow::top_level::EXPORT_RESERVED,
         ])
         .map(|explanation| {
             // A bar ends a cell of the table, in code too.

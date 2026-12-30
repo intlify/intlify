@@ -103,8 +103,8 @@ export interface Localizer {
   instantiate<T extends object>(application: T): T
 }
 
-/** The name a lowered module exports its factory by. */
-const FACTORY = 'createApplication'
+/** The name a lowered module exports its factory by, which no application writes. */
+const FACTORY = '__intlifyFactory'
 
 /**
  * What a lowered module's factory receives: the formatting binding, the

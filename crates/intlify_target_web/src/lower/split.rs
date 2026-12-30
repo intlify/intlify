@@ -34,8 +34,9 @@ use super::map::{Export, ImportBinding, Links, StatementKind, UnitMap, DEFAULT};
 use super::top::refusals;
 use super::{unwrapped, Calls, LoweringFailure, Names, Site};
 
-/// The name the lowered module exports its factory by.
-pub(super) const FACTORY: &str = "createApplication";
+/// The name the lowered module exports its factory by, which no application
+/// writes.
+pub(super) const FACTORY: &str = "__intlifyFactory";
 
 /// Where a top-level statement goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

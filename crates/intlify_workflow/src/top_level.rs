@@ -25,7 +25,7 @@ use crate::units::UnitBuild;
 pub const TOP_LEVEL_STATEMENT: Explanation = Explanation {
     code: "top-level-statement",
     meaning: "A statement at the top of a module holds a message, or reads a name that needs a Localizer, such as a function that shows one; but it runs when the module is loaded, before there is a Localizer.",
-    fix: "Move it into a function, export that, and have the entry module call it through a Localizer, such as `localizer.instantiate(page).start()`. Where the entry module is the one that holds it, leave the code in its file, in such a function, and make a new entry module that creates the Localizer with `createLocalizer({ locale })` from `intlify/runtime` and calls it, for `index.html` to load instead. By then `DOMContentLoaded` has passed, so do at once what the code waits for it to do. `load` may have passed too, so wait for it only while `document.readyState` is not `'complete'`. Where `intlify registry update` then asks for the IDs of the messages that moved, run the command it prints that keeps them.",
+    fix: "Move it into a function, export that, and have the entry module call it through a Localizer, such as `localizer.instantiate(page).start()`. Where the entry module is the one that holds it, leave the code in its file, in such a function, and make a new entry module that creates the Localizer with `createLocalizer({ locale })` from `intlify/runtime` and calls it, for `index.html` to load instead. By then the page is parsed, so do at once what the code waits for `DOMContentLoaded` to do, unless that needs another `defer` script of the page, which may not have run yet: then wait for `load`. `load` may have passed, so wait for it only while `document.readyState` is not `'complete'`. Where `intlify registry update` then asks for the IDs of the messages that moved, run the command it prints that keeps them.",
 };
 
 /// What the warning of a declaration at the top level means, and what to do
@@ -50,14 +50,6 @@ pub const IMPORT_ATTRIBUTES: Explanation = Explanation {
     code: "import-attributes",
     meaning: "An import of a name that needs a Localizer, such as a function that shows a message, has attributes, such as `with { type: 'js' }`, which a build cannot keep.",
     fix: "Import the name without attributes.",
-};
-
-/// What the warning of an export by the name a build needs means, and what to
-/// do about it.
-pub const EXPORT_RESERVED: Explanation = Explanation {
-    code: "export-reserved",
-    meaning: "A module that shows messages exports the name `createApplication`, by which a build exports what makes the module for a Localizer.",
-    fix: "Export it by another name.",
 };
 
 /// The warnings of what no build can make at the top level of `unit`, whose
@@ -104,7 +96,6 @@ fn warning_of(
             import.map(|import| About::Name(format!("`{import}`"))),
         ),
         Refused::Attributes => (&IMPORT_ATTRIBUTES, None),
-        Refused::Factory => (&EXPORT_RESERVED, None),
     };
     Warning::explained_by(place(range), explanation, about)
 }
@@ -303,18 +294,8 @@ mod tests {
     }
 
     #[test]
-    fn an_export_by_the_name_a_build_needs_is_warned_of() {
-        warned_once(
-            "import { intent } from 'intlify'\nexport function createApplication() {\n  document.title = intent('Drafts')\n}\n",
-            "export-reserved",
-            "src/app.ts:2:1  export function createApplication() {\\n  document…",
-            None,
-        );
-    }
-
-    #[test]
     fn a_module_that_shows_no_message_may_hold_anything() {
-        let source = "export function createApplication() {}\nexport let count = Date.now()\ncreateApplication()\n";
+        let source = "export function open() {}\nexport let count = Date.now()\nopen()\n";
         assert_eq!(warned_of(&[("app.ts", source)]), []);
         // Nor does what stays as written need a Localizer.
         let source = format!("import {{ intent, noIntent }} from 'intlify'\n{source}document.title = noIntent('Acme', 'A brand name')\n");
