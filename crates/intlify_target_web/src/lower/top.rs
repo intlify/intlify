@@ -27,8 +27,8 @@ use std::ops::Range;
 
 use oxc_ast::ast::{
     ArrayExpressionElement, BindingPattern, CallExpression, Class, ClassElement, Declaration,
-    ExportDefaultDeclarationKind, Expression, ObjectPropertyKind, Statement, UnaryOperator,
-    VariableDeclaration, VariableDeclarationKind,
+    ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier, ObjectPropertyKind,
+    Statement, UnaryOperator, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_ast::AstKind;
 use oxc_semantic::NodeId;
@@ -258,9 +258,13 @@ impl<'u, 's, 'a> Top<'u, 's, 'a> {
         let Statement::ImportDeclaration(import) = statement else {
             return false;
         };
-        let mut names = import.specifiers.iter().flatten();
+        // A name imported as a type stays, also beside a value of that name.
+        let mut values = import.specifiers.iter().flatten().filter(|name| {
+            !matches!(name, ImportDeclarationSpecifier::ImportSpecifier(named)
+                if named.import_kind.is_type())
+        });
         import.with_clause.is_some()
-            && names.any(|name| self.needing.contains(name.local().name.as_str()))
+            && values.any(|name| self.needing.contains(name.local().name.as_str()))
     }
 
     /// What keeps a declaration that needs a Localizer from moving into the
@@ -1189,6 +1193,23 @@ mod tests {
         assert!(!with("{ LIMIT }"));
         assert!(!with("{ type label }"));
         assert!(!with("* as inbox"));
+    }
+
+    #[test]
+    fn an_import_with_attributes_of_a_type_is_not_refused() {
+        // Though the module has a value of its name that needs a Localizer.
+        for names in [
+            "{ type Label, LIMIT }",
+            "{ LIMIT, type Shape as Label }",
+            "{ type Label }",
+            "type { Label }",
+        ] {
+            let source = format!(
+                "import {names} from './plain' with {{ type: 'js' }}\n\
+                 export const Label = {{ text: intent('Hi') }}\n"
+            );
+            assert_eq!(found(&source, &[]), [], "{source}");
+        }
     }
 
     /// What is refused in a function that runs `statement`, beside the
