@@ -277,3 +277,38 @@ fn what_a_branch_wrote_in_an_empty_source_is_applied_where_another_moved_it() {
         "export const state = {}\n"
     );
 }
+
+/// The way back from a conflict in the registry, with the command the README
+/// gives.
+#[test]
+fn the_registry_is_restored_where_one_side_has_no_copy_of_a_source() {
+    let project = repository([
+        ("src/page.ts", source("page")),
+        ("src/help.ts", source("help")),
+    ]);
+    let dir = project.path();
+    git(dir, &["checkout", "--quiet", "-b", "changed"]);
+    let changed = source("help").replace("The one of", "The first of");
+    write(&dir.join("src/help.ts"), &changed);
+    update(dir);
+    commit(dir, "change a message");
+    git(dir, &["checkout", "--quiet", "-b", "removed", "main"]);
+    fs::remove_file(dir.join("src/help.ts")).unwrap();
+    update(dir);
+    commit(dir, "remove the source");
+    let before = ids(dir);
+    assert!(!run_git(dir, &["merge", "--no-edit", "changed"])
+        .status
+        .success());
+    let readme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/intlify/README.md");
+    let readme = read(&readme);
+    let restore = readme
+        .lines()
+        .find_map(|line| line.strip_prefix("git restore "))
+        .expect("the README gives the command");
+    let args: Vec<&str> = ["restore"].into_iter().chain(restore.split(' ')).collect();
+    git(dir, &args);
+    // The conflict of the source is settled as this side has it.
+    git(dir, &["rm", "--quiet", "src/help.ts"]);
+    assert_kept(dir, &before);
+}

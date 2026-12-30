@@ -371,11 +371,11 @@ An update takes effect in one step: one that is stopped halfway leaves the regis
 Two branches that each change UI text conflict in `.intlify/`, whose files cannot be merged by hand. Take all of it from one side, settle the conflicts of the sources, and update:
 
 ```sh
-git restore --source=HEAD --staged --worktree .intlify
+git restore --source=HEAD --staged --worktree --ignore-unmerged .intlify
 intlify registry update
 ```
 
-`HEAD` is the side the merge started from, and `MERGE_HEAD` the other; once the merge is committed, they are `HEAD^1` and `HEAD^2`. A message only the side left out had gets a new ID, so `intlify sync` asks for its translation again, which that side still has: `git show MERGE_HEAD:./.intlify/store/ja.json` shows its translations into Japanese.
+`HEAD` is the side the merge started from, and `MERGE_HEAD` the other; once the merge is committed, they are `HEAD^1` and `HEAD^2`. Git warns of a copy in `.intlify/registry/sources` that `HEAD` does not have: remove it, or leave it for a later update to remove. A message only the side left out had gets a new ID, so `intlify sync` asks for its translation again, which that side still has: `git show MERGE_HEAD:./.intlify/store/ja.json` shows its translations into Japanese.
 
 Where that side revised the translation of a message both have, nothing says so, and the one of `HEAD` stays. `git diff HEAD...MERGE_HEAD -- .intlify/store` shows what that side changed since the two parted, with the ID of each message, which `intlify status` shows beside its place. To keep one, revise it here too, with `intlify sync --revise <PLACE>` and `intlify import`.
 
