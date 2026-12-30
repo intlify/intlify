@@ -120,7 +120,7 @@ The commands below are experimental: they exist only in a build of the command l
 
 An application written without Intlify takes the steps above, after one of its own. Take them on a branch, since a production build passes only once all of its text is settled.
 
-First, move the code that runs while a module loads into functions. There is no [Localizer](#files-and-localizers) yet when it runs, so it can show no message. The entry module is the usual place for it. Leave the code in its file, but put all of it in one function, an `async` one where the code waits with `await`. Its types go in with it, as a type outside the function cannot name what the code declares. Only the imports stay outside, and each statement with `declare`, such as `declare global`, with the types it names:
+First, move the code that runs while a module loads into functions. There is no [Localizer](#files-and-localizers) yet when it runs, so it can show no message. The entry module is the usual place for it. Leave the code in its file, but put all of it in one function, an `async` one where the code waits with `await`. Its types go in with it, as a type outside the function cannot name what the code declares. Only the imports stay outside, and each statement with `declare`, such as `declare global`, with the types it names. Where one of these names something that went in, as `typeof router` does, write its type out instead:
 
 ```ts
 // src/main.ts, the entry module until now
