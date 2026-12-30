@@ -135,11 +135,12 @@ fn the_example_keeps_a_current_registry() {
     // texts, in members.ts the role's message and the seats, in billing.ts
     // the viewers' message, the price, and the discount, in activity.ts
     // the update and the due date, in help.ts the sentence with a link and
-    // the reply, and in footer.ts the copyright notice; noIntent text is
-    // excluded, and an empty branch is no message.
+    // the reply, in shortcuts.ts the three texts of its markup, and in
+    // footer.ts the copyright notice; noIntent text is excluded, and an empty
+    // branch is no message.
     assert_eq!(
         ids(&artifact(dir.path(), "registry.json"), "active").len(),
-        27
+        30
     );
 }
 

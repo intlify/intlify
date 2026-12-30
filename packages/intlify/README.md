@@ -8,7 +8,7 @@ Coding agents: read [AGENTS.md](./AGENTS.md) in this package before changing UI 
 
 ## Getting started
 
-The commands below are experimental: they exist only in a build of the command line with its `experimental` feature, and what they write is marked as test-owned. Intlify builds an application only with Vite for now, Vite+ included, through its plugin `intlify/vite`.
+The commands below are experimental: they exist only in a build of the command line with its `experimental` feature, and what they write is marked as test-owned. Intlify builds an application only with Vite for now, Vite+ included, through its plugin `intlify/vite`. An application written without Intlify has [some code to move](#adding-intlify-to-an-existing-application) before these steps.
 
 1. Create the configuration file, and have Intlify read the sources:
 
@@ -115,6 +115,52 @@ The commands below are experimental: they exist only in a build of the command l
    `intlify status` shows each message, its ID, and the state of its translation into each requested locale; with `--check`, it also exits `1` while a translation is missing, stale, or not valid, or a warning remains, such as of text in `index.html`, so a script or a coding agent can stop on it. A production build stops at each of these too, and at what only a build finds, such as a module it bundles from outside `src`. A message that [falls back to another locale](./docs/configuration.md#falling-back-to-another-locale), shown as `fallback`, passes the check without a translation of its own, and [some warnings](./docs/diagnostics.md#warnings), such as one of the configuration, do not fail it. It also says how much text the project keeps as written on purpose, with `noIntent()`, with an annotation, or with `translate="no"` in `index.html` or in markup the code writes; `--kept` lists each of them in place of the messages, with its place and the reason given for it, for whoever checks that none of it is text a reader would want in their own language; the table shows the start of a long one, and `--json` holds it whole.
 
 7. Build. A production build stops while a translation it needs is missing, stale (the message changed since it was translated), or not valid, and names each by its message and locale, with the commands that make it. It stops too while [a warning](./docs/diagnostics.md#warnings) remains that fails `intlify status --check`, whether the application loads the runtime or not, and at what only it sees: the text of another page it serves than `index.html`, and a module it bundles that Intlify does not read, such as one outside `src`. The dev server logs the same, and stops at none, except at a module it cannot make, whose code [Files and Localizers](#files-and-localizers) rules out, such as a statement at its top that formats a message. A build makes every module from one state of the project, the one it began with: where the configuration, the identity registry, the Store, or a source is no longer the same at its end, it stops and names what changed, such as `the Store changed during the build`. Into its output directory, it writes `intlify-release.json`, the Release manifest, which records what the build read, the definition each message selected in each locale, and the digest of each file that holds a generated module or a lowered unit, but for those of a worker, which Vite builds apart; two builds of the same project write the same manifest. `intlify release verify <dir>` checks a copy of the output, such as a deployment, against it (`dir` is `dist` unless named): it names each file that is missing, differs, or is not a regular file inside the directory, as a link that leads out of it, and a manifest changed after the build, and exits `1`.
+
+### Adding Intlify to an existing application
+
+An application written without Intlify takes the steps above, after one of its own. Take them on a branch, since a production build passes only once all of its text is settled.
+
+First, move the code that runs while a module loads into functions. There is no [Localizer](#files-and-localizers) yet when it runs, so it can show no message. The entry module is the usual place for it. Leave the code in its file, but put all of it in one function, an `async` one where the code waits with `await`. Its types go in with it, as a type outside the function cannot name what the code declares. Only the imports stay outside, and each statement with `declare`, such as `declare global`, with the types it names. Where one of these names something that went in, as `typeof router` does, write its type out instead:
+
+```ts
+// src/main.ts, the entry module until now
+import { load } from './store'
+
+export function start(): void {
+  const app = document.querySelector('#app')!
+  // … and all the rest, as it was
+}
+```
+
+Then write a new entry module, which creates the Localizer for [the locale it chooses](#loading-a-locale), and have `index.html` load that one:
+
+```ts
+// src/entry.ts
+import { createLocalizer } from 'intlify/runtime'
+
+import * as main from './main'
+
+const locale = navigator.language.startsWith('ja') ? 'ja' : 'en'
+document.documentElement.lang = locale
+
+const localizer = await createLocalizer({ locale })
+localizer.instantiate(main).start()
+```
+
+- What other files import from the old entry module goes to a file of its own.
+- `DOMContentLoaded` may have passed when `start()` is called, and so may `load`. What waited for the first waits only while `document.readyState` is `'loading'`, what waited for the second only while it is not `'complete'`, and otherwise it is done at once. What needs another script in the page's HTML waits for `load` instead, as that script may not have run yet; where it is a module, import it.
+- Move code before `intlify init` rather than after it, since no message has an ID until then. Later an update may ask which ID a message that moved goes on with, even one that only went into a function of its file: run the command it prints that keeps the IDs.
+
+Then go on with `intlify init`. While an error stops it, it cannot tell yet which code shows a message, so it names what is left at the top of the other files once the errors are gone. Beside the text it names, this is what an application usually has to change:
+
+- Text joined from pieces, with `+` or a template, becomes one message with the values as its parameters, and a plural chosen by the code becomes a [`.match`](#numbers-and-plural-forms).
+- A number, an amount, or a date that the code formats is given to the message as it is, [with the function that formats it](#from-intl-to-mf2).
+- Text in `index.html` or in a JSON file goes to a source file. No command asks about what a JSON file holds.
+- The text of an error the page shows, such as `throw new Error('Not a MIDI file')`, is written with `intent()` too. No command asks about the text of an error, as mostly developers read it, so look through those yourself.
+- An import that names a source file through an alias, such as `@/inbox`, becomes a relative path. No command names one: the dev server and a build stop at it.
+- A test that compares a text with a value in it takes U+2068 and U+2069, which stand around each value, out first.
+
+Once nothing is named, read what `intlify status --unasked` lists, and open each page on the dev server in another locale than the source's, where [it names](#checking-the-running-page) each text that reached it past Intlify.
 
 ### Commands, the configuration, and diagnostics
 
@@ -388,17 +434,15 @@ export function render(count: number, price: Amount, backedUp: Date): void {
 }
 ```
 
-`src/main.ts`, the entry module, chooses the locale, sets the document's language, and waits for the locale's module with a top-level `await` before it renders. No reader sees the locale tags and the currency code in it, so an annotation says of each that it stays as written:
+`src/main.ts`, the entry module, chooses the locale, sets the document's language, and waits for the locale's module with a top-level `await` before it renders. No reader sees the currency code in it, so an annotation says that it stays as written:
 
 ```ts
 import { createLocalizer } from 'intlify/runtime'
 
 import * as page from './page'
 
-/* @intlify { "noIntent": "Locale tags" } */
 const requested = ['en', 'ja']
 const asked = new URLSearchParams(location.search).get('locale')
-/* @intlify { "noIntent": "A locale tag" } */
 const locale = asked !== null && requested.includes(asked) ? asked : 'en'
 document.documentElement.lang = locale
 
@@ -610,10 +654,8 @@ The application chooses the locale. Nothing exports the requested locales at run
 import { createLocalizer } from 'intlify/runtime'
 import * as page from './page'
 
-/* @intlify { "noIntent": "Locale tags" } */
 const requested = ['en', 'ja']
 const asked = new URLSearchParams(location.search).get('locale')
-/* @intlify { "noIntent": "A locale tag" } */
 const locale = asked !== null && requested.includes(asked) ? asked : 'en'
 document.documentElement.lang = locale
 
@@ -676,7 +718,7 @@ A page defines a name once, so its elements stay in the locale of the Localizer 
 
 Files import each other by relative paths, such as `./inbox` or `../inbox.ts`; an alias or a path mapping, such as `@/inbox`, that names a source file stops the build, which follows only relative paths. A name that needs a Localizer, imported from another file by name, as its default, or through `export { … } from`, is that file's for the same Localizer. Everything else is imported as written, packages included.
 
-Import such a name by its name. The build stops, and the commands warn, where one is read from the namespace of an `import * as`, as with `page.render` or `page[name]`, where the namespace is taken apart, as with `const { render } = page` or `{ ...page }`, and where it is asked for its names, as with `'render' in page` or `for (const name in page)`. It does not see one that `export * as` passes on, that `import()` gives, or that is read once the namespace itself was given to a function or kept in a variable, an object, or an array, and there the page fails when it calls it. So write an `export { … } from` for the first, and give what `import()` loads to the Localizer, which the function that loads it takes as a parameter:
+Import such a name by its name. The build stops, and the commands warn, where one is read from the namespace of an `import * as`, as with `page.render` or `page[name]`, where the namespace is taken apart, as with `const { render } = page` or `{ ...page }`, and where it is asked for its names, as with `'render' in page` or `for (const name in page)`. It does not see one that `export * as` passes on, that `import()` gives, that `import.meta.glob()` takes out of each module, as with `{ import: 'render' }`, or that is read once the namespace itself was given to a function or kept in a variable, an object, or an array. There the page fails when it calls it, and with a glob that is `eager` the build does, as it finds no such export. So write an `export { … } from` for the first, let a glob give whole modules, and give each module that it or `import()` loads to the Localizer, which the function that loads it takes as a parameter:
 
 ```ts
 import type { Localizer } from 'intlify/runtime'

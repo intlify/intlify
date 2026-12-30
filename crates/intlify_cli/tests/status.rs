@@ -23,8 +23,9 @@ fn error_of(result: &intlify_cli::CliRunResult) -> Value {
     serde_json::from_str(result.stderr.trim_end()).expect("stderr should be JSON")
 }
 
-/// What the status says of what the example keeps as written.
-const KEPT: &str = "Kept as written: 3 values with noIntent() and 3 statements with an annotation; --kept lists each";
+/// What the status says of what the example keeps as written, and of what it
+/// is not asked about.
+const KEPT: &str = "Kept as written: 3 values with noIntent() and 2 statements with an annotation; --kept lists each\nNot asked about: 1 string that reads as a name; --unasked lists each";
 
 #[test]
 fn the_check_passes_on_the_example_and_fails_on_a_missing_translation() {

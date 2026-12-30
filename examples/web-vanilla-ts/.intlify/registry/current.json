@@ -1,10 +1,10 @@
 {
   "format": "intlify-local-registry-state",
   "revision": "0",
-  "registry": "sha256:9a5a04e8e533635e98bccead5c03e2a2647e9b99f50e18cc406e255d79c9bfba",
+  "registry": "sha256:59dfe307ea64fe8ae2b8f68fc0841518343dfd671a7159e59426c6713f366784",
   "step": {
-    "update": "sha256:733623dc95732b98c6a9aee6e6abbfde223aeda00cb1cabf5ce1c431bfbd44ce",
-    "inventory": "sha256:2f531acd27f69c0d0e783919987a204d893638a34c2a7e52b2b3cfa7ec2e8353"
+    "update": "sha256:8e8ec1041b14ad722c0f09c7f8762b23c1bb6d8301ae4440b51ddb87172a114c",
+    "inventory": "sha256:bdc2e2b9b112d73962136c01684a103a193d550312537e8b6cdfb739016c2dbb"
   },
   "sources": [
     {"owner":{"kind":"application","identity":"web-vanilla-ts"},"unit":"src/activity.ts","revision":"c89ce2976fda9306","grammar":{"identity":"intlify-grammar-ts-module","revision":"0"},"byteLength":"779","utf8Digest":"sha256:c89ce2976fda930608e11e3da7ee7a009a2a60f06762e226568f09ade7b8af3d"},
@@ -17,8 +17,9 @@
     {"owner":{"kind":"application","identity":"web-vanilla-ts"},"unit":"src/main.ts","revision":"2a990086bc6c72be","grammar":{"identity":"intlify-grammar-ts-module","revision":"0"},"byteLength":"4364","utf8Digest":"sha256:2a990086bc6c72bee5eddbe3de21e8109ed4e16cdb932d274e092783d8f054d8"},
     {"owner":{"kind":"application","identity":"web-vanilla-ts"},"unit":"src/members.ts","revision":"0da46609947c454d","grammar":{"identity":"intlify-grammar-ts-module","revision":"0"},"byteLength":"971","utf8Digest":"sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"},
     {"owner":{"kind":"application","identity":"web-vanilla-ts"},"unit":"src/messages.ts","revision":"08e14ab3f895c196","grammar":{"identity":"intlify-grammar-ts-module","revision":"0"},"byteLength":"222","utf8Digest":"sha256:08e14ab3f895c196107bf594eeee997a91873f86f6a09873ec0eeff2207605d8"},
-    {"owner":{"kind":"application","identity":"web-vanilla-ts"},"unit":"src/page.ts","revision":"207da37fd8110026","grammar":{"identity":"intlify-grammar-ts-module","revision":"0"},"byteLength":"2256","utf8Digest":"sha256:207da37fd8110026225084dd40b810d427784f24daa4c5831587aa99f0eb757a"},
+    {"owner":{"kind":"application","identity":"web-vanilla-ts"},"unit":"src/page.ts","revision":"6107385cb1615ac4","grammar":{"identity":"intlify-grammar-ts-module","revision":"0"},"byteLength":"2334","utf8Digest":"sha256:6107385cb1615ac4a3a0271bb5c087d3c757e8032def2ce8da7f8e1bd341d68b"},
     {"owner":{"kind":"application","identity":"web-vanilla-ts"},"unit":"src/search.ts","revision":"0a552aa52ad2502d","grammar":{"identity":"intlify-grammar-ts-module","revision":"0"},"byteLength":"687","utf8Digest":"sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"},
+    {"owner":{"kind":"application","identity":"web-vanilla-ts"},"unit":"src/shortcuts.ts","revision":"5c93a465fecf7d4a","grammar":{"identity":"intlify-grammar-ts-module","revision":"0"},"byteLength":"563","utf8Digest":"sha256:5c93a465fecf7d4acabaa1a6c8e7c19ddad0696c46d5c01da62fa7958dd193ce"},
     {"owner":{"kind":"application","identity":"web-vanilla-ts"},"unit":"src/status.ts","revision":"76c8689c74f76efa","grammar":{"identity":"intlify-grammar-ts-module","revision":"0"},"byteLength":"1358","utf8Digest":"sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"}
   ]
 }

@@ -14,6 +14,7 @@ import { render as renderInbox } from './inbox'
 import { render as renderMembers } from './members'
 import { greeting } from './messages'
 import { render as renderSearch } from './search'
+import { render as renderShortcuts } from './shortcuts'
 import { render as renderStatus } from './status'
 
 import type { Amount, DateTime } from 'intlify'
@@ -67,6 +68,7 @@ export default class Page {
     renderBilling(view.price, 0.15, view.viewers)
     renderActivity(view.updated, view.due)
     renderHelp()
+    renderShortcuts()
     renderFooter(view.updated.getUTCFullYear())
   }
 }
