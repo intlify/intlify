@@ -1109,16 +1109,17 @@ mod tests {
     fn an_assembling_use_assigned_to_a_sink_is_not_the_sinks_text() {
         // Its value is nodes, which a type checker refuses at a text sink;
         // the sink leaves the use to the explicit form.
-        let text = [
-            NODES_PRELUDE,
+        for text in [
             "const box = document.querySelector('#box')\nbox.textContent = intentNodes('{#a}x{/a}', { a })\n",
-        ]
-        .concat();
-        let profile = nodes_profile().with_dom_globals([crate::profile::DomGlobal::Document]);
-        let analysis = analyzed_with(&profile, text.as_bytes(), &generous()).unwrap();
-        assert_eq!(details(&analysis), Vec::<&str>::new());
-        let references = analysis.inspection_facts().references();
-        assert_eq!(references.len(), 1);
-        assert_eq!(references[0].output(), ReferenceOutput::Parts);
+            "const box = document.querySelector('#box')\nbox.textContent = flag ? intentNodes('{#a}x{/a}', { a }) : ''\n",
+        ] {
+            let text = [NODES_PRELUDE, text].concat();
+            let profile = nodes_profile().with_dom_globals([crate::profile::DomGlobal::Document]);
+            let analysis = analyzed_with(&profile, text.as_bytes(), &generous()).unwrap();
+            assert_eq!(details(&analysis), Vec::<&str>::new(), "{text}");
+            let references = analysis.inspection_facts().references();
+            assert_eq!(references.len(), 1, "{text}");
+            assert_eq!(references[0].output(), ReferenceOutput::Parts, "{text}");
+        }
     }
 }

@@ -538,20 +538,6 @@ impl Surveyor<'_> {
         expression: &Expression<'_>,
         branches: &mut Vec<Branch>,
     ) -> Result<(), Span> {
-        if shows_no_text(expression) {
-            return Ok(());
-        }
-        if let Some(literal) = static_literal(expression) {
-            let cooked = cook_static(self.text, literal, self.limits).ok_or(literal.span())?;
-            branches.push(Branch {
-                span: literal.span(),
-                cooked,
-            });
-            return Ok(());
-        }
-        if self.is_explicit(expression) || self.is_traced(expression) {
-            return Ok(());
-        }
         match transparent(expression) {
             Expression::ConditionalExpression(conditional) => {
                 self.branches(&conditional.consequent, branches)?;
@@ -561,7 +547,16 @@ impl Surveyor<'_> {
                 self.branches(&logical.left, branches)?;
                 self.branches(&logical.right, branches)
             }
-            other => Err(other.span()),
+            _ if self.is_settled(expression) => Ok(()),
+            other => {
+                let literal = static_literal(expression).ok_or(other.span())?;
+                let cooked = cook_static(self.text, literal, self.limits).ok_or(literal.span())?;
+                branches.push(Branch {
+                    span: literal.span(),
+                    cooked,
+                });
+                Ok(())
+            }
         }
     }
 
@@ -915,10 +910,11 @@ impl Surveyor<'_> {
     /// Whether no text of `value` is left as written where it is shown: it is
     /// explicit authoring, traced to it, or shows none, or it is a conditional
     /// or a logical expression each operand it may give of which is.
+    ///
+    /// The operands come first, here and wherever else a value is read operand
+    /// by operand: what is asked of a whole value reads all of it, and would
+    /// read it again for each condition it is in.
     fn is_settled(&self, value: &Expression<'_>) -> bool {
-        if shows_no_text(value) || self.is_explicit(value) || self.is_traced(value) {
-            return true;
-        }
         match transparent(value) {
             Expression::ConditionalExpression(conditional) => {
                 self.is_settled(&conditional.consequent) && self.is_settled(&conditional.alternate)
@@ -926,7 +922,7 @@ impl Surveyor<'_> {
             Expression::LogicalExpression(logical) => {
                 self.is_settled(&logical.left) && self.is_settled(&logical.right)
             }
-            _ => false,
+            _ => shows_no_text(value) || self.is_explicit(value) || self.is_traced(value),
         }
     }
 
@@ -1017,15 +1013,7 @@ impl Surveyor<'_> {
     /// logical or a comma expression that may give one of these. What a name
     /// or a call gives may be a node.
     fn inserts_text(&self, value: &Expression<'_>) -> bool {
-        if self.is_settled(value) {
-            return false;
-        }
-        if self.is_descriptor(value) || self.is_raw_string(value) {
-            return true;
-        }
         match transparent(value) {
-            Expression::StringLiteral(_) | Expression::TemplateLiteral(_) => true,
-            Expression::BinaryExpression(_) => self.is_string(value),
             Expression::ConditionalExpression(conditional) => {
                 self.inserts_text(&conditional.consequent)
                     || self.inserts_text(&conditional.alternate)
@@ -1037,7 +1025,10 @@ impl Surveyor<'_> {
                 .expressions
                 .last()
                 .is_some_and(|last| self.inserts_text(last)),
-            _ => false,
+            _ if self.is_settled(value) => false,
+            Expression::StringLiteral(_) | Expression::TemplateLiteral(_) => true,
+            Expression::BinaryExpression(_) => self.is_string(value),
+            _ => self.is_descriptor(value) || self.is_raw_string(value),
         }
     }
 

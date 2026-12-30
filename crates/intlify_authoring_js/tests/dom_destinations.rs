@@ -417,6 +417,8 @@ fn an_insertion_with_a_text_as_it_is_spelled_stops_and_a_node_passes() {
     let text = format!(
         "{PRELUDE}export function render(element, node, name, ok) {{\n  \
          element.prepend(node, make(), first + last, ok === 'yes')\n  \
+         element.append(ok ? node : '→')\n  \
+         element.append(ok ? '' : node)\n  \
          element.append(intent('Explicit') + ' more')\n  \
          element.append(intent('Alone') + name)\n  \
          element.append(name || 'Guest')\n  \

@@ -154,6 +154,8 @@ fn a_string_that_reads_as_a_name_is_not_asked_about() {
         "`(${x})Name`",
         "'loading...'",
         "'a<1'",
+        "`a<${x}`",
+        "`a<${x}/${x}/b`",
         "`done`",
         "`user-${x}`",
         "`${x}px`",
@@ -210,6 +212,11 @@ fn a_string_that_may_be_a_text_is_asked_about() {
         "`<li>${x}</li>`",
         "`${x}</Card>`",
         "String.raw`<b>\\d</b>`",
+        // A value is in the middle of a tag.
+        "`<${''}b>bold</${''}b>`",
+        "`<${x}/b>`",
+        "`</${x}b>`",
+        "`a<${x}/${x}b>`",
     ] {
         let [asked, not] = asked_and_not_of(&format!("const a = {string}"));
         assert_eq!((asked.len(), not.len()), (1, 0), "{string}");

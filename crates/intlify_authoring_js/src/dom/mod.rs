@@ -894,6 +894,7 @@ mod tests {
         let text = "const status = document.querySelector('#status')\n\
                     status.textContent = failed ? error.message : 'Done'\n\
                     status.textContent = a ? 'A' : b ? label() : 'C'\n\
+                    status.textContent = c ? 'C' : (detail)\n\
                     status.textContent = name || 'Anonymous'\n";
         let (found, records) = found(text, &generous());
         assert!(found.declarations.is_empty());
@@ -902,6 +903,7 @@ mod tests {
             [
                 ("sink-value-dynamic", at(text, "error.message")),
                 ("sink-value-dynamic", at(text, "label()")),
+                ("sink-value-dynamic", at(text, "detail")),
                 ("sink-value-dynamic", at(text, "name || 'Anonymous'")),
             ]
         );
@@ -925,6 +927,29 @@ mod tests {
                 at(text, "status.textContent = pending ? 'Loading' : 'Done'")
             )]
         );
+    }
+
+    #[test]
+    fn a_text_is_found_among_any_number_of_values_without_reading_them_again() {
+        // Read again for each of them, they would take minutes. A value in so
+        // many others takes more of the stack than a test has.
+        let find = || {
+            for value in ["''", "intent('Save')"] {
+                for shown in [
+                    format!("x ? {value} : ").repeat(4000) + "'Shown'",
+                    "'Shown'".to_owned() + &format!(" || {value}").repeat(4000),
+                ] {
+                    let text = format!(
+                        "import {{ intent }} from 'fixture-authoring'\n\
+                         document.body.append({shown})\n"
+                    );
+                    let (_, records) = found(&text, &generous());
+                    assert_eq!(records, [("text-unfollowed", at(&text, &shown))]);
+                }
+            }
+        };
+        let thread = std::thread::Builder::new().stack_size(1 << 28);
+        thread.spawn(find).unwrap().join().unwrap();
     }
 
     #[test]

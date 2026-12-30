@@ -648,13 +648,19 @@ fn element_has_letter(element: &TemplateElement<'_>) -> bool {
     has_letter(text, lone_surrogates)
 }
 
-/// Whether `text`, a string or a part of one, has a tag of markup in it, such
+/// Whether `text`, the characters of a string, has a tag of markup in it, such
 /// as `<b>` or `</li>`.
-fn has_tag(text: &str) -> bool {
-    text.split('<').skip(1).any(|after| {
-        let name = after.strip_prefix('/').unwrap_or(after);
-        name.starts_with(|first: char| first.is_ascii_alphabetic())
-    })
+fn has_tag(text: impl Iterator<Item = char>) -> bool {
+    let mut text = text.peekable();
+    while let Some(character) = text.next() {
+        if character == '<' {
+            text.next_if_eq(&'/');
+            if text.peek().is_some_and(char::is_ascii_alphabetic) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// What a text may have before the capital that begins it: `(None)`, `[Draft]`,
@@ -664,13 +670,16 @@ const OPENING: [char; 3] = ['(', '[', '*'];
 /// Whether a string reads as a name, such as a mode, a key or a class, rather
 /// than as a text: it is in ASCII, with no space and no markup in it, and no
 /// capital begins it, whatever of [`OPENING`] is before that. Its `parts` are
-/// those of a template between its values, or all of it.
-fn reads_as_a_name<'t>(mut parts: impl Iterator<Item = &'t str> + Clone) -> bool {
-    let mut characters = parts.clone().flat_map(str::chars);
-    let begins = characters.find(|character| !OPENING.contains(character));
+/// all of it, or those of a template between its values, which are read as the
+/// one string they make without them.
+fn reads_as_a_name<'t>(parts: impl Iterator<Item = &'t str> + Clone) -> bool {
+    let text = parts.flat_map(str::chars);
+    let begins = text.clone().find(|character| !OPENING.contains(character));
     !begins.is_some_and(|first| first.is_ascii_uppercase())
-        && parts
-            .all(|part| part.is_ascii() && !part.contains(char::is_whitespace) && !has_tag(part))
+        && text
+            .clone()
+            .all(|character| character.is_ascii() && !character.is_whitespace())
+        && !has_tag(text)
 }
 
 /// The object and the name of the property `expression` reads, when it is
