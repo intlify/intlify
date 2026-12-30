@@ -192,12 +192,11 @@ impl UnitMap {
         // Whether each statement exports every name it declares.
         let mut exported = Vec::with_capacity(program.body.len());
         for statement in &program.body {
-            let span = statement.span();
             let mut declares = BTreeSet::new();
             let (kind, exports_all) = map.classify(statement, &mut declares);
             exported.push(exports_all);
             map.statements.push(TopStatement {
-                range: span.start as usize..span.end as usize,
+                range: range_of(statement),
                 kind,
                 declares,
                 reads: BTreeMap::new(),
@@ -625,6 +624,26 @@ impl Links {
     }
 }
 
+/// The range of `statement`, with the decorators of a class that stand before
+/// its `export`, which its own span leaves out.
+fn range_of(statement: &Statement<'_>) -> Range<usize> {
+    let class = match statement {
+        Statement::ExportNamedDeclaration(export) => match &export.declaration {
+            Some(Declaration::ClassDeclaration(class)) => Some(class),
+            _ => None,
+        },
+        Statement::ExportDefaultDeclaration(export) => match &export.declaration {
+            ExportDefaultDeclarationKind::ClassDeclaration(class) => Some(class),
+            _ => None,
+        },
+        _ => None,
+    };
+    let span = statement.span();
+    let first = class.and_then(|class| class.decorators.first());
+    let start = first.map_or(span.start, |first| first.span.start.min(span.start));
+    start as usize..span.end as usize
+}
+
 /// What a declaration is: inert when it is only a type, or a signature, or
 /// ambient.
 fn declaration_kind(declaration: &Declaration<'_>) -> StatementKind {
@@ -744,6 +763,23 @@ mod tests {
         );
         // An export of that name is not every export.
         assert_eq!(read(&map.statements[2]), names(&["page", "page.*"]));
+    }
+
+    #[test]
+    fn the_decorators_before_an_export_are_part_of_its_statement() {
+        let classes = [
+            "@mark(size) @one export class First {}",
+            "@mark(size)\nexport default abstract class {}",
+            "@mark(size) export default class Named {}",
+            "export @mark(size) class After {}",
+            "@mark(size) class Alone {}",
+        ];
+        for class in classes {
+            let source = format!("const size = 1\n{class}\nconst last = 2\n");
+            let map = map(&source, &[]);
+            assert_eq!(&source[map.statements[1].range.clone()], class);
+            assert_eq!(read(&map.statements[1]), names(&["size"]), "{class}");
+        }
     }
 
     #[test]

@@ -1117,6 +1117,33 @@ mod tests {
     }
 
     #[test]
+    fn what_a_decorator_before_an_export_holds_is_refused_there() {
+        for class in [
+            "export class App {}",
+            "export default class App {}",
+            "export default abstract class {}",
+        ] {
+            for (decorator, need) in [
+                ("@mark(intent('Hi'))", Need::Message),
+                ("@mark({ text: () => intent('Hi') })", Need::Message),
+                ("@mark(label())", reads("label")),
+            ] {
+                let source = format!("import {{ label }} from './label'\n{decorator}\n{class}\n");
+                let refused = Refused::Declaration {
+                    need,
+                    within: true,
+                    others: Vec::new(),
+                };
+                assert_eq!(
+                    found(&source, &[("./label", &["label"])]),
+                    [(decorator.to_owned(), refused)],
+                    "{source}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_declaration_that_runs_nothing_is_not_refused() {
         for source in [
             "function label() { return intent('Hi') }\n",
