@@ -478,9 +478,13 @@ where
         )?;
     }
     // What is declared, or reported already, needs no asking about, and is
-    // not kept.
+    // not kept. Markup may keep a text, whether the profile asks or not.
     let mut strings = Strings::default();
-    if profile.asks() || !kept.is_empty() || !recognized.exclusions.is_empty() {
+    if profile.asks()
+        || profile.admits_document()
+        || !kept.is_empty()
+        || !recognized.exclusions.is_empty()
+    {
         let mut decided = reporter.ranges();
         // What a value in markup holds is asked about as it is anywhere.
         decided.retain(|range| !places.markup.contains(range));

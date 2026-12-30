@@ -15,8 +15,9 @@
 //! `translate="yes"`, keep their text as written on purpose. Markup is read
 //! as HTML reads it where that decides which element holds a run: what
 //! `<title>` and `<textarea>` hold is text, a `/>` ends no element that has
-//! content, and an element whose end tag is left out ends where HTML ends
-//! it, such as a `p` before a `div` or an `li` before the next.
+//! content, but for one of a picture or a formula, and an element whose end
+//! tag is left out ends where HTML ends it, such as a `p` before a `div` or an
+//! `li` before the next.
 //!
 //! Markup the code writes may have values in it, each of which stands in the
 //! markup read as one character that is no letter: in a text, in an
@@ -44,6 +45,18 @@ const RAW: [&str; 2] = ["script", "style"];
 
 /// The elements whose content is text, which holds no element.
 const RCDATA: [&str; 2] = ["textarea", "title"];
+
+/// The elements of a picture or a formula, SVG or `MathML`, that hold HTML.
+const HOLDS_HTML: [&str; 8] = [
+    "annotation-xml",
+    "desc",
+    "foreignobject",
+    "mi",
+    "mn",
+    "mo",
+    "ms",
+    "mtext",
+];
 
 /// The elements whose start tag ends an open `p`, as HTML reads it.
 const CLOSES_P: [&str; 41] = [
@@ -332,7 +345,7 @@ pub(crate) fn read(source: &str, values: &[usize]) -> Markup {
             let name = name.to_ascii_lowercase();
             open.pass(&name);
             let next = after(source, tag + 2, ">");
-            if let Some(index) = open.innermost(&name) {
+            if let Some(index) = open.innermost(&[&name]) {
                 open.truncate(index + 1, tag);
                 open.truncate(index, next);
             }
@@ -344,6 +357,7 @@ pub(crate) fn read(source: &str, values: &[usize]) -> Markup {
                 end,
                 translate,
                 attributes,
+                is_closed,
             } = start_tag(source, tag + 1 + name.len());
             end_implied(&mut open, &name, tag);
             let own = translate.unwrap_or_else(|| open.translating());
@@ -358,7 +372,9 @@ pub(crate) fn read(source: &str, values: &[usize]) -> Markup {
                 .into_iter()
                 .map(|attribute| (attribute.value, own))
                 .collect();
-            if RAW.contains(&name.as_str()) {
+            if is_closed && open.is_foreign(&name) {
+                Some((end, None, told))
+            } else if RAW.contains(&name.as_str()) {
                 // What it holds runs to its end tag, after a `/>` too.
                 let (close, next) = end_tag(source, end, &name);
                 if is_a_module && !source[end..close].trim().is_empty() {
@@ -528,11 +544,17 @@ impl Open {
         }
     }
 
-    /// The index of the innermost open element named `name`.
-    fn innermost(&self, name: &str) -> Option<usize> {
-        self.at
-            .get(name)
-            .and_then(|indexes| indexes.last().copied())
+    /// The index of the innermost open element named one of `names`.
+    fn innermost(&self, names: &[&str]) -> Option<usize> {
+        let open = |name: &&str| self.at.get(*name)?.last().copied();
+        names.iter().filter_map(open).max()
+    }
+
+    /// Whether an element `name` that starts here is one of a picture or a
+    /// formula, which a `/>` ends.
+    fn is_foreign(&self, name: &str) -> bool {
+        const FOREIGN: [&str; 2] = ["svg", "math"];
+        FOREIGN.contains(&name) || self.innermost(&FOREIGN) > self.innermost(&HOLDS_HTML)
     }
 
     /// The name of the innermost open element.
@@ -582,13 +604,14 @@ fn end_implied(open: &mut Open, name: &str, tag: usize) {
 }
 
 /// End the innermost open element named one of `names`, with the elements
-/// open in it, at the offset `to`, unless one of `bounds` is open inside it.
-/// An element named in both is the one to end.
+/// open in it, at the offset `to`, unless one of `bounds` is open inside it,
+/// or a picture or a formula that holds this. An element named in both is the
+/// one to end.
 fn end_within(open: &mut Open, names: &[&str], bounds: &[&str], to: usize) {
-    let Some(target) = names.iter().filter_map(|name| open.innermost(name)).max() else {
+    let Some(target) = open.innermost(names) else {
         return;
     };
-    let bound = bounds.iter().filter_map(|name| open.innermost(name)).max();
+    let bound = open.innermost(bounds).max(open.innermost(&HOLDS_HTML));
     if bound.is_none_or(|bound| bound <= target) {
         open.truncate(target, to);
     }
@@ -650,6 +673,8 @@ struct StartTag {
     translate: Option<bool>,
     /// Its attributes, in order.
     attributes: Vec<Attribute>,
+    /// Whether it ends with `/>`.
+    is_closed: bool,
 }
 
 /// One attribute of a start tag.
@@ -670,6 +695,8 @@ fn start_tag(source: &str, from: usize) -> StartTag {
     let mut index = from;
     let mut translate = None;
     let mut attributes = Vec::new();
+    // Whether what comes before `index` is a `/` that is no part of a value.
+    let mut is_closed = false;
     while index < bytes.len() {
         match bytes[index] {
             b'>' => {
@@ -677,9 +704,13 @@ fn start_tag(source: &str, from: usize) -> StartTag {
                     end: index + 1,
                     translate,
                     attributes,
+                    is_closed,
                 }
             }
-            byte if byte == b'/' || byte.is_ascii_whitespace() => index += 1,
+            byte if byte == b'/' || byte.is_ascii_whitespace() => {
+                is_closed = byte == b'/';
+                index += 1;
+            }
             // Whatever else is there is in a name, a `=` that starts one too:
             // `:title` is another attribute than `title`.
             _ => {
@@ -701,6 +732,7 @@ fn start_tag(source: &str, from: usize) -> StartTag {
                     translate = translation(&source[value.clone()]);
                 }
                 attributes.push(Attribute { name, at, value });
+                is_closed = false;
             }
         }
     }
@@ -708,6 +740,7 @@ fn start_tag(source: &str, from: usize) -> StartTag {
         end: bytes.len(),
         translate,
         attributes,
+        is_closed: false,
     }
 }
 
@@ -1177,6 +1210,64 @@ mod tests {
     fn a_slash_ends_no_element_that_has_content() {
         let page = "<p translate=\"no\" />Acme</p><p>Inbox</p><br/>Read";
         assert_eq!(shown(page), ["Inbox", "Read"]);
+    }
+
+    #[test]
+    fn a_slash_ends_an_element_of_a_picture_or_a_formula() {
+        for (page, texts) in [
+            (
+                "<svg><title/><path d=\"M0 0\"/></svg><p>Inbox</p>",
+                &["Inbox"][..],
+            ),
+            ("<svg><style /><text>Sent</text></svg>", &["Sent"]),
+            ("<math><script/><mn>Total</mn></math>", &["Total"]),
+            // What it marks is what it holds, which is nothing.
+            (
+                "<svg><g translate=\"no\"/><text>Sent</text></svg>",
+                &["Sent"],
+            ),
+            ("<svg translate=\"no\"/>Sent", &["Sent"]),
+            ("<math translate=\"no\"/>Total", &["Total"]),
+            ("<svg><path/></svg><p translate=\"no\"/>Acme", &[]),
+        ] {
+            assert_eq!(shown(page), texts, "{page}");
+        }
+    }
+
+    #[test]
+    fn html_in_a_picture_or_a_formula_is_read_as_it_is_anywhere() {
+        for name in [
+            "annotation-xml",
+            "desc",
+            "foreignObject",
+            "mi",
+            "mn",
+            "mo",
+            "ms",
+            "mtext",
+        ] {
+            let page = format!("<svg><{name}><p translate=\"no\"/>Acme</{name}></svg>Sent");
+            assert_eq!(shown(&page), ["Sent"], "{page}");
+            // It ends nothing outside.
+            let page =
+                format!("<p translate=\"no\"><math><{name}><p>Acme</{name}></math>Labs</p>Sent");
+            assert_eq!(shown(&page), ["Sent"], "{page}");
+        }
+        // A picture in it is one.
+        let page = "<svg><desc><svg><g translate=\"no\"/>Sent</svg></desc></svg>";
+        assert_eq!(shown(page), ["Sent"]);
+    }
+
+    #[test]
+    fn a_slash_that_does_not_end_its_tag_ends_no_element() {
+        for tag in [
+            "<text translate=\"no\" / >",
+            "<text/translate=\"no\">",
+            "<text translate=\"no\" lang=en/>",
+        ] {
+            let page = format!("<svg>{tag}Acme</text><text>Sent</text></svg>");
+            assert_eq!(shown(&page), ["Sent"], "{page}");
+        }
     }
 
     #[test]

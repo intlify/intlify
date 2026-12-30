@@ -850,16 +850,21 @@ fn what_an_element_marked_not_to_be_translated_holds_is_kept() {
         "view.innerHTML = `<b translate=\"no\">Acme ${count}</b><i>New</i>`\n  \
          return '<code translate=no title=\"The code\">run</code>'",
     );
-    let analysis = ask(&text);
-    assert_eq!(
-        records(&analysis, &text, Severity::Error),
-        [("markup-text".to_owned(), "New".to_owned())]
-    );
-    assert_eq!(records(&analysis, &text, Severity::Warning), []);
-    assert_eq!(
-        parts_of(&text, analysis.kept_markup()),
-        ["Acme ${count}", "The code", "run"]
-    );
+    // It is said whether the strings are asked about or not.
+    for asks in [true, false] {
+        let profile = dom_profile().with_text_check(asks);
+        let analysis = try_analyze(Grammar::TsModule, &text, &profile, &limits());
+        let analysis = analysis.expect("the analysis runs");
+        assert_eq!(
+            records(&analysis, &text, Severity::Error),
+            [("markup-text".to_owned(), "New".to_owned())]
+        );
+        assert_eq!(records(&analysis, &text, Severity::Warning), []);
+        assert_eq!(
+            parts_of(&text, analysis.kept_markup()),
+            ["Acme ${count}", "The code", "run"]
+        );
+    }
 }
 
 #[test]
