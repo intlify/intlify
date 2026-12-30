@@ -18,7 +18,7 @@
 //!
 //! The lowered module does not export a name that needs a Localizer, so code
 //! reads one by an import of it, and not from the namespace of its unit; and
-//! the name the module exports its factory by is taken.
+//! where it has a factory, the name it exports that by is taken.
 //!
 //! Every such place is found, for a reader to be told of all of them at once.
 
@@ -176,7 +176,11 @@ pub(super) fn refusals(
         }
     }
     found.extend(top.namespace_reads());
-    found.extend(top.factory_names());
+    // A module has a factory where something in it needs a Localizer, or where
+    // it exports a name that does.
+    if needs.contains(&true) || !unit.links.exported_needing(unit.map, needing).is_empty() {
+        found.extend(top.factory_names());
+    }
     found.sort_by_key(|refusal| refusal.range.start);
     found
 }
@@ -1165,6 +1169,7 @@ mod tests {
 
     #[test]
     fn an_export_by_the_name_of_the_factory_is_refused() {
+        let label = "const label = () => intent('Hi')\n";
         for (source, part) in [
             (
                 "export function createApplication() {}\n",
@@ -1183,12 +1188,51 @@ mod tests {
                 "export * as createApplication from './other'",
             ),
         ] {
-            assert_eq!(found(source, &[]), [(part.to_owned(), Refused::Factory)]);
+            assert_eq!(
+                found(&format!("{source}{label}"), &[]),
+                [(part.to_owned(), Refused::Factory)]
+            );
+        }
+    }
+
+    #[test]
+    fn a_module_that_passes_on_what_needs_a_localizer_has_a_factory() {
+        let own = "export function createApplication() {}";
+        for passed in [
+            "import { label } from './inbox'\nexport { label }\n",
+            "export { label } from './inbox'\n",
+            "export * from './inbox'\n",
+        ] {
+            assert_eq!(
+                found(&format!("{passed}{own}\n"), &[("./inbox", &["label"])]),
+                [(own.to_owned(), Refused::Factory)],
+                "{passed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_module_without_a_factory_may_export_by_its_name() {
+        for source in [
+            "",
+            "import { intent } from 'intlify'\n",
+            "const brand = noIntent('Acme', 'A brand name')\n",
+            // None of these gives the module a name that needs one, or passes
+            // such a name on.
+            "import { label } from './inbox'\n",
+            "import { LIMIT } from './inbox'\nexport { LIMIT }\n",
+            "export { LIMIT } from './inbox'\n",
+            "export * as inbox from './inbox'\n",
+            "export * from './inbox'\nexport const label = 1\n",
+        ] {
+            let source = format!("{source}export function createApplication() {{}}\n");
+            assert_eq!(found(&source, &[("./inbox", &["label"])]), [], "{source}");
         }
     }
 
     #[test]
     fn a_name_of_the_factory_that_is_not_exported_is_not_refused() {
+        let label = "const label = () => intent('Hi')\n";
         for source in [
             "function createApplication() {}\n",
             "export { createApplication as start } from './other'\n",
@@ -1197,7 +1241,8 @@ mod tests {
             "export { type createApplication } from './other'\n",
             "export type * as createApplication from './other'\n",
         ] {
-            assert_eq!(found(source, &[]), [], "{source}");
+            let source = format!("{source}{label}");
+            assert_eq!(found(&source, &[]), [], "{source}");
         }
     }
 

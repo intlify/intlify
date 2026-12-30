@@ -734,7 +734,7 @@ pub(super) fn key(name: &str) -> String {
 }
 
 /// `name` as a member access.
-fn member_access(name: &str) -> String {
+pub(super) fn member_access(name: &str) -> String {
     if is_identifier(name) {
         format!(".{name}")
     } else {

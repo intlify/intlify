@@ -11,6 +11,8 @@ use oxc_ast::AstKind;
 use oxc_semantic::{AstNodes, NodeId};
 use oxc_span::{GetSpan, Span};
 
+use super::split::member_access;
+
 /// What code takes out of a namespace.
 pub(super) enum Taken<'a> {
     /// The export of this name.
@@ -27,11 +29,12 @@ impl<'a> Taken<'a> {
         name.map_or(Self::Computed, Self::Name)
     }
 
-    /// What is taken out of `namespace`, as a statement's reads name it:
-    /// `page.render`, or `page.*` where it is taken by no name.
+    /// What is taken out of `namespace`, as a statement's reads name it: as
+    /// code writes it, such as `page.render` or `page["*"]`, or `page.*`, which
+    /// no code writes, where it is taken by no name.
     pub(super) fn read_from(&self, namespace: &str) -> String {
         match self {
-            Self::Name(name) => format!("{namespace}.{name}"),
+            Self::Name(name) => format!("{namespace}{}", member_access(name)),
             Self::Computed | Self::Others => format!("{namespace}.*"),
         }
     }

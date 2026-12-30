@@ -25,7 +25,7 @@ use crate::units::UnitBuild;
 pub const TOP_LEVEL_STATEMENT: Explanation = Explanation {
     code: "top-level-statement",
     meaning: "A statement at the top of a module holds a message, or reads a name that needs a Localizer, such as a function that shows one; but it runs when the module is loaded, before there is a Localizer.",
-    fix: "Move it into a function, export that, and have the entry module call it through a Localizer, such as `localizer.instantiate(page).start()`. Where the entry module is the one that holds it, leave the code in its file, in such a function, and make a new entry module that creates the Localizer with `createLocalizer({ locale })` from `intlify/runtime` and calls it, for `index.html` to load instead. By then `DOMContentLoaded` has passed, and `load` may have, so do at once what the code waits for either to do. Where `intlify registry update` then asks for the IDs of the messages that moved, run the command it prints that keeps them.",
+    fix: "Move it into a function, export that, and have the entry module call it through a Localizer, such as `localizer.instantiate(page).start()`. Where the entry module is the one that holds it, leave the code in its file, in such a function, and make a new entry module that creates the Localizer with `createLocalizer({ locale })` from `intlify/runtime` and calls it, for `index.html` to load instead. By then `DOMContentLoaded` has passed, so do at once what the code waits for it to do. `load` may have passed too, so wait for it only while `document.readyState` is not `'complete'`. Where `intlify registry update` then asks for the IDs of the messages that moved, run the command it prints that keeps them.",
 };
 
 /// What the warning of a declaration at the top level means, and what to do
@@ -316,6 +316,9 @@ mod tests {
     fn a_module_that_shows_no_message_may_hold_anything() {
         let source = "export function createApplication() {}\nexport let count = Date.now()\ncreateApplication()\n";
         assert_eq!(warned_of(&[("app.ts", source)]), []);
+        // Nor does what stays as written need a Localizer.
+        let source = format!("import {{ intent, noIntent }} from 'intlify'\n{source}document.title = noIntent('Acme', 'A brand name')\n");
+        assert_eq!(warned_of(&[("app.ts", &source)]), []);
     }
 
     #[test]

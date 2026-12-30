@@ -285,14 +285,14 @@ impl UnitMap {
     }
 
     /// The names the unit exports from its own bindings, or from its
-    /// imports, that need a Localizer.
+    /// imports, that need a Localizer, where `needing` holds the names in it
+    /// that do.
     #[must_use]
-    pub fn exported_needing(&self, imported: &BTreeSet<String>) -> BTreeSet<String> {
-        let names = self.needing_names(imported);
+    pub fn exported_needing(&self, needing: &BTreeSet<String>) -> BTreeSet<String> {
         self.exports
             .iter()
             .filter_map(|export| match export {
-                Export::Local { exported, local } if names.contains(local) => {
+                Export::Local { exported, local } if needing.contains(local) => {
                     Some(exported.clone())
                 }
                 _ => None,
@@ -566,7 +566,17 @@ impl Links {
     /// the default for `export *`.
     #[must_use]
     pub fn exported(&self, map: &UnitMap) -> BTreeSet<String> {
-        let mut names = map.exported_needing(&self.imported_locals(map));
+        self.exported_needing(map, &map.needing_names(&self.imported_locals(map)))
+    }
+
+    /// As [`Self::exported`] says, where `needing` holds the names in `map`
+    /// that need a Localizer.
+    pub(super) fn exported_needing(
+        &self,
+        map: &UnitMap,
+        needing: &BTreeSet<String>,
+    ) -> BTreeSet<String> {
+        let mut names = map.exported_needing(needing);
         // A name the unit exports itself, needing a Localizer or not, is
         // the one an import of it reads, not one `export *` passes on.
         let own: BTreeSet<&str> = map
@@ -730,6 +740,20 @@ mod tests {
                 names(&["page"]),
             ]
         );
+    }
+
+    #[test]
+    fn a_name_that_is_no_identifier_is_taken_out_of_a_namespace_as_it_is_written() {
+        let source = "import * as page from './page'\n\
+                      page['*'](page['save as'])\n\
+                      page[name]()\n";
+        let map = map(source, &[]);
+        assert_eq!(
+            read(&map.statements[1]),
+            names(&["page", "page[\"*\"]", "page[\"save as\"]"])
+        );
+        // An export of that name is not every export.
+        assert_eq!(read(&map.statements[2]), names(&["page", "page.*"]));
     }
 
     #[test]
@@ -1096,11 +1120,12 @@ mod tests {
             needs,
             [false, false, false, true, true, true, true, true, false, false]
         );
+        let needing = map.needing_names(&names(&["unread"]));
         assert_eq!(
-            map.needing_names(&names(&["unread"])),
+            needing,
             names(&["both", "count", "greeting", "hello", "shout", "unread"])
         );
-        assert_eq!(map.exported_needing(&names(&["unread"])), names(&["both"]));
+        assert_eq!(map.exported_needing(&needing), names(&["both"]));
         // Without the imported name, `count` needs nothing.
         assert_eq!(
             map.needing(&BTreeSet::new()),
@@ -1149,6 +1174,16 @@ import { other } from './other'
         );
         assert!(links.touches(&map));
         assert!(!Links::default().touches(&map));
+    }
+
+    #[test]
+    fn a_name_that_is_no_identifier_needs_a_localizer_by_itself() {
+        let map = map("import * as all from './label'\n", &[]);
+        let links = links(&[("./label", &["*", "the label"])]);
+        assert_eq!(
+            links.imported_locals(&map),
+            names(&["all.*", "all[\"*\"]", "all[\"the label\"]"])
+        );
     }
 
     #[test]
@@ -1213,10 +1248,8 @@ export * as space from './space'
             "import { label, LIMIT } from './label'\nexport { label, LIMIT }\nexport default label\n",
             &[],
         );
-        assert_eq!(
-            map.exported_needing(&names(&["label"])),
-            names(&["default", "label"])
-        );
+        let needing = map.needing_names(&names(&["label"]));
+        assert_eq!(map.exported_needing(&needing), names(&["default", "label"]));
     }
 
     #[test]
