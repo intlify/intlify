@@ -19,7 +19,7 @@ use common::{json_stdout, write};
 const TO_CHANGE: &[(&str, &[&str])] = &[
     (
         "element.innerHTML = `Count is ${count}`",
-        &["text-unfollowed", "text-undecided", "text-undecided"],
+        &["markup-text", "text-undecided", "text-undecided"],
     ),
     (
         "summary.textContent = `${count} items, ${price}`",

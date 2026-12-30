@@ -12,7 +12,8 @@
 use intlify_authoring::test_context::{TestContext, TestContextBuilder};
 use intlify_authoring::{
     AuthoringLimits, Completeness, Detail, Diagnostic, IntegrityDigest, Location, Occurrence,
-    OccurrenceRole, OwnerIdentity, OwnerKind, ReasonFamily, SourceSnapshot, SurfaceVocabulary,
+    OccurrenceRole, OwnerIdentity, OwnerKind, ReasonFamily, Severity, SourceSnapshot,
+    SurfaceVocabulary,
 };
 use intlify_authoring_js::{
     admit_units, analyze_unit, analyze_unit_with_cancellation, AdmittedUnit, DomGlobal, Grammar,
@@ -271,6 +272,28 @@ pub fn reported(diagnostic: &Diagnostic) -> Reported {
 /// Every diagnostic of an analysis, reduced.
 pub fn diagnostics(analysis: &UnitAnalysis) -> Vec<Reported> {
     analysis.diagnostics().iter().map(reported).collect()
+}
+
+/// The records `analysis` gives of `severity`: the detail, and the source it
+/// points at.
+pub fn records(analysis: &UnitAnalysis, text: &str, severity: Severity) -> Vec<(String, String)> {
+    analysis
+        .diagnostics()
+        .iter()
+        .filter(|diagnostic| diagnostic.severity() == severity)
+        .map(|diagnostic| {
+            let range = match diagnostic.location() {
+                Location::Region(region) => region.range(),
+                Location::Occurrence(occurrence) => occurrence.range(),
+                Location::Unit(_) => panic!("a record points into the unit"),
+            };
+            let at = |offset| usize::try_from(offset).expect("a small unit");
+            (
+                diagnostic.detail().expect("a detail").as_str().to_owned(),
+                text[at(range.start())..at(range.end())].to_owned(),
+            )
+        })
+        .collect()
 }
 
 /// A reduced diagnostic, spelled the way a fixture writes one.

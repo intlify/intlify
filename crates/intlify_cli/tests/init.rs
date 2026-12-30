@@ -159,8 +159,8 @@ fn a_project_is_ready_to_be_translated_after_init() {
     assert_eq!(sync.stdout, ".intlify/work-set.json\n");
 }
 
-/// The page as a template writes it: text where Intlify knows it is shown
-/// and cannot follow it, and strings only their author can decide about.
+/// The page as a template writes it: text in markup it shows, and strings only
+/// their author can decide about.
 fn templated_project() -> tempfile::TempDir {
     let dir = plain_project();
     fs::write(
@@ -190,7 +190,7 @@ fn init_that_finds_text_it_cannot_localize_lists_it_and_keeps_what_it_wrote() {
     assert!(kept < error, "{}", init.stderr);
     let listed = &init.stderr[error..];
     for (what, place) in [
-        ("text-unfollowed: ", "    src/main.ts:1:61  "),
+        ("markup-text: ", "    src/main.ts:2:7  Get started\n"),
         ("text-undecided: ", "    src/main.ts:5:22  'Primary'\n"),
         ("text-undecided: ", "    src/main.ts:5:33  'Social'\n"),
     ] {
@@ -208,10 +208,11 @@ fn init_that_finds_text_it_cannot_localize_lists_it_and_keeps_what_it_wrote() {
         error["next"][0]["argv"],
         serde_json::json!(["intlify", "registry", "update"])
     );
-    // Once each is decided, the update gives every message its ID.
+    // Once each is decided, the text where it is, the update gives every
+    // message its ID.
     fs::write(
         dir.path().join("src/main.ts"),
-        "const heading = document.createElement('h1')\nheading.textContent = 'Get started'\ndocument.querySelector('#app')!.append(heading)\n",
+        "import { intent } from 'intlify'\n\ndocument.querySelector<HTMLDivElement>('#app')!.innerHTML = `\n  <h1>${intent('Get started')}</h1>\n`\n",
     )
     .unwrap();
     let update = intlify(dir.path(), &["registry", "update"]);
@@ -246,7 +247,7 @@ fn init_that_stops_hands_over_every_place_in_one_document() {
             })
             .collect()
     };
-    assert_eq!(places("issues"), ["text-unfollowed src/main.ts:1:61"]);
+    assert_eq!(places("issues"), ["markup-text src/main.ts:2:7"]);
     assert_eq!(
         places("warnings"),
         [
@@ -279,7 +280,7 @@ fn init_without_an_update_leaves_the_sources_to_a_later_one() {
     let update = intlify(dir.path(), &["registry", "update", "--json"]);
     assert_eq!(update.exit_code, 1);
     let error: serde_json::Value = serde_json::from_str(&update.stderr).unwrap();
-    assert_eq!(error["issues"][0]["reason"], "text-unfollowed");
+    assert_eq!(error["issues"][0]["reason"], "markup-text");
     assert!(error.get("warnings").is_none(), "{error}");
 }
 

@@ -33,7 +33,7 @@ Below its table, `intlify status` counts the text a project keeps as written on 
 | --- | --- |
 | `noIntent()` | The value it is called with |
 | `annotation` | The strings of the statement after an annotation with `noIntent`, shown as many as fit and how many more there are; `--json` has each |
-| `translate="no"` | The text, or an attribute a reader is told, of an element of `index.html` marked with it, or in one; it gives no reason |
+| `translate="no"` | The text, or an attribute a reader is told, of an element marked with it, or in one, in `index.html` or in markup the code writes; it gives no reason |
 
 Nothing checks these: a string marked only to make a warning go away is shown as written in every locale. Read the list before a release, and after a coding agent has settled the warnings of a project.
 

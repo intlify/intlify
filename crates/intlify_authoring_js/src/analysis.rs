@@ -31,7 +31,9 @@ use crate::parse::{self, Reading};
 use crate::producer::candidate::{overlapping, Recognized, Target};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::hand_over::{hand_over, warn_unassembled, HandedOver, Outputs, Settling};
-use crate::producer::record::{Analyzed, Keeps, KeptStrings, KeptText, UnitFacts, UnitRecord};
+use crate::producer::record::{
+    Analyzed, Keeps, KeptStrings, KeptText, Unasked, UnitFacts, UnitRecord,
+};
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
 use crate::profile::JsAuthoringProfile;
@@ -131,7 +133,21 @@ impl UnitAnalysis {
     /// unless the profile asks about strings.
     #[must_use]
     pub fn unasked(&self) -> &[ByteRange] {
-        &self.record.unasked
+        &self.record.unasked.names
+    }
+
+    /// Return where each string is that is read as markup, in source order:
+    /// each text in it is asked about, and the string is not.
+    #[must_use]
+    pub fn unasked_markup(&self) -> &[ByteRange] {
+        &self.record.unasked.markup
+    }
+
+    /// Return where each text of the unit's markup is that an element marked
+    /// `translate="no"` keeps, in source order.
+    #[must_use]
+    pub fn kept_markup(&self) -> &[ByteRange] {
+        &self.record.kept.translate
     }
 
     /// Warn of the strings nothing decides about, with `room` more records
@@ -344,8 +360,7 @@ where
     )
 }
 
-/// [`classify`] a unit whose imports from other units hold what `linked`
-/// says.
+/// Classify a unit whose imports from other units hold what `linked` says.
 pub(crate) fn classify_linked<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
@@ -429,6 +444,7 @@ where
         )?
     };
     let mut outside_profile = 0;
+    let mut places = dom::Places::default();
     if profile.admits_document() {
         let found = dom::recognize(
             &parsed,
@@ -445,7 +461,7 @@ where
         )?;
         outside_profile = found.outside_profile;
         work.proof_steps = found.proof_steps;
-        merge(&mut recognized, found, limits, &reporter)?;
+        places = merge(&mut recognized, found, limits, &reporter)?;
     }
     // An annotation describes what the recognizers declared, so it is read
     // after them. A profile that can declare nothing has nothing to describe,
@@ -462,10 +478,16 @@ where
         )?;
     }
     // What is declared, or reported already, needs no asking about, and is
-    // not kept.
+    // not kept. Markup may keep a text, whether the profile asks or not.
     let mut strings = Strings::default();
-    if profile.asks() || !kept.is_empty() || !recognized.exclusions.is_empty() {
+    if profile.asks()
+        || profile.admits_document()
+        || !kept.is_empty()
+        || !recognized.exclusions.is_empty()
+    {
         let mut decided = reporter.ranges();
+        // What a value in markup holds is asked about as it is anywhere.
+        decided.retain(|range| !places.markup.contains(range));
         decided.extend(recognized.declarations.iter().map(|declared| {
             let range = declared.occurrence.range();
             (range.start(), range.end())
@@ -474,6 +496,10 @@ where
             profile,
             intrinsics: &intrinsics,
             decided,
+            shown: &places.written,
+            plain: &places.plain,
+            text,
+            limits,
             kept,
         };
         strings = undecided::ask(
@@ -506,7 +532,8 @@ where
     }))
 }
 
-/// Add what automatic recognition found to the explicit forms.
+/// Add what automatic recognition found to the explicit forms, and give the
+/// places it read.
 ///
 /// The two recognizers never read the same source: a sink whose value is an
 /// explicit form is left to the explicit recognizer. The overlap check runs
@@ -517,7 +544,7 @@ fn merge(
     found: dom::Found,
     limits: &JsAuthoringLimits,
     reporter: &Reporter,
-) -> Result<(), ProducerFailure> {
+) -> Result<dom::Places, ProducerFailure> {
     let offset = recognized.declarations.len();
     recognized.declarations.extend(found.declarations);
     if recognized.declarations.len() as u64 > limits.authoring.declarations {
@@ -543,7 +570,7 @@ fn merge(
             unit: reporter.source().unit().clone(),
         });
     }
-    Ok(())
+    Ok(found.places)
 }
 
 /// Report a unit the author has to fix, establishing nothing.
@@ -561,7 +588,7 @@ fn failed(
             outcome: UnitOutcome::Failed,
             facts: UnitFacts::default(),
             kept: Keeps::default(),
-            unasked: Box::default(),
+            unasked: Unasked::default(),
             diagnostics: reporter.into_diagnostics(),
             basis,
             profile,
@@ -581,6 +608,7 @@ mod tests {
     use super::*;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
+    use crate::profile::DomGlobal;
     use crate::test_support::{
         admit, at, context, nodes_profile, profile, NODES_PRELUDE, PRELUDE, UNIT,
     };
@@ -680,6 +708,29 @@ mod tests {
         // The three imports are the only declared names.
         assert_eq!(work.symbols, 3);
         assert_eq!(work.identifier_references, 3);
+    }
+
+    #[test]
+    fn the_nodes_of_a_message_are_no_text_to_put_in_markup() {
+        let profile = nodes_profile().with_dom_globals([DomGlobal::Document]);
+        for (statement, expected) in [
+            (
+                "view.innerHTML = `<p>${intentNodes('Read', {})}</p>`",
+                &["markup-value"][..],
+            ),
+            (
+                "view.innerHTML = `<p>${ok ? intentNodes('Read', {}) : intent('Open')}</p>`",
+                &["markup-value"],
+            ),
+            ("view.replaceChildren(intentNodes('Read', {}))", &[]),
+        ] {
+            let text = format!(
+                "{NODES_PRELUDE}export function show(ok) {{\n  const view = document.querySelector('p')\n  {statement}\n}}\n"
+            );
+            let analysis =
+                analyzed_with(&profile, text.as_bytes(), &generous()).expect("the analysis runs");
+            assert_eq!(details(&analysis), expected, "{statement}");
+        }
     }
 
     #[test]

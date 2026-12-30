@@ -85,7 +85,7 @@ fn the_status_lists_each_text_kept_as_written_and_why() {
     let shown = intlify(dir.path(), &["status"]);
     assert_eq!(
         shown.stderr,
-        "No messages in the sources\nKept as written: 1 value with noIntent(), 1 statement with an annotation, and 1 text of index.html with translate=\"no\"; --kept lists each\n"
+        "No messages in the sources\nKept as written: 1 value with noIntent(), 1 statement with an annotation, and 1 text with translate=\"no\"; --kept lists each\n"
     );
     let listed = intlify(dir.path(), &["status", "--kept"]);
     assert_eq!(listed.exit_code, 0, "{}", listed.stderr);

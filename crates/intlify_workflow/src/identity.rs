@@ -5316,6 +5316,25 @@ mod tests {
     }
 
     #[test]
+    fn a_message_put_in_markup_keeps_its_id_while_its_text_is_a_string_there() {
+        // A warning names the text in the markup, and not the string.
+        assert_eq!(
+            left_after(
+                "keep('<b>' + intent('Archive') + '</b>')\n",
+                "keep('<b>' + 'Archive' + '</b>')\n",
+            ),
+            ["src/app.ts:2:14"]
+        );
+        assert_eq!(
+            left_after(
+                "keep(`<b>${intent('Archive')}</b>`)\n",
+                "keep(`<b>${'Archive'}</b>`)\n",
+            ),
+            ["src/app.ts:2:12"]
+        );
+    }
+
+    #[test]
     fn an_annotation_that_was_there_decides_about_no_message_that_was_under_it() {
         let option = |label: &str| format!("list.append(new Option({label}, 'small'))\n");
         let message = option("intent('Small')");

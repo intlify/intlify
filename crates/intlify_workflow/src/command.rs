@@ -3982,7 +3982,7 @@ mod tests {
         let status = |found: &Listing<sync::Listed>, stdout, shows| {
             in_context(|context| listed_text(found, context, Terminal { stdout }, false, shows))
         };
-        let count = "Kept as written: 1 value with noIntent(), 1 statement with an annotation, and 1 text of index.html with translate=\"no\"";
+        let count = "Kept as written: 1 value with noIntent(), 1 statement with an annotation, and 1 text with translate=\"no\"";
         let counted = status(&found, false, Shows::Messages);
         assert_eq!(counted.stdout, "Place\tText\tID\n");
         assert_eq!(

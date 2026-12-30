@@ -5,14 +5,12 @@
 //!
 //! `noIntent()` keeps a value where it is shown, an annotation the strings
 //! of a statement's own, and `translate="no"` the text of an element of the
-//! page. Each is a decision of its author, which nothing checks: a string
-//! marked only to make a warning go away is shown as written in every
-//! locale. So `intlify status` counts them, and lists them for a reader to
-//! check.
+//! page, or of markup the code writes. Each is a decision of its author, which
+//! nothing checks: a string marked only to make a warning go away is shown as
+//! written in every locale. So `intlify status` counts them, and lists them
+//! for a reader to check.
 
-use intlify_authoring::AuthoringInventory;
-use intlify_authoring_js::KeptStrings;
-
+use crate::analysis::Analysis;
 use crate::place::{Place, Places};
 use crate::sources::CapturedUnit;
 
@@ -23,8 +21,7 @@ pub enum KeptBy {
     NoIntent,
     /// An annotation, before the statement whose strings it keeps.
     Annotation,
-    /// `translate="no"` on the text's element in the page, or on one it is
-    /// in.
+    /// `translate="no"` on the text's element, or on one it is in.
     Translate,
 }
 
@@ -56,13 +53,13 @@ pub struct Kept {
     /// What keeps it.
     pub by: KeptBy,
     /// Where it is: the call, the first string of the statement, or the text
-    /// of the page. Its text is whole, as that of each of [`Self::others`]: a
+    /// of the element. Its text is whole, as that of each of [`Self::others`]: a
     /// call may keep a template of many lines, and text a reader would want
     /// in their own language may be on any of them.
     pub place: Place,
     /// Where each other string an annotation keeps is, in source order.
     pub others: Vec<Place>,
-    /// The author's reason; the page gives none.
+    /// The author's reason; an element gives none.
     pub reason: Option<String>,
 }
 
@@ -73,15 +70,12 @@ impl Kept {
     }
 }
 
-/// What the units keep: the calls of `noIntent()` the inventory holds, and
-/// what the annotations `kept` keep.
-pub(crate) fn of_units(
-    units: &[CapturedUnit],
-    inventory: &AuthoringInventory,
-    kept: &[KeptStrings],
-) -> Vec<Kept> {
+/// What the units, which `analysis` is of, keep: the calls of `noIntent()`,
+/// and what the annotations and the elements of markup keep.
+pub(crate) fn of_units(units: &[CapturedUnit], analysis: &Analysis) -> Vec<Kept> {
     let places = Places::new(units);
-    let calls = inventory.exclusions().iter().map(|exclusion| Kept {
+    let calls = analysis.inventory.inventory().exclusions();
+    let calls = calls.iter().map(|exclusion| Kept {
         by: KeptBy::NoIntent,
         place: places.whole(
             exclusion.occurrence().source(),
@@ -90,7 +84,7 @@ pub(crate) fn of_units(
         others: Vec::new(),
         reason: Some(exclusion.reason().to_owned()),
     });
-    let statements = kept.iter().filter_map(|kept| {
+    let statements = analysis.kept.iter().filter_map(|kept| {
         let strings = kept.strings().iter();
         let mut strings = strings.map(|range| places.whole(kept.source(), *range));
         Some(Kept {
@@ -100,7 +94,16 @@ pub(crate) fn of_units(
             reason: Some(kept.reason().to_owned()),
         })
     });
-    calls.chain(statements).collect()
+    let texts = analysis.kept_markup.iter().flat_map(|kept| {
+        let texts = kept.texts().iter();
+        texts.map(|range| Kept {
+            by: KeptBy::Translate,
+            place: places.whole(kept.source(), *range),
+            others: Vec::new(),
+            reason: None,
+        })
+    });
+    calls.chain(statements).chain(texts).collect()
 }
 
 /// How much is kept, by what keeps it, in one line for a reader; `None`
@@ -114,12 +117,7 @@ pub(crate) fn counted(kept: &[Kept]) -> Option<String> {
             "statements",
             "with an annotation",
         ),
-        (
-            KeptBy::Translate,
-            "text",
-            "texts",
-            "of index.html with translate=\"no\"",
-        ),
+        (KeptBy::Translate, "text", "texts", "with translate=\"no\""),
     ]
     .into_iter()
     .filter_map(|(by, one, many, how)| {
@@ -164,7 +162,7 @@ mod tests {
             ),
             (
                 vec![Translate, Annotation, NoIntent, Translate, Annotation],
-                Some("1 value with noIntent(), 2 statements with an annotation, and 2 texts of index.html with translate=\"no\""),
+                Some("1 value with noIntent(), 2 statements with an annotation, and 2 texts with translate=\"no\""),
             ),
         ] {
             let all: Vec<Kept> = by.iter().copied().map(kept).collect();

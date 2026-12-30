@@ -28,7 +28,7 @@ extend-exclude = [
   "crates/intlify_config/fixtures/json-schema-test-suite/tests/**",
   # The named character references HTML defines, such as `andd` and `Ofr`:
   # names, not words.
-  "crates/intlify_workflow/src/html/references.rs"
+  "crates/intlify_authoring_js/src/markup/references.rs"
 ]
 
 [default]

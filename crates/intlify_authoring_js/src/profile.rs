@@ -116,12 +116,17 @@ const TOLD: [(&str, &str); 4] = [
     ("ariaValueText", "aria-valuetext"),
 ];
 
+/// Whether what a property is assigned is shown as markup. Only elements and
+/// shadow roots have these names.
+pub(crate) fn markup_property(name: &str) -> bool {
+    matches!(name, "innerHTML" | "outerHTML")
+}
+
 /// Whether a property assigned to shows text, though the profile localizes
-/// none there: markup, the text an element is replaced with, or an attribute
-/// a reader is told. Only elements and shadow roots have these names.
+/// none there: the text an element is replaced with, or an attribute a reader
+/// is told. Only elements have these names.
 pub(crate) fn shown_property(name: &str) -> bool {
-    matches!(name, "innerHTML" | "outerHTML" | "outerText")
-        || TOLD.iter().any(|(property, _)| *property == name)
+    name == "outerText" || TOLD.iter().any(|(property, _)| *property == name)
 }
 
 /// Whether an attribute a `setAttribute` call names is one a reader is told,
@@ -343,8 +348,12 @@ mod tests {
 
     #[test]
     fn text_is_shown_at_a_sink_or_at_a_name_outside_the_profile_and_never_at_both() {
-        for name in ["innerHTML", "outerHTML", "outerText", "ariaDescription"] {
-            assert!(shown_property(name), "{name}");
+        for name in ["outerText", "ariaDescription"] {
+            assert!(shown_property(name) && !markup_property(name), "{name}");
+        }
+        for name in ["innerHTML", "outerHTML"] {
+            assert!(markup_property(name) && !shown_property(name), "{name}");
+            assert_eq!(sink_property(name), None);
         }
         for (property, attribute) in TOLD {
             assert!(shown_property(property), "{property}");
@@ -354,6 +363,7 @@ mod tests {
         }
         for sink in SINKS {
             assert!(!shown_property(sink.property), "{}", sink.property);
+            assert!(!markup_property(sink.property), "{}", sink.property);
             assert!(!sink.attribute.is_some_and(shown_attribute));
         }
         // A state, a reference, and another spelling show no text.

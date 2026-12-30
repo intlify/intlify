@@ -547,11 +547,7 @@ pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFai
         &compiled.units,
         &compiled.analysis,
     ));
-    let mut kept = kept::of_units(
-        &compiled.units,
-        compiled.analysis.inventory.inventory(),
-        &compiled.analysis.kept,
-    );
+    let mut kept = kept::of_units(&compiled.units, &compiled.analysis);
     kept.extend(crate::html::page_kept(&config.root));
     let unasked = config.text_check.then(|| {
         let places = Places::new(&compiled.units);
@@ -1752,6 +1748,7 @@ mod tests {
     use super::*;
     use crate::config::read_config;
     use crate::identity::{init, update};
+    use crate::kept::KeptBy;
 
     const APP: &str = concat!(
         "import { intent, mf2, noIntent } from 'intlify'\n",
@@ -2537,6 +2534,66 @@ mod tests {
 
         // Nothing was written.
         assert!(dir.path().join(".intlify/registry/current.json").exists());
+    }
+
+    #[test]
+    fn a_message_in_markup_is_lowered_in_its_place() {
+        let app = APP.replace(
+            "  save.textContent = 'Save'\n",
+            concat!(
+                "  save.innerHTML = `<b title=\"${intent('Keep it')}\">${intent('Save')}</b>`\n",
+                "  save.innerHTML += noIntent(`<i>${intent('Hi {$name}', { name })}</i> ${name}`, 'A name')\n",
+            ),
+        );
+        let (_dir, config) = project(&app);
+        let build = prepare(&config).unwrap();
+        let module = build.locale_module("en").unwrap();
+        let handle = |text: &str| handle_of(module, &format!("return \"{text}"));
+        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
+        for expected in [
+            format!(
+                "save.innerHTML = `<b title=\"${{format(handles[{}], 0)}}\">${{format(handles[{}], 1)}}</b>`",
+                handle("Keep it"),
+                handle("Save"),
+            ),
+            format!(
+                "save.innerHTML += (`<i>${{format(handles[{}], 2, {{ name }})}}</i> ${{name}}`)",
+                handle("Hi "),
+            ),
+        ] {
+            assert!(lowered.contains(&expected), "{expected}\n{lowered}");
+        }
+    }
+
+    #[test]
+    fn a_text_an_element_of_markup_keeps_is_listed_with_what_else_is_kept() {
+        let app = APP.replace(
+            "  save.textContent = 'Save'\n",
+            "  save.innerHTML = '<b translate=\"no\">Acme</b>'\n",
+        );
+        let (dir, config) = project(&app);
+        fs::write(
+            dir.path().join(crate::html::PAGE),
+            "<title translate=\"no\">Mail</title>\n",
+        )
+        .unwrap();
+        let kept: Vec<(KeptBy, String)> = listed(&config)
+            .unwrap()
+            .kept
+            .iter()
+            .map(|kept| (kept.by, kept.place.to_string()))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (
+                    KeptBy::NoIntent,
+                    "src/app.ts:13:23  noIntent('Intlify', 'Product name')".to_owned()
+                ),
+                (KeptBy::Translate, "src/app.ts:10:39  Acme".to_owned()),
+                (KeptBy::Translate, "index.html:1:23  'Mail'".to_owned()),
+            ]
+        );
     }
 
     #[test]

@@ -308,21 +308,43 @@ pub fn receiver_unproven() -> Detail {
 }
 
 /// A value shown through a DOM API the profile localizes nothing at, which
-/// cannot be localized there: markup (`innerHTML`, `outerHTML`,
-/// `insertAdjacentHTML()`), the text an element is replaced with
+/// cannot be localized there: the text an element is replaced with
 /// (`outerText`), a text node or an insertion (`document.createTextNode()`,
 /// `new Text()`, `insertAdjacentText()`, and `append()` and its kin when the
-/// argument is a text as it is spelled), what `document.write()` writes, the
-/// document's title, an `aria-` attribute a reader is told other than
-/// `aria-label`, an attribute sink set through an optional call, or a dialog
-/// (`alert()`, `confirm()`, `prompt()`).
+/// argument is a text as it is spelled), the document's title, an `aria-`
+/// attribute a reader is told other than `aria-label`, an attribute sink set
+/// through an optional call, a dialog (`alert()`, `confirm()`, `prompt()`), or
+/// markup (`innerHTML`, `outerHTML`, `insertAdjacentHTML()`,
+/// `document.write()`) none of which is written there.
 #[must_use]
 pub fn text_unfollowed() -> Detail {
     Detail::literal("text-unfollowed")
 }
 
+/// A text written in markup where that is shown: the text of an element, or
+/// an attribute a reader is told, that is not localized.
+#[must_use]
+pub fn markup_text() -> Detail {
+    Detail::literal("markup-text")
+}
+
+/// A value put in markup where that is shown, which nothing says is
+/// localized, or is no text: the first one of the markup.
+#[must_use]
+pub fn markup_value() -> Detail {
+    Detail::literal("markup-value")
+}
+
+/// A text written in markup, where the markup is not known to be shown, or
+/// `noIntent()` holds it.
+#[must_use]
+pub fn markup_text_undecided() -> Detail {
+    Detail::literal("markup-text-undecided")
+}
+
 /// A string literal or a template nothing decides about: no message, not
-/// kept as written, and not where a string is never text a reader sees.
+/// kept as written, not markup, and not where a string is never text a reader
+/// sees.
 #[must_use]
 pub fn text_undecided() -> Detail {
     Detail::literal("text-undecided")
@@ -516,6 +538,9 @@ mod tests {
             (sink_descriptor(), "sink-descriptor"),
             (receiver_unproven(), "receiver-unproven"),
             (text_unfollowed(), "text-unfollowed"),
+            (markup_text(), "markup-text"),
+            (markup_value(), "markup-value"),
+            (markup_text_undecided(), "markup-text-undecided"),
             (text_undecided(), "text-undecided"),
             (text_undecided_rest(), "text-undecided-rest"),
             (value_preformatted(), "value-preformatted"),

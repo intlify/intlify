@@ -20,9 +20,9 @@ use intlify_authoring::explanation::Explanation;
 use intlify_authoring::{
     MessageBody, MessageProjection, NonemptyText, OccurrenceRole, PatternPart,
 };
+use intlify_authoring_js::markup::{collapsed, words};
 
 use crate::analysis::Analysis;
-use crate::html::{collapsed, words};
 use crate::identity::{About, Warning};
 use crate::place::{Place, Places};
 use crate::sources::CapturedUnit;

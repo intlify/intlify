@@ -16,9 +16,11 @@
 //! Text shown where the profile localizes none would be left as written, so
 //! the survey records it too, for the analysis to stop there: a value
 //! written to a sink of a receiver with no known origin, and one shown
-//! through a DOM API outside the profile, such as `innerHTML` or `append()`.
+//! through a DOM API outside the profile, such as `alert()` or `append()`.
 //! Explicit authoring, a value traced to it, a literal without a letter, and
-//! a number leave no text as written wherever they are shown.
+//! a number leave no text as written wherever they are shown. Markup written
+//! where it is shown, as at `innerHTML`, is read as a reader sees it: each
+//! text in it is recorded, and each value put in it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,8 +28,9 @@ use intlify_authoring::Detail;
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentTarget,
     BinaryOperator, BindingPattern, CallExpression, Class, Declaration, ExportNamedDeclaration,
-    Expression, ForOfStatement, ForStatementLeft, Function, IdentifierReference, NewExpression,
-    Program, TSModuleDeclaration, VariableDeclarationKind, VariableDeclarator, WithStatement,
+    Expression, ForOfStatement, ForStatementLeft, Function, IdentifierReference, LogicalOperator,
+    NewExpression, Program, TSModuleDeclaration, VariableDeclarationKind, VariableDeclarator,
+    WithStatement,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::{ScopeFlags, Scoping, SymbolFlags, SymbolId};
@@ -37,10 +40,13 @@ use crate::binding::{Intrinsic, IntrinsicSymbols};
 use crate::cooked::{cook_static, CookFailure, Cooked};
 use crate::detail;
 use crate::limits::JsAuthoringLimits;
+use crate::markup::written::{Reading, WrittenMarkup};
 use crate::profile::{
-    shown_attribute, shown_property, sink_attribute, sink_property, TEXT_CONTENT_USAGE,
+    markup_property, shown_attribute, shown_property, sink_attribute, sink_property,
+    TEXT_CONTENT_USAGE,
 };
 use crate::syntax::{shows_no_text, static_literal, static_string, transparent};
+use crate::undecided::{quiet_attribute, COMPOSITIONS};
 
 use super::traced::Traces;
 
@@ -179,6 +185,25 @@ pub(super) struct Survey {
     pub(super) outside_profile: u64,
     /// Values shown through a DOM API outside the profile, in source order.
     pub(super) unfollowed: Vec<Unfollowed>,
+    /// Markup written where it is shown, in source order.
+    pub(super) markup: Vec<ShownMarkup>,
+    /// Each call of an intrinsic whose value is shown as text, whatever it
+    /// reads as.
+    pub(super) plain: BTreeSet<Key>,
+}
+
+/// Markup written where it is shown.
+#[derive(Debug)]
+pub(super) struct ShownMarkup {
+    /// Where it is written, inside its wrappers.
+    pub(super) inner: Span,
+    /// Each string and each template in it that holds a letter.
+    pub(super) strings: Vec<Span>,
+    /// Each text in it that is left as written.
+    pub(super) texts: Vec<Span>,
+    /// Each value in it that no text has and that nothing says is localized,
+    /// or is no text.
+    pub(super) values: Vec<Unfollowed>,
 }
 
 /// A value shown through a DOM API outside the profile, which would be left
@@ -192,6 +217,8 @@ pub(super) struct Unfollowed {
     pub(super) inner: Span,
     /// What is shown.
     pub(super) shown: Shown,
+    /// Whether it is shown as markup.
+    pub(super) as_markup: bool,
 }
 
 /// What a DOM API outside the profile shows.
@@ -460,18 +487,24 @@ impl Surveyor<'_> {
     /// Return whether `expression` is a direct `intent()`, `intentNodes()`,
     /// or `noIntent()`, which the explicit forms read.
     fn is_explicit(&self, expression: &Expression<'_>) -> bool {
-        let Expression::CallExpression(call) = transparent(expression) else {
-            return false;
-        };
+        matches!(
+            transparent(expression),
+            Expression::CallExpression(call) if self.called(call).is_some()
+        )
+    }
+
+    /// Return which of `intent()`, `intentNodes()` and `noIntent()` `call`
+    /// calls directly, if it does one.
+    fn called(&self, call: &CallExpression<'_>) -> Option<Intrinsic> {
         if call.optional {
-            return false;
+            return None;
         }
         let Expression::Identifier(callee) = &call.callee else {
-            return false;
+            return None;
         };
         self.symbol(callee)
             .and_then(|symbol| self.intrinsics.get(symbol))
-            .is_some_and(|intrinsic| {
+            .filter(|intrinsic| {
                 matches!(
                     intrinsic,
                     Intrinsic::Intent | Intrinsic::IntentNodes | Intrinsic::NoIntent
@@ -696,9 +729,15 @@ impl Surveyor<'_> {
         let AssignmentTarget::StaticMemberExpression(member) = &assignment.left else {
             return;
         };
-        // The document's title, and markup, show text the profile does not
-        // localize.
         let name = member.property.name.as_str();
+        // What is added to markup is markup of its own, and no piece of a
+        // text.
+        if markup_property(name) {
+            self.show_markup(&assignment.right);
+            return;
+        }
+        // The document's title, among others, shows text the profile does not
+        // localize.
         let compound = assignment.operator != AssignmentOperator::Assign;
         if shown_property(name) || (name == "title" && self.is_document(&member.object)) {
             if !compound {
@@ -709,6 +748,7 @@ impl Surveyor<'_> {
                     span: assignment.span,
                     inner: transparent(&assignment.right).span(),
                     shown: Shown::Compound,
+                    as_markup: false,
                 });
             }
             return;
@@ -894,16 +934,123 @@ impl Surveyor<'_> {
     /// Record `value` as shown through a DOM API outside the profile, unless
     /// nothing of it is left as written.
     fn show(&mut self, value: &Expression<'_>) {
+        self.note_plain(value);
         if !self.is_settled(value) {
-            self.found.unfollowed.push(Unfollowed {
-                span: value.span(),
-                inner: transparent(value).span(),
-                shown: if self.is_descriptor(value) {
-                    Shown::Descriptor
-                } else {
-                    Shown::Text
-                },
-            });
+            let unfollowed = self.unfollowed(value, false);
+            self.found.unfollowed.push(unfollowed);
+        }
+    }
+
+    /// `value`, which is left as written where it is shown.
+    fn unfollowed(&self, value: &Expression<'_>, as_markup: bool) -> Unfollowed {
+        Unfollowed {
+            span: value.span(),
+            inner: transparent(value).span(),
+            shown: if self.is_descriptor(value) {
+                Shown::Descriptor
+            } else {
+                Shown::Text
+            },
+            as_markup,
+        }
+    }
+
+    /// Record what is left as written of `value`, which is shown as markup.
+    fn show_markup(&mut self, value: &Expression<'_>) {
+        let reading = Reading {
+            source: self.text,
+            limits: self.limits,
+            is_raw: &|tag| self.is_raw(tag),
+        };
+        let Some(written) = WrittenMarkup::of(value, &reading) else {
+            if !self.is_settled(value) {
+                let unfollowed = self.unfollowed(value, true);
+                self.found.unfollowed.push(unfollowed);
+            }
+            return;
+        };
+        let is_settled = &|value: &Expression<'_>| self.is_settled_in_markup(value);
+        let seen = written.seen(is_settled, &quiet_attribute);
+        let values = seen.values.iter();
+        // Those in an attribute nothing is known of are asked about, as
+        // anywhere else.
+        let asked: BTreeSet<Span> = seen.strings.iter().map(|string| string.span()).collect();
+        let strings = written.strings().filter(|string| !asked.contains(string));
+        let shown = ShownMarkup {
+            inner: transparent(value).span(),
+            strings: strings.collect(),
+            values: values.map(|value| self.unfollowed(value, true)).collect(),
+            texts: seen.texts,
+        };
+        self.found.markup.push(shown);
+    }
+
+    /// Whether `expression` is the global `String.raw`.
+    fn is_raw(&self, expression: &Expression<'_>) -> bool {
+        matches!(
+            transparent(expression),
+            Expression::StaticMemberExpression(member)
+                if member.property.name == "raw" && self.is_global(&member.object, "String")
+        )
+    }
+
+    /// Whether no text of `value`, which is put in markup, is left as written
+    /// there: as anywhere it is shown, but that no node is shown in markup, and
+    /// that a call may hand on a text it is given.
+    fn is_settled_in_markup(&self, value: &Expression<'_>) -> bool {
+        match transparent(value) {
+            Expression::CallExpression(call) => match self.called(call) {
+                Some(intrinsic) => intrinsic != Intrinsic::IntentNodes,
+                None => self.is_traced(value) || self.hands_on_a_message(call),
+            },
+            Expression::ConditionalExpression(either) => {
+                self.is_settled_in_markup(&either.consequent)
+                    && self.is_settled_in_markup(&either.alternate)
+            }
+            // The left of `&&` is what chooses.
+            Expression::LogicalExpression(either) => {
+                (either.operator == LogicalOperator::And || self.is_settled_in_markup(&either.left))
+                    && self.is_settled_in_markup(&either.right)
+            }
+            _ => self.is_settled(value),
+        }
+    }
+
+    /// Whether `call` gives a text it is given, as one that escapes it does: it
+    /// is given one that is settled, and nothing else that may be a text, and
+    /// its value is not made from another one that it is called on.
+    fn hands_on_a_message(&self, call: &CallExpression<'_>) -> bool {
+        let given = || call.arguments.iter().map(Argument::as_expression);
+        let made_from = match transparent(&call.callee) {
+            Expression::StaticMemberExpression(member)
+                if COMPOSITIONS.contains(&member.property.name.as_str()) =>
+            {
+                Some(&member.object)
+            }
+            _ => None,
+        };
+        given().flatten().any(|given| !shows_no_text(given))
+            && given().all(|given| given.is_some_and(|given| self.is_settled_in_markup(given)))
+            && made_from.is_none_or(|object| self.is_settled_in_markup(object))
+    }
+
+    /// Note each call of an intrinsic that `value`, which is shown as text,
+    /// may be the value of.
+    fn note_plain(&mut self, value: &Expression<'_>) {
+        let mut left = vec![value];
+        while let Some(value) = left.pop() {
+            match transparent(value) {
+                Expression::ConditionalExpression(either) => {
+                    left.extend([&either.consequent, &either.alternate]);
+                }
+                Expression::LogicalExpression(either) => {
+                    left.extend([&either.left, &either.right]);
+                }
+                Expression::CallExpression(call) if self.called(call).is_some() => {
+                    self.found.plain.insert(key(call.span));
+                }
+                _ => {}
+            }
         }
     }
 
@@ -956,7 +1103,13 @@ impl Surveyor<'_> {
         let name = member.property.name.as_str();
         let shown = match name {
             "createTextNode" if self.is_document(&member.object) => argument(0),
-            "insertAdjacentText" | "insertAdjacentHTML" => argument(1),
+            "insertAdjacentText" => argument(1),
+            "insertAdjacentHTML" => {
+                if let Some(markup) = argument(1) {
+                    self.show_markup(markup);
+                }
+                None
+            }
             "setAttribute" => argument(0).and_then(static_string).and_then(|attribute| {
                 let lower = attribute.to_ascii_lowercase();
                 // A sink spelled as it is, by a call of two arguments that is
@@ -977,7 +1130,7 @@ impl Surveyor<'_> {
                 .and_then(|_| argument(2)),
             "write" | "writeln" if self.is_document(&member.object) => {
                 for written in call.arguments.iter().filter_map(Argument::as_expression) {
-                    self.show(written);
+                    self.show_markup(written);
                 }
                 None
             }
@@ -986,6 +1139,7 @@ impl Surveyor<'_> {
             "append" if self.may_append_an_entry(call, &member.object) => None,
             name if INSERTIONS.contains(&name) => {
                 for inserted in call.arguments.iter().filter_map(Argument::as_expression) {
+                    self.note_plain(inserted);
                     if self.inserts_text(inserted) {
                         self.show(inserted);
                     }
@@ -1037,12 +1191,7 @@ impl Surveyor<'_> {
     fn is_raw_string(&self, expression: &Expression<'_>) -> bool {
         matches!(
             transparent(expression),
-            Expression::TaggedTemplateExpression(tagged)
-                if matches!(
-                    transparent(&tagged.tag),
-                    Expression::StaticMemberExpression(member)
-                        if member.property.name == "raw" && self.is_global(&member.object, "String")
-                )
+            Expression::TaggedTemplateExpression(tagged) if self.is_raw(&tagged.tag)
         )
     }
 
@@ -1094,6 +1243,7 @@ impl Surveyor<'_> {
             usage,
             element,
         } = write;
+        self.note_plain(value);
         let is_authored = !compound && (self.is_explicit(value) || self.is_traced(value));
         if is_authored || shows_no_text(value) {
             return;
