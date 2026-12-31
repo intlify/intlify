@@ -678,6 +678,19 @@ mod tests {
     }
 
     #[test]
+    fn places_whose_path_takes_the_room_of_a_log_are_counted() {
+        // There is room for the path in the command, and not for a line of each.
+        let path = format!("src/{}/a.ts", "d".repeat(ASIDE / 5));
+        let listed: Vec<Warning> = (1..=6)
+            .map(|line| warning(&format!("kind-{line}"), &path, line))
+            .collect();
+        let text = said(&listed, &[], false);
+        assert!(text.len() <= ASIDE, "{}", text.len());
+        assert_eq!(text.matches("\n  1 place in 1 file").count(), 6, "{text}");
+        assert!(text.contains(&format!("--path {path}")), "{text}");
+    }
+
+    #[test]
     fn the_files_are_right_below_the_places_and_the_command_is_apart_from_them() {
         let listed = warned("text-undecided", &["src/a.ts", "src/b.ts"], 200);
         let said = said(&listed, &[], false);

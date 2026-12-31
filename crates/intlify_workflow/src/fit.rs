@@ -33,6 +33,11 @@ pub(crate) const ASIDE: usize = MOST / 4;
 /// go on to the others, and report five of them at once.
 pub(crate) const MODULE: usize = MOST / 5;
 
+/// The most bytes that a report without room writes of something on one line
+/// where it can say how many there are instead: the only place of a kind of
+/// diagnostic, or the paths that the command was given.
+pub(crate) const LINE: usize = ASIDE / 10;
+
 /// The longest command that only repeats what the reader ran, in bytes, that a
 /// report without room for all of it writes out; a longer one it names in
 /// words.

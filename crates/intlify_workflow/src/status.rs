@@ -421,8 +421,9 @@ fn translations_said(
     let mut said = String::new();
     let falls_back = |locale: &String| fallback_line(locale, &fallbacks_of(messages, locale));
     let mut fallbacks: Vec<String> = locales.iter().filter_map(falls_back).collect();
+    let bytes = |line: &String| line.len() + within.len() + "\n".len();
     // Those of very many locales would take the room of all else.
-    if !form.is_whole() && fallbacks.iter().map(String::len).sum::<usize>() > ASIDE {
+    if !form.is_whole() && fallbacks.iter().map(bytes).sum::<usize>() > ASIDE {
         fallbacks = first_fallbacks(&fallbacks, form.items);
     }
     for line in fallbacks {
@@ -1286,6 +1287,44 @@ mod tests {
             translations_said(&lacking, &locales, look, within, Form::WHOLE),
             "2 messages in src/ui lack a current translation; 3 warnings above need a look\n"
         );
+    }
+
+    #[test]
+    fn the_locales_that_fall_back_are_counted_where_their_lines_take_the_room_of_the_rest() {
+        let locales: Vec<String> = (10..30).map(|n| format!("x{n}")).collect();
+        let mut message = listed_at("src/a.ts:1:1", "0a");
+        let shown_in = |locale: &String| {
+            let state = sync::LocaleState::Fallback {
+                definition_locale: "en".to_owned(),
+                problem: TranslationProblem::Missing,
+            };
+            (locale.clone(), state)
+        };
+        message.locales = locales.iter().map(shown_in).collect();
+        let line = "x10 falls back to en for 1 message\n".len();
+        // As long as the twenty lines take all that is for them, with the part
+        // that each names.
+        let within = |bytes: usize| " in ".to_owned() + &"d".repeat(bytes - " in ".len());
+        let most = within(ASIDE / locales.len() - line);
+        assert_eq!(locales.len() * (line + most.len()), ASIDE);
+        let said = |within: &str, form: Form| {
+            let messages = [message.clone()];
+            let said = translations_said(&messages, &locales, "", within, form);
+            let lines = said.lines().filter(|line| line.contains(" back")).count();
+            let more = said.contains(&format!("\n15 more locales fall back{within}\n"));
+            (lines, more)
+        };
+        let short = Form {
+            files: 0,
+            rows: 0,
+            lists: crate::fit::Lists::First(5),
+            ..Form::WHOLE
+        };
+        assert_eq!(said(&most, short), (20, false));
+        let longer = format!("{most}d");
+        assert_eq!(said(&longer, short), (6, true));
+        // A report that has room for all it has to say has each.
+        assert_eq!(said(&longer, Form::WHOLE), (20, false));
     }
 
     #[test]

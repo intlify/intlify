@@ -23,6 +23,7 @@ use intlify_sync::place_key;
 use crate::args::closest;
 use crate::config::ProjectConfig;
 use crate::diagnostics::codes;
+use crate::fit::LINE;
 use crate::html::{has_page, PAGE};
 use crate::identity::{listing, option_words, shell_word};
 use crate::names::composed;
@@ -222,8 +223,9 @@ impl Scope {
         self.kind.as_deref().is_none_or(|kind| kind == code)
     }
 
-    /// The files it is about, after a space, to go inside a sentence; empty
-    /// where every file is in it.
+    /// The files it is about, after a space, to go inside a sentence, such as
+    /// each of those a report counts something in; empty where every file is in
+    /// it.
     pub(crate) fn within(&self) -> String {
         if self.paths.is_empty() {
             return String::new();
@@ -234,7 +236,11 @@ impl Scope {
         } else {
             listing(&self.paths)
         };
-        format!(" in {shown}")
+        match self.paths.len() {
+            _ if shown.len() <= LINE => format!(" in {shown}"),
+            1 => " in the path given".to_owned(),
+            many => format!(" in the {many} paths given"),
+        }
     }
 
     /// What it was made from, as a JSON document says it.
@@ -945,6 +951,20 @@ mod tests {
         assert_eq!(within(&["a", "b", "c", "d"]), " in a, b, c, and d");
         assert_eq!(
             within(&["a", "b", "c", "d", "e"]),
+            " in a, b, c, and 2 more paths"
+        );
+        // A report says it more than once, so what takes more than a line of it
+        // is counted.
+        let long = "d".repeat(LINE);
+        assert_eq!(within(&[&long]), format!(" in {long}"));
+        assert_eq!(within(&[&format!("{long}d")]), " in the path given");
+        assert_eq!(within(&["a", &long]), " in the 2 paths given");
+        assert_eq!(
+            within(&["a", "b", &long, "c", "d"]),
+            " in the 5 paths given"
+        );
+        assert_eq!(
+            within(&["a", "b", "c", "d", &long]),
             " in a, b, c, and 2 more paths"
         );
     }

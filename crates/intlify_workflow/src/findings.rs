@@ -18,7 +18,7 @@ use std::fmt::{self, Write as _};
 
 use intlify_sync::place_key;
 
-use crate::fit::{Form, Lists, MOST};
+use crate::fit::{Form, Lists, LINE, MOST};
 use crate::html::{PAGE, PAGE_TEXT};
 use crate::identity::{option_words, stops_a_check, Blocking, Warning};
 use crate::kinds::{kinds, Kind, Told};
@@ -894,14 +894,14 @@ fn kinds_shown(kinds: usize, most: usize) -> usize {
     kinds.min(most.max(1))
 }
 
-/// How many of so many `places` of a kind a list has that has at most `most` of
+/// How many of the places of `kind` a list has that has at most `most` of
 /// them. It has each where that is one line more, as is saying how many there
-/// are.
-fn places_shown(places: usize, most: usize) -> usize {
-    if places < most.saturating_add(2) {
-        places
-    } else {
-        most
+/// are, but the only one of a list of none that takes no more than such a line.
+fn places_shown(kind: &Kind, most: usize) -> usize {
+    match &kind.places[..] {
+        [only] if most == 0 && only.shown().len() > LINE => 0,
+        places if places.len() < most.saturating_add(2) => places.len(),
+        _ => most,
     }
 }
 
@@ -911,7 +911,7 @@ fn left_of<'a>(kinds: &[&'a Kind], most: usize) -> Vec<(&'a Kind, &'a [Told])> {
     let shown = kinds_shown(kinds.len(), most);
     let kinds = kinds.iter().enumerate().map(|(index, kind)| {
         let first = if index < shown {
-            places_shown(kind.places.len(), most)
+            places_shown(kind, most)
         } else {
             0
         };
@@ -953,13 +953,13 @@ fn first_of(kinds: &[&Kind], most: usize, fixes: bool, said: &[Kind]) -> String 
 /// `kind`, for a reader, below `head`, which says what it is: how many places
 /// it has, and the first of them, at most `most`; or each of them.
 fn first_places(kind: &Kind, most: usize, head: &str) -> String {
-    let shown = places_shown(kind.places.len(), most);
+    let shown = places_shown(kind, most);
     let mut out = head.to_owned();
     if shown < kind.places.len() {
         let files: HashSet<&str> = kind.places.iter().map(|told| &*told.place.path).collect();
         let within = match files.iter().next() {
-            Some(only) if files.len() == 1 => (*only).to_owned(),
-            _ => format!("{} files", files.len()),
+            Some(only) if files.len() == 1 && only.len() <= LINE => (*only).to_owned(),
+            _ => count(files.len(), "file", "files"),
         };
         let _ = write!(
             out,
@@ -2283,9 +2283,9 @@ mod tests {
 
     #[test]
     fn the_sentences_that_name_the_files_are_counted_in_the_report_of_them() {
-        // Each of the first two takes some 6,000 bytes for its places.
-        let files = ["a", "b", "c"].map(|name| format!("src/{}/{name}.ts", "d".repeat(500)));
-        let all = files.iter().map(|file| lines(file, 12));
+        // Each of the first two takes some 7,000 bytes for its places.
+        let files = ["a", "b", "c"].map(|name| format!("src/{}/{name}.ts", "d".repeat(170)));
+        let all = files.iter().map(|file| lines(file, 36));
         let all = warned("page-text", &all.collect::<Vec<_>>().concat());
         let found = Findings::new(&[], &all, &WHOLE);
         let (when, _) = more(&found, form(Lists::First(1), 0)).unwrap();
@@ -2513,6 +2513,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_only_place_of_a_kind_is_counted_where_that_is_far_shorter() {
+        let at = |bytes: usize| {
+            let end = "/a.ts:1:1  'a'";
+            let path = format!("src/{}/a.ts", "d".repeat(bytes - "src/".len() - end.len()));
+            kinds(&warned("page-text", &lines(&path, 1)))
+        };
+        let shown = |kinds: &[Kind], most: usize| {
+            let text = first_of_each(kinds, most, false, &[]);
+            let line = text.lines().nth(1).unwrap().to_owned();
+            assert_eq!(
+                leaves_out(kinds, most),
+                line.starts_with("  1 place"),
+                "{line}"
+            );
+            assert_eq!(
+                places_of(&others_of_each(kinds, most)),
+                usize::from(leaves_out(kinds, most))
+            );
+            line
+        };
+        let place = |kinds: &[Kind]| kinds[0].places[0].shown();
+        let line = at(LINE);
+        assert_eq!(place(&line).len(), LINE);
+        assert_eq!(shown(&line, 0), format!("    {}", place(&line)));
+        // Its file is still short enough to name.
+        let more = at(LINE + 1);
+        let file = &more[0].places[0].place.path;
+        assert_eq!(shown(&more, 0), format!("  1 place in {file}"));
+        // It is there in a list that has some, however long it is.
+        assert_eq!(shown(&more, 1), format!("    {}", place(&more)));
+        let file = |bytes: usize| at(bytes + ":1:1  'a'".len());
+        assert_eq!(file(LINE)[0].places[0].place.path.len(), LINE);
+        assert!(shown(&file(LINE), 0).starts_with("  1 place in src/"));
+        assert_eq!(shown(&file(LINE + 1), 0), "  1 place in 1 file");
+    }
+
+    #[test]
+    fn the_places_of_one_file_are_said_to_be_in_it_unless_its_name_is_long() {
+        let counted = |letters: usize| {
+            let path = format!("src/{}.ts", "d".repeat(letters));
+            let kinds = kinds(&warned("page-text", &lines(&path, 9)));
+            let text = first_of_each(&kinds, 0, false, &[]);
+            text.lines().nth(1).unwrap().to_owned()
+        };
+        let named = LINE - "src/.ts".len();
+        assert_eq!(
+            counted(named),
+            format!("  9 places in src/{}.ts", "d".repeat(named))
+        );
+        assert_eq!(counted(named + 1), "  9 places in 1 file");
     }
 
     #[test]
