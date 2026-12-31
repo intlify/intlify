@@ -31,10 +31,10 @@ use crate::describe;
 use crate::findings::Findings;
 use crate::fit::{Form, REPEATED};
 use crate::identity::{
-    intlify_line, option_words, settlement, shell_line_but, stops_a_check, too_many_choices,
-    uncomment_first, About, Choice, ChoiceFailure, IdentityFailure, Settle, Undeclared,
-    Unestablished, Warning, BEFORE_IT_BROKE, CANDIDATES_IN_BRIEF, CANDIDATES_SHOWN, IMPORTED_SINCE,
-    MADE_SINCE, NO_COPY, OF_SEVERAL,
+    intlify_line, option_words, settlement, shell_line, shell_line_but, stops_a_check,
+    too_many_choices, uncomment_first, About, Choice, ChoiceFailure, IdentityFailure, Settle,
+    Undeclared, Unestablished, Warning, BEFORE_IT_BROKE, CANDIDATES_IN_BRIEF, CANDIDATES_SHOWN,
+    IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
 };
 use crate::kinds::{kinds, Kind};
 use crate::limits::Bytes;
@@ -81,15 +81,30 @@ impl Context<'_> {
     /// The command again, with its own options and then `options`, run
     /// `when`.
     fn again(&self, options: &[String], when: &str) -> Next {
-        let words = [self.own, options].concat();
-        Next::of(self.words, &words, when).or_say("run the same command again")
+        self.repeated(options, when, "run the same command again")
     }
 
     /// The command again with `--json`, which shows every item of what its
     /// text cuts short.
     pub(crate) fn as_json(&self) -> Next {
-        let words = [self.own, self.options, &["--json".to_owned()]].concat();
-        Next::of(self.words, &words, "to see them all").or_say("run the same command with --json")
+        let options = [self.options, &["--json".to_owned()]].concat();
+        self.repeated(
+            &options,
+            "to see them all",
+            "run the same command with --json",
+        )
+    }
+
+    /// The command with its own options and then `options`, run `when`. Its own
+    /// may be so many that a report names it in `words`; one without any may
+    /// not be what the reader ran, as the update that `intlify init` ends with.
+    fn repeated(&self, options: &[String], when: &str, words: &str) -> Next {
+        let next = Next::of(self.words, &[self.own, options].concat(), when);
+        if self.own.is_empty() {
+            next
+        } else {
+            next.or_say(words)
+        }
     }
 }
 
@@ -707,9 +722,12 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
     let file = context.path(context.config);
     let per_profile = |mut failure: Failure, ids: &[String]| {
         for id in ids {
-            let mut options = context.located.to_vec();
-            options.extend(option_words("--profile", id));
-            failure = failure.then(context.again(&options, &format!("To use the profile {id}")));
+            let named = option_words("--profile", id);
+            failure = failure.then(context.repeated(
+                &[context.located, &named].concat(),
+                &format!("To use the profile {id}"),
+                &format!("run the same command with {}", shell_line(&named)),
+            ));
         }
         failure.with("profiles", ids)
     };
@@ -2193,6 +2211,49 @@ mod tests {
                 context.as_json().in_words(short),
                 Some("run the same command with --json")
             );
+        });
+        // One without options of its own may not be what the reader ran.
+        let far = ["--cwd".to_owned(), "a".repeat(REPEATED)];
+        within("registry update", |context| {
+            let context = Context {
+                options: &far,
+                ..*context
+            };
+            assert_eq!(context.again(&far, "Now").in_words(short), None);
+            assert_eq!(context.as_json().in_words(short), None);
+        });
+    }
+
+    #[test]
+    fn a_long_command_that_needs_a_profile_is_named_with_the_one_to_add() {
+        let own: Vec<String> = (1..=100)
+            .flat_map(|line| ["--allocate".to_owned(), format!("src/a.ts:{line}:7")])
+            .collect();
+        let short = Form {
+            lists: Lists::First(1),
+            ..Form::WHOLE
+        };
+        let ids = ["app", "-web", "my app"].map(str::to_owned).to_vec();
+        within("registry confirm", |context| {
+            let context = Context {
+                own: &own,
+                ..*context
+            };
+            for failure in [
+                ConfigFailure::ProfileRequired(ids.clone()),
+                ConfigFailure::UnknownProfile("x".to_owned(), ids.clone()),
+            ] {
+                let failure = config_failure(&failure, &context);
+                let words = failure.next.iter().map(|next| next.in_words(short));
+                assert_eq!(
+                    words.collect::<Vec<_>>(),
+                    [
+                        Some("run the same command with --profile app"),
+                        Some("run the same command with --profile=-web"),
+                        Some("run the same command with --profile \"my app\""),
+                    ]
+                );
+            }
         });
     }
 
