@@ -253,6 +253,31 @@ mod tests {
         }
     }
 
+    /// The document of the package at `path`.
+    fn document(path: &str) -> String {
+        let package = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/intlify/");
+        std::fs::read_to_string(format!("{package}{path}")).expect("the document is readable")
+    }
+
+    #[test]
+    fn the_documents_say_how_many_bytes_there_are_for_each_thing() {
+        let bytes = |bytes: usize| format!("{},{:03} bytes", bytes / 1_000, bytes % 1_000);
+        for path in ["docs/commands.md", "AGENTS.md"] {
+            assert!(
+                document(path).contains(&format!("writes at most {}", bytes(MOST))),
+                "{path}"
+            );
+        }
+        let diagnostics = document("docs/diagnostics.md");
+        for said in [
+            format!("a quarter of that, {},", bytes(ASIDE)),
+            format!("either has {} for one module", bytes(MODULE)),
+        ] {
+            assert!(diagnostics.contains(&said), "{said}");
+        }
+        assert_eq!(ASIDE * 4, MOST);
+    }
+
     #[test]
     fn what_fits_is_written_whole_at_once() {
         let sizes = Sizes {
