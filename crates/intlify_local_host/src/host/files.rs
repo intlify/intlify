@@ -7,11 +7,12 @@
 //! The directory holds the current registry, the update that produced it and
 //! the inventory that update was planned from, and a copy of every source
 //! that inventory was analyzed from, which the next update derives its edit
-//! evidence against. `current.json` names each of them by its digest, so it
-//! alone says which state is kept: a file that is not the one it names is
-//! never taken for it. A state that lacks one is refused when it is read,
-//! never repaired, and never read as a new binding. The directory is meant to
-//! be kept under version control, which recovers it.
+//! evidence against. A copy has marks in it, for Git to tell it from its
+//! source. `current.json` names each of them by its digest, so it alone says
+//! which state is kept: a file that is not the one it names is never taken for
+//! it. A state that lacks one is refused when it is read, never repaired, and
+//! never read as a new binding. The directory is meant to be kept under
+//! version control, which recovers it.
 //!
 //! A write puts each file that changes into `pending/`, and leaves those of
 //! the state before it as they are. Then it replaces `current.json`, in one
@@ -28,6 +29,7 @@
 //! No link below the directory is followed. It would lead to the files of
 //! another, and a registry may come with a repository that is not trusted.
 
+mod copies;
 mod denied;
 mod lines;
 mod lock;
@@ -41,6 +43,7 @@ use intlify_authoring::{IntegrityDigest, SourceSnapshot, UnitName};
 use intlify_shared_json::encoding::digest_bytes;
 use serde::{Deserialize, Serialize};
 
+use self::copies::{marked, unmarked};
 use self::denied::once_allowed;
 use self::lines::{laid_out, sealed};
 use self::lock::{Lock, LOCK};
@@ -136,9 +139,9 @@ pub struct StateLimits {
     pub file_bytes: u64,
     /// The most sources listed.
     pub sources: usize,
-    /// The largest copy of a source read.
+    /// The largest copy of a source read, with its marks.
     pub source_bytes: u64,
-    /// The most all the copies hold together.
+    /// The most all the sources hold together, without marks.
     pub all_source_bytes: u64,
 }
 
@@ -194,14 +197,25 @@ impl Named {
         }
     }
 
+    /// What it is written as where it holds `bytes`.
+    fn written(&self, bytes: &[u8]) -> Vec<u8> {
+        if self.is_artifact {
+            laid_out(bytes)
+        } else {
+            marked(bytes)
+        }
+    }
+
     /// The bytes of the file, when what is `stored` in one is this.
     fn read(&self, stored: Vec<u8>) -> Option<Vec<u8>> {
-        let bytes = if self.is_artifact {
-            sealed(&stored)
-        } else {
-            stored
-        };
-        (digest_of(&bytes) == self.digest).then_some(bytes)
+        let is_this = |bytes: &Vec<u8>| digest_of(bytes) == self.digest;
+        if self.is_artifact {
+            return Some(sealed(&stored)).filter(is_this);
+        }
+        // An earlier version wrote a copy without the marks.
+        unmarked(&stored)
+            .filter(is_this)
+            .or_else(|| Some(stored).filter(is_this))
     }
 }
 
@@ -589,22 +603,20 @@ fn write_pending(
         create_dir(directory)?;
     }
     for (file, bytes) in pointer.files().iter().zip(state.files()) {
-        if read_kept(dir, file, limits)?.is_some() {
+        let written = file.written(bytes);
+        // What is there may be read as this and be in another form, that of an
+        // earlier version or of a tool. It is written anew.
+        if read_file(&dir.join(&file.path), file.most(limits))?.as_ref() == Some(&written) {
             continue;
         }
         let path = pending.join(&file.path);
-        if file.is_artifact {
-            let laid_out = laid_out(bytes);
-            if sealed(&laid_out) != bytes {
-                return Err(StateFailure::Unreadable(
-                    path,
-                    "an artifact this state cannot keep exactly",
-                ));
-            }
-            write_file(&path, &laid_out, file.most(limits))?;
-        } else {
-            write_file(&path, bytes, file.most(limits))?;
+        if file.is_artifact && sealed(&written) != bytes {
+            return Err(StateFailure::Unreadable(
+                path,
+                "an artifact this state cannot keep exactly",
+            ));
         }
+        write_file(&path, &written, file.most(limits))?;
     }
     write_file(
         &pending.join(POINTER),
@@ -1080,14 +1092,35 @@ mod tests {
     }
 
     #[test]
-    fn an_artifact_is_laid_out_and_a_copy_is_as_its_source() {
+    fn an_artifact_is_laid_out_and_a_copy_has_a_mark_before_each_line() {
         let dir = holding(&first());
         let files = files_in(dir.path());
         assert_eq!(
             String::from_utf8_lossy(&files[INVENTORY]),
             "{\n  \"kind\": \"inventory\",\n  \"text\": \"\\u00e9\\n\",\n  \"n\": [\n    1\n  ]\n}\n"
         );
-        assert_eq!(files[&copy_of("src/app.ts")], b"a = 'Save'\n");
+        assert_eq!(files[&copy_of("src/app.ts")], b"|a = 'Save'\n");
+    }
+
+    #[test]
+    fn what_is_kept_in_another_form_is_read_and_written_anew() {
+        let dir = holding(&first());
+        // An earlier version wrote a copy without the marks, and a tool may lay
+        // an artifact out its own way.
+        for source in &first().sources {
+            let copy = copy_of(source.snapshot.unit().as_str());
+            fs::write(dir.path().join(copy), &source.bytes).unwrap();
+        }
+        let inventory = first().step.unwrap().inventory;
+        fs::write(dir.path().join(INVENTORY), inventory).unwrap();
+        assert_eq!(present(dir.path()), first());
+        // The inventory and the source of `src/lib/menu.ts` stay as they are.
+        let next = StoredState {
+            step: first().step,
+            ..second()
+        };
+        write_state(dir.path(), &first(), &next, &LIMITS).unwrap();
+        assert_eq!(files_in(dir.path()), files_in(holding(&next).path()));
     }
 
     #[test]
@@ -1167,8 +1200,10 @@ mod tests {
     #[test]
     fn a_file_that_could_not_be_read_again_is_not_written() {
         let dir = holding(&first());
+        // With a mark in each line, the copy holds as many.
         let of_size = |bytes: u64| {
-            let text = "a".repeat(usize::try_from(bytes).unwrap());
+            let last = usize::try_from(bytes - 2 * 500 - 1).unwrap();
+            let text = "\n".repeat(500) + &"a".repeat(last);
             updated(2, &[("src/app.ts", &text)])
         };
         let one_more = of_size(LIMITS.source_bytes + 1);
@@ -1716,7 +1751,7 @@ mod tests {
                 fs::write(dir.join(REGISTRY), &other[REGISTRY]).unwrap();
             }),
             ("not what current.json names", |dir| {
-                fs::write(dir.join(copy_of("src/app.ts")), "a = 'Save'\r\n").unwrap();
+                fs::write(dir.join(copy_of("src/app.ts")), "|a = 'Save'\r\n").unwrap();
             }),
             ("not a state pointer", |dir| {
                 fs::write(dir.join(POINTER), b"{}").unwrap();
@@ -1796,7 +1831,8 @@ mod tests {
     #[test]
     fn the_sources_read_are_those_a_project_may_have() {
         let dir = holding(&first());
-        // The copies of the first state hold 11, 11 and 10 bytes.
+        // The sources of the first state hold 11, 11 and 10 bytes, and each
+        // copy one more.
         let reads = |sources, source_bytes, all_source_bytes| {
             let limits = StateLimits {
                 sources,
@@ -1806,24 +1842,24 @@ mod tests {
             };
             read_state(dir.path(), &limits)
         };
-        assert_eq!(reads(3, 11, 32), Ok(StateRead::Present(first())));
+        assert_eq!(reads(3, 12, 32), Ok(StateRead::Present(first())));
         let app = copy_name(first().sources[0].snapshot.unit());
         let app = dir.path().join(SOURCES).join(app);
-        assert_eq!(reads(3, 10, 32), Err(StateFailure::TooLarge(app, 10)));
+        assert_eq!(reads(3, 11, 32), Err(StateFailure::TooLarge(app, 11)));
         let refused = |why| Err(StateFailure::Unreadable(dir.path().join(POINTER), why));
         assert_eq!(
-            reads(2, 11, 32),
+            reads(2, 12, 32),
             refused("it names more sources than a project may have")
         );
         assert_eq!(
-            reads(3, 11, 31),
+            reads(3, 12, 31),
             refused("it names larger sources than a project may have")
         );
     }
 
     #[test]
     fn no_state_is_written_that_could_not_be_read_again() {
-        // The copies of the first state hold 11, 11 and 10 bytes.
+        // The sources of the first state hold 11, 11 and 10 bytes.
         let within = |sources, all_source_bytes| StateLimits {
             sources,
             all_source_bytes,

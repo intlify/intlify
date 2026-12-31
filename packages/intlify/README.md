@@ -357,25 +357,25 @@ The message's item in the work set shows it as its `description`. The statement 
 | `.intlify/store/` | The imported translations, one file for each locale | Yes |
 | `.intlify/work-set.json` | The work set `intlify sync` writes; `intlify import` removes it once it imports a translation from it | No: name it in `.gitignore` |
 
-The registry holds the sources byte for byte, so every command stops where a tool rewrote a copy. Keep Git from converting line endings, as it does on Windows by default, with two lines in `.gitattributes`:
+The registry holds a copy of each source, with a `|` before each line and at every 64 bytes of a long one. That tells the two apart for Git, which would otherwise take a new copy for the place a source was moved to, and merge into it what another branch changed. Every command stops where a tool rewrote a copy. Keep Git from converting line endings, as it does on Windows by default, with two lines in `.gitattributes`:
 
 ```text
 * text=auto eol=lf
 .intlify/** -text
 ```
 
-The first is for the sources themselves, where a message written over several lines asks for a choice once its line endings change. Have a formatter leave `.intlify/` alone as well. It breaks nothing by laying out the JSON files its own way, but an update writes each one it changes in the way it was.
+The first is for the sources themselves, where a message written over several lines asks for a choice once its line endings change. Have a formatter leave `.intlify/` alone as well. It breaks nothing by laying out the JSON files its own way, but the next update that changes something writes them the way they were.
 
 An update takes effect in one step: one that is stopped halfway leaves the registry as it was or as updated. It may also leave a directory `.intlify/registry/pending`, which belongs to the registry until the next update clears it. Of two commands that update the registry at the same time, one writes nothing, and says to run it again.
 
 Two branches that each change UI text conflict in `.intlify/`, whose files cannot be merged by hand. Take all of it from one side, settle the conflicts of the sources, and update:
 
 ```sh
-git restore --source=HEAD --staged --worktree .intlify
+git restore --source=HEAD --staged --worktree --ignore-unmerged .intlify
 intlify registry update
 ```
 
-`HEAD` is the side the merge started from, and `MERGE_HEAD` the other; once the merge is committed, they are `HEAD^1` and `HEAD^2`. A message only the side left out had gets a new ID, so `intlify sync` asks for its translation again, which that side still has: `git show MERGE_HEAD:./.intlify/store/ja.json` shows its translations into Japanese.
+`HEAD` is the side the merge started from, and `MERGE_HEAD` the other; once the merge is committed, they are `HEAD^1` and `HEAD^2`. Git warns of a copy in `.intlify/registry/sources` that `HEAD` does not have: remove it, or leave it for a later update to remove. A message only the side left out had gets a new ID, so `intlify sync` asks for its translation again, which that side still has: `git show MERGE_HEAD:./.intlify/store/ja.json` shows its translations into Japanese.
 
 Where that side revised the translation of a message both have, nothing says so, and the one of `HEAD` stays. `git diff HEAD...MERGE_HEAD -- .intlify/store` shows what that side changed since the two parted, with the ID of each message, which `intlify status` shows beside its place. To keep one, revise it here too, with `intlify sync --revise <PLACE>` and `intlify import`.
 

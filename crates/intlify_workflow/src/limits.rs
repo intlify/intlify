@@ -47,7 +47,8 @@ pub(crate) const STATE_LIMITS: StateLimits = StateLimits {
     file_bytes: decode::MAX_BYTES as u64,
     // The state keeps a copy of each unit that was captured.
     sources: CAPTURE_LIMITS.units,
-    source_bytes: CAPTURE_LIMITS.unit_bytes,
+    // It holds marks, the most of them where each line is a line break alone.
+    source_bytes: 2 * CAPTURE_LIMITS.unit_bytes,
     all_source_bytes: CAPTURE_LIMITS.total_bytes,
 };
 
@@ -167,7 +168,7 @@ mod tests {
     fn everything_kept_can_be_read_again() {
         // The state keeps the captured units and their bytes, one file each.
         const { assert!(CAPTURE_LIMITS.units <= STATE_LIMITS.sources) };
-        const { assert!(CAPTURE_LIMITS.unit_bytes <= STATE_LIMITS.source_bytes) };
+        const { assert!(2 * CAPTURE_LIMITS.unit_bytes <= STATE_LIMITS.source_bytes) };
         const { assert!(CAPTURE_LIMITS.total_bytes <= STATE_LIMITS.all_source_bytes) };
         // An edit may put in as much text as a unit has, of which JSON writes
         // a quote or a line break as two bytes.
