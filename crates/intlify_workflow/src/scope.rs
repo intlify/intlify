@@ -23,7 +23,7 @@ use intlify_sync::place_key;
 use crate::args::closest;
 use crate::config::ProjectConfig;
 use crate::diagnostics::codes;
-use crate::html::PAGE;
+use crate::html::{has_page, PAGE};
 use crate::identity::{listing, option_words, shell_word};
 use crate::names::composed;
 use crate::sources::{unit_paths, MODULE_UNREAD};
@@ -105,7 +105,8 @@ impl Scope {
         };
         let config_name = config_file.file_name().and_then(OsStr::to_str);
         read.extend(config_name.map(str::to_owned));
-        if config.root.join(PAGE).is_file() {
+        // One that cannot be read is told of too.
+        if has_page(&config.root) {
             read.push(PAGE.to_owned());
         }
         let bases = [config.root.as_path(), dir];
@@ -113,7 +114,8 @@ impl Scope {
             // Its file may be gone since the list was made, which goes on from
             // where it was.
             let (path, line, column) = place_key(from);
-            if let Some(path) = named(path, bases, &read).filter(|path| !path.is_empty()) {
+            let path = named(path, bases, &read).or_else(|| gone(path, bases, &read));
+            if let Some(path) = path.filter(|path| !path.is_empty()) {
                 *from = format!("{path}:{line}:{column}");
             }
         }
@@ -299,6 +301,29 @@ fn named(given: &str, bases: [&Path; 2], read: &[String]) -> Option<String> {
     written
         .chain(on_disk(given, bases))
         .find_map(|path| among(read, &path))
+}
+
+/// The path below the project root of the file that `given` named and that is
+/// gone, as [`named`] would find it if it were there: the first in a directory
+/// that holds one of the files `read`, or else the first of all.
+fn gone(given: &str, bases: [&Path; 2], read: &[String]) -> Option<String> {
+    let root = fs::canonicalize(bases[0]).ok()?;
+    let paths = bases.map(|base| below(&root, &would_be(&base.join(given))?));
+    let paths: Vec<String> = paths.into_iter().flatten().collect();
+    let is_beside_one = |path: &&String| {
+        let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+        among(read, dir).is_some()
+    };
+    paths.iter().find(is_beside_one).or(paths.first()).cloned()
+}
+
+/// Where the file system finds `path`, or would if it were there: below where
+/// it finds the nearest directory that `path` goes through.
+fn would_be(path: &Path) -> Option<PathBuf> {
+    path.ancestors().find_map(|dir| {
+        let real = fs::canonicalize(dir).ok()?;
+        Some(real.join(path.strip_prefix(dir).ok()?))
+    })
 }
 
 /// The paths below the project root of what `given` names on the disk, from
@@ -751,6 +776,37 @@ mod tests {
     }
 
     #[test]
+    fn a_page_that_cannot_be_read_is_named_as_its_warning_names_it() {
+        let dir = project();
+        let page = dir.path().join("app/index.html");
+        let named = |dir: &tempfile::TempDir| read_from(dir, "app", &["index.html"], None);
+        fs::write(&page, [0xff]).unwrap();
+        assert_eq!(named(&dir), Ok(Scope::of(&["index.html"], None)));
+        fs::remove_file(&page).unwrap();
+        fs::create_dir(&page).unwrap();
+        assert_eq!(named(&dir), Ok(Scope::of(&["index.html"], None)));
+        fs::remove_dir(&page).unwrap();
+        // One that is not there is not told of.
+        assert_eq!(
+            named(&dir).unwrap_err().message,
+            "Can't use --path index.html: there is no such file or directory."
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_that_is_a_link_leading_nowhere_is_named_as_its_warning_names_it() {
+        let dir = project();
+        let page = dir.path().join("app/index.html");
+        fs::remove_file(&page).unwrap();
+        std::os::unix::fs::symlink("nowhere.html", &page).unwrap();
+        assert_eq!(
+            read_from(&dir, "app", &["index.html"], None),
+            Ok(Scope::of(&["index.html"], None))
+        );
+    }
+
+    #[test]
     fn why_a_path_is_not_read_is_looked_for_from_the_configuration_and_the_directory() {
         let dir = project();
         let nothing = "Intlify reads nothing there.";
@@ -946,6 +1002,73 @@ mod tests {
             );
         }
         assert_eq!(WHOLE.start(), None);
+    }
+
+    /// Where the list goes on that a command, run in the directory `cwd` of
+    /// `dir` for the project in its directory `app`, was told to start `from`.
+    fn started(dir: &tempfile::TempDir, app: &str, cwd: &str, from: &str) -> String {
+        let file = dir.path().join(app).join("intlify.config.json");
+        let config = read_config(&file, None).unwrap();
+        let scope = Scope::read(&[], None, Some(from), &dir.path().join(cwd), &file, &config);
+        scope.unwrap().start().unwrap().to_owned()
+    }
+
+    #[test]
+    fn a_list_goes_on_from_a_file_that_is_gone_however_it_is_written() {
+        let dir = project();
+        let absolute = |path: &str| dir.path().join(path).to_str().unwrap().to_owned();
+        for (cwd, written, path) in [
+            ("app", "src/ui/gone.ts".to_owned(), "src/ui/gone.ts"),
+            ("app", "./src/ui/gone.ts".to_owned(), "src/ui/gone.ts"),
+            ("app", absolute("app/src/ui/gone.ts"), "src/ui/gone.ts"),
+            ("", "app/src/ui/gone.ts".to_owned(), "src/ui/gone.ts"),
+            ("app/src/ui", "../gone.ts".to_owned(), "src/gone.ts"),
+            // So is one whose directory is gone as well.
+            ("app", absolute("app/src/old/gone.ts"), "src/old/gone.ts"),
+            ("app/src", "src/old/gone.ts".to_owned(), "src/old/gone.ts"),
+            // A report writes a path from the project.
+            ("app/src", "src/gone.ts".to_owned(), "src/gone.ts"),
+            ("app/src", "gone.html".to_owned(), "gone.html"),
+        ] {
+            assert_eq!(
+                started(&dir, "app", cwd, &format!("{written}:3:25")),
+                format!("{path}:3:25"),
+                "{written} in {cwd}"
+            );
+        }
+        // One outside the project is before all that is in it.
+        let outside = absolute("other/gone.ts:3:25");
+        assert_eq!(started(&dir, "app", "app", &outside), outside);
+    }
+
+    #[test]
+    fn a_list_goes_on_from_the_page_that_is_gone() {
+        let dir = project();
+        fs::remove_file(dir.path().join("app/index.html")).unwrap();
+        for cwd in ["app", "app/src", ""] {
+            assert_eq!(
+                started(&dir, "app", cwd, "index.html:4:2"),
+                "index.html:4:2"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_list_goes_on_from_a_file_that_is_gone_through_a_link() {
+        let dir = project();
+        std::os::unix::fs::symlink(dir.path().join("app"), dir.path().join("linked")).unwrap();
+        let absolute = |app: &str| {
+            let path = dir.path().join(app).join("src/ui/gone.ts:3:25");
+            path.to_str().unwrap().to_owned()
+        };
+        for (app, cwd, written) in [
+            ("app", "app", absolute("linked")),
+            ("app", "", "linked/src/ui/gone.ts:3:25".to_owned()),
+            ("linked", "app", absolute("app")),
+        ] {
+            assert_eq!(started(&dir, app, cwd, &written), "src/ui/gone.ts:3:25");
+        }
     }
 
     #[test]

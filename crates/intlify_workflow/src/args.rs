@@ -418,7 +418,7 @@ pub(crate) fn closest<S: AsRef<str>>(
     let near = names
         .iter()
         .map(|name| (distance(typed, name), name))
-        .filter(|(edits, name)| *edits <= (length.max(name.len()) / 3).max(1))
+        .filter(|(edits, name)| *edits <= (length.max(name.chars().count()) / 3).max(1))
         .min_by_key(|(edits, _)| *edits)
         .map(|(_, name)| name.clone());
     near.or_else(|| {
@@ -930,6 +930,11 @@ mod tests {
         assert_eq!(closest("prxyzct", names.iter()), None);
         // How near is told in characters, not in their bytes.
         assert_eq!(closest("初期設定", ["cwd"].iter()), None);
+        assert_eq!(closest("cwd", ["初期設定"].iter()), None);
+        assert_eq!(
+            closest("初期設置", ["初期設定"].iter()),
+            Some("初期設定".to_owned())
+        );
         // The first of the nearest wins.
         assert_eq!(closest("ab", ["ac", "ad"].iter()), Some("ac".to_owned()));
         // A start two names share suggests neither.
