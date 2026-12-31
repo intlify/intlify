@@ -24,13 +24,14 @@ use serde_json::{json, Map, Value};
 
 use crate::analysis::AnalysisFailure;
 use crate::args::Misuse;
-use crate::build::BuildFailure;
+use crate::build::{BuildFailure, Uncovered};
 use crate::config::ConfigFailure;
 use crate::describe;
+use crate::findings::Findings;
 use crate::identity::{
-    intlify_line, option_words, settlement, shell_line_but, too_many_choices, uncomment_first,
-    About, Choice, ChoiceFailure, IdentityFailure, Settle, Undeclared, Unestablished, Warning,
-    BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
+    intlify_line, option_words, settlement, shell_line_but, stops_a_check, too_many_choices,
+    uncomment_first, About, Choice, ChoiceFailure, IdentityFailure, Settle, Undeclared,
+    Unestablished, Warning, BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
 };
 use crate::kinds::{kinds, Kind};
 use crate::limits::Bytes;
@@ -39,6 +40,7 @@ use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
 use crate::release::{Problem, Unverifiable, Verification, MANIFEST_FILE, MAX_MANIFEST_BYTES};
 use crate::scaffold::{ScaffoldFailure, SectionChange, AGENTS_FILE};
+use crate::scope::Scope;
 use crate::sync::SyncError;
 use crate::sync::STORE_DIR;
 use crate::text::{count, sentence};
@@ -62,6 +64,8 @@ pub(crate) struct Context<'a> {
     /// The options only the command takes, as they were given, such as the
     /// choices of `registry confirm`, which running it again repeats.
     pub(crate) own: &'a [String],
+    /// The part of the project the command was asked for.
+    pub(crate) scope: &'a Scope,
 }
 
 impl Context<'_> {
@@ -186,10 +190,8 @@ pub(crate) struct Failure {
     /// What the error says under its headline, for a reader: one item for
     /// each problem, which may take several lines.
     pub(crate) details: Vec<String>,
-    /// The diagnostics that stopped it, for a reader, who is shown each.
-    pub(crate) stopping: Vec<Kind>,
-    /// The warnings, for a reader.
-    pub(crate) warned: Vec<Warning>,
+    /// The diagnostics that stopped it and the warnings, for a reader.
+    pub(crate) found: Findings,
     /// A sentence the error ends with, for a reader.
     pub(crate) note: Option<String>,
 }
@@ -205,8 +207,7 @@ impl Failure {
             issues: Vec::new(),
             warnings: Vec::new(),
             details: Vec::new(),
-            stopping: Vec::new(),
-            warned: Vec::new(),
+            found: Findings::default(),
             note: None,
         }
     }
@@ -298,6 +299,22 @@ fn kind(reason: &str, message: &str, fix: Option<&str>, places: &[Value]) -> Val
     })
 }
 
+/// `kind`, one of warnings, that says before its places whether it
+/// `stops_a_build`.
+fn warning_kind(kind: Value, stops_a_build: bool) -> Value {
+    let Value::Object(members) = kind else {
+        return kind;
+    };
+    let mut out = Map::new();
+    for (name, value) in members {
+        if name == "count" {
+            out.insert("stopsBuild".to_owned(), json!(stops_a_build));
+        }
+        out.insert(name, value);
+    }
+    Value::Object(out)
+}
+
 /// Each of `kinds`, with its places and what it is about at each; one that is
 /// a sentence rather than a code is given `unexplained` as its reason.
 fn by_kind(kinds: &[Kind], unexplained: &str) -> Vec<Value> {
@@ -323,7 +340,30 @@ fn by_kind(kinds: &[Kind], unexplained: &str) -> Vec<Value> {
 
 /// Each kind of `warnings`, which the analysis or the build gave.
 pub(crate) fn warnings(warnings: &[Warning]) -> Vec<Value> {
-    by_kind(&kinds(warnings), reason::BUILD_WARNING)
+    warned(&kinds(warnings))
+}
+
+/// Each of `kinds`, which are of warnings, and whether it stops a production
+/// build.
+pub(crate) fn warned(kinds: &[Kind]) -> Vec<Value> {
+    let found = by_kind(kinds, reason::BUILD_WARNING);
+    let stops = kinds.iter().map(|kind| stops_a_check(&kind.reason));
+    let found = found.into_iter().zip(stops);
+    found
+        .map(|(kind, stops)| warning_kind(kind, stops))
+        .collect()
+}
+
+/// What a document says of the part of the project it is about, before what
+/// it holds of that: the part, and how many the whole project has, `totals`.
+pub(crate) fn part(scope: &Scope, totals: Value) -> Vec<(String, Value)> {
+    if scope.is_whole() {
+        return Vec::new();
+    }
+    vec![
+        ("filter".to_owned(), scope.json()),
+        ("totals".to_owned(), totals),
+    ]
 }
 
 /// Why `intlify status --check` failed, `headline`: each translation that
@@ -882,22 +922,24 @@ pub(crate) fn identity_failure(
             )
         }
         IdentityFailure::Blocked(items, warnings) => {
+            let found = Findings::new(items, warnings, context.scope);
             let mut failure = Failure::new(
                 &reason::BLOCKING_DIAGNOSTICS,
-                &format!(
-                    "Couldn't read the sources. {} the command.",
-                    if items.len() == 1 {
-                        "1 diagnostic stops".to_owned()
-                    } else {
-                        format!("{} diagnostics stop", items.len())
-                    }
-                ),
+                &format!("Couldn't read the sources. {}", found.stops()),
             )
-            .then(context.again(context.options, "After fixing each issue"));
-            failure.stopping = kinds(items);
-            failure.issues = by_kind(&failure.stopping, reason::BUILD_ERROR);
-            failure.warnings = self::warnings(warnings);
-            failure.warned.clone_from(warnings);
+            .then(if found.nothing_left().is_some() {
+                found.elsewhere(context.options)
+            } else {
+                context.again(context.options, "After fixing each issue")
+            });
+            let (issues, warnings) = found.totals();
+            failure.data.extend(part(
+                context.scope,
+                json!({ "issues": issues, "warnings": warnings }),
+            ));
+            failure.issues = by_kind(&found.here().stopping, reason::BUILD_ERROR);
+            failure.warnings = warned(&found.here().warned);
+            failure.found = found;
             failure
         }
         IdentityFailure::TooMuchChanged(most) => {
@@ -1384,6 +1426,7 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
                 .iter()
                 .map(|item| format!("{}\n  {}", item.place, item.reason))
                 .collect();
+            failure.issues = uncovered(items);
             failure
         }
         SyncError::Build(build) => Failure::new(
@@ -1533,6 +1576,23 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
     }
 }
 
+/// Each reason the registry does not establish some of `items`, with their
+/// places.
+fn uncovered(items: &[Uncovered]) -> Vec<Value> {
+    let mut found: Vec<(&str, Vec<Value>)> = Vec::new();
+    for item in items {
+        let at = place(&item.place);
+        match found.iter_mut().find(|(why, _)| *why == item.reason) {
+            Some((_, places)) => places.push(at),
+            None => found.push((&item.reason, vec![at])),
+        }
+    }
+    let kinds = found.iter();
+    kinds
+        .map(|(why, places)| kind(reason::IDENTITY_NOT_ESTABLISHED, why, None, places))
+        .collect()
+}
+
 /// The places of the messages whose translations `rejections` would have
 /// replaced, each once, in their order.
 fn to_revise(rejections: &[intlify_sync::Rejection]) -> Vec<&str> {
@@ -1665,7 +1725,8 @@ pub(crate) fn import_warnings(
                     (reason::CANDIDATE_UNCHANGED, unchanged_fix(options))
                 }
             };
-            kind(reason, &warning.to_string(), Some(&fix), &places)
+            let kind = kind(reason, &warning.to_string(), Some(&fix), &places);
+            warning_kind(kind, false)
         })
         .collect()
 }
@@ -1680,6 +1741,7 @@ mod tests {
     use super::*;
     use crate::config::Problem;
     use crate::identity::{Blocking, Candidate, ChoiceKind, Explained};
+    use crate::scope::WHOLE;
     use crate::sources::CaptureFailure;
     use crate::text::SHOWN;
 
@@ -1718,6 +1780,7 @@ mod tests {
             options: &options,
             located: &located,
             own: &[],
+            scope: &WHOLE,
         })
     }
 
@@ -2114,7 +2177,7 @@ mod tests {
         assert_eq!(
             written[0].to_string(),
             concat!(
-                r#"{"reason":"parameter-missing","message":"It is missing.","fix":"Pass it.","count":2,"places":["#,
+                r#"{"reason":"parameter-missing","message":"It is missing.","fix":"Pass it.","stopsBuild":true,"count":2,"places":["#,
                 r#"{"path":"src/app.ts","line":3,"column":25,"text":"'Team inbox'","about":"$name"},"#,
                 r#"{"path":"src/app.ts","line":9,"column":25,"text":"'Team inbox'","about":null}]}"#,
             )
@@ -2672,6 +2735,7 @@ mod tests {
         within("registry confirm", |context| {
             let context = Context {
                 own: &own,
+                scope: &WHOLE,
                 ..*context
             };
             let failure = identity_failure(&IdentityFailure::TooMuchChanged(None), &context, &[]);
@@ -2760,6 +2824,7 @@ mod tests {
                 options: &options,
                 located: &[],
                 own: &own,
+                scope: &WHOLE,
             },
             &[],
         );
@@ -2782,6 +2847,7 @@ mod tests {
                 options: &[],
                 located: &located,
                 own: &own,
+                scope: &WHOLE,
             },
         );
         assert_eq!(
@@ -2803,6 +2869,7 @@ mod tests {
             options: &[],
             located: &[],
             own: &[],
+            scope: &WHOLE,
         };
         assert_eq!(
             context.path(&root.join(".intlify").join("work-set.json")),
@@ -2830,6 +2897,7 @@ mod tests {
             options: &["--profile".to_owned(), "web".to_owned()],
             located: &[],
             own: &[],
+            scope: &WHOLE,
         };
         let message = |id: &str| Undeclared {
             id: id.to_owned(),
@@ -2909,6 +2977,7 @@ mod tests {
             options: &[],
             located: &[],
             own: &[],
+            scope: &WHOLE,
         };
         let stopped = |commented: Vec<(Place, String)>| {
             let item = Unestablished::Declaration(at(), "why".to_owned(), vec![]);
@@ -2955,6 +3024,7 @@ mod tests {
                 options: &[],
                 located: &[],
                 own: &[],
+                scope: &WHOLE,
             },
             &[],
         );
@@ -2993,6 +3063,7 @@ mod tests {
                 options: &[],
                 located: &[],
                 own: &[],
+                scope: &WHOLE,
             },
             &[],
         );
@@ -3052,6 +3123,7 @@ mod tests {
                     options: &options,
                     located: &[],
                     own: &[],
+                    scope: &WHOLE,
                 },
                 choices,
             )
@@ -3114,6 +3186,7 @@ mod tests {
                 options: &[],
                 located: &[],
                 own: &[],
+                scope: &WHOLE,
             },
             &[],
         );
@@ -3149,6 +3222,7 @@ mod tests {
                     options: &[],
                     located: &[],
                     own: &[],
+                    scope: &WHOLE,
                 },
                 &[],
             )
@@ -3436,11 +3510,43 @@ mod tests {
                     (name, json!(".intlify/work-set.json"))
                 );
             }
+            let without = |line: usize, reason: &str| Uncovered {
+                place: Place { line, ..at() },
+                reason: reason.to_owned(),
+            };
             let update = sync_failure(
-                &SyncError::Build(BuildFailure::Unresolved(Vec::new())),
+                &SyncError::Build(BuildFailure::Unresolved(vec![
+                    without(3, "none yet"),
+                    without(4, "another"),
+                    without(5, "none yet"),
+                ])),
                 context,
             );
             assert_eq!(update.reason.name, "identity_update_required");
+            assert_eq!(update.details.len(), 3);
+            // The document has each reason once, with the places it is why of.
+            let kind = |message: &str, lines: &[usize]| {
+                let places: Vec<_> = lines
+                    .iter()
+                    .map(|line| {
+                        place(&Place {
+                            line: *line,
+                            ..at()
+                        })
+                    })
+                    .collect();
+                json!({
+                    "reason": "identity_not_established",
+                    "message": message,
+                    "fix": null,
+                    "count": places.len(),
+                    "places": places,
+                })
+            };
+            assert_eq!(
+                update.issues,
+                [kind("none yet", &[3, 5]), kind("another", &[4])]
+            );
             assert_eq!(
                 commands(&update),
                 ["intlify registry update --cwd app --config web.json --profile web"]

@@ -5,7 +5,7 @@
 //! with the sentences the report gives for it, so a reader can look a code up
 //! and find what the command line said.
 
-use intlify_authoring::explanation::{DETAILS, FAMILIES};
+use intlify_workflow::diagnostics::explanations;
 
 /// The header of the table.
 const HEADER: &str = "| Code | What it means | How to fix it |";
@@ -17,21 +17,8 @@ fn the_table_of_diagnostics_lists_every_code_with_what_a_report_says() {
         "/../../packages/intlify/docs/diagnostics.md"
     ))
     .expect("the package's document of diagnostics is readable");
-    let mut rows: Vec<String> = intlify_authoring_js::explanation::DETAILS
+    let mut rows: Vec<String> = explanations()
         .iter()
-        .chain(DETAILS.iter())
-        .chain(FAMILIES.iter())
-        .chain([
-            &intlify_workflow::html::PAGE_TEXT,
-            &intlify_workflow::html::PAGE_UNREAD,
-            &intlify_workflow::sources::MODULE_UNREAD,
-            &intlify_workflow::notes::TEXT_KEPT_ELSEWHERE,
-            &intlify_workflow::notes::MESSAGE_REPEATED,
-            &intlify_workflow::top_level::TOP_LEVEL_STATEMENT,
-            &intlify_workflow::top_level::TOP_LEVEL_DECLARATION,
-            &intlify_workflow::top_level::NAMESPACE_READ,
-            &intlify_workflow::top_level::IMPORT_ATTRIBUTES,
-        ])
         .map(|explanation| {
             // A bar ends a cell of the table, in code too.
             format!(

@@ -194,6 +194,257 @@ fn the_status_lists_each_string_no_warning_asks_about() {
     assert_eq!(error_of(&failed)["data"]["unasked"], json!({ "count": 3 }));
 }
 
+/// A message and a string to decide about in `src/app.ts`, and in
+/// `src/ui/menu.ts` a message, two strings to decide about, one that is kept
+/// as written, and one that is not asked about.
+fn project_in_parts() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    common::write(
+        &dir.path().join("src/app.ts"),
+        "export function render(): string[] {\n  document.querySelector('h1')!.textContent = 'Team inbox'\n  return ['Primary']\n}\n",
+    );
+    common::write(
+        &dir.path().join("src/ui/menu.ts"),
+        "import { noIntent } from 'intlify'\n\nexport function open(): string[] {\n  document.querySelector('h2')!.textContent = 'Menu'\n  return ['Open file', 'Close file', noIntent('Acme', 'Brand'), 'done']\n}\n",
+    );
+    let init = intlify(
+        dir.path(),
+        &[
+            "init",
+            "--project",
+            "mail",
+            "--target-locale",
+            "ja",
+            "--no-agents",
+        ],
+    );
+    assert_eq!(init.exit_code, 0, "{}", init.stderr);
+    dir
+}
+
+/// The messages, the warnings, and what is counted are those of the files
+/// asked for, beside how many the project has, and what to run next.
+#[test]
+fn the_status_of_a_part_lists_what_its_files_hold() {
+    let dir = project_in_parts();
+    let part = intlify(dir.path(), &["status", "--path", "src/ui"]);
+    assert_eq!(part.exit_code, 0, "{}", part.stderr);
+    let rows: Vec<&str> = part.stdout.lines().collect();
+    assert_eq!(rows.len(), 2, "{}", part.stdout);
+    assert_eq!(rows[0], "Place\tText\tID\ten\tja");
+    assert!(
+        rows[1].starts_with("src/ui/menu.ts:4:47\t'Menu'\t"),
+        "{}",
+        rows[1]
+    );
+    assert!(
+        part.stderr.starts_with(
+            "Warning: 2 of the project's 3 warnings are in src/ui; they stop a production build\n  text-undecided: "
+        ),
+        "{}",
+        part.stderr
+    );
+    assert!(
+        part.stderr.ends_with(concat!(
+            "\n    src/ui/menu.ts:5:11  'Open file'\n    src/ui/menu.ts:5:24  'Close file'\n",
+            "\nKept as written in src/ui: 1 value with noIntent(); --kept lists each\n",
+            "Not asked about: 1 string in src/ui that reads as a name; --unasked lists each\n",
+            "1 message in src/ui lacks a current translation; 2 warnings above need a look\n",
+            "\nAfter settling each warning, run:\n    intlify registry update\n",
+        )),
+        "{}",
+        part.stderr
+    );
+    // The document holds the same, how many the project has, and what it is of.
+    let args = ["status", "--path", "src/ui", "--json"];
+    let document = common::json_stdout(&intlify(dir.path(), &args));
+    assert_eq!(
+        document["filter"],
+        json!({ "path": ["src/ui"], "kind": null })
+    );
+    assert_eq!(document["totals"], json!({ "messages": 2, "warnings": 3 }));
+    assert_eq!(document["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(document["messages"][0]["source"], "Menu");
+    assert_eq!(document["summary"]["messages"], 1);
+    assert_eq!(document["warnings"][0]["count"], 2);
+    assert_eq!(document["kept"].as_array().unwrap().len(), 1);
+    assert_eq!(document["unasked"], json!({ "count": 1 }));
+    assert_eq!(
+        document["next"][0]["argv"],
+        json!(["intlify", "registry", "update"])
+    );
+    // The document of all of it says neither.
+    let whole = common::json_stdout(&intlify(dir.path(), &["status", "--json"]));
+    assert_eq!(
+        (&whole["filter"], &whole["totals"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(whole["messages"].as_array().unwrap().len(), 2);
+    // Its other lists are of the part too.
+    let unasked = intlify(dir.path(), &["status", "--unasked", "--path", "src/app.ts"]);
+    assert_eq!(unasked.stdout, "Place\tText\n");
+    let kept = intlify(
+        dir.path(),
+        &["status", "--kept", "--path", "src/ui/menu.ts"],
+    );
+    assert!(
+        kept.stdout
+            .ends_with("\nsrc/ui/menu.ts:5:38\tnoIntent('Acme', 'Brand')\tnoIntent()\tBrand\n"),
+        "{}",
+        kept.stdout
+    );
+}
+
+/// Once a part is settled, the command names the file that is next, then the
+/// check, and at last the translations.
+#[test]
+fn the_status_of_a_settled_part_names_what_is_next() {
+    let dir = project_in_parts();
+    let settle = |file: &str, from: &str, to: &str| {
+        let path = dir.path().join(file);
+        let source = fs::read_to_string(&path).unwrap();
+        assert!(source.contains(from), "{source}");
+        fs::write(&path, source.replace(from, to)).unwrap();
+    };
+    let part = |args: &[&str]| intlify(dir.path(), &[&["status"], args].concat());
+    settle(
+        "src/ui/menu.ts",
+        "'Open file', 'Close file'",
+        "noIntent('Open file', 'a'), noIntent('Close file', 'b')",
+    );
+    let settled = part(&["--path", "src/ui"]);
+    assert_eq!(settled.exit_code, 0);
+    assert_eq!(
+        settled.stderr,
+        concat!(
+            "No diagnostic is left in src/ui.\n",
+            "Kept as written in src/ui: 3 values with noIntent(); --kept lists each\n",
+            "Not asked about: 1 string in src/ui that reads as a name; --unasked lists each\n",
+            "1 message in src/ui lacks a current translation\n",
+            "\nTo list what is left in the file that has the most, run:\n    intlify status --path src/app.ts\n",
+        )
+    );
+    settle("src/app.ts", "'Primary'", "'primary'");
+    let done = part(&["--path", "src/app.ts"]);
+    assert_eq!(
+        done.stderr,
+        concat!(
+            "No diagnostic is left in src/app.ts.\n",
+            "Not asked about: 1 string in src/app.ts that reads as a name; --unasked lists each\n",
+            "1 message in src/app.ts lacks a current translation\n",
+            "\nNext steps:\n",
+            "  To translate, write the work set, fill each candidate in it, and import it:\n",
+            "    intlify sync\n    intlify import\n",
+        )
+    );
+    // A list of one kind is not about the messages.
+    let kind = part(&["--kind", "text-undecided"]);
+    assert_eq!((kind.exit_code, kind.stdout.as_str()), (0, ""));
+    assert_eq!(
+        kind.stderr,
+        "No text-undecided is left.\n\nTo see whether anything else would stop a build, run:\n    intlify status --check\n"
+    );
+}
+
+/// What stops the command stops it whatever it is asked for, and is counted,
+/// listed, and suggested by where it is.
+#[test]
+fn the_status_of_a_part_stops_at_what_is_outside_it() {
+    let dir = project_in_parts();
+    let unit = dir.path().join("src/app.ts");
+    let source = fs::read_to_string(&unit).unwrap();
+    fs::write(&unit, source.replace("'Team inbox'", "String(Date.now())")).unwrap();
+    let outside = intlify(dir.path(), &["status", "--path", "src/ui/menu.ts"]);
+    assert_eq!((outside.exit_code, outside.stdout.as_str()), (1, ""));
+    assert!(
+        outside.stderr.starts_with(concat!(
+            "Error: Couldn't read the sources. 1 diagnostic stops the command, and it is not in src/ui/menu.ts.\n",
+            "\nAfter fixing each issue, run:\n    intlify status --path src/ui/menu.ts\n",
+            "\nWarning: 2 of the project's 3 warnings are in src/ui/menu.ts; they stop a production build\n",
+        )),
+        "{}",
+        outside.stderr
+    );
+    let args = ["status", "--path", "src/ui/menu.ts", "--json"];
+    let error = error_of(&intlify(dir.path(), &args));
+    assert_eq!(error["reason"], "blocking_diagnostics");
+    assert_eq!(error["issues"], json!([]));
+    assert_eq!(error["warnings"][0]["count"], 2);
+    assert_eq!(
+        error["data"],
+        json!({
+            "filter": { "path": ["src/ui/menu.ts"], "kind": null },
+            "totals": { "issues": 1, "warnings": 3 },
+        })
+    );
+    // Of a part where nothing is left, what is left elsewhere is next.
+    let kind = intlify(
+        dir.path(),
+        &["status", "--path", "src/ui", "--kind", "sink-value-dynamic"],
+    );
+    assert_eq!(
+        kind.stderr,
+        concat!(
+            "Error: Couldn't read the sources. 1 diagnostic stops the command, and it is not sink-value-dynamic in src/ui.\n",
+            "\nNo sink-value-dynamic is left in src/ui. Some kinds are found only once nothing stops the command.\n",
+            "To list what is left in the file that has the most, run:\n    intlify status --path src/ui/menu.ts\n",
+        )
+    );
+    // The whole of it is as before.
+    let error = error_of(&intlify(dir.path(), &["status", "--json"]));
+    assert_eq!(error["data"], json!({}));
+    assert_eq!(error["issues"][0]["reason"], "sink-value-dynamic");
+}
+
+/// A command line that names no part there is, or that asks for two lists or
+/// for the check of a part, is refused before anything is listed.
+#[test]
+fn the_status_of_no_part_there_is_is_refused() {
+    let dir = project_in_parts();
+    for (args, message) in [
+        (
+            &["--path", "src/ui/menus.ts"][..],
+            "Can't use --path src/ui/menus.ts: there is no such file or directory. Did you mean src/ui/menu.ts?",
+        ),
+        (
+            &["--path", "src", "--path", "package.json"],
+            "Can't use --path package.json: there is no such file or directory.",
+        ),
+        (
+            &["--kind", "text-undecide"],
+            "Can't use --kind text-undecide: it is not the code of a diagnostic. Did you mean text-undecided?",
+        ),
+        (
+            &["--check", "--path", "src"],
+            "Can't use --check with --path: a check is of the whole project.",
+        ),
+        (
+            &["--kind", "page-text", "--check"],
+            "Can't use --check with --kind: a check is of the whole project.",
+        ),
+        (
+            &["--kept", "--kind", "page-text"],
+            "Can't use --kind with --kept: each is listed in place of the messages.",
+        ),
+        (
+            &["--kind", "page-text", "--unasked"],
+            "Can't use --kind with --unasked: each is listed in place of the messages.",
+        ),
+    ] {
+        let text = intlify(dir.path(), &[&["status"], args].concat());
+        assert_eq!(
+            (text.exit_code, text.stderr.as_str()),
+            (
+                2,
+                format!("Error: {message}\n\nTo see what the command takes, run:\n    intlify status --help\n").as_str()
+            )
+        );
+        let error = error_of(&intlify(dir.path(), &[&["status", "--json"], args].concat()));
+        assert_eq!(error["reason"], "invalid_arguments", "{message}");
+        assert_eq!(error["message"], message);
+    }
+}
+
 /// The table shows the start of a long text, and the document holds all of
 /// it, so that text a reader would want is found wherever in it it is.
 #[test]

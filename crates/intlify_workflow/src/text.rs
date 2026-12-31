@@ -11,8 +11,6 @@
 
 use std::fmt::Write as _;
 
-use crate::identity::Warning;
-use crate::kinds::{kinds, Kind};
 use crate::report::{Failure, Next};
 
 /// How many items of a list a reader sees before the rest is counted.
@@ -80,63 +78,29 @@ pub(crate) fn steps(next: &[Next], limit: usize) -> String {
     out
 }
 
-/// Each of `kinds`, indented by two spaces.
-fn by_kind(kinds: &[Kind]) -> String {
-    indented(&kinds.iter().map(ToString::to_string).collect::<Vec<_>>())
-}
-
 /// `failure` as an error for a reader: its headline, each diagnostic that
 /// stopped it, its details with the command `all` that shows them all, the
 /// commands that recover, the sentence it ends with, and the warnings it
 /// gave.
 pub(crate) fn error(failure: &Failure, all: &[String]) -> String {
     let mut out = format!("Error: {}\n", failure.message);
-    out.push_str(&by_kind(&failure.stopping));
+    out.push_str(&failure.found.stopping_text());
     out.push_str(&shown(&failure.details, all));
     if !failure.next.is_empty() || failure.note.is_some() {
         out.push('\n');
+    }
+    if let Some(nothing) = failure.found.nothing_left() {
+        let _ = writeln!(out, "{nothing}");
     }
     out.push_str(&steps(&failure.next, OPTIONS));
     if let Some(note) = &failure.note {
         let _ = writeln!(out, "{note}");
     }
-    if !failure.warned.is_empty() {
+    let warnings = failure.found.warnings_text();
+    if !warnings.is_empty() {
         out.push('\n');
-        out.push_str(&warnings(&failure.warned));
+        out.push_str(&warnings);
     }
-    out
-}
-
-/// The warnings of the sources, the configuration, or the page, for a
-/// reader: how many there are and how many of them stop a production build,
-/// then each kind of them, with every place.
-pub(crate) fn warnings(warnings: &[Warning]) -> String {
-    if warnings.is_empty() {
-        return String::new();
-    }
-    let all = warnings.len();
-    let stopping = warnings
-        .iter()
-        .filter(|warning| warning.stops_a_check())
-        .count();
-    let consequence = if stopping == 0 {
-        format!(", which stop{} nothing", if all == 1 { "s" } else { "" })
-    } else if stopping == all {
-        format!(
-            " that stop{} a production build",
-            if all == 1 { "s" } else { "" }
-        )
-    } else {
-        format!(
-            ", {stopping} of which stop{} a production build",
-            if stopping == 1 { "s" } else { "" }
-        )
-    };
-    let mut out = format!(
-        "Warning: The project has {}{consequence}\n",
-        count(all, "warning", "warnings"),
-    );
-    out.push_str(&by_kind(&kinds(warnings)));
     out
 }
 
@@ -197,7 +161,10 @@ pub(crate) fn table(header: &[String], rows: &[Vec<String>], terminal: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::findings::Findings;
     use crate::reason;
+    use crate::scope::WHOLE;
+    use crate::test_support::{blocking, warning};
 
     fn words(line: &str) -> Vec<String> {
         line.split(' ').map(str::to_owned).collect()
@@ -257,7 +224,14 @@ mod tests {
         assert_eq!(error(&bare, &[]), "Error: Couldn't read a.json.\n");
         let mut noted = Failure::new(&reason::IO_FAILED, "Couldn't read a.json.");
         noted.note = Some("Fix it.".to_owned());
-        noted.warned = vec![warning("page-text", 1), warning("page-text", 2)];
+        noted.found = Findings::new(
+            &[],
+            &[
+                warning("page-text", "src/a.ts", 1),
+                warning("page-text", "src/a.ts", 2),
+            ],
+            &WHOLE,
+        );
         assert_eq!(
             error(&noted, &words("intlify sync --json")),
             "Error: Couldn't read a.json.\n\nFix it.\n\nWarning: The project has 2 warnings that stop a production build\n  page-text: It is page-text.\n  fix: Fix it.\n    src/a.ts:1:1  'a'\n    src/a.ts:2:1  'a'\n"
@@ -267,9 +241,10 @@ mod tests {
     #[test]
     fn an_error_of_diagnostics_shows_every_kind_whole() {
         let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, "Couldn't read the sources.");
-        failure.stopping = (1..=7)
-            .flat_map(|n| kinds(&[warning(&format!("code-{n}"), n)]))
+        let items: Vec<_> = (1..=7)
+            .map(|n| blocking(&format!("code-{n}"), "src/a.ts", n))
             .collect();
+        failure.found = Findings::new(&items, &[], &WHOLE);
         let shown = error(&failure, &words("intlify registry update --json"));
         assert!(shown.contains("  code-7: It is code-7.\n  fix: Fix it.\n    src/a.ts:7:1  'a'\n"));
         assert!(!shown.contains("more; to see them all"), "{shown}");
@@ -301,72 +276,6 @@ mod tests {
             steps(&[next], 2),
             "To name it, run:\n    intlify init --project <PROJECT> --cwd \"<APP>\"\n"
         );
-    }
-
-    /// A warning of `code`, explained, at `line` of a unit.
-    fn warning(code: &str, line: usize) -> Warning {
-        Warning {
-            place: crate::place::Place {
-                path: "src/a.ts".to_owned(),
-                line,
-                column: 1,
-                text: "'a'".to_owned(),
-            },
-            reason: code.to_owned(),
-            explained: Some(crate::identity::Explained {
-                about: None,
-                meaning: format!("It is {code}."),
-                fix: "Fix it.".to_owned(),
-            }),
-        }
-    }
-
-    #[test]
-    fn warnings_say_how_many_stop_a_production_build_and_show_each_kind() {
-        assert_eq!(warnings(&[]), "");
-        let unused = reason::FALLBACK_UNUSED;
-        assert_eq!(
-            warnings(&[
-                warning("page-text", 1),
-                warning(unused, 4),
-                warning("page-text", 2)
-            ]),
-            concat!(
-                "Warning: The project has 3 warnings, 2 of which stop a production build\n",
-                "  page-text: It is page-text.\n",
-                "  fix: Fix it.\n",
-                "    src/a.ts:1:1  'a'\n",
-                "    src/a.ts:2:1  'a'\n",
-                "  fallback_unused: It is fallback_unused.\n",
-                "  fix: Fix it.\n",
-                "    src/a.ts:4:1  'a'\n",
-            )
-        );
-        let headline = |found: &[Warning]| warnings(found).lines().next().unwrap().to_owned();
-        for (found, said) in [
-            (
-                vec![warning("page-text", 1)],
-                "Warning: The project has 1 warning that stops a production build",
-            ),
-            (
-                vec![warning("page-text", 1), warning("module-unread", 1)],
-                "Warning: The project has 2 warnings that stop a production build",
-            ),
-            (
-                vec![warning(unused, 1)],
-                "Warning: The project has 1 warning, which stops nothing",
-            ),
-            (
-                vec![warning(unused, 1), warning(unused, 2)],
-                "Warning: The project has 2 warnings, which stop nothing",
-            ),
-            (
-                vec![warning(unused, 1), warning("page-text", 1)],
-                "Warning: The project has 2 warnings, 1 of which stops a production build",
-            ),
-        ] {
-            assert_eq!(headline(&found), said);
-        }
     }
 
     #[test]

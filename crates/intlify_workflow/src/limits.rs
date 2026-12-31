@@ -70,7 +70,9 @@ pub(crate) fn analysis_limits() -> JsAuthoringLimits {
         tracked_origins: 1024,
         proof_steps: 1 << 22,
         annotation_bytes: 16 * 1024,
-        undecided_strings: 1000,
+        // Each of them is counted, and a report shows as many as it has room
+        // for, so this only keeps one file from taking all of `diagnostics`.
+        undecided_strings: 1 << 16,
         authoring: authoring_limits(),
     }
     .validate()

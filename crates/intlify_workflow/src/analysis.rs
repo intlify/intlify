@@ -623,8 +623,8 @@ mod tests {
 
     #[test]
     fn every_string_nothing_decides_about_is_found_however_many_there_are() {
-        // More than any analysis reports, and more than it does of one unit.
-        let (many, more) = (1 << 16, 1001);
+        // More than the analysis names of one unit, and a unit with fewer.
+        let (many, more) = ((1 << 16) + 1, 1001);
         let list = |count: usize| format!("const all = [{}]\n", "'Item', ".repeat(count));
         let units = [unit("src/a.ts", &list(many)), unit("src/b.ts", &list(more))];
         for text_check in [true, false] {

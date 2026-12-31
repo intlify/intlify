@@ -408,7 +408,10 @@ fn unknown(command: &'static Command, option: &str) -> Misuse {
 /// The name among `names` closest to `typed`, when it is close enough to
 /// be what was meant: a few edits away, or the one name that starts with
 /// it. The first of the nearest wins.
-fn closest<S: AsRef<str>>(typed: &str, names: impl Iterator<Item = S>) -> Option<String> {
+pub(crate) fn closest<S: AsRef<str>>(
+    typed: &str,
+    names: impl Iterator<Item = S>,
+) -> Option<String> {
     let names: Vec<String> = names.map(|name| name.as_ref().to_owned()).collect();
     // In characters, as the edits are.
     let length = typed.chars().count();

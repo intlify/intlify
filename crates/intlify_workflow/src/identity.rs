@@ -395,7 +395,7 @@ impl fmt::Display for About {
 }
 
 /// `items` as a sentence names them.
-fn listing(items: &[String]) -> String {
+pub(crate) fn listing(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [only] => only.clone(),
@@ -464,13 +464,19 @@ impl Warning {
     /// places say of one text, which may be what their author wants.
     #[must_use]
     pub fn stops_a_check(&self) -> bool {
-        ![
-            crate::reason::FALLBACK_UNUSED,
-            crate::notes::TEXT_KEPT_ELSEWHERE.code,
-            crate::notes::MESSAGE_REPEATED.code,
-        ]
-        .contains(&self.reason.as_str())
+        stops_a_check(&self.reason)
     }
+}
+
+/// Whether a warning that reports `reason` fails a check, as
+/// [`Warning::stops_a_check`] says.
+pub(crate) fn stops_a_check(reason: &str) -> bool {
+    ![
+        crate::reason::FALLBACK_UNUSED,
+        crate::notes::TEXT_KEPT_ELSEWHERE.code,
+        crate::notes::MESSAGE_REPEATED.code,
+    ]
+    .contains(&reason)
 }
 
 impl Reported for Warning {

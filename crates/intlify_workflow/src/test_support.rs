@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::identity::Retired;
+use crate::identity::{Blocking, Explained, Retired, Warning};
 use crate::place::{Former, Place};
 use crate::project::state_dir;
 use crate::release::digest;
@@ -43,6 +43,39 @@ pub(crate) fn retired_at(id: &str, place: &Place) -> Retired {
         id: id.to_owned(),
         was: former(&place.location()),
         text: place.text.clone(),
+    }
+}
+
+/// A diagnostic of `code`, explained, at `line` of the file at `path`, that
+/// stops a command.
+pub(crate) fn blocking(code: &str, path: &str, line: usize) -> Blocking {
+    Blocking {
+        place: Place {
+            path: path.to_owned(),
+            line,
+            column: 1,
+            text: "'a'".to_owned(),
+        },
+        reason: code.to_owned(),
+        explained: Some(Explained {
+            about: None,
+            meaning: format!("It is {code}."),
+            fix: "Fix it.".to_owned(),
+        }),
+    }
+}
+
+/// As [`blocking`], for one that a command warns of.
+pub(crate) fn warning(code: &str, path: &str, line: usize) -> Warning {
+    let Blocking {
+        place,
+        reason,
+        explained,
+    } = blocking(code, path, line);
+    Warning {
+        place,
+        reason,
+        explained,
     }
 }
 

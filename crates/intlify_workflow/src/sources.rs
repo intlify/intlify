@@ -275,15 +275,15 @@ fn with_sizes(files: &[(String, u64)]) -> Vec<String> {
         .collect()
 }
 
-/// Capture every unit under `root`'s source directory for `owner`, in the
-/// order of their names, but those `exclude` excludes. A project without the
-/// directory has no units.
-pub fn capture_sources(
-    root: &Path,
-    owner: &OwnerIdentity,
-    limits: &CaptureLimits,
-    exclude: &Exclude,
-) -> Result<Vec<CapturedUnit>, CaptureFailure> {
+/// The path of each unit [`capture_sources`] captures, without reading it.
+pub(crate) fn unit_paths(root: &Path, exclude: &Exclude) -> Result<Vec<String>, CaptureFailure> {
+    let units = named(unit_files(root, exclude)?)?;
+    Ok(units.into_values().map(|(path, _)| path).collect())
+}
+
+/// The files under `root`'s source directory that are units, but those
+/// `exclude` excludes.
+fn unit_files(root: &Path, exclude: &Exclude) -> Result<Vec<(Relative, UnitKind)>, CaptureFailure> {
     // What is excluded is not looked at, the source directory included.
     if exclude.excluded_by(SOURCE_DIR).is_some() {
         return Ok(Vec::new());
@@ -304,7 +304,19 @@ pub fn capture_sources(
             walk(&base, &below, exclude, &mut files)?;
         }
     }
-    let named = named(files)?;
+    Ok(files)
+}
+
+/// Capture every unit under `root`'s source directory for `owner`, in the
+/// order of their names, but those `exclude` excludes. A project without the
+/// directory has no units.
+pub fn capture_sources(
+    root: &Path,
+    owner: &OwnerIdentity,
+    limits: &CaptureLimits,
+    exclude: &Exclude,
+) -> Result<Vec<CapturedUnit>, CaptureFailure> {
+    let named = named(unit_files(root, exclude)?)?;
     if named.len() > limits.units {
         let paths: Vec<&str> = named.values().map(|(path, _)| path.as_str()).collect();
         return Err(CaptureFailure::TooMany {

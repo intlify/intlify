@@ -389,6 +389,26 @@ pub(crate) const UNASKED: Opt = Opt {
     shared: false,
 };
 
+pub(crate) const PATH: Opt = Opt {
+    name: "path",
+    short: None,
+    takes: Takes::Each,
+    hint: "PATH",
+    default: None,
+    summary: "List only what this file or directory holds",
+    shared: false,
+};
+
+pub(crate) const KIND: Opt = Opt {
+    name: "kind",
+    short: None,
+    takes: Takes::Value,
+    hint: "KIND",
+    default: None,
+    summary: "List the diagnostics with this code, in place of the messages",
+    shared: false,
+};
+
 /// The directory of a build's output.
 pub(crate) const DIR: Operand = Operand {
     name: "dir",
@@ -517,12 +537,14 @@ pub(crate) const COMMANDS: [Command; 10] = [
         summary: "Show each message and the state of its translations",
         usage: "[options]",
         operand: None,
-        options: &[&CHECK, &KEPT, &UNASKED],
+        options: &[&CHECK, &KEPT, &KIND, &PATH, &UNASKED],
         without: &[],
         examples: &[
             "intlify status",
             "intlify status --json",
             "intlify status --check",
+            "intlify status --path src/app.ts",
+            "intlify status --kind text-undecided",
             "intlify status --kept",
             "intlify status --unasked",
         ],
@@ -535,6 +557,10 @@ pub(crate) const COMMANDS: [Command; 10] = [
              last; with --json, it then writes the error, with each translation as an issue. \
              A fallback does not fail it, nor do the warnings fallback_unused, \
              text-kept-elsewhere, and message-repeated.",
+            "With --path, given once or more, it lists only what those files and directories \
+             hold; with --kind, only the diagnostics with that code, each with its place. It \
+             reads the whole project all the same, says how many of each it has, and stops \
+             where it would without them.",
             "It counts the text kept as written on purpose, by noIntent(), by an annotation \
              with noIntent, or by translate=\"no\" on an element; --kept lists each with its \
              place and the reason given for it, and --json always does.",

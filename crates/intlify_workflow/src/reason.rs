@@ -142,6 +142,8 @@ pub(crate) const BUILD_WARNING: &str = "build_warning";
 /// A diagnostic that blocks the analysis, given as a sentence without a
 /// diagnostic's code.
 pub(crate) const BUILD_ERROR: &str = "build_error";
+/// The registry does not say which ID a message has.
+pub(crate) const IDENTITY_NOT_ESTABLISHED: &str = "identity_not_established";
 
 /// A requested locale has no translation of a message.
 pub(crate) const TRANSLATION_MISSING: &str = "translation_missing";
@@ -177,6 +179,7 @@ pub(crate) const DETAILS: &[&str] = &[
     CANDIDATE_UNCHANGED,
     BUILD_WARNING,
     BUILD_ERROR,
+    IDENTITY_NOT_ESTABLISHED,
     FALLBACK_UNUSED,
     TRANSLATION_MISSING,
     TRANSLATION_STALE,
