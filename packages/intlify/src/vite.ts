@@ -587,10 +587,12 @@ export default function intlify(
         }
         const { pages } = stateOf(this)
         const path = pagePath(config, filename, development)
-        if (path !== undefined && pages.get(filename)?.page.html !== html) {
+        if (path !== undefined) {
+          const isNew = pages.get(filename)?.page.html !== html
+          // Its file may have changed though the page did not.
           const source = development ? textOf(filename) : undefined
           pages.set(filename, { page: { path, html }, source })
-          if (development) {
+          if (development && isNew) {
             logSoon()
           }
         }

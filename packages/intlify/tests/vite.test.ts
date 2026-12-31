@@ -1097,6 +1097,14 @@ describe('transformIndexHtml', () => {
     expect(build.said).toEqual([])
   })
 
+  test('a build starts nothing of a dev server for a page', () => {
+    vi.useFakeTimers()
+    const { native, hook } = plugin()
+    hook('transformIndexHtml')('<h1>About</h1>', { filename: about })
+    vi.advanceTimersByTime(100)
+    expect(native.serverStart).not.toHaveBeenCalled()
+  })
+
   test('a build of a watch says nothing of a page only the build before it served', () => {
     const { native, hook } = plugin()
     hook('transformIndexHtml')('<h1>About</h1>', { filename: about })
@@ -1444,8 +1452,7 @@ describe('the log of the dev server', () => {
   test('a page whose file changed since is told of as that is now, and one that is gone is not', () => {
     const { native, hook, update, logged, at } = serving()
     const page = join(at, about)
-    // As another plugin gives it, which is not what its file holds.
-    writeFileSync(page, '<h1><%= title %></h1>')
+    writeFileSync(page, '<h1>About</h1>')
     hook('transformIndexHtml')('<h1>About</h1>', { filename: page })
     const after = () => {
       update(join(at, 'src/app.ts'))
@@ -1454,14 +1461,64 @@ describe('the log of the dev server', () => {
     }
     const first = `warn [intlify] ${warned([], [kind(PAGE_TEXT, 'about.html:1:1  <h1>About</h1>')])}`
     expect(after()).toEqual([[{ path: about, html: '<h1>About</h1>' }], [first]])
-    writeFileSync(page, '<h1>About us</h1>')
-    const news = kind(PAGE_TEXT, 'about.html:1:1  <h1>About us</h1>')
-    expect(after()).toEqual([
-      [{ path: about, html: '<h1>About us</h1>' }],
-      [`warn [intlify] ${warnedAgain([], [news])}`]
-    ])
+    // As often as it changes.
+    for (const text of ['<h1>About us</h1>', '<h1>Our team</h1>']) {
+      writeFileSync(page, text)
+      const news = kind(PAGE_TEXT, `about.html:1:1  ${text}`)
+      expect(after()).toEqual([
+        [{ path: about, html: text }],
+        [`warn [intlify] ${warnedAgain([], [news])}`]
+      ])
+    }
     rmSync(page)
     expect(after()).toEqual([[], []])
+  })
+
+  test('a page that is made of its file is told of as it was served, until that is gone', () => {
+    const { native, hook, update, at } = serving()
+    const page = join(at, about)
+    // Its file holds `source`, and another plugin makes `html` of that.
+    const serve = (source: string, html: string) => {
+      writeFileSync(page, source)
+      hook('transformIndexHtml')(html, { filename: page })
+    }
+    const after = () => {
+      update(join(at, 'src/app.ts'))
+      vi.advanceTimersByTime(100)
+      return native.outsideWarnings.mock.lastCall?.[0].map(({ html }) => html)
+    }
+    serve('<h1><%= title %></h1>', '<h1>About</h1>')
+    expect(after()).toEqual(['<h1>About</h1>'])
+    writeFileSync(page, '<h1><%= title %>!</h1>')
+    expect(after()).toEqual(['<h1>About</h1>'])
+    serve('<h1><%= title %>!</h1>', '<h1>About!</h1>')
+    expect(after()).toEqual(['<h1>About!</h1>'])
+    rmSync(page)
+    expect(after()).toEqual([])
+  })
+
+  test('whether a page is as its file holds it is known from when it was last served', () => {
+    const { native, hook, update, at } = serving()
+    const page = join(at, about)
+    const html = '<h1>About</h1>'
+    const servedOf = (source: string) => {
+      writeFileSync(page, source)
+      hook('transformIndexHtml')(html, { filename: page })
+      update(join(at, 'src/app.ts'))
+      vi.advanceTimersByTime(100)
+      return native.outsideWarnings.mock.lastCall?.[0]
+    }
+    // The same page each time, though its file is not.
+    for (const source of [html, `<%# Its title. %>${html}`, html]) {
+      expect(servedOf(source)).toEqual([{ path: about, html }])
+    }
+    writeFileSync(page, '<h1>About us</h1>')
+    update(join(at, 'src/app.ts'))
+    vi.advanceTimersByTime(100)
+    expect(native.outsideWarnings).toHaveBeenLastCalledWith(
+      [{ path: about, html: '<h1>About us</h1>' }],
+      []
+    )
   })
 
   test('a page no file holds is told of as it was served', () => {

@@ -298,17 +298,22 @@ export function textOf(path: string): string | undefined {
 /**
  * Look at the files of what the dev server served a while ago, which it is not
  * asked for again once they are gone: forget each page and module whose file
- * is, and take a page whose file changed as that is now.
+ * is, and take a page that was served as its file held it as that is now. One
+ * that another plugin makes of its file, such as a template, stays as it was
+ * served, since the file does not hold its text.
  *
  * @param pages - The pages, by their file.
  * @param modules - The modules, by their id.
  */
 export function lookAgainAt(pages: Map<string, Served>, modules: Map<string, Unread>): void {
   for (const [file, { page, source }] of pages) {
-    const html = source === undefined ? undefined : textOf(file)
-    if (html === undefined && source !== undefined) {
+    if (source === undefined) {
+      continue
+    }
+    const html = textOf(file)
+    if (html === undefined) {
       pages.delete(file)
-    } else if (html !== undefined && html !== source) {
+    } else if (page.html === source) {
       pages.set(file, { page: { ...page, html }, source: html })
     }
   }
