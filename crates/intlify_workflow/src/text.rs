@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use crate::findings::Onward;
 use crate::fit::{Form, ASIDE};
-use crate::identity::listing;
+use crate::identity::{listing, places_named};
 use crate::report::{Failure, Next};
 
 /// How many items of a list a reader sees before the rest is counted.
@@ -205,7 +205,7 @@ pub(crate) fn error(
     } else {
         [warnings, files, commands]
     };
-    let mut out = format!("Error: {}\n", failure.message);
+    let mut out = format!("Error: {}\n", failure.headline(places_named(form)));
     out.push_str(&found.stopping_text(form));
     out.push_str(&shown(details, all, form));
     for part in parts.iter().filter(|part| !part.is_empty()) {

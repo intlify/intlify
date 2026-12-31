@@ -230,8 +230,10 @@ pub(crate) fn next_json(next: &[Next]) -> Vec<Value> {
 pub(crate) struct Failure {
     /// The reason, which says the status and the exit code.
     pub(crate) reason: &'static Reason,
-    /// The headline.
+    /// The headline, but for what it says of `commented`.
     pub(crate) message: String,
+    /// The messages that are commented out, which the headline ends with.
+    pub(crate) commented: Vec<(Place, String)>,
     /// The commands that recover.
     pub(crate) next: Vec<Next>,
     /// What the command found.
@@ -258,6 +260,7 @@ impl Failure {
         Self {
             reason,
             message: message.to_owned(),
+            commented: Vec::new(),
             next: Vec::new(),
             data: Map::new(),
             issues: Vec::new(),
@@ -287,6 +290,14 @@ impl Failure {
         self
     }
 
+    /// The headline, with at most `most` of the places of the messages that are
+    /// commented out.
+    pub(crate) fn headline(&self, most: usize) -> String {
+        let first = uncomment_first(&self.commented, most);
+        let first = first.map_or_else(String::new, |first| format!(" {first}"));
+        format!("{}{first}", self.message)
+    }
+
     /// The exit code the failure ends the command with.
     pub(crate) fn exit_code(&self) -> i32 {
         self.reason.class.exit_code()
@@ -297,7 +308,7 @@ impl Failure {
         let mut document = json!({
             "status": self.reason.class.status(),
             "reason": self.reason.name,
-            "message": self.message,
+            "message": self.headline(NAMED_PLACES),
             "next": next_json(&self.next),
             "data": self.data,
             "issues": self.issues,
@@ -1194,10 +1205,6 @@ fn unresolved(
             message.push_str(&too_many_choices(*count));
         }
     }
-    if let Some(first) = uncomment_first(commented, NAMED_PLACES) {
-        message.push(' ');
-        message.push_str(&first);
-    }
     let refused: Vec<String> = steps
         .iter()
         .flatten()
@@ -1231,6 +1238,7 @@ fn unresolved(
         .with("declarations", declarations)
         .with("ids", ids)
         .with("refused", refused);
+    failure.commented = commented.to_vec();
     failure.details = listed(&others, CANDIDATES_SHOWN);
     failure.brief = listed(&others, CANDIDATES_IN_BRIEF);
     let Some(steps) = steps else {
@@ -3221,7 +3229,7 @@ mod tests {
         };
         let failure = stopped(vec![(at(), "0a1b".to_owned())]);
         assert_eq!(
-            failure.message,
+            failure.document()["message"],
             "Couldn't update the identity registry. 1 declaration needs an ID chosen. 1 message is commented out, at src/app.ts:3:25: if it is to come back, uncomment it first, which keeps its ID and its translations."
         );
         assert_eq!(
@@ -3231,12 +3239,12 @@ mod tests {
         assert_eq!(stopped(Vec::new()).data["commentedOut"], json!([]));
         // Three of the places are named, and each is in the document.
         let many = stopped(vec![(at(), "0a1b".to_owned()); 4]);
+        let message = many.document()["message"].to_string();
         assert!(
-            many.message.contains(
+            message.contains(
                 " 4 messages are commented out, at src/app.ts:3:25, src/app.ts:3:25, src/app.ts:3:25, and 1 more place: "
             ),
-            "{}",
-            many.message
+            "{message}"
         );
         assert_eq!(many.data["commentedOut"].as_array().map(Vec::len), Some(4));
     }

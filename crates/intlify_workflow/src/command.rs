@@ -5499,6 +5499,29 @@ mod tests {
     }
 
     #[test]
+    fn an_update_names_fewer_messages_commented_out_where_their_paths_are_long() {
+        for (letters, shown) in [(16, 3), (3_000, 3), (3_500, 2), (3_900, 1), (5_000, 1)] {
+            let far = |n: usize| Place {
+                path: format!("src/{}{n}.ts", "a".repeat(letters)),
+                line: 1,
+                column: 9,
+                text: "'Save'".to_owned(),
+            };
+            let item = identity::Unestablished::Declaration(far(0), "why".to_owned(), Vec::new());
+            let commented = (1..=4).map(|n| (far(n), format!("id-{n}"))).collect();
+            let stop = IdentityFailure::Unresolved(vec![item], commented);
+            let output =
+                in_context(|context| updated(Err(stop), context, &[], Terminal::default()));
+            let headline = output.stderr.lines().next().unwrap();
+            assert!(size(&output) <= MOST, "{letters}: {}", size(&output));
+            assert_eq!(headline.matches(".ts:1:9").count(), shown, "{letters}");
+            let more = 4 - shown;
+            let more = text::count(more, "more place", "more places");
+            assert!(headline.contains(&format!("and {more}: if they are")));
+        }
+    }
+
+    #[test]
     fn the_file_named_for_the_retired_ids_holds_each_until_the_next_update() {
         let dir = project_of(3);
         let output = |line: &str| {

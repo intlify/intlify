@@ -365,6 +365,12 @@ pub struct Warning {
 /// The most places a line for a reader names of those a diagnostic is about.
 pub(crate) const NAMED_PLACES: usize = 3;
 
+/// How many places a sentence of a report in `form` names: fewer where there is
+/// room for fewer items than that.
+pub(crate) fn places_named(form: Form) -> usize {
+    NAMED_PLACES.min(form.items.max(1))
+}
+
 /// What a diagnostic is about besides its place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum About {
@@ -1019,9 +1025,7 @@ fn unresolved_report(
             format!("{headline}:\n{list}  and {more} more, which `{all} --json` names\n")
         }
     };
-    // Where there is room for fewer items, there is for fewer of these too.
-    let places = NAMED_PLACES.min(form.items.max(1));
-    if let Some(first) = uncomment_first(commented, places) {
+    if let Some(first) = uncomment_first(commented, places_named(form)) {
         let _ = writeln!(out, "{first}");
     }
     let Some(steps) = settlement(items, options, choices) else {
