@@ -874,6 +874,27 @@ mod tests {
     }
 
     #[test]
+    fn sources_that_cannot_be_read_are_named_in_the_room_that_the_warnings_leave() {
+        // The names fit in a report, and not with a warning beside them.
+        let named = |count: usize| {
+            let names = (0..count).map(|n| format!("src/{n:03}\\{}.ts", "a".repeat(20)));
+            CaptureFailure::UnitNames(names.collect())
+        };
+        let most = (1..).take_while(|count| !named(*count).to_string().ends_with(" more"));
+        let unread = named(most.last().unwrap());
+        assert!(unread.to_string().len() > MOST - 100);
+        let said = cannot_begin(
+            BuildFailure::Identity(IdentityFailure::Capture(unread)),
+            vec![warning("page-text", "index.html", 1)],
+        );
+        assert!(said.len() <= MOST, "{}", said.len());
+        assert!(
+            said.contains(" more\nwarning: the project also has 1 warning(s):\n"),
+            "{said}"
+        );
+    }
+
+    #[test]
     fn why_a_build_cannot_begin_has_the_room_of_what_stops_a_build() {
         let said = cannot_begin(not_covered(100), Vec::new());
         assert!((ASIDE + 1..=MOST).contains(&said.len()), "{}", said.len());
@@ -912,21 +933,26 @@ mod tests {
     /// English, which requests `locales` and declares `more`, and a development
     /// build of it.
     fn developed(count: usize, locales: &str, more: &str) -> (tempfile::TempDir, Build) {
+        let messages = |name: &str, count: usize| -> String {
+            let lines =
+                (1..=count).map(|n| format!("export const {name}{n} = intent('{name} {n}')\n"));
+            lines.collect()
+        };
+        developed_from([&messages("a", count), &messages("b", 1)], locales, more)
+    }
+
+    /// The same of what `units` declare, `src/a.ts` and `src/b.ts`, each below
+    /// its import.
+    fn developed_from(units: [&str; 2], locales: &str, more: &str) -> (tempfile::TempDir, Build) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("intlify.config.json");
         let declared = CONFIG.replace("[\"en\"]", locales);
         fs::write(&path, declared.replace("\"deploymentGroups\": {}", more)).unwrap();
         fs::create_dir_all(dir.path().join("src")).unwrap();
-        let messages = |name: &str, count: usize| {
-            let lines =
-                (1..=count).map(|n| format!("export const {name}{n} = intent('{name} {n}')\n"));
-            format!(
-                "import {{ intent }} from 'intlify'\n{}",
-                lines.collect::<String>()
-            )
-        };
-        fs::write(dir.path().join("src/a.ts"), messages("a", count)).unwrap();
-        fs::write(dir.path().join("src/b.ts"), messages("b", 1)).unwrap();
+        for (name, declares) in ["src/a.ts", "src/b.ts"].into_iter().zip(units) {
+            let unit = format!("import {{ intent }} from 'intlify'\n{declares}");
+            fs::write(dir.path().join(name), unit).unwrap();
+        }
         let config = read_config(&path, None).unwrap();
         init(&config).unwrap();
         update(&config).unwrap();
@@ -955,6 +981,53 @@ mod tests {
         // Nothing is, in the locale the messages are written in.
         let (_dir, build) = developed(1, "[\"en\"]", GROUPS);
         assert_eq!(untranslated(&build, &options()), "");
+    }
+
+    #[test]
+    fn messages_shown_as_source_text_are_in_the_order_of_their_ids_where_each_is_said() {
+        let (_dir, build) = developed(11, "[\"en\", \"ja\"]", GROUPS);
+        let lines = build.untranslated().iter().map(|requirement| {
+            let place = build.place_of(&requirement.intent_id).unwrap();
+            format!("  {place}  in ja")
+        });
+        let said = untranslated(&build, &[]);
+        let said: Vec<&str> = said.lines().skip(1).collect();
+        assert_eq!(said, lines.collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_message_shown_as_source_text_is_counted_in_each_locale() {
+        let (_dir, build) = developed(1, "[\"en\", \"ja\", \"fr\"]", GROUPS);
+        let said = untranslated(&build, &[]);
+        assert!(
+            said.starts_with("4 message(s) show their source text"),
+            "{said}"
+        );
+        assert_eq!(said.lines().count(), 5, "{said}");
+    }
+
+    #[test]
+    fn the_first_messages_shown_as_source_text_are_in_the_order_of_their_files_and_lines() {
+        // The second line of the first file has two, and the third one that
+        // starts before either.
+        let first = "export const zeroth = intent('A 1'), first = intent('A 2')\nconst b = intent('A 3')\nexport { b }\n";
+        let others = (0..150).map(|n| format!("export const c{n} = intent('C {n}')\n"));
+        let others: Vec<String> = others.collect();
+        let units = [first, &others.concat()];
+        let (_dir, build) = developed_from(units, "[\"en\", \"ja\"]", GROUPS);
+        let said = untranslated(&build, &[]);
+        let said: Vec<&str> = said.lines().skip(1).collect();
+        assert_eq!(
+            said,
+            [
+                "  src/a.ts:2:30  'A 1'  in ja",
+                "  src/a.ts:2:53  'A 2'  in ja",
+                "  src/a.ts:3:18  'A 3'  in ja",
+                "  src/b.ts:2:26  'C 0'  in ja",
+                "  src/b.ts:3:26  'C 1'  in ja",
+                "  and 148 more"
+            ]
+        );
     }
 
     #[test]

@@ -1312,6 +1312,85 @@ mod tests {
     }
 
     #[test]
+    fn a_document_of_a_part_has_what_is_there_and_how_much_the_project_has() {
+        let in_state = |line: usize, state: sync::LocaleState| {
+            let mut listed = listed_at(&format!("src/app.ts:{line}:1"), &format!("{line:032x}"));
+            listed.locales[1].1 = state;
+            listed
+        };
+        let falls_back = sync::LocaleState::Fallback {
+            definition_locale: "fr".to_owned(),
+            problem: TranslationProblem::Missing,
+        };
+        let elsewhere = |place: &Place| Place {
+            path: "src/b.ts".to_owned(),
+            ..place.clone()
+        };
+        let here = kept(KeptBy::NoIntent, 5, &["'Acme'"], Some("a brand"));
+        let there = Kept {
+            place: elsewhere(&here.place),
+            ..here.clone()
+        };
+        let unasked = [here.place.clone(), elsewhere(&here.place)];
+        let note = crate::test_support::warning("text-kept-elsewhere", "src/b.ts", 1);
+        let found = Listing {
+            messages: vec![
+                in_state(1, lacks(TranslationProblem::Missing)),
+                in_state(2, falls_back),
+                in_state(3, sync::LocaleState::Translated),
+                listed_at("src/b.ts:1:1", "0a"),
+            ],
+            warnings: vec![note],
+            kept: vec![here, there],
+            unasked: Some(unasked.to_vec()),
+        };
+        let options = ["--profile", "web"].map(str::to_owned);
+        let scope = Scope::of(&["src/app.ts"], None);
+        let document = |shows: Shows| {
+            in_context(|context| {
+                let context = Context {
+                    scope: &scope,
+                    options: &options,
+                    ..*context
+                };
+                listed_json(&found, &context, shows)
+            })
+        };
+        let mut told = document(Shows::Unasked);
+        let messages = told["messages"].take();
+        let places = messages.as_array().unwrap().iter();
+        let lines: Vec<&serde_json::Value> =
+            places.map(|message| &message["place"]["line"]).collect();
+        assert_eq!(lines, [1, 2, 3]);
+        let acme = json!({ "path": "src/app.ts", "line": 5, "column": 5, "text": "'Acme'" });
+        assert_eq!(
+            told,
+            json!({
+                "filter": { "path": ["src/app.ts"], "kind": null },
+                "totals": { "messages": 4, "warnings": 1 },
+                "messages": null,
+                "summary": {
+                    "messages": 3,
+                    "translated": 1,
+                    "fallback": 1,
+                    "missing": 1,
+                    "stale": 0,
+                    "invalid": 0,
+                },
+                "kept": [{ "by": "noIntent", "places": [acme], "reason": "a brand" }],
+                "unasked": { "count": 1, "places": [acme] },
+                "warnings": [],
+                "next": [{
+                    "command": "intlify sync --profile web",
+                    "argv": ["intlify", "sync", "--profile", "web"],
+                    "when": "To translate each message that lacks a current translation",
+                }],
+            })
+        );
+        assert_eq!(document(Shows::Messages)["unasked"], json!({ "count": 1 }));
+    }
+
+    #[test]
     fn status_says_so_when_the_sources_declare_no_message() {
         let messages: Vec<sync::Listed> = Vec::new();
         // Piped, the table keeps its header; on a terminal, nothing is

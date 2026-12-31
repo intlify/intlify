@@ -2834,6 +2834,54 @@ mod tests {
         assert!(prepare_for(&config, Mode::Development).is_ok());
     }
 
+    /// A production build that lacks the Japanese translation of `count`
+    /// messages of `src/a.ts`.
+    fn lacking(count: usize) -> BuildFailure {
+        let missing = |line| UnusableTranslation {
+            intent_id: "id".to_owned(),
+            revision: "rev".to_owned(),
+            locale: "ja".to_owned(),
+            place: Some(crate::test_support::warning("", "src/a.ts", line).place),
+            problem: TranslationProblem::Missing,
+            tried: Vec::new(),
+        };
+        BuildFailure::Translations((1..=count).map(missing).collect())
+    }
+
+    #[test]
+    fn a_build_names_the_first_of_very_many_translations_it_cannot_use() {
+        let said = lacking(900).report(Mode::Production, &[]);
+        let first = concat!(
+            "900 translations are missing.\n",
+            "  src/a.ts:1:1  'a'  in ja: missing\n",
+            "  src/a.ts:2:1  'a'  in ja: missing\n",
+            "  src/a.ts:3:1  'a'  in ja: missing\n",
+            "  src/a.ts:4:1  'a'  in ja: missing\n",
+            "  src/a.ts:5:1  'a'  in ja: missing\n",
+            "  and 895 more\n",
+            "\n",
+            "To list them in .intlify/work-set.json, each with a candidate to fill in, run:\n",
+        );
+        assert!(said.starts_with(first), "{said}");
+        // It has the same room beside the warnings of the project.
+        let unbegun = Unbegun {
+            failure: lacking(900),
+            warnings: vec![crate::test_support::warning("page-text", "index.html", 1)],
+        };
+        assert!(unbegun.report(&[]).starts_with(first), "{unbegun}");
+        // Each is named where all of them fit.
+        let said = lacking(300).report(Mode::Production, &[]);
+        assert_eq!(said.matches("  in ja: missing\n").count(), 300, "{said}");
+    }
+
+    #[test]
+    fn what_a_build_cannot_use_reads_as_a_production_build_says_it() {
+        let failure = lacking(300);
+        let said = failure.report(Mode::Production, &[]);
+        assert_ne!(said, failure.report(Mode::Development, &[]));
+        assert_eq!(failure.to_string(), said);
+    }
+
     #[test]
     fn a_build_says_why_each_translation_is_not_valid_in_the_order_of_place_and_locale() {
         let (dir, _config) = project(APP);

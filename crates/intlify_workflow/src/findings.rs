@@ -1329,6 +1329,22 @@ mod tests {
     }
 
     #[test]
+    fn a_warning_is_of_a_stop_unless_each_of_the_part_is_a_note() {
+        let notes = warned(FALLBACK_UNUSED, &lines("intlify.config.json", 2));
+        let both = [notes.clone(), warned("text-undecided", &lines(A, 1))].concat();
+        let warns = |all: &[Warning], paths: &[&str]| {
+            Findings::new(&[], all, &Scope::of(paths, None)).warns_of_a_stop()
+        };
+        assert!(!warns(&[], &[]));
+        assert!(!warns(&notes, &[]));
+        assert!(warns(&both, &[]));
+        assert!(warns(&both, &[A]));
+        assert!(!warns(&both, &["intlify.config.json"]));
+        // What stops the command is no warning.
+        assert!(!stopped(&notes, &Scope::default()).warns_of_a_stop());
+    }
+
+    #[test]
     fn as_many_of_the_next_files_are_named_as_one_report_lists_whole() {
         let part = Scope::of(&["src/c.ts"], None);
         let of = |files: usize, last: usize| {
@@ -2387,6 +2403,24 @@ mod tests {
             more(&found, rows(3)).unwrap().1,
             "intlify status --kind text-assembled --next src/a.ts:4:1 --profile web"
         );
+    }
+
+    #[test]
+    fn a_list_goes_on_from_the_first_place_it_leaves_out_of_what_stops_or_warns() {
+        let of_kind = Scope::of(&[], Some("text-assembled"));
+        let places = |path: &'static str| (1..=4).map(move |line| (path, line));
+        let stopping =
+            |path| places(path).map(|(path, line)| blocking("text-assembled", path, line));
+        let warns = |path| places(path).map(|(path, line)| warning("text-assembled", path, line));
+        for (stops_in, warns_in) in [(A, B), (B, A)] {
+            let (stopping, warns): (Vec<_>, Vec<_>) =
+                (stopping(stops_in).collect(), warns(warns_in).collect());
+            let found = Findings::new(&stopping, &warns, &of_kind);
+            assert_eq!(
+                more(&found, rows(2)).unwrap().1,
+                "intlify status --kind text-assembled --next src/a.ts:3:1 --profile web"
+            );
+        }
     }
 
     #[test]

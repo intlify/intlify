@@ -634,6 +634,15 @@ mod tests {
             };
             let context = context_for(&config).unwrap();
             let analysis = analyze(&config, &context, &units).unwrap();
+            // Each is asked about, but for the last of the longer list.
+            let asked = |code: &str| {
+                let details = analysis.diagnostics.iter().map(Diagnostic::detail);
+                let codes = details.map(|detail| detail.map(Detail::as_str));
+                codes.filter(|found| *found == Some(code)).count()
+            };
+            let each = if text_check { many - 1 + more } else { 0 };
+            assert_eq!(asked("text-undecided"), each);
+            assert_eq!(asked("text-undecided-rest"), usize::from(text_check));
             let found = Strings::of_analyzed(&config, &context, &units, &analysis).unwrap();
             let found = found.undecided;
             let starts: BTreeSet<_> = found

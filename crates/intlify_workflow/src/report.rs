@@ -1826,6 +1826,7 @@ mod tests {
     use super::*;
     use crate::config::Problem;
     use crate::findings::Onward;
+    use crate::fit::Lists;
     use crate::identity::{Blocking, Candidate, ChoiceKind, Explained};
     use crate::scope::WHOLE;
     use crate::sources::CaptureFailure;
@@ -2160,6 +2161,54 @@ mod tests {
     }
 
     #[test]
+    fn a_command_to_run_again_has_its_own_options_before_the_shared_ones() {
+        let own = ["--continue", "src/app.ts:3:25", "--from", "0a1b"].map(str::to_owned);
+        let line = "intlify registry confirm --continue src/app.ts:3:25 --from 0a1b --cwd app --config web.json --profile web";
+        within("registry confirm", |context| {
+            let context = Context {
+                own: &own,
+                ..*context
+            };
+            assert_eq!(context.again(context.options, "Now").line(), line);
+            assert_eq!(context.as_json().line(), format!("{line} --json"));
+        });
+    }
+
+    #[test]
+    fn a_long_command_that_has_words_is_named_by_them_in_a_short_report() {
+        let short = Form {
+            lists: Lists::First(1),
+            ..Form::WHOLE
+        };
+        // A command as long as `length`.
+        let confirm = |length: usize| {
+            let next = Next::of("registry confirm", &[], "Now");
+            let rest = "a".repeat(length - next.line().len() - 1);
+            next.word(&rest)
+        };
+        let named = confirm(REPEATED + 1).or_say("again");
+        assert_eq!(named.line().len(), REPEATED + 1);
+        assert_eq!(named.in_words(short), Some("again"));
+        assert_eq!(named.in_words(Form::WHOLE), None);
+        assert_eq!(confirm(REPEATED).or_say("again").in_words(short), None);
+        assert_eq!(confirm(REPEATED + 1).in_words(short), None);
+        // The command that was run is named so, as a reader has it at hand.
+        let own = ["a".repeat(REPEATED)];
+        within("registry confirm", |context| {
+            let context = Context {
+                own: &own,
+                ..*context
+            };
+            let again = context.again(&[], "Now");
+            assert_eq!(again.in_words(short), Some("run the same command again"));
+            assert_eq!(
+                context.as_json().in_words(short),
+                Some("run the same command with --json")
+            );
+        });
+    }
+
+    #[test]
     fn each_problem_shows_a_name_from_a_manifest_escaped_and_keeps_it_as_its_field() {
         use crate::release::{self, Basis, Manifest, Specification};
         let digest = release::digest(b"");
@@ -2274,6 +2323,14 @@ mod tests {
             (&json!("page-text"), &json!(1))
         );
         assert!(warnings(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_document_says_of_each_kind_of_warning_whether_it_stops_a_build() {
+        let kinds = ["message-repeated", "page-text", "fallback_unused"];
+        let written = warnings(&kinds.map(|kind| warning(kind, 3, None)));
+        let stops: Vec<_> = written.iter().map(|kind| &kind["stopsBuild"]).collect();
+        assert_eq!(stops, [&json!(false), &json!(true), &json!(false)]);
     }
 
     #[test]
@@ -2928,6 +2985,35 @@ mod tests {
     }
 
     #[test]
+    fn a_part_that_nothing_in_it_stops_names_the_files_that_do_with_the_options() {
+        let blocked = Blocking {
+            place: at(),
+            reason: "text-assembled".to_owned(),
+            explained: None,
+        };
+        let stopped = |path: &str| {
+            let scope = Scope::of(&[path], None);
+            let failure = IdentityFailure::Blocked(vec![blocked.clone()], Vec::new());
+            within("status", |context| {
+                let context = Context {
+                    scope: &scope,
+                    ..*context
+                };
+                identity_failure(&failure, &context, &[])
+            })
+        };
+        let options = "--cwd app --config web.json --profile web";
+        assert_eq!(
+            commands(&stopped("src/other.ts")),
+            [format!("intlify status --path src/app.ts {options}")]
+        );
+        assert_eq!(
+            commands(&stopped("src/app.ts")),
+            [format!("intlify status {options}")]
+        );
+    }
+
+    #[test]
     fn a_profile_to_choose_keeps_the_choices_of_a_confirmation() {
         let (root, located) = (root(), located());
         let own = ["--allocate".to_owned(), "src/app.ts:3:25".to_owned()];
@@ -3202,6 +3288,11 @@ mod tests {
             failure.next[1].when,
             "To give each declaration a new ID, which starts without translations"
         );
+        // It is the first command, but for what each is given.
+        assert_eq!(
+            failure.next[1].instead.as_deref(),
+            Some("run that command with --allocate <PLACE> in place of each --continue <PLACE> and its --from")
+        );
         // Several candidates: the command has the place of each declaration,
         // and the ID to keep is chosen for each.
         let several = vec![Unestablished::Declaration(
@@ -3304,6 +3395,62 @@ mod tests {
             crowded.next[0].when,
             "After putting part of the change back as it was, to bring in again after the update"
         );
+    }
+
+    /// An update that stopped at a declaration in each file of `each`, with
+    /// the IDs it may have had, each by whether its text is the same.
+    fn stopped_at(each: &[(&str, &[(&str, bool)])]) -> Failure {
+        let candidate = |(id, same): &(&str, bool)| Candidate {
+            id: (*id).to_owned(),
+            text: "'Team inbox'".to_owned(),
+            same: *same,
+            removed: None,
+        };
+        let items = each.iter().map(|(path, ids)| {
+            let path = (*path).to_owned();
+            let candidates = ids.iter().map(candidate).collect();
+            Unestablished::Declaration(Place { path, ..at() }, "why".to_owned(), candidates)
+        });
+        let failure = IdentityFailure::Unresolved(items.collect(), Vec::new());
+        within("registry update", |context| {
+            identity_failure(&failure, context, &[])
+        })
+    }
+
+    #[test]
+    fn what_is_left_to_choose_is_each_declaration_with_several_ids_to_keep() {
+        let failure = stopped_at(&[
+            ("src/a.ts", &[("0a1b", true)]),
+            ("src/b.ts", &[("2c3d", false), ("4e5f", false)]),
+        ]);
+        assert_eq!(failure.details.len(), 2);
+        assert!(
+            failure.next[0].line().ends_with(
+                " --continue src/a.ts:3:25 --from 0a1b --continue src/b.ts:3:25 --from <ID>"
+            ),
+            "{:?}",
+            commands(&failure)
+        );
+        let [open] = failure.open.as_slice() else {
+            panic!("{:?}", failure.open);
+        };
+        assert!(open.starts_with("src/b.ts:3:25  "), "{open}");
+    }
+
+    #[test]
+    fn a_new_id_for_each_is_named_by_its_command_where_none_is_kept() {
+        let failure = stopped_at(&[("src/a.ts", &[]), ("src/b.ts", &[])]);
+        let [allocate] = failure.next.as_slice() else {
+            panic!("{:?}", commands(&failure));
+        };
+        assert!(
+            allocate
+                .line()
+                .ends_with(" --allocate src/a.ts:3:25 --allocate src/b.ts:3:25"),
+            "{}",
+            allocate.line()
+        );
+        assert_eq!(allocate.instead, None);
     }
 
     #[test]
@@ -3971,6 +4118,8 @@ mod tests {
         let [counts, unchanged, sizes] = warned.as_slice() else {
             panic!("{warned:?}");
         };
+        // What an import says of a translation is no warning of a build.
+        assert!(warned.iter().all(|kind| kind["stopsBuild"] == false));
         assert_eq!(
             counts["places"],
             json!([2, 4].map(|line| json!({

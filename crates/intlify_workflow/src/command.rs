@@ -5346,11 +5346,15 @@ mod tests {
         let warnings = kinds.flat_map(|kind| {
             (1..=10).map(move |line| crate::test_support::warning(&kind, "src/a.ts", line))
         });
-        let update = retiring_beside(warnings.collect(), 1_000);
+        let update = retiring_beside(warnings.clone().collect(), 1_000);
         assert!(size(&update) <= MOST);
         let row = "  retired    00000000000000000000000000000000  was at src/000.ts:1:9  'Save'\n";
         let shown = update.stderr.matches("  was at src/").count();
         assert!(shown >= MOST / 4 / row.len(), "{}", update.stderr);
+        // A few are each there.
+        let few = retiring_beside(warnings.collect(), 3);
+        assert!(few.stderr.contains("\nTo list "), "{}", few.stderr);
+        assert_eq!(few.stderr.matches("  was at src/").count(), 3);
     }
 
     #[test]

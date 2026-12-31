@@ -559,6 +559,7 @@ mod tests {
     use intlify_authoring::OwnerKind;
 
     use super::*;
+    use crate::fit::Lists;
 
     const LIMITS: CaptureLimits = CaptureLimits {
         units: 16,
@@ -995,6 +996,32 @@ mod tests {
                 "\n  src/caf\\u{e9}.ts and src/cafe\\u{301}.ts"
             )
         );
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_read_is_told_in_one_sentence() {
+        let short = Form {
+            lists: Lists::First(1),
+            ..Form::WHOLE
+        };
+        for (failure, said) in [
+            (
+                CaptureFailure::Io("src".into(), io::ErrorKind::PermissionDenied),
+                "cannot read src: permission denied",
+            ),
+            (
+                CaptureFailure::Link("src".into()),
+                "src is a link, which is not followed",
+            ),
+            (
+                CaptureFailure::NotFile("src/a.ts".into()),
+                "src/a.ts is not a regular file",
+            ),
+        ] {
+            assert_eq!(failure.to_string(), said);
+            assert_eq!(failure.text(Form::WHOLE), said);
+            assert_eq!(failure.text(short), said);
+        }
     }
 
     #[test]

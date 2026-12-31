@@ -621,7 +621,7 @@ mod tests {
     #[test]
     fn a_link_that_leads_nowhere_is_there_and_read_by_nothing() {
         let dir = project();
-        for name in ["gone.ts", "gone.test.ts"] {
+        for name in ["gone.ts", "gone.test.ts", "src/tests/lost.ts"] {
             std::os::unix::fs::symlink("nowhere", dir.path().join("app").join(name)).unwrap();
         }
         assert!(refused(&dir, "gone.ts")
@@ -630,6 +630,14 @@ mod tests {
         assert!(refused(&dir, "gone.test.ts")
             .0
             .starts_with("Can't use --path gone.test.ts: Intlify does not read it, as "));
+        // What excludes it is about its path from the project, not from where
+        // the command runs.
+        assert_eq!(
+            read_from(&dir, "app/src/tests", &["lost.ts"], None)
+                .unwrap_err()
+                .message,
+            "Can't use --path lost.ts: Intlify does not read it, as \"src/tests\" of sources.exclude matches it."
+        );
     }
 
     #[cfg(target_os = "macos")]
@@ -828,6 +836,19 @@ mod tests {
                 format!("Can't use --kind {}: {why}", shell_word(written))
             );
             assert_eq!(refused.suggestion.as_deref(), close);
+        }
+    }
+
+    #[test]
+    fn a_kind_that_an_example_of_a_command_names_is_one() {
+        let examples = crate::table::COMMANDS.iter().flat_map(|of| of.examples);
+        let kinds: Vec<&str> = examples
+            .filter_map(|example| example.split_once(" --kind "))
+            .map(|(_, after)| after.split(' ').next().unwrap())
+            .collect();
+        assert!(!kinds.is_empty());
+        for kind in kinds {
+            assert_eq!(kind_of(kind).as_deref(), Ok(kind));
         }
     }
 

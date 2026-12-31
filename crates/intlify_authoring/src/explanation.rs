@@ -299,6 +299,17 @@ mod tests {
     }
 
     #[test]
+    fn the_codes_of_the_parser_are_those_of_its_syntax_and_of_its_meaning() {
+        let codes: Vec<&str> = mf2_codes().collect();
+        let (syntax, semantic) = (DiagnosticCode::all(), SemanticDiagnosticCode::all());
+        assert_eq!(codes.len(), syntax.len() + semantic.len());
+        assert!(syntax.iter().all(|code| codes.contains(&code.json_code())));
+        assert!(semantic
+            .iter()
+            .all(|code| codes.contains(&code.json_code())));
+    }
+
+    #[test]
     fn mf2_diagnostics_keep_the_parser_text() {
         assert_eq!(
             of_mf2(DiagnosticOrigin::Mf2Syntax("unclosed-expression")),

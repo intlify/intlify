@@ -455,7 +455,7 @@ fn distance(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::{AGENTS, CONFIG, JSON, PROFILE, TARGET_LOCALE};
+    use crate::table::{AGENTS, CONFIG, JSON, PATH, PROFILE, TARGET_LOCALE};
 
     fn args(text: &str) -> Vec<String> {
         text.split_whitespace().map(str::to_owned).collect()
@@ -708,10 +708,24 @@ mod tests {
     }
 
     #[test]
+    fn a_path_is_one_value_each_time_with_the_commas_in_its_name() {
+        let given = run("status --path src/a,b.ts --path src --path=src/c.ts");
+        assert_eq!(given.list(&PATH), ["src/a,b.ts", "src", "src/c.ts"]);
+    }
+
+    #[test]
     fn a_single_value_is_given_once() {
         assert_eq!(
             misuse("sync --profile a --profile b"),
             "Can't use --profile twice."
+        );
+        assert_eq!(
+            misuse("status --kind a --kind b"),
+            "Can't use --kind twice."
+        );
+        assert_eq!(
+            misuse("status --kept --next a:1:2 --next b:1:2"),
+            "Can't use --next twice."
         );
         assert_eq!(
             misuse("--config a.json sync --config=a.json"),

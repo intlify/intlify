@@ -254,7 +254,7 @@ pub(crate) fn table(header: &[String], rows: &[Vec<String>], terminal: bool) -> 
 mod tests {
     use super::*;
     use crate::findings::Findings;
-    use crate::fit::Lists;
+    use crate::fit::{Lists, REPEATED};
     use crate::reason;
     use crate::scope::{Scope, WHOLE};
     use crate::test_support::{blocking, warning};
@@ -590,6 +590,39 @@ mod tests {
                 "After fixing each issue, run:\n",
                 "    intlify registry update\n",
             )
+        );
+    }
+
+    #[test]
+    fn an_error_about_a_part_without_any_says_that_nothing_is_left_there() {
+        let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, "Couldn't read the sources.");
+        let stopping = [blocking("text-assembled", "src/a.ts", 1)];
+        failure.found = Findings::new(&stopping, &[], &Scope::of(&["src/b.ts"], None));
+        assert_eq!(
+            whole(&failure, "intlify status --json"),
+            concat!(
+                "Error: Couldn't read the sources.\n",
+                "\n",
+                "No diagnostic is left in src/b.ts. Some kinds are found only once nothing stops the command.\n",
+            )
+        );
+    }
+
+    #[test]
+    fn an_error_names_a_command_that_repeats_much_in_words_where_it_is_short() {
+        let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, "Couldn't read the sources.");
+        let given = vec!["--continue".to_owned(), "a".repeat(2 * REPEATED)];
+        let again = Next::of("registry confirm", &given, "After fixing each issue");
+        let command = format!("After fixing each issue, run:\n    {}\n", again.line());
+        failure.next = vec![again.or_say("run the same command again")];
+        assert!(whole(&failure, "intlify status --json").ends_with(&command));
+        let short = Form {
+            lists: Lists::First(1),
+            ..Form::WHOLE
+        };
+        assert_eq!(
+            said(&failure, short, "intlify status --json"),
+            "Error: Couldn't read the sources.\n\nAfter fixing each issue, run the same command again.\n"
         );
     }
 

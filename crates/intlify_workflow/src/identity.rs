@@ -6119,6 +6119,58 @@ mod tests {
         );
     }
 
+    /// What an update did that retired `count` IDs, each in a file with a name
+    /// of `length` letters.
+    fn retiring(count: usize, length: usize) -> Changes {
+        let gone = (0..count).map(|n| {
+            let place = Place {
+                path: format!("src/{}{n}.ts", "a".repeat(length)),
+                line: 1,
+                column: 9,
+                text: "'Save'".to_owned(),
+            };
+            crate::test_support::retired_at(&format!("{n:032x}"), &place)
+        });
+        Changes {
+            retired: gone.collect(),
+            ..Changes::default()
+        }
+    }
+
+    #[test]
+    fn the_retired_ids_past_the_first_are_counted_down_to_the_last_one() {
+        let told = retiring(3, 1);
+        let lines = told.retirements();
+        for shown in 0..3 {
+            let mut first = text::indented(&lines[..shown]);
+            let _ = write!(first, "  and {} more, in src/a", 3 - shown);
+            assert!(
+                told.retired_text(shown).starts_with(&first),
+                "{}",
+                told.retired_text(shown)
+            );
+        }
+        assert_eq!(told.retired_text(3), text::indented(&lines));
+    }
+
+    #[test]
+    fn a_development_session_says_the_first_few_retired_ids_however_long_they_are() {
+        let said = retiring(SHOWN + 2, ASIDE).in_short();
+        assert_eq!(said.matches("\n  retired ").count(), SHOWN, "{said}");
+        assert!(said.contains("\n  and 2 more, in src/"), "{said}");
+    }
+
+    #[test]
+    fn a_failure_on_a_dev_server_names_its_commands_with_the_options() {
+        let failure = IdentityFailure::Uninitialized("registry".into());
+        let options = ["--profile", "web"].map(str::to_owned);
+        let said = failure.report_in(Mode::Development, &options);
+        assert!(
+            said.contains("`intlify registry init --profile web`"),
+            "{said}"
+        );
+    }
+
     #[test]
     fn a_development_session_says_as_many_of_very_many_retired_ids_as_fit() {
         let (dir, config) = project_of(200);
