@@ -24,7 +24,7 @@ use crate::identity::{option_words, stops_a_check, Blocking, Warning};
 use crate::kinds::{kinds, Kind, Told};
 use crate::place::Place;
 use crate::report::Next;
-use crate::scope::Scope;
+use crate::scope::{Scope, WHOLE};
 use crate::text::{count, indented, SHOWN};
 
 /// The most files a command that lists what is left in them is given.
@@ -200,7 +200,7 @@ fn most_of<'a>(codes: impl IntoIterator<Item = Vec<&'a Kind>>) -> Option<&'a str
 }
 
 /// How many places `kinds` are reported at.
-fn places_of(kinds: &[Kind]) -> usize {
+pub(crate) fn places_of(kinds: &[Kind]) -> usize {
     kinds.iter().map(|kind| kind.places.len()).sum()
 }
 
@@ -227,6 +227,17 @@ impl Findings {
             here: all.within(scope),
             all,
             scope: scope.clone(),
+        }
+    }
+
+    /// Those of a whole project that a build is `stopping` at, and those it
+    /// `warned` of, by kind.
+    pub(crate) fn of_a_build(stopping: Vec<Kind>, warned: Vec<Kind>) -> Self {
+        let all = Found { stopping, warned };
+        Self {
+            here: all.clone(),
+            all,
+            scope: WHOLE.clone(),
         }
     }
 
@@ -575,12 +586,20 @@ fn together<'a>(files: &[&'a str], all: &Found, asked: &Scope, options: &[String
 /// takes a look at each diagnostic is worked out once for all of them.
 pub(crate) struct Onward<'a> {
     found: &'a Findings,
+    /// All that a command lists in the files of `found`, which the report may
+    /// have only some of.
+    all: &'a Found,
     /// The options each command is given.
     options: &'a [String],
+    /// Whether the reader was told of others of the project's diagnostics
+    /// before, which `found` does not have.
+    again: bool,
+    /// What has to be settled before a command runs, if anything.
+    once: Option<&'a str>,
     files: OnceCell<Vec<(&'a str, Left)>>,
     first: OnceCell<Vec<&'a str>>,
-    /// What is left in the very first file.
-    there: OnceCell<Found>,
+    /// What is left in the very first file: what the report has, and all.
+    there: OnceCell<[Found; 2]>,
 }
 
 impl<'a> Onward<'a> {
@@ -588,10 +607,42 @@ impl<'a> Onward<'a> {
     pub(crate) fn from(found: &'a Findings, options: &'a [String]) -> Self {
         Self {
             found,
+            all: &found.here,
             options,
+            again: false,
+            once: None,
             files: OnceCell::new(),
             first: OnceCell::new(),
             there: OnceCell::new(),
+        }
+    }
+
+    /// The same, from a report that has only some of what is in its files, which
+    /// is `all`.
+    pub(crate) fn beside(self, all: &'a Found) -> Self {
+        Self { all, ..self }
+    }
+
+    /// The same, from a report that has only some of what is in its files, as
+    /// nothing tells it of the rest. It names no more than a kind of what it has.
+    pub(crate) fn beside_others(self) -> Self {
+        Self {
+            first: OnceCell::from(Vec::new()),
+            ..self
+        }
+    }
+
+    /// The same, from a report for a reader who was told of others before, if
+    /// `again`.
+    pub(crate) fn again(self, again: bool) -> Self {
+        Self { again, ..self }
+    }
+
+    /// The same, where a command runs only once `settled` is true.
+    pub(crate) fn once(self, settled: &'a str) -> Self {
+        Self {
+            once: Some(settled),
+            ..self
         }
     }
 
@@ -612,6 +663,7 @@ impl<'a> Onward<'a> {
         let (first, others) = files.split_at(form.files.min(files.len()));
         // Those that stop the command come first, whatever the others have.
         let whose = match first[0].1.stopping {
+            0 if self.again => "these",
             0 => "their",
             _ => "their diagnostics, then their",
         };
@@ -647,7 +699,11 @@ impl<'a> Onward<'a> {
     pub(crate) fn more(&self, form: Form) -> Option<Next> {
         let scope = &self.found.scope;
         let status = |words: &[String], when: &str| {
-            Some(Next::of("status", &[words, self.options].concat(), when))
+            let next = Next::of("status", &[words, self.options].concat(), when);
+            Some(match self.once {
+                Some(settled) => next.once(settled),
+                None => next,
+            })
         };
         if scope.kind().is_some() {
             let lists = [&self.found.here.stopping, &self.found.here.warned];
@@ -713,12 +769,13 @@ impl<'a> Onward<'a> {
     fn kind(&self, form: Form) -> Option<&str> {
         let there = self.there.get_or_init(|| {
             let first = Scope::files(&[self.files()[0].0]);
-            self.found.here.within(&first)
+            [&self.found.here, self.all].map(|found| found.within(&first))
         });
-        there.to_settle(match form.lists {
+        let lists = match form.lists {
             Lists::First(_) => Lists::First(SHOWN),
             lists => lists,
-        })
+        };
+        there.iter().find_map(|found| found.to_settle(lists))
     }
 
     /// The first files to settle, as many as one report lists all that is left
@@ -727,8 +784,7 @@ impl<'a> Onward<'a> {
         self.first.get_or_init(|| {
             let files = self.files().iter().take(TOGETHER);
             let paths: Vec<&str> = files.map(|(path, _)| *path).collect();
-            let found = self.found;
-            together(&paths, &found.here, &found.scope, self.options)
+            together(&paths, self.all, &self.found.scope, self.options)
         })
     }
 }
@@ -795,8 +851,20 @@ pub(crate) fn first_of_each(kinds: &[Kind], most: usize, fixes: bool, said: &[Ki
     indented(&codes.collect::<Vec<_>>())
 }
 
+/// What [`first_of_each`] leaves out of `kinds`: each kind with those of its
+/// places.
+pub(crate) fn others_of_each(kinds: &[Kind], most: usize) -> Vec<Kind> {
+    let codes = by_code(kinds);
+    let left = codes.iter().flat_map(|code| left_of(code, most));
+    left.map(|(kind, places)| Kind {
+        places: places.to_vec(),
+        ..kind.clone()
+    })
+    .collect()
+}
+
 /// Whether [`first_of_each`] leaves out some of `kinds`.
-fn leaves_out(kinds: &[Kind], most: usize) -> bool {
+pub(crate) fn leaves_out(kinds: &[Kind], most: usize) -> bool {
     let codes = by_code(kinds);
     codes.iter().any(|code| !left_of(code, most).is_empty())
 }
@@ -939,7 +1007,6 @@ mod tests {
     use super::*;
     use crate::fit::Lists;
     use crate::reason::FALLBACK_UNUSED;
-    use crate::scope::WHOLE;
     use crate::test_support::{blocking, warning};
 
     const A: &str = "src/a.ts";
@@ -1798,6 +1865,11 @@ mod tests {
         assert!(files_text(&found_less, short).starts_with(&format!(
             "Files to settle first, by their warnings:\n{first}"
         )));
+        // To a reader who was told of others, these are not all of a file's.
+        let again = Onward::from(&found_less, &[]).again(true);
+        assert!(again.files_text(short).starts_with(&format!(
+            "Files to settle first, by these warnings:\n{first}"
+        )));
         // A report that has each place in it needs no such list.
         assert_eq!(files_text(&found, form(Lists::Whole, 20)), "");
         assert_eq!(files_text(&found, form(Lists::First(14), 20)), "");
@@ -2205,6 +2277,23 @@ mod tests {
     }
 
     #[test]
+    fn a_command_that_runs_only_later_says_after_what() {
+        let options = [];
+        let all = warned("page-text", &[lines(A, 9), lines(B, 4)].concat());
+        let found = Findings::new(&[], &all, &WHOLE);
+        let onward = Onward::from(&found, &options).once("it is settled");
+        let next = onward.more(form(Lists::First(1), 0)).unwrap();
+        assert_eq!(
+            next.when,
+            "Once it is settled, to list what is left in the first 2 files to settle"
+        );
+        assert_eq!(
+            next.line(),
+            "intlify status --path src/a.ts --path src/ui/b.ts"
+        );
+    }
+
+    #[test]
     fn the_command_that_lists_more_is_given_the_options_of_the_run() {
         let all = [lines(A, 9), lines(B, 4)].concat();
         let found = Findings::new(&[], &warned("page-text", &all), &WHOLE);
@@ -2359,6 +2448,37 @@ mod tests {
         assert_eq!(shown, 5);
         assert_eq!(others, "and 4 more at src/a.ts:1:1, which --json lists");
         assert_eq!(next, None);
+    }
+
+    #[test]
+    fn a_list_of_the_first_and_what_it_leaves_out_have_each_place_once() {
+        let all = [
+            of_locale(FALLBACK_UNUSED, 11, "ja"),
+            of_locale(FALLBACK_UNUSED, 12, "fr"),
+            of_locale(FALLBACK_UNUSED, 13, "de"),
+        ];
+        let all = [
+            warned("page-text", &lines(A, 9)),
+            warned("page-text", &lines(B, 1)),
+            warned("module-unread", &lines("src/c.ts", 4)),
+            all.to_vec(),
+        ]
+        .concat();
+        let all = kinds(&all);
+        for most in 0..12 {
+            let first = first_of_each(&all, most, true, &[]);
+            let shown = first.matches("\n    src/").count();
+            let left = others_of_each(&all, most);
+            assert_eq!(shown + places_of(&left), places_of(&all), "{most}");
+            assert_eq!(leaves_out(&all, most), !left.is_empty(), "{most}");
+            for kind in &left {
+                assert!(!kind.places.is_empty());
+                for told in &kind.places {
+                    let line = format!("\n    {}\n", told.shown());
+                    assert!(!first.contains(&line), "{most} {line}");
+                }
+            }
+        }
     }
 
     #[test]

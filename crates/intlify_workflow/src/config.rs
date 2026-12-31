@@ -27,13 +27,16 @@ use intlify_authoring::{OwnerIdentity, OwnerKind, Token};
 use intlify_planning::{Coverage, RequestedLocale};
 use serde_json::{Map, Value};
 
+use crate::build::Mode;
 use crate::coverage::{self, Unused};
 use crate::exclude::{Exclude, Pattern};
+use crate::fit::{fitted_in, MOST};
 use crate::identity::{options_from, Warning};
 use crate::place::Place;
 use crate::reason;
 use crate::report::Next;
 use crate::sources::SOURCE_DIR;
+use crate::text;
 
 /// The largest configuration file read.
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
@@ -121,38 +124,43 @@ impl fmt::Display for ConfigFailure {
             Self::NotAFile(path) => write!(f, "{} is not a regular file", path.display()),
             Self::TooLarge(path) => write!(f, "{} is larger than 1 MiB", path.display()),
             Self::NotJson(path) => write!(f, "{} is not JSON", path.display()),
-            Self::Shape(problems) => match problems.as_slice() {
-                [problem] => f.write_str(&problem.message),
-                problems => {
-                    write!(f, "the configuration has {} problems:", problems.len())?;
-                    for problem in problems {
-                        write!(f, "\n  {}", problem.message)?;
-                    }
-                    Ok(())
-                }
-            },
+            Self::Shape(problems) => f.write_str(&misshapen(problems, MOST)),
             Self::ProfileRequired(ids) => write!(
                 f,
                 "the configuration declares several profiles ({}); select one with --profile",
-                ids.join(", ")
+                text::names(ids)
             ),
             Self::UnknownProfile(id, ids) => write!(
                 f,
                 "the configuration declares no profile `{id}` (declared: {})",
-                ids.join(", ")
+                text::names(ids)
             ),
         }
     }
 }
 
+/// That the configuration has `problems`, in `room` bytes.
+fn misshapen(problems: &[Problem], room: usize) -> String {
+    if let [problem] = problems {
+        return problem.message.clone();
+    }
+    let headline = format!("the configuration has {} problems:", problems.len());
+    let lines = problems.iter().map(|problem| problem.message.clone());
+    let lines: Vec<String> = lines.collect();
+    fitted_in(room, 0, 0, |form| {
+        text::below(&headline, &text::listed(&lines, form))
+    })
+}
+
 impl ConfigFailure {
-    /// The failure for the reader of a build, where the options of the plugin
-    /// name the file and the profile, not those of a command. The command that
-    /// creates the file creates it where the build looks for it, when it is
-    /// run in the directory `from`.
+    /// The failure for the reader of a build of `mode`, where the options of
+    /// the plugin name the file and the profile, not those of a command. The
+    /// command that creates the file creates it where the build looks for it,
+    /// when it is run in the directory `from`.
     #[must_use]
-    pub fn in_a_build(&self, from: &Path) -> String {
+    pub fn in_a_build(&self, mode: Mode, from: &Path) -> String {
         match self {
+            Self::Shape(problems) => misshapen(problems, mode.room()),
             Self::Read(path, io::ErrorKind::NotFound) => format!(
                 "cannot find the configuration file {}, which belongs beside the `{SOURCE_DIR}` directory that holds the sources; create it with `{}`, or, when it is elsewhere, give the plugin its path from the root of Vite, such as `intlify({{ config: '../intlify.config.json' }})`",
                 path.display(),
@@ -163,7 +171,7 @@ impl ConfigFailure {
             ),
             Self::ProfileRequired(ids) => format!(
                 "the configuration declares several profiles ({}); give the plugin one, such as {}",
-                ids.join(", "),
+                text::names(ids),
                 plugin_with(ids.first())
             ),
             Self::UnknownProfile(id, ids) => format!(
@@ -1343,6 +1351,34 @@ mod tests {
     }
 
     #[test]
+    fn the_first_of_very_many_problems_are_said_and_the_rest_counted() {
+        let problem = |n: usize| Problem {
+            field: format!("m{n}"),
+            message: format!("the configuration root has an unknown member `m{n}`"),
+        };
+        let said = |count: usize| {
+            let problems = (0..count).map(problem).collect();
+            ConfigFailure::Shape(problems).in_a_build(Mode::Production, Path::new(""))
+        };
+        assert_eq!(said(1), problem(0).message);
+        let lines = |count: usize| -> String {
+            let lines = (0..count).map(|n| format!("\n  {}", problem(n).message));
+            lines.collect()
+        };
+        assert_eq!(
+            said(200),
+            format!("the configuration has 200 problems:{}", lines(200))
+        );
+        assert_eq!(
+            said(2_000),
+            format!(
+                "the configuration has 2000 problems:{}\n  and 1995 more",
+                lines(5)
+            )
+        );
+    }
+
+    #[test]
     fn each_member_says_what_to_write_there() {
         for (member, value, problem) in [
             ("projectId", json!(7), format!("profile `web-app`: `projectId` is not a string: write an identity such as \"my-app\" ({IDENTITY})")),
@@ -1467,10 +1503,32 @@ mod tests {
     }
 
     #[test]
+    fn a_dev_server_says_fewer_problems_at_once() {
+        let problem = |n: usize| Problem {
+            field: format!("m{n}"),
+            message: format!("the configuration root has an unknown member `m{n}`"),
+        };
+        let failure = ConfigFailure::Shape((0..200).map(problem).collect());
+        let said = |mode| failure.in_a_build(mode, Path::new(""));
+        let headline = "the configuration has 200 problems:\n";
+        assert_eq!(said(Mode::Production).lines().count(), 201);
+        let served = said(Mode::Development);
+        assert!(served.starts_with(headline), "{served}");
+        assert!(served.ends_with("`m4`\n  and 195 more"), "{served}");
+        // Those that fit in what it says at once are all there.
+        let few = ConfigFailure::Shape((0..30).map(problem).collect());
+        assert_eq!(
+            few.in_a_build(Mode::Development, Path::new("")),
+            few.to_string()
+        );
+    }
+
+    #[test]
     fn a_build_says_what_to_give_its_plugin() {
         let path = PathBuf::from("web/intlify.config.json");
         let missing = |from: &str| {
-            ConfigFailure::Read(path.clone(), io::ErrorKind::NotFound).in_a_build(Path::new(from))
+            ConfigFailure::Read(path.clone(), io::ErrorKind::NotFound)
+                .in_a_build(Mode::Production, Path::new(from))
         };
         let said = missing("web");
         assert!(
@@ -1484,12 +1542,12 @@ mod tests {
         assert!(missing("").contains(elsewhere), "{}", missing(""));
         assert_eq!(
             ConfigFailure::ProfileRequired(vec!["app".to_owned(), "admin".to_owned()])
-                .in_a_build(Path::new("")),
+                .in_a_build(Mode::Production, Path::new("")),
             "the configuration declares several profiles (app, admin); give the plugin one, such as `intlify({ profile: \"app\" })`"
         );
         assert_eq!(
             ConfigFailure::UnknownProfile("web".to_owned(), vec!["app".to_owned(), "admin".to_owned()])
-                .in_a_build(Path::new("")),
+                .in_a_build(Mode::Production, Path::new("")),
             "the configuration declares no profile `web` (declared: app, admin); give the plugin one it declares, such as `intlify({ profile: \"app\" })`, or declare `web` under `profiles`"
         );
         // The example is code, whatever signs the name of the profile has.
@@ -1498,7 +1556,7 @@ mod tests {
                 ConfigFailure::ProfileRequired(vec![name.to_owned()]),
                 ConfigFailure::UnknownProfile("web".to_owned(), vec![name.to_owned()]),
             ] {
-                let said = failure.in_a_build(Path::new(""));
+                let said = failure.in_a_build(Mode::Production, Path::new(""));
                 let example = format!("such as `intlify({{ profile: {written} }})`");
                 assert!(said.contains(&example), "{said}");
             }
@@ -1508,7 +1566,10 @@ mod tests {
             ConfigFailure::Read(path.clone(), io::ErrorKind::PermissionDenied),
             ConfigFailure::NotJson(path),
         ] {
-            assert_eq!(other.in_a_build(Path::new("")), other.to_string());
+            assert_eq!(
+                other.in_a_build(Mode::Production, Path::new("")),
+                other.to_string()
+            );
         }
     }
 

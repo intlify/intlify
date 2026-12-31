@@ -222,6 +222,20 @@ describe('a production build', () => {
     )
   }, 60_000)
 
+  test('names the command that lists each text of a page there is no room for', async () => {
+    const lines = Array.from({ length: 900 }, (_, n) => `    <p>Line ${n}</p>\n`).join('')
+    const { failure } = await changing(
+      'index.html',
+      text => text.replace('</body>', `${lines}  </body>`),
+      () => attempted()
+    )
+    expect(failure?.message).toContain('900 warning(s) stop a production build')
+    expect(failure?.message).toContain('900 places in index.html; the first 5:')
+    expect(failure?.message).toContain(
+      '\n    intlify status --path index.html --kind page-text --profile web-app'
+    )
+  }, 60_000)
+
   test('stops at a module written in a page, whose text no analysis reads', async () => {
     const { failure } = await changing(
       'index.html',
@@ -260,6 +274,20 @@ describe('a production build', () => {
     expect(stopped).toContain('lib/more.ts:1:1')
   }, 60_000)
 
+  test('names the modules outside src by their paths, in whatever order it reads them', async () => {
+    const paths = Array.from({ length: 10 }, (_, n) => `lib/${n}.ts`)
+    const files = paths.map(path => [path, "document.title = 'More'\nexport {}\n"])
+    const imports = paths.toReversed().map(path => `import '../${path}'\n`)
+    const { failure } = await adding(Object.fromEntries(files), () =>
+      changing(
+        'src/main.ts',
+        text => `${imports.join('')}${text}`,
+        () => attempted()
+      )
+    )
+    expect(failure?.message.match(/lib\/\d\.ts/g)).toEqual(paths)
+  }, 60_000)
+
   test('names the pattern that excludes a module its bundle holds', async () => {
     const { failure } = await adding(
       { 'src/more.test.ts': "document.title = 'More'\nexport {}\n" },
@@ -281,6 +309,21 @@ describe('a production build', () => {
     )
     expect(failure?.message).toContain('src/more.test.ts:1:1')
     expect(failure?.message).toContain('"**/*.test.*"')
+  }, 60_000)
+
+  test('names each statement at the top level of a module that no build can make', async () => {
+    const lines = Array.from({ length: 30 }, (_, n) => `console.log(${n}, render)\n`).join('')
+    const { failure } = await adding(
+      { 'src/lines.ts': `import { render } from './app'\n\n${lines}` },
+      () =>
+        changing(
+          'src/main.ts',
+          text => `import './lines'\n${text}`,
+          () => attempted()
+        )
+    )
+    expect(failure?.message).toContain('a module cannot be built:')
+    expect(failure?.message.match(/\n {4}src\/lines\.ts:\d+:1 /g)).toHaveLength(30)
   }, 60_000)
 
   test('goes on when only development uses the module', async () => {

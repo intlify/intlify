@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 
-use crate::identity::{About, Reported, Warning};
+use crate::identity::{About, Reported};
 use crate::place::Place;
 
 /// One kind of diagnostic.
@@ -44,8 +44,7 @@ impl Kind {
     /// What a reader is told of the kind before its places: its code and what
     /// it means, then, on a line of its own, how to fix it, if `fixes`; or the
     /// sentence.
-    #[must_use]
-    pub fn said(&self, fixes: bool) -> String {
+    pub(crate) fn said(&self, fixes: bool) -> String {
         match &self.means {
             Some(Means { meaning, fix }) if fixes => {
                 format!("{}: {meaning}\nfix: {fix}", self.reason)
@@ -135,41 +134,24 @@ pub fn kinds<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a T>) -> Ve
     kinds
 }
 
-/// Each line of each of `kinds`, indented by two spaces, after a line break.
-fn listed(f: &mut impl fmt::Write, kinds: &[Kind]) -> fmt::Result {
-    for kind in kinds {
-        for line in kind.to_string().lines() {
-            write!(f, "\n  {line}")?;
+/// The kinds of `lists` as one list, each kind once, with the places of every
+/// list, in the order of the lists.
+pub(crate) fn merged(lists: &[&[Kind]]) -> Vec<Kind> {
+    let mut all: Vec<Kind> = Vec::new();
+    for kind in lists.iter().copied().flatten() {
+        let is_same = |other: &&mut Kind| other.reason == kind.reason && other.means == kind.means;
+        match all.iter_mut().find(is_same) {
+            Some(same) => same.places.extend(kind.places.iter().cloned()),
+            None => all.push(kind.clone()),
         }
     }
-    Ok(())
-}
-
-/// Each kind of diagnostic of `items`, below the line before.
-pub(crate) fn listed_as_kinds<'a, T: Reported + 'a>(
-    f: &mut impl fmt::Write,
-    items: impl IntoIterator<Item = &'a T>,
-) -> fmt::Result {
-    listed(f, &kinds(items))
-}
-
-/// After why something stopped, the project's `warnings`, when it has any.
-pub(crate) fn also_warned(f: &mut impl fmt::Write, warnings: &[Warning]) -> fmt::Result {
-    if warnings.is_empty() {
-        return Ok(());
-    }
-    write!(
-        f,
-        "\nwarning: the project also has {} warning(s):",
-        warnings.len()
-    )?;
-    listed_as_kinds(f, warnings)
+    all
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::identity::Explained;
+    use crate::identity::{Explained, Warning};
 
     /// The place of `'a'` in `src/app.ts`, at `line`.
     fn place(line: usize) -> Place {
@@ -262,6 +244,71 @@ mod tests {
         for fixes in [true, false] {
             assert_eq!(kind(None).listed(fixes), "code-a\n  src/app.ts:1:3  'a'");
         }
+    }
+
+    #[test]
+    fn a_kind_of_several_lists_is_one_with_the_places_of_each() {
+        let kind = |reason: &str, meaning: Option<&str>, lines: &[usize]| Kind {
+            reason: reason.to_owned(),
+            means: meaning.map(|meaning| Means {
+                meaning: meaning.to_owned(),
+                fix: "Fix it.".to_owned(),
+            }),
+            places: lines
+                .iter()
+                .map(|line| Told {
+                    place: place(*line),
+                    about: None,
+                })
+                .collect(),
+        };
+        let project = [
+            kind("code-a", Some("It is a."), &[1, 2]),
+            kind("a sentence", None, &[3]),
+        ];
+        let outside = [
+            kind("code-b", Some("It is b."), &[4]),
+            kind("code-a", Some("It is a."), &[5]),
+            // The same code with another meaning is another kind.
+            kind("code-a", Some("It is a page's a."), &[6]),
+            kind("a sentence", None, &[7]),
+        ];
+        assert_eq!(
+            merged(&[&project, &outside]),
+            [
+                kind("code-a", Some("It is a."), &[1, 2, 5]),
+                kind("a sentence", None, &[3, 7]),
+                kind("code-b", Some("It is b."), &[4]),
+                kind("code-a", Some("It is a page's a."), &[6]),
+            ]
+        );
+        assert_eq!(merged(&[&[], &[]]), []);
+    }
+
+    #[test]
+    fn a_kind_of_several_lists_has_every_place_of_the_later_ones() {
+        let found = |lines: &[usize]| {
+            let warnings = lines.iter().map(|line| Warning {
+                place: place(*line),
+                reason: "code-a".to_owned(),
+                explained: Some(explained("It is a.")),
+            });
+            kinds(&warnings.collect::<Vec<_>>())
+        };
+        assert_eq!(merged(&[&found(&[1]), &found(&[2, 3])]), found(&[1, 2, 3]));
+    }
+
+    #[test]
+    fn two_sentences_of_several_lists_are_two_kinds() {
+        let found = |line, sentence: &str| {
+            kinds(&[Warning {
+                place: place(line),
+                reason: sentence.to_owned(),
+                explained: None,
+            }])
+        };
+        let (one, other) = (found(1, "a sentence"), found(2, "another"));
+        assert_eq!(merged(&[&one, &other]), [one, other].concat());
     }
 
     #[test]

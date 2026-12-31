@@ -45,7 +45,7 @@ use crate::scaffold::{ScaffoldFailure, SectionChange, AGENTS_FILE};
 use crate::scope::Scope;
 use crate::sync::SyncError;
 use crate::sync::STORE_DIR;
-use crate::text::{count, sentence};
+use crate::text::{self, count, sentence};
 use crate::translations::{tried_clause, TranslationProblem};
 
 /// Where a command ran, for the documents it writes: the words that name
@@ -150,6 +150,17 @@ impl Next {
     pub(crate) fn or_say(mut self, words: &str) -> Self {
         self.instead = Some(words.to_owned());
         self
+    }
+
+    /// The command, to be run once `settled` is true.
+    pub(crate) fn once(self, settled: &str) -> Self {
+        let mut when = self.when.chars();
+        let first = when.next().into_iter().flat_map(char::to_lowercase);
+        let when = first.chain(when).collect::<String>();
+        Self {
+            when: format!("Once {settled}, {when}"),
+            ..self
+        }
     }
 
     /// The words that name it in a report in `form`; `None` where that has room
@@ -779,7 +790,7 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
                 &format!(
                     "Can't tell which profile of {file} to read. It declares {}: {}.",
                     count(ids.len(), "profile", "profiles"),
-                    ids.join(", ")
+                    text::names(ids)
                 ),
             ),
             ids,
@@ -789,7 +800,7 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
                 &reason::UNKNOWN_PROFILE,
                 &format!(
                     "Can't find the profile {id} in {file}. It declares {}.",
-                    ids.join(", ")
+                    text::names(ids)
                 ),
             ),
             ids,

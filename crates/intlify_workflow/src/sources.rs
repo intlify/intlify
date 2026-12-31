@@ -36,11 +36,12 @@ use intlify_shared_json::encoding::digest_bytes;
 
 use crate::describe;
 use crate::exclude::Exclude;
+use crate::fit::{fitted, Form};
 use crate::identity::{About, Warning};
 use crate::limits::Bytes;
 use crate::names::{composed, spelled_out};
 use crate::place::{on_one_line, Place};
-use crate::text::SHOWN;
+use crate::text::{self, SHOWN};
 
 /// The directory below the project root that holds the units.
 pub const SOURCE_DIR: &str = "src";
@@ -167,18 +168,24 @@ impl fmt::Display for CaptureFailure {
             Self::Io(path, kind) => write!(f, "cannot read {}: {kind}", path.display()),
             Self::Link(path) => write!(f, "{} is a link, which is not followed", path.display()),
             Self::NotFile(path) => write!(f, "{} is not a regular file", path.display()),
-            _ => {
-                write!(f, "{}:", self.headline())?;
-                for line in self.listed() {
-                    write!(f, "\n  {line}")?;
-                }
-                Ok(())
-            }
+            _ => f.write_str(&fitted(0, 0, |form| self.text(form))),
         }
     }
 }
 
 impl CaptureFailure {
+    /// The failure as a report in `form` says it: what is wrong and what to
+    /// do, then the files it is about, when there may be several.
+    pub(crate) fn text(&self, form: Form) -> String {
+        match self {
+            Self::Io(..) | Self::Link(_) | Self::NotFile(_) => self.to_string(),
+            _ => text::below(
+                &format!("{}:", self.headline()),
+                &text::listed(&self.listed(), form),
+            ),
+        }
+    }
+
     /// What is wrong and what to do, without the files where
     /// [`Self::listed`] names them.
     pub(crate) fn headline(&self) -> String {
@@ -988,6 +995,18 @@ mod tests {
                 "\n  src/caf\\u{e9}.ts and src/cafe\\u{301}.ts"
             )
         );
+    }
+
+    #[test]
+    fn the_first_of_very_many_names_that_cannot_be_kept_are_told() {
+        let name = |n: usize| format!("src/{n}\\{}.ts", "a".repeat(60));
+        let said = |count| CaptureFailure::UnitNames((0..count).map(name).collect()).to_string();
+        assert_eq!(said(100).lines().count(), 101);
+        let many = said(300);
+        let lines: Vec<&str> = many.lines().skip(1).collect();
+        let first: Vec<String> = (0..5).map(|n| format!("  {}", name(n))).collect();
+        assert_eq!(lines[..5], first);
+        assert_eq!(lines[5..], ["  and 295 more"]);
     }
 
     /// What capturing `files` under `src` gives, each of so many bytes.

@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::findings::Onward;
-use crate::fit::Form;
+use crate::fit::{Form, ASIDE};
 use crate::identity::listing;
 use crate::report::{Failure, Next};
 
@@ -66,6 +66,27 @@ pub(crate) fn files<'a>(paths: impl Iterator<Item = &'a str>) -> String {
     format!(", in {}", listing(&named))
 }
 
+/// The bytes that the names in one sentence take, which leave room for what a
+/// report says beside it.
+const NAMES: usize = ASIDE / 2;
+
+/// `names` in one sentence, as many as there is room for, and how many others
+/// there are.
+pub(crate) fn names(names: &[String]) -> String {
+    let mut out = String::new();
+    for (at, name) in names.iter().enumerate() {
+        if at > 0 {
+            if out.len() + name.len() > NAMES {
+                let _ = write!(out, ", and {} more", names.len() - at);
+                break;
+            }
+            out.push_str(", ");
+        }
+        out.push_str(name);
+    }
+    out
+}
+
 /// Each line of each of `items`, indented by two spaces.
 pub(crate) fn indented(items: &[String]) -> String {
     let mut out = String::new();
@@ -89,6 +110,25 @@ pub(crate) fn shown(items: &[String], all: Option<&Next>, form: Form) -> String 
         }
         out.push('\n');
     }
+    out
+}
+
+/// `list` below the line `headline`, without a line break after it.
+pub(crate) fn below(headline: &str, list: &str) -> String {
+    format!("{headline}\n{list}").trim_end().to_owned()
+}
+
+/// Each of `items`, indented, or the first of them, as many as a report in
+/// `form` lists of what stops it, and how many more there are.
+pub(crate) fn listed(items: &[String], form: Form) -> String {
+    let most = form.lists.of_stopping().unwrap_or(items.len());
+    let (first, others) = items.split_at(items.len().min(most));
+    // The last one takes hardly more room than saying that there is one.
+    if others.len() < 2 {
+        return indented(items);
+    }
+    let mut out = indented(first);
+    let _ = writeln!(out, "  and {} more", others.len());
     out
 }
 
@@ -280,6 +320,34 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_what_stops_a_command_is_whole_or_its_first_items() {
+        let items: Vec<String> = (1..=7).map(|n| format!("item {n}\n  why")).collect();
+        let all = indented(&items);
+        assert_eq!(listed(&items, Form::WHOLE), all);
+        let in_form = |lists| Form {
+            lists,
+            ..Form::WHOLE
+        };
+        assert_eq!(listed(&items, in_form(Lists::Stopping)), all);
+        let first = |most| indented(&items[..most]);
+        assert_eq!(
+            listed(&items, in_form(Lists::First(5))),
+            first(5) + "  and 2 more\n"
+        );
+        assert_eq!(listed(&items, in_form(Lists::First(0))), "  and 7 more\n");
+        // One more takes as much room as saying that there is one.
+        assert_eq!(listed(&items[..6], in_form(Lists::First(5))), first(6));
+        assert_eq!(listed(&items[..3], in_form(Lists::First(5))), first(3));
+        assert_eq!(listed(&[], in_form(Lists::First(5))), "");
+    }
+
+    #[test]
+    fn a_list_goes_below_its_headline() {
+        assert_eq!(below("2 items:", "  a\n  b\n"), "2 items:\n  a\n  b");
+        assert_eq!(below("No item", ""), "No item");
+    }
+
+    #[test]
     fn an_error_has_its_headline_details_and_two_ways_on_at_most() {
         let mut failure = Failure::new(&reason::CONFIG_MISSING, "Couldn't find the file.");
         failure.details = vec!["one".to_owned()];
@@ -414,6 +482,27 @@ mod tests {
             named("a b c d e f g h"),
             ", in a, b, c, d, e, and 3 more files"
         );
+    }
+
+    #[test]
+    fn names_are_as_many_as_a_sentence_has_room_for() {
+        let of = |count: usize, length: usize| -> Vec<String> {
+            (0..count).map(|n| format!("{n:0length$}")).collect()
+        };
+        assert_eq!(names(&of(1, 1)), "0");
+        assert_eq!(names(&of(3, 1)), "0, 1, 2");
+        // Each takes 100 bytes with the comma before it.
+        assert_eq!(names(&of(20, 98)), of(20, 98).join(", "));
+        let many = names(&of(900, 98));
+        assert_eq!(
+            many,
+            format!("{}, and 880 more", of(20, 98).join(", ")),
+            "{many}"
+        );
+        assert!(many.len() < NAMES + 50, "{}", many.len());
+        // One is there however long it is.
+        let long = of(2, 3 * NAMES);
+        assert_eq!(names(&long), format!("{}, and 1 more", long[0]));
     }
 
     #[test]

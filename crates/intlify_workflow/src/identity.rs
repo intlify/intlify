@@ -54,11 +54,13 @@ use intlify_local_host::{Action, Principal, UpdateMode};
 use intlify_sync::place_key;
 
 use crate::analysis::{self, AnalysisFailure, Strings};
+use crate::build::Mode;
 use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
 use crate::describe;
-use crate::kinds::{also_warned, listed_as_kinds};
+use crate::fit::{fitted_in, ASIDE};
 use crate::limits::{host_limits, identity_limits, CAPTURE_LIMITS, CONFIRMATIONS, STATE_LIMITS};
+use crate::log;
 use crate::names::composed;
 use crate::place::{is_same, on_one_line, Former, Lines, Place, Places};
 use crate::project::{
@@ -155,20 +157,19 @@ impl Changes {
         out
     }
 
-    /// How many IDs changed, and below that each one that was retired: what a
+    /// How many IDs changed, and below that those that were retired: what a
     /// development session says of an update.
     #[must_use]
     pub fn in_short(&self) -> String {
-        let mut said = format!(
+        let counts = format!(
             "{} continued, {} allocated, {} retired",
             self.continued.len(),
             self.allocated.len(),
             self.retired.len()
         );
-        for line in self.retirements() {
-            let _ = write!(said, "\n  {line}");
-        }
-        said
+        fitted_in(ASIDE, self.retired.len(), SHOWN, |form| {
+            text::below(&counts, &self.retired_text(form.rows))
+        })
     }
 }
 
@@ -760,13 +761,7 @@ impl fmt::Display for IdentityFailure {
             Self::Capture(failure) => write!(f, "{failure}"),
             Self::Analysis(failure) => write!(f, "{failure}"),
             Self::Blocked(items, warnings) => {
-                write!(
-                    f,
-                    "the sources have {} blocking diagnostic(s):",
-                    items.len()
-                )?;
-                listed_as_kinds(f, items)?;
-                also_warned(f, warnings)
+                f.write_str(&log::blocked(Mode::Production, items, warnings, &[]))
             }
             Self::Derive(unit, failure) => write!(
                 f,
@@ -863,8 +858,7 @@ impl IdentityFailure {
 
     /// The failure without the warnings it carries besides what stopped the
     /// operation, for a reader who is told of them elsewhere.
-    #[must_use]
-    pub fn without_warnings(self) -> Self {
+    pub(crate) fn without_warnings(self) -> Self {
         match self {
             Self::Blocked(items, _) => Self::Blocked(items, Vec::new()),
             other => other,
@@ -880,6 +874,17 @@ impl IdentityFailure {
         self.report_with(options, &[])
     }
 
+    /// The same for the reader of a build of `mode`, or, in development, of an
+    /// update a dev server makes.
+    #[must_use]
+    pub fn report_in(&self, mode: Mode, options: &[String]) -> String {
+        match self {
+            Self::Blocked(items, warnings) => log::blocked(mode, items, warnings, options),
+            Self::Capture(failure) => fitted_in(mode.room(), 0, 0, |form| failure.text(form)),
+            other => other.report(options),
+        }
+    }
+
     /// What to tell the developer after a confirmation of `choices`: as
     /// [`Self::report`], with the choices the update did not refuse named
     /// again in each command, and the refused ones left out.
@@ -892,6 +897,9 @@ impl IdentityFailure {
                 dir.display(),
                 intlify_line("registry update", options)
             ),
+            Self::Blocked(items, warnings) => {
+                log::blocked(Mode::Production, items, warnings, options)
+            }
             Self::Unresolved(items, commented) => {
                 unresolved_report(items, commented, options, choices)
             }
@@ -1459,8 +1467,7 @@ pub fn update(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> 
 /// may be back at the next save. One that was overtaken is not made again:
 /// what overtook it may be version control, which is still putting the files of
 /// another branch there, and a message whose file is not there yet would lose
-/// its ID. Where another session saw the same save, it made the update. A
-/// refusal carries no warnings: the session tells of those by itself.
+/// its ID. Where another session saw the same save, it made the update.
 pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> {
     match update_in(config, UpdateMode::Development, &[]) {
         Err(IdentityFailure::Unsaved(StateFailure::Overtaken))
@@ -1471,7 +1478,7 @@ pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateOutcome, Id
                 warnings: Vec::new(),
             })
         }
-        updated => updated.map_err(IdentityFailure::without_warnings),
+        updated => updated,
     }
 }
 
@@ -6059,6 +6066,32 @@ mod tests {
                 "0 continued, 0 allocated, 6 retired\n  {}",
                 told.join("\n  ")
             )
+        );
+    }
+
+    #[test]
+    fn a_development_session_says_as_many_of_very_many_retired_ids_as_fit() {
+        let (dir, config) = project_of(200);
+        std::fs::write(dir.path().join("src/app.ts"), "export {}\n").unwrap();
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the update retires each");
+        };
+        let said = changes.in_short();
+        assert!(said.starts_with("0 continued, 0 allocated, 200 retired\n  retired "));
+        let shown = said.matches("\n  retired ").count();
+        assert_eq!(
+            said.lines().last().unwrap(),
+            format!(
+                "  and {} more, in src/app.ts; until the next update, {LAST_UPDATE} holds each as a \"retire\" decision",
+                200 - shown
+            )
+        );
+        // There is no room for another.
+        let line = changes.retirements()[0].len() + 4;
+        assert!(
+            (ASIDE - line..=ASIDE).contains(&said.len()),
+            "{}",
+            said.len()
         );
     }
 

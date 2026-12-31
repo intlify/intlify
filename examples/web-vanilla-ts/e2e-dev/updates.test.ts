@@ -313,7 +313,7 @@ describe('after messages whose markup is only formatted to text are written', ()
 
   test('the dev server warns of each kind once, at each place, and still builds', async () => {
     expect(warnings).toContain(
-      `[intlify] 2 warning(s):\n  ${MARKUP_NOT_ASSEMBLED}\n    src/Created [id].ts:8:17  'Read the {#b}docs{/b}'\n    src/Created [id].ts:12:17  'Ask {#b}us{/b}'`
+      `[intlify] 2 more warning(s):\n  ${MARKUP_NOT_ASSEMBLED}\n    src/Created [id].ts:8:17  'Read the {#b}docs{/b}'\n    src/Created [id].ts:12:17  'Ask {#b}us{/b}'`
     )
     await expect(server.transformRequest('virtual:intlify/locales')).resolves.not.toBeNull()
   })
@@ -333,6 +333,16 @@ describe('after a message is deleted', () => {
     expect(infos.at(-1)).toMatch(
       /^\[intlify\] identity registry updated: 0 continued, 0 allocated, 1 retired\n {2}retired {4}[0-9a-f]{32} {2}was at src\/Created \[id\]\.ts:12:17 {2}'Ask \{#b\}us\{\/b\}'$/
     )
+  })
+})
+
+describe('after a line is written above a message that was warned of', () => {
+  beforeAll(async () => {
+    await save(created, `\n${readFileSync(created, 'utf8')}`)
+  })
+
+  test('the dev server does not say again what only moved', () => {
+    expect(warnings.filter(warning => warning.includes('Read the {#b}docs{/b}'))).toHaveLength(1)
   })
 })
 
@@ -443,5 +453,55 @@ describe('after the edit is taken back', () => {
 
   test('what only a whole build finds is not said again', () => {
     expect(warnings.filter(warning => warning.includes('Seats used'))).toHaveLength(1)
+  })
+})
+
+describe('after an edit with more to fix than a reader takes in', () => {
+  let before = ''
+  let entry: Failure = {}
+
+  beforeAll(async () => {
+    before = readFileSync(created, 'utf8')
+    const calls = '  intent(name)\n'.repeat(100)
+    await save(created, `${before}\nexport function named(name: string): void {\n${calls}}\n`)
+    entry = await failureOf('/src/main.ts')
+  })
+
+  afterAll(async () => {
+    await save(created, before)
+  })
+
+  test('the dev server says why nothing was updated in short, with the command that lists each', () => {
+    const update = warnings.findLast(warning =>
+      warning.includes('the identity registry was not updated')
+    )
+    expect(update).toContain('100 places in src/Created [id].ts; the first 5:\n')
+    expect(update).toMatch(
+      /\n {4}intlify status --path (["']?)src\/Created \[id\]\.ts\1 --config .* --profile web-app$/
+    )
+  })
+
+  test('the entry of the page fails in short, with the command that lists each', () => {
+    expect(entry.message).toContain('100 places in src/Created [id].ts; the first 5:\n')
+    expect(entry.message).toMatch(
+      /\n {4}intlify status --path (["']?)src\/Created \[id\]\.ts\1 --profile web-app$/
+    )
+  })
+})
+
+describe('after a module gets more at its top level than a reader takes in', () => {
+  let module: Failure = {}
+
+  beforeAll(async () => {
+    const lines = Array.from({ length: 100 }, (_, n) => `console.log(intent('Line ${n}'))\n`)
+    await save(created, `${readFileSync(created, 'utf8')}\n${lines.join('')}`)
+    module = await failureOf('/src/Created [id].ts')
+  })
+
+  test('the module fails in short, with the command that lists each', () => {
+    expect(module.message).toContain('100 places in src/Created [id].ts; the first 5:\n')
+    expect(module.message).toMatch(
+      /\n {4}intlify status --path (["']?)src\/Created \[id\]\.ts\1 --kind top-level-statement --profile web-app$/
+    )
   })
 })

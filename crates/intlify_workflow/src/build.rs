@@ -45,11 +45,12 @@ use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::describe;
 use crate::exclude::{Exclude, Pattern};
+use crate::fit::{fitted_in, Form, ASIDE, MOST};
 use crate::html::{read_page, PageRead};
 use crate::identity::{intlify_line, IdentityFailure, Warning};
 use crate::kept::{self, Kept};
-use crate::kinds::{also_warned, listed_as_kinds};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
+use crate::log;
 use crate::names::composed;
 use crate::place::{place_in, Place, Places};
 use crate::project::{
@@ -59,6 +60,7 @@ use crate::project::{
 use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
 use crate::sources::{capture_sources, CapturedUnit};
 use crate::sync::store_dir;
+use crate::text::{self, below};
 use crate::translations::{
     fallback_line, translation_mends, tried_clause, usable, Judged, TranslationProblem,
 };
@@ -274,7 +276,9 @@ impl fmt::Display for BuildFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Identity(failure) => write!(f, "{failure}"),
-            Self::Unresolved(items) => f.write_str(&uncovered(items, &[])),
+            Self::Unresolved(_) | Self::Translations(_) | Self::TopLevel(_) => {
+                f.write_str(&self.report(Mode::Production, &[]))
+            }
             Self::Compilation(failure) => write!(
                 f,
                 "the sources cannot be compiled: {}",
@@ -282,7 +286,6 @@ impl fmt::Display for BuildFailure {
             ),
             Self::Compile(reason) => write!(f, "the sources cannot be compiled: {reason}"),
             Self::Store(failure) => f.write_str(&describe::store(failure)),
-            Self::Translations(unusable) => f.write_str(&untranslated(unusable, &[])),
             Self::Locale(message) => {
                 let at = message
                     .place
@@ -314,10 +317,6 @@ impl fmt::Display for BuildFailure {
                 mixed.kinds[0].noun(),
                 mixed.kinds[1].noun()
             ),
-            Self::TopLevel(refused) => {
-                f.write_str("a module cannot be built:")?;
-                listed_as_kinds(f, refused)
-            }
             Self::Lowering(refused) => {
                 write!(f, "{}: {}", refused.place.location(), refused.failure.reason)
             }
@@ -331,63 +330,94 @@ impl fmt::Display for BuildFailure {
     }
 }
 
-/// That the registry does not establish `items`, each with its place and
-/// why. The update that settles them is given `options`.
-fn uncovered(items: &[Uncovered], options: &[String]) -> String {
-    let mut out = format!(
+/// That the registry does not establish `items`, with the place of each and
+/// why, as many as a report in `form` lists. The update that settles them is
+/// given `options`.
+fn uncovered(items: &[Uncovered], form: Form, options: &[String]) -> String {
+    let headline = format!(
         "the identity registry does not cover {} declaration(s); run `{}`:",
         items.len(),
         intlify_line("registry update", options)
     );
-    for item in items {
-        let _ = write!(out, "\n  {}\n    {}", item.place, item.reason);
-    }
-    out
+    let items = items.iter();
+    let items = items.map(|item| format!("{}\n  {}", item.place, item.reason));
+    below(&headline, &text::listed(&items.collect::<Vec<_>>(), form))
 }
 
-/// That a production build cannot use the translations `unusable`, each with
-/// its place and why, and the commands to translate with, given `options`.
-fn untranslated(unusable: &[UnusableTranslation], options: &[String]) -> String {
-    let mut out = translations_headline(unusable);
-    for translation in unusable {
+/// That a production build cannot use the translations `unusable`, with the
+/// place of each and why, as many as a report in `form` lists, and the commands
+/// to translate all of them with, given `options`.
+fn untranslated(unusable: &[UnusableTranslation], form: Form, options: &[String]) -> String {
+    let lines = unusable.iter().map(|translation| {
         let at = translation.place.as_ref().map_or_else(
             || format!("{} ({})", translation.intent_id, translation.revision),
             ToString::to_string,
         );
-        let _ = write!(
-            out,
-            "\n  {at}  in {}: {}{}",
+        format!(
+            "{at}  in {}: {}{}",
             translation.locale,
             translation.problem.clause(&translation.locale),
             tried_clause(&translation.tried)
-        );
-    }
-    let _ = write!(
-        out,
-        "\n\nTo list them in .intlify/work-set.json, each with a candidate to fill in, run:\n    {}\nTo import the work set once each candidate is filled in MF2, run:\n    {}",
+        )
+    });
+    let listed = text::listed(&lines.collect::<Vec<_>>(), form);
+    format!(
+        "{}\n\nTo list them in .intlify/work-set.json, each with a candidate to fill in, run:\n    {}\nTo import the work set once each candidate is filled in MF2, run:\n    {}",
+        below(&translations_headline(unusable), &listed),
         intlify_line("sync", options),
         intlify_line("import", options)
-    );
-    out
+    )
 }
 
 impl BuildFailure {
-    /// The failure for its reader, with `options` given to each command that
-    /// settles it, so that the command reads the project the build reads.
+    /// The failure for the reader of a build of `mode`, with `options` given to
+    /// each command that settles it, so that the command reads the project the
+    /// build reads.
     #[must_use]
-    pub fn report(&self, options: &[String]) -> String {
+    pub fn report(&self, mode: Mode, options: &[String]) -> String {
         match self {
+            Self::Identity(failure) => failure.report_in(mode, options),
+            Self::TopLevel(places) => log::refused(places, options),
+            other => fitted_in(mode.room(), 0, 0, |form| other.text(form, options)),
+        }
+    }
+
+    /// The failure as a report in `form` says it, with `options` given to each
+    /// command it names.
+    fn text(&self, form: Form, options: &[String]) -> String {
+        match self {
+            Self::Identity(IdentityFailure::Capture(failure)) => failure.text(form),
             Self::Identity(failure) => failure.report(options),
-            Self::Unresolved(items) => uncovered(items, options),
-            Self::Translations(unusable) => untranslated(unusable, options),
+            Self::Unresolved(items) => uncovered(items, form, options),
+            Self::Translations(unusable) => untranslated(unusable, form, options),
             other => other.to_string(),
+        }
+    }
+
+    /// Whether a command that lists what is in the project stops at the same,
+    /// and so lists nothing. At diagnostics it stops too, but lists them.
+    pub(crate) fn stops_commands(&self) -> bool {
+        match self {
+            Self::Identity(failure) => !matches!(failure, IdentityFailure::Blocked(..)),
+            Self::Unresolved(_)
+            | Self::Compilation(_)
+            | Self::Compile(_)
+            | Self::Store(_)
+            | Self::Unsupported(_) => true,
+            Self::Translations(_)
+            | Self::Locale(_)
+            | Self::MixedKinds(_)
+            | Self::TopLevel(_)
+            | Self::Lowering(_)
+            | Self::Stale(_)
+            | Self::Release(_)
+            | Self::Changed(_) => false,
         }
     }
 
     /// The failure without the warnings it carries besides what stopped the
     /// build, for a reader who is told of them elsewhere.
-    #[must_use]
-    pub fn without_warnings(self) -> Self {
+    fn without_warnings(self) -> Self {
         match self {
             Self::Identity(failure) => Self::Identity(failure.without_warnings()),
             other => other,
@@ -408,19 +438,26 @@ pub struct Unbegun {
 
 impl fmt::Display for Unbegun {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.failure)?;
-        also_warned(f, &self.warnings)
+        f.write_str(&self.report(&[]))
     }
 }
 
 impl Unbegun {
     /// Why it cannot begin, as [`BuildFailure::report`] says it, and the
-    /// warnings.
+    /// warnings, as one report.
     #[must_use]
     pub fn report(&self, options: &[String]) -> String {
-        let mut out = self.failure.report(options);
-        let _ = also_warned(&mut out, &self.warnings);
-        out
+        match &self.failure {
+            BuildFailure::Identity(IdentityFailure::Blocked(items, _)) => {
+                log::blocked(Mode::Production, items, &self.warnings, options)
+            }
+            failure => log::stopped(
+                |form| failure.text(form, options),
+                failure.stops_commands(),
+                &self.warnings,
+                options,
+            ),
+        }
     }
 }
 
@@ -689,6 +726,16 @@ pub enum Mode {
     /// A development preview: an untranslated or stale message renders its
     /// source text and is reported.
     Development,
+}
+
+impl Mode {
+    /// The most bytes a build of this kind says at once of what stops it.
+    pub(crate) const fn room(self) -> usize {
+        match self {
+            Self::Production => MOST,
+            Self::Development => ASIDE,
+        }
+    }
 }
 
 /// Prepare a production build of the project.
@@ -3550,7 +3597,7 @@ mod tests {
         let (_dir, config) = project_with_a_page(&APP.replace("intent('Welcome')", "String(1)"));
         let failure = prepare(&config).unwrap_err();
         assert!(failure.to_string().contains("page-text"), "{failure}");
-        // The dev server, which logs them, is not told of them there.
+        // A build that cannot begin has them among those of the project.
         let bare = failure.clone().without_warnings();
         assert_eq!(bare.place(), failure.place());
         assert!(bare.place().is_some());
@@ -3558,6 +3605,48 @@ mod tests {
         // Nothing else is dropped.
         let changed = BuildFailure::Changed("Store");
         assert_eq!(changed.clone().without_warnings(), changed);
+    }
+
+    #[test]
+    fn a_command_that_lists_the_project_stops_where_a_failure_says_so() {
+        type Edit = fn(&std::path::Path);
+        const NONE: Edit = |_| {};
+        let unit = APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!");
+        let choice = APP
+            .replace(
+                "const greeting = mf2`Hello {$name}!`\n",
+                "const greeting = mf2`Hello {$name}!`\nconst count = mf2`{$name :number} left`\n",
+            )
+            .replace(
+                "intent(greeting, { name })",
+                "intent(name ? greeting : count, { name })",
+            );
+        let japanese = CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]");
+        let demo = CONFIG.replace("\"en\"", "\"x-demo\"");
+        let new: Edit = |dir| {
+            let code = "import { intent } from 'intlify'\nexport const a = () => intent('New')\n";
+            fs::write(dir.join("src/new.ts"), code).unwrap();
+        };
+        let registry: Edit = |dir| fs::remove_dir_all(dir.join(".intlify/registry")).unwrap();
+        let store: Edit = |dir| {
+            fs::create_dir_all(dir.join(".intlify/store")).unwrap();
+            fs::write(dir.join(".intlify/store/ja.json"), "{").unwrap();
+        };
+        for (what, declared, app, edit, stops) in [
+            ("a message without an ID", CONFIG, APP, new, true),
+            ("no registry", CONFIG, APP, registry, true),
+            ("a broken Store", &japanese, APP, store, true),
+            ("a function not supported", CONFIG, &unit, NONE, true),
+            ("a missing translation", &japanese, APP, NONE, false),
+            ("a locale Intl does not accept", &demo, APP, NONE, false),
+            ("kinds that differ", CONFIG, &choice, NONE, false),
+        ] {
+            let (dir, config) = project_in(declared, app);
+            edit(dir.path());
+            let failure = prepare(&config).unwrap_err();
+            assert_eq!(failure.stops_commands(), stops, "{what}: {failure}");
+            assert_eq!(crate::sync::list(&config).is_err(), stops, "{what}");
+        }
     }
 
     #[test]
@@ -4067,10 +4156,14 @@ mod tests {
             panic!("a stop of the analysis: {stopped}");
         };
         assert_eq!((items.len(), warnings.len()), (1, 1));
-        assert_eq!(
-            crate::identity::update_in_development(&config),
-            Err(IdentityFailure::Blocked(items.clone(), Vec::new()))
-        );
+        let refused = crate::identity::update_in_development(&config).unwrap_err();
+        assert_eq!(refused, stopped);
+        let told = refused.report_in(Mode::Development, &[]);
+        assert!(told.contains("sink-value-dynamic"), "{told}");
+        assert!(!told.contains("page-text"), "{told}");
+        assert!(refused
+            .report_in(Mode::Production, &[])
+            .starts_with(&format!("{told}\nwarning: ")));
     }
 
     /// The application with a help sentence whose link the page assembles

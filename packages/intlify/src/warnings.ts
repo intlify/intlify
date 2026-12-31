@@ -4,112 +4,164 @@
  */
 
 /**
- * How the integration gives the warnings of a project: all of them, those a
- * production build stops at, and, on the dev server, those a reader was not
- * told of yet.
+ * Which warnings the integration gives on a dev server: those a reader was
+ * not told of yet.
  *
  * @module
  */
 
-import type { WarningKind } from './native.ts'
+import type { WarnedPlace, WarningKind } from './native.ts'
 
 /**
- * What a reader was told of: how many places each kind of warning was
- * reported at for each subject.
+ * The warnings of a project.
  */
-export type Told = ReadonlyMap<string, number>
-
-/**
- * How many places the warnings are reported at.
- *
- * @param kinds - The warnings.
- * @returns The number of places.
- */
-export function countOf(kinds: readonly WarningKind[]): number {
-  return kinds.reduce((count, { places }) => count + places.length, 0)
+export interface Warnings {
+  /** Those of its sources, its configuration, and its page. */
+  readonly project: readonly WarningKind[]
+  /** Those only the build tool finds. */
+  readonly outside: readonly WarningKind[]
 }
 
 /**
- * The warnings of several lists as one, each kind once, with the places of
- * every list.
- *
- * @param lists - The lists.
- * @returns The kinds, in the order of the lists.
+ * What a reader was told of one subject of a kind of warning.
  */
-export function merged(...lists: readonly (readonly WarningKind[])[]): WarningKind[] {
-  const kinds = new Map<string, WarningKind>()
-  for (const { said, places } of lists.flat()) {
-    kinds.set(said, { said, places: [...(kinds.get(said)?.places ?? []), ...places] })
-  }
-  return [...kinds.values()]
+export interface Counted {
+  /** How many places the kind was reported at for the subject. */
+  readonly places: number
+  /** How many of those a text left out, though no command lists them. */
+  readonly unsaid: number
 }
 
 /**
- * Say what the warnings are, for one log entry: how many there are, then
- * each kind, with what it means, how to fix it and each place it is at,
- * every line indented under the first.
- *
- * @param kinds - The warnings.
- * @returns The text, without a prefix.
+ * What a reader was told of: each subject of each kind of warning.
  */
-export function warned(kinds: readonly WarningKind[]): string {
-  return `${countOf(kinds)} warning(s):${listed(kinds)}`
+export type Told = ReadonlyMap<string, Counted>
+
+/**
+ * What there is to tell a reader of now.
+ */
+export interface News {
+  /** The warnings to tell of. */
+  readonly fresh: Warnings
+  /** How many of their places the reader was not told of before. */
+  readonly places: number
+  /** What the reader is told of once a text says them all. */
+  readonly now: Told
 }
 
 /**
- * What a production build that stops at warnings says. It names each, as a
- * reader may see nothing else the build said.
+ * What a reader is told of now: each place whose subject is reported more
+ * often than the reader was told, with every place of that subject, as a place
+ * that only moved is no news; and each that was left out before. Those are the
+ * last of their subject in its file, as a text says the first.
  *
- * @param kinds - The warnings that stop it.
- * @returns The text.
- */
-export function stopped(kinds: readonly WarningKind[]): string {
-  return `${countOf(kinds)} warning(s) stop a production build: fix each where it is${listed(kinds)}`
-}
-
-/**
- * What a reader is told once of `kinds`: each place whose subject is
- * reported more often than the reader was told, with every place of that
- * subject, as a place that only moved is no news.
- *
- * @param kinds - The warnings now.
+ * @param warnings - The warnings now.
  * @param told - What the reader was told of before.
- * @returns The warnings to tell of, and what the reader is told of then.
+ * @returns What there is to tell of.
  */
-export function newIn(
+export function newIn(warnings: Warnings, told: Told): News {
+  const fresh = new Set<WarnedPlace>()
+  const now = new Map<string, Counted>()
+  let places = 0
+  for (const [key, all] of placesOf([...warnings.project, ...warnings.outside])) {
+    const before = told.get(key) ?? { places: 0, unsaid: 0 }
+    const isMore = all.length > before.places
+    const tell = isMore ? all : all.slice(Math.max(all.length - before.unsaid, 0))
+    for (const place of tell) {
+      fresh.add(place)
+    }
+    // Which of them the reader was told of cannot be known, only how many.
+    places += tell.length - (isMore ? before.places - before.unsaid : 0)
+    now.set(key, { places: all.length, unsaid: 0 })
+  }
+  const freshOf = (kinds: readonly WarningKind[]) => only(kinds, place => fresh.has(place))
+  return {
+    fresh: { project: freshOf(warnings.project), outside: freshOf(warnings.outside) },
+    places,
+    now
+  }
+}
+
+/**
+ * All there is in the files that some warnings are in.
+ *
+ * @param some - The warnings.
+ * @param all - Those among which they are.
+ * @returns Those of `all` in the same files.
+ */
+export function beside(
+  some: readonly WarningKind[],
+  all: readonly WarningKind[]
+): readonly WarningKind[] {
+  const paths = new Set(some.flatMap(kind => kind.places.map(({ path }) => path)))
+  return only(all, ({ path }) => paths.has(path))
+}
+
+/**
+ * What a reader is told of by a text that leaves some of it out.
+ *
+ * @param told - What the reader is told of once a text says all of it.
+ * @param unsaid - The warnings the text leaves out.
+ * @returns What the reader is told of.
+ */
+export function without(told: Told, unsaid: readonly WarningKind[]): Told {
+  const left = [...placesOf(unsaid)].map(([key, { length }]): [string, Counted] => [
+    key,
+    { places: told.get(key)?.places ?? length, unsaid: length }
+  ])
+  return new Map([...told, ...left])
+}
+
+/**
+ * Those of some kinds of warnings that are at certain places.
+ *
+ * @param kinds - The kinds.
+ * @param is - Whether a place is one of those.
+ * @returns Each kind with those of its places, but one that is at none.
+ */
+function only(
   kinds: readonly WarningKind[],
-  told: Told
-): { readonly fresh: WarningKind[]; readonly now: Told } {
-  const now = new Map<string, number>()
-  const key = (said: string, subject: string) => `${said}\n${subject}`
-  for (const { said, places } of kinds) {
-    for (const { subject } of places) {
-      now.set(key(said, subject), (now.get(key(said, subject)) ?? 0) + 1)
+  is: (place: WarnedPlace) => boolean
+): readonly WarningKind[] {
+  return kinds
+    .map(kind => ({ ...kind, places: kind.places.filter(is) }))
+    .filter(({ places }) => places.length > 0)
+}
+
+/**
+ * The places each of some kinds is reported at for each subject, which are in
+ * one file, in their order there, as a text says them.
+ *
+ * @param kinds - The kinds.
+ * @returns The places, by kind and subject.
+ */
+function placesOf(kinds: readonly WarningKind[]): Map<string, WarnedPlace[]> {
+  const places = new Map<string, WarnedPlace[]>()
+  for (const kind of kinds) {
+    for (const place of kind.places) {
+      const key = keyOf(kind, place.subject)
+      const others = places.get(key)
+      if (others === undefined) {
+        places.set(key, [place])
+      } else {
+        others.push(place)
+      }
     }
   }
-  const isNew = (subject: string) => (now.get(subject) ?? 0) > (told.get(subject) ?? 0)
-  const fresh = kinds
-    .map(({ said, places }) => ({
-      said,
-      places: places.filter(({ subject }) => isNew(key(said, subject)))
-    }))
-    .filter(({ places }) => places.length > 0)
-  return { fresh, now }
+  for (const those of places.values()) {
+    those.sort((one, other) => one.line - other.line || one.column - other.column)
+  }
+  return places
 }
 
 /**
- * Each kind on lines of its own, then its places, indented under a line
- * before them.
+ * What a subject of a kind of warning is known by. The same code with another
+ * meaning is another kind.
  *
- * @param kinds - The warnings.
- * @returns The lines, each after a line break.
+ * @param kind - The kind.
+ * @param subject - The subject of one of its places.
+ * @returns The key.
  */
-function listed(kinds: readonly WarningKind[]): string {
-  return kinds
-    .flatMap(({ said, places }) => [
-      ...said.split('\n'),
-      ...places.map(({ shown }) => `  ${shown}`)
-    ])
-    .map(line => `\n  ${line}`)
-    .join('')
+function keyOf({ reason, meaning, fix }: WarningKind, subject: string): string {
+  return [reason, meaning, fix, subject].join('\n')
 }

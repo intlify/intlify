@@ -185,6 +185,44 @@ describe('the dev server', () => {
   })
 })
 
+describe('a dev server of very many locales that fall back', () => {
+  test('says so of the first, and how many more there are', async () => {
+    const own = JSON.parse(readFileSync(config, 'utf8')) as { profiles: Record<string, Profile> }
+    const profile = own.profiles['web-app']
+    const letter = (n: number): string => String.fromCodePoint(97 + n)
+    const locales = Array.from(
+      { length: 200 },
+      (_, n) => letter(Math.floor(n / 26)) + letter(n % 26)
+    )
+      .filter(locale => !profile.requestedLocales.includes(locale))
+      .slice(0, 150)
+    for (const locale of locales) {
+      profile.requestedLocales.push(locale)
+      profile.messageFallback[locale] = ['en']
+    }
+    profile.coverage.rules.push({ requestedLocales: locales, mode: 'fallback-allowed' })
+    const many = join(root, 'intlify.many.config.json')
+    writeNew(many, own)
+    const logged: Logged = []
+    const server = await createServer({
+      root,
+      configFile: false,
+      customLogger: keeping(logged),
+      plugins: [intlify({ config: many })],
+      server: { middlewareMode: true, ws: false },
+      appType: 'custom'
+    })
+    try {
+      await server.transformRequest('virtual:intlify/locales')
+    } finally {
+      await server.close()
+    }
+    expect(logged.filter(message => message.includes('falls back'))).toEqual([
+      expect.stringMatching(/^info (?:.*\n){5} {2}147 more locales fall back\n/)
+    ])
+  })
+})
+
 describe('a dev server whose watcher tells of nothing', () => {
   let server: ViteDevServer
 

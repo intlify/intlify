@@ -25,7 +25,7 @@ use crate::scope::Scope;
 use crate::sync;
 use crate::table;
 use crate::text;
-use crate::translations::{fallback_line, TranslationProblem};
+use crate::translations::{fallback_line, first_fallbacks, TranslationProblem};
 
 /// What `intlify status` lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -409,18 +409,23 @@ fn unasked_line(unasked: Option<&[Place]>, listed: bool, within: &str) -> String
 
 /// How many of `messages`, those `within` a part of the project, lack a
 /// current translation, and in which of `locales` others fall back, as lines
-/// for a reader; the last one ends with `look`, what else needs one.
+/// for a reader, in a report in `form`; the last one ends with `look`, what
+/// else needs one.
 fn translations_said(
     messages: &[sync::Listed],
     locales: &[String],
     look: &str,
     within: &str,
+    form: Form,
 ) -> String {
     let mut said = String::new();
-    for locale in locales {
-        if let Some(line) = fallback_line(locale, &fallbacks_of(messages, locale)) {
-            let _ = writeln!(said, "{line}{within}");
-        }
+    let falls_back = |locale: &String| fallback_line(locale, &fallbacks_of(messages, locale));
+    let mut fallbacks: Vec<String> = locales.iter().filter_map(falls_back).collect();
+    if !form.is_whole() {
+        fallbacks = first_fallbacks(fallbacks);
+    }
+    for line in fallbacks {
+        let _ = writeln!(said, "{line}{within}");
     }
     let missing = messages.iter().filter(|listed| lacking(listed)).count();
     let _ = match (missing, messages.is_empty()) {
@@ -721,7 +726,7 @@ impl Status<'_> {
         let unasked = self.part.unasked.as_deref();
         out + &kept_line(&self.part.kept, is_listed(Shows::Kept), &within)
             + &unasked_line(unasked, is_listed(Shows::Unasked), &within)
-            + &translations_said(messages, &self.locales, &self.look(form), &within)
+            + &translations_said(messages, &self.locales, &self.look(form), &within, form)
     }
 }
 
@@ -1269,14 +1274,14 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                translations_said(&messages, &locales, "", within),
+                translations_said(&messages, &locales, "", within, Form::WHOLE),
                 said
             );
         }
         let lacking = [1, 2].map(|line| listed_at(&format!("src/ui/a.ts:{line}:1"), "0a"));
         let look = "; 3 warnings above need a look";
         assert_eq!(
-            translations_said(&lacking, &locales, look, within),
+            translations_said(&lacking, &locales, look, within, Form::WHOLE),
             "2 messages in src/ui lack a current translation; 3 warnings above need a look\n"
         );
     }
@@ -1450,6 +1455,47 @@ mod tests {
             .as_deref(),
             Some("The check failed: 1 warning remains.")
         );
+    }
+
+    #[test]
+    fn a_status_without_room_says_the_first_of_very_many_locales_that_fall_back() {
+        let status = |locales: usize| {
+            let mut message = listed_at("src/a.ts:1:1", "0a");
+            message.locales = (0..locales)
+                .map(|n| {
+                    let state = sync::LocaleState::Fallback {
+                        definition_locale: "en".to_owned(),
+                        problem: TranslationProblem::Missing,
+                    };
+                    (format!("l{n:03}"), state)
+                })
+                .collect();
+            in_context(|context| {
+                listed_text(
+                    &listing(&[message], &[]),
+                    context,
+                    Terminal::default(),
+                    false,
+                    Shows::Messages,
+                )
+            })
+        };
+        let line = |n: usize| format!("l{n:03} falls back to en for 1 message\n");
+        // Each is said while the whole of it fits.
+        let shown = status(200);
+        assert_eq!(shown.stderr.matches(" falls back to en ").count(), 200);
+        let shown = status(400);
+        let first: String = (0..5).map(line).collect();
+        assert!(
+            shown.stderr.starts_with(&format!(
+                "{first}395 more locales fall back\nEvery message "
+            )),
+            "{}",
+            shown.stderr
+        );
+        assert!(shown.stdout.len() + shown.stderr.len() <= MOST);
+        // The table still has a state for each of them.
+        assert_eq!(shown.stdout.matches("\tfallback en").count(), 400);
     }
 
     #[test]

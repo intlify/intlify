@@ -23,6 +23,8 @@
 //!   modules and each locale's generated module.
 //! - [`serving`] keeps one such build for all the modules a dev server
 //!   serves, and has it prepared again once the project changed.
+//! - [`log`] words what a build and a dev server tell of a project: the
+//!   warnings, and what they show in another locale than the one requested.
 //! - [`release`] pins what a production build reads, gives its modules one
 //!   identity, makes its Release manifest, and checks an output against it.
 //! - [`translations`] says whether a build can use a translation the Store
@@ -56,6 +58,7 @@ pub mod imports;
 pub mod kept;
 pub mod kinds;
 mod limits;
+pub mod log;
 mod names;
 mod near;
 pub mod notes;

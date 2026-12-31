@@ -9,14 +9,28 @@
 //! at most [`MOST`] bytes for a reader: all there is where that fits, and
 //! otherwise less of each list, with how much there is in all and the command
 //! that lists the rest. Only a command to run is never cut, as it runs only
-//! whole, nor is a row of a table that is longer by itself.
+//! whole, nor is a row of a table that is longer by itself. A build writes as
+//! much of what stops it, [`MODULE`] of one module that it cannot make, and
+//! [`ASIDE`] of what stops nothing; a dev server writes [`ASIDE`] of anything
+//! but such a module.
 
 use crate::command::CommandOutput;
 use crate::text::SHOWN;
 
-/// The most bytes a command writes for a reader, on both streams together. A
-/// document of `--json` has no bound.
+/// The most bytes a command writes for a reader, on both streams together, and
+/// a build of what stops it. A document of `--json` has no bound.
 pub(crate) const MOST: usize = 16_000;
+
+/// The most bytes a build writes at once of what stops nothing, which is not
+/// what the reader started it for, and a dev server of anything: its log has
+/// what stops it again for each module that a page asks for. What each kind of
+/// diagnostic means is said in any case, so a report of very many kinds is
+/// longer.
+pub(crate) const ASIDE: usize = MOST / 4;
+
+/// The most bytes a build says of one module it cannot make. A build tool may
+/// go on to the others, and report five of them at once.
+pub(crate) const MODULE: usize = MOST / 5;
 
 /// The longest command that only repeats what the reader ran, in bytes, that a
 /// report without room for all of it writes out; a longer one it names in
@@ -141,11 +155,21 @@ impl Written for CommandOutput {
 /// goes to the diagnostics first, then to the files, and then to the rest of
 /// that list.
 pub(crate) fn fitted<T: Written>(rows: usize, least: usize, write: impl Fn(Form) -> T) -> T {
+    fitted_in(MOST, rows, least, write)
+}
+
+/// As [`fitted`], in `room` bytes.
+pub(crate) fn fitted_in<T: Written>(
+    room: usize,
+    rows: usize,
+    least: usize,
+    write: impl Fn(Form) -> T,
+) -> T {
     let whole = write(Form::WHOLE);
-    if whole.bytes() <= MOST {
+    if whole.bytes() <= room {
         return whole;
     }
-    let fits = |form: Form| write(form).bytes() <= MOST;
+    let fits = |form: Form| write(form).bytes() <= room;
     let mut form = Form {
         lists: Lists::First(0),
         fixes: false,

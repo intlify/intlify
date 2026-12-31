@@ -10,13 +10,13 @@
  * @module
  */
 
-import { readdirSync, realpathSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
-import { newIn, warned } from './warnings.ts'
+import { newIn, without } from './warnings.ts'
 
-import type { WarningKind } from './native.ts'
-import type { Told } from './warnings.ts'
+import type { ServedPage, UnreadModule, WordedWarnings } from './native.ts'
+import type { Told, Warnings } from './warnings.ts'
 
 /**
  * The dev server, as far as the integration uses it.
@@ -48,6 +48,26 @@ export type DevServer = {
     send(payload: { type: 'full-reload' }): void
     on(event: string, listener: (data: never) => void): void
   }
+}
+
+/**
+ * A page the dev server served.
+ */
+export type Served = {
+  /** The page, as the build tool gave it. */
+  readonly page: ServedPage
+  /** What its file held then, or `undefined` where no file holds it. */
+  readonly source: string | undefined
+}
+
+/**
+ * A module that was read and that no analysis reads.
+ */
+export type Unread = {
+  /** The module, as a reader is told of it. */
+  readonly module: UnreadModule
+  /** Whether a file held it then, as none holds one that a plugin makes up. */
+  readonly wasFile: boolean
 }
 
 /**
@@ -250,14 +270,52 @@ export function ownPath(config: string, path: string): string | undefined {
 /**
  * Whether a path leads to a file.
  *
- * @param path - The path.
+ * @param path - The path, or `undefined` where there is none.
  * @returns Whether it does.
  */
-export function isFile(path: string): boolean {
+export function isFile(path: string | undefined): boolean {
   try {
-    return statSync(path).isFile()
+    return path !== undefined && statSync(path).isFile()
   } catch {
     return false
+  }
+}
+
+/**
+ * The text a file holds.
+ *
+ * @param path - The path.
+ * @returns The text, or `undefined` where the path leads to none that can be read.
+ */
+export function textOf(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Look at the files of what the dev server served a while ago, which it is not
+ * asked for again once they are gone: forget each page and module whose file
+ * is, and take a page whose file changed as that is now.
+ *
+ * @param pages - The pages, by their file.
+ * @param modules - The modules, by their id.
+ */
+export function lookAgainAt(pages: Map<string, Served>, modules: Map<string, Unread>): void {
+  for (const [file, { page, source }] of pages) {
+    const html = source === undefined ? undefined : textOf(file)
+    if (html === undefined && source !== undefined) {
+      pages.delete(file)
+    } else if (html !== undefined && html !== source) {
+      pages.set(file, { page: { ...page, html }, source: html })
+    }
+  }
+  for (const [id, { wasFile }] of modules) {
+    if (wasFile && !isFile(fileOf(id))) {
+      modules.delete(id)
+    }
   }
 }
 
@@ -332,28 +390,23 @@ export function isWatchedChange(config: string, file: string): boolean {
 }
 
 /**
- * Warn of the messages shown as their source text, once for each list.
+ * Warn of the messages shown as their source text, once for each text.
  *
  * @param server - The dev server, once it is configured.
- * @param lines - The messages, one line each.
- * @param reported - The list last reported, joined as it was warned.
- * @param sync - The command that lists them for translation.
- * @returns The list reported now, which is `reported` when nothing was.
+ * @param text - What the binding says of them; empty when there is none.
+ * @param reported - The text last reported.
+ * @returns The text reported now, which is `reported` when nothing was.
  */
 export function reportUntranslated(
   server: DevServer | undefined,
-  lines: readonly string[],
-  reported: string,
-  sync: string
+  text: string,
+  reported: string
 ): string {
-  const text = lines.join('\n  ')
   if (server === undefined || text === reported) {
     return reported
   }
-  if (lines.length > 0) {
-    server.config.logger.warn(
-      `[intlify] ${lines.length} message(s) show their source text until translated (run \`${sync}\`):\n  ${text}`
-    )
+  if (text !== '') {
+    server.config.logger.warn(`[intlify] ${text}`)
   }
   return text
 }
@@ -362,23 +415,44 @@ export function reportUntranslated(
  * Give the warnings a reader was not told of yet.
  *
  * @param server - The dev server, once it is configured.
- * @param kinds - The warnings now.
+ * @param warnings - The warnings now.
  * @param told - What the reader was told of before.
+ * @param word - What words those to tell of for one log entry, with how many of
+ *   their places are news, or `undefined` where the reader was told of none before.
  * @returns What the reader is told of now, which is `told` before the server is configured.
  */
 export function reportWarnings(
   server: DevServer | undefined,
-  kinds: readonly WarningKind[],
-  told: Told
+  warnings: Warnings,
+  told: Told,
+  word: (fresh: Warnings, news: number | undefined) => WordedWarnings
 ): Told {
   if (server === undefined) {
     return told
   }
-  const { fresh, now } = newIn(kinds, told)
-  if (fresh.length > 0) {
-    server.config.logger.warn(`[intlify] ${warned(fresh)}`)
+  const { fresh, places, now } = newIn(warnings, told)
+  if (fresh.project.length + fresh.outside.length === 0) {
+    return now
   }
-  return now
+  const { text, unsaid } = word(fresh, told.size > 0 ? places : undefined)
+  server.config.logger.warn(`[intlify] ${text}`)
+  return without(now, unsaid)
+}
+
+/**
+ * Say why an update of the registry was refused, once for each reason, as a
+ * tool may write many files at once.
+ *
+ * @param server - The dev server.
+ * @param reason - Why the update was refused.
+ * @param reported - The reason last reported.
+ * @returns The reason reported now.
+ */
+export function reportRefusal(server: DevServer, reason: string, reported: string): string {
+  if (reason !== reported) {
+    server.config.logger.warn(`[intlify] the identity registry was not updated:\n${reason}`)
+  }
+  return reason
 }
 
 /**

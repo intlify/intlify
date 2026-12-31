@@ -46,6 +46,9 @@ pub struct Warned {
     /// one from being made, only those of the project are known, and none of
     /// how a translation formats a parameter.
     pub whole: bool,
+    /// Whether a command that lists them stops too at what keeps one from being
+    /// made.
+    pub stops_commands: bool,
 }
 
 impl Serving {
@@ -60,9 +63,7 @@ impl Serving {
         }
     }
 
-    /// The build that serves every module, prepared now when none does. Its
-    /// failure carries no warnings: the server logs those by itself, and
-    /// each module it serves would give them again.
+    /// The build that serves every module, prepared now when none does.
     ///
     /// # Errors
     ///
@@ -71,8 +72,7 @@ impl Serving {
     pub fn build(&mut self) -> Result<&Build, Unserved> {
         let build = match self.build.take() {
             Some(build) => build,
-            None => prepare_for(&self.read()?, Mode::Development)
-                .map_err(|failure| Unserved::Build(failure.without_warnings()))?,
+            None => prepare_for(&self.read()?, Mode::Development).map_err(Unserved::Build)?,
         };
         Ok(self.build.insert(build))
     }
@@ -114,16 +114,24 @@ impl Serving {
     ///
     /// Returns [`Unserved`] when the project's sources cannot be read either.
     pub fn warnings(&mut self) -> Result<Warned, Unserved> {
-        if let Ok(build) = self.build() {
-            return Ok(Warned {
-                warnings: build.warnings().to_vec(),
-                whole: true,
-            });
-        }
+        let failure = match self.build() {
+            Ok(build) => {
+                return Ok(Warned {
+                    warnings: build.warnings().to_vec(),
+                    whole: true,
+                    stops_commands: false,
+                });
+            }
+            Err(failure) => failure,
+        };
         let warnings = project_warnings(&self.read()?).map_err(Unserved::Build)?;
         Ok(Warned {
             warnings,
             whole: false,
+            stops_commands: match failure {
+                Unserved::Configuration(_) => true,
+                Unserved::Build(failure) => failure.stops_commands(),
+            },
         })
     }
 
@@ -378,10 +386,26 @@ mod tests {
             panic!("the build cannot be prepared");
         };
         assert!(failure.place().is_some());
-        assert!(!failure.to_string().contains("page-text"), "{failure}");
+        let told = failure.report(Mode::Development, &[]);
+        assert!(told.contains("sink-value-dynamic"), "{told}");
+        assert!(!told.contains("page-text"), "{told}");
         let warned = serving.warnings().unwrap();
         assert!(!warned.whole);
         assert_eq!(warned.warnings.len(), 1);
+        // A command lists what stops the analysis, and the warnings with it.
+        assert!(!warned.stops_commands);
+    }
+
+    #[test]
+    fn a_command_may_stop_at_what_keeps_a_build_from_being_made() {
+        let (dir, mut serving) = served();
+        assert!(!serving.warnings().unwrap().stops_commands);
+        let added = format!("{APP}export const close = intent('Close')\n");
+        fs::write(dir.path().join("src/app.ts"), &added).unwrap();
+        serving.changed();
+        let warned = serving.warnings().unwrap();
+        assert!(!warned.whole);
+        assert!(warned.stops_commands);
     }
 
     #[test]

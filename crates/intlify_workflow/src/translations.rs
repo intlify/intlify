@@ -18,7 +18,8 @@ use intlify_store::{CandidateFailure, Store, Unsupplied};
 use intlify_sync::SourceMessage;
 use intlify_target_web::refuses_locale;
 
-use crate::text::count;
+use crate::fit::ASIDE;
+use crate::text::{count, SHOWN};
 
 /// What judging the definitions of a message needs of it.
 #[derive(Debug, Clone, Copy)]
@@ -171,6 +172,19 @@ pub(crate) fn tried_clause(tried: &[(String, TranslationProblem)]) -> String {
         .map(|(locale, problem)| format!("{locale}: {}", problem.clause(locale)))
         .collect();
     format!("; no fallback can be used ({})", each.join("; "))
+}
+
+/// `lines`, one for each requested locale that falls back, for a report that
+/// has no room for all it has to say: the first of them, where they would take
+/// much of it, and how many more there are.
+pub(crate) fn first_fallbacks(mut lines: Vec<String>) -> Vec<String> {
+    let size: usize = lines.iter().map(String::len).sum();
+    if size > ASIDE && lines.len() > SHOWN {
+        let others = lines.split_off(SHOWN);
+        let more = ("more locale falls back", "more locales fall back");
+        lines.push(count(others.len(), more.0, more.1));
+    }
+    lines
 }
 
 /// What a requested locale shows in other locales, as one sentence without
@@ -456,6 +470,26 @@ mod tests {
             )
             .as_deref(),
             Some("fr-CA falls back for 4 messages: 2 to fr, 1 to de, 1 to en")
+        );
+    }
+
+    #[test]
+    fn a_short_report_has_the_first_of_very_many_locales_that_fall_back() {
+        let lines = |many: usize, size: usize| -> Vec<String> {
+            (0..many).map(|n| format!("{n:>size$}")).collect()
+        };
+        let most = ASIDE / 100;
+        assert_eq!(first_fallbacks(lines(most, 100)), lines(most, 100));
+        let short = first_fallbacks(lines(most + 1, 100));
+        assert_eq!(short[..SHOWN], lines(SHOWN, 100));
+        let more = format!("{} more locales fall back", most + 1 - SHOWN);
+        assert_eq!(short[SHOWN..], [more]);
+        // A few are said whatever their lines take.
+        let long = lines(SHOWN, ASIDE);
+        assert_eq!(first_fallbacks(long.clone()), long);
+        assert_eq!(
+            first_fallbacks(lines(SHOWN + 1, ASIDE))[SHOWN],
+            "1 more locale falls back"
         );
     }
 
