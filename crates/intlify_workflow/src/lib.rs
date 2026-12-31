@@ -48,6 +48,7 @@ mod describe;
 pub mod diagnostics;
 pub mod exclude;
 mod findings;
+mod fit;
 pub mod help;
 pub mod html;
 pub mod identity;

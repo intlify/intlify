@@ -921,4 +921,16 @@ mod tests {
         // A start two names share suggests neither.
         assert_eq!(closest("pro", ["project", "profile"].iter()), None);
     }
+
+    #[test]
+    fn two_letters_are_enough_of_the_only_name_that_starts_with_them() {
+        let names = ["components", "pages"];
+        for (typed, close) in [
+            ("co", Some("components")),
+            ("pa", Some("pages")),
+            ("c", None),
+        ] {
+            assert_eq!(closest(typed, names.iter()).as_deref(), close, "{typed}");
+        }
+    }
 }

@@ -51,6 +51,7 @@ use intlify_local_host::host::{
 };
 use intlify_local_host::test_authority::TestAuthority;
 use intlify_local_host::{Action, Principal, UpdateMode};
+use intlify_sync::place_key;
 
 use crate::analysis::{self, AnalysisFailure, Strings};
 use crate::command::DEFAULT_CONFIG;
@@ -62,7 +63,7 @@ use crate::names::composed;
 use crate::place::{is_same, on_one_line, Former, Lines, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
-    STATE_DIR,
+    LAST_UPDATE, STATE_DIR,
 };
 use crate::remains::{Gone, Sources};
 use crate::replaced::{meets, Replaced};
@@ -127,13 +128,31 @@ pub struct Retired {
 }
 
 impl Changes {
-    /// A line for each retired ID, with where its message was. All of them
-    /// are shown, since no command names an ID once it is retired.
+    /// A line for each retired ID, with where its message was.
     pub(crate) fn retirements(&self) -> Vec<String> {
         self.retired
             .iter()
             .map(|Retired { id, was, text }| format!("retired    {id}  was at {was}  {text}"))
             .collect()
+    }
+
+    /// Those lines, indented, or the first `most` of them, and where the others
+    /// are, since no command names an ID once it is retired.
+    pub(crate) fn retired_text(&self, most: usize) -> String {
+        let lines = self.retirements();
+        let (shown, others) = lines.split_at(lines.len().min(most));
+        let mut out = text::indented(shown);
+        if !others.is_empty() {
+            let gone = self.retired[shown.len()..].iter();
+            let paths = gone.map(|gone| place_key(&gone.was.location).0);
+            let _ = writeln!(
+                out,
+                "  and {} more{}; until the next update, {LAST_UPDATE} holds each as a \"retire\" decision",
+                others.len(),
+                text::files(paths)
+            );
+        }
+        out
     }
 
     /// How many IDs changed, and below that each one that was retired: what a
@@ -1001,7 +1020,7 @@ fn unresolved_report(
                 )
                 .and_then(|()| out.write_str(&kept_translations(options)))
             }
-            Settle::Choose { command, ids } => writeln!(
+            Settle::Choose { command, ids, .. } => writeln!(
                 out,
                 "To keep candidate IDs, write one in place of each <ID>, or --allocate <PLACE> for a declaration that keeps none, and run:\n  {}",
                 shell_line_but(command, ids)
@@ -1072,6 +1091,8 @@ pub enum Settle {
         command: Vec<String>,
         /// The index in `command` of each `<ID>`.
         ids: Vec<usize>,
+        /// The place of the declaration each of those is for.
+        places: Vec<String>,
     },
     /// Give each declaration a new ID.
     Allocate {
@@ -1204,6 +1225,7 @@ pub fn settlement(
         // in this command, `<ID>` where that is left to the reader.
         let mut keep = command.clone();
         let mut ids = Vec::new();
+        let mut places = Vec::new();
         for ((place, _), given) in open.iter().zip(&given) {
             let place = place.location();
             if let Given::New = given {
@@ -1217,6 +1239,7 @@ pub fn settlement(
                 keep.push("--from".to_owned());
                 ids.push(keep.len());
                 keep.push("<ID>".to_owned());
+                places.push(place);
             }
         }
         steps.push(if ids.is_empty() {
@@ -1226,7 +1249,11 @@ pub fn settlement(
                 of_several: each.iter().any(|candidates| candidates.len() > 1),
             }
         } else {
-            Settle::Choose { command: keep, ids }
+            Settle::Choose {
+                command: keep,
+                ids,
+                places,
+            }
         });
     }
     let mut allocate = command;

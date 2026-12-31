@@ -152,7 +152,7 @@ fn warning_kinds<'a>(warnings: impl IntoIterator<Item = &'a Warning>) -> Vec<War
     kinds(warnings)
         .iter()
         .map(|kind| WarningKind {
-            said: kind.said(),
+            said: kind.said(true),
             places: kind
                 .places
                 .iter()

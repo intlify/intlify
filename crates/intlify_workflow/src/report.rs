@@ -20,6 +20,7 @@ use std::path::Path;
 use intlify_authoring_identity::{IdentityAdmissionFailure, IdentityLimitKind};
 use intlify_local_host::host::{HostFailure, StateFailure};
 use intlify_store::StoreFailure;
+use intlify_sync::place_key;
 use serde_json::{json, Map, Value};
 
 use crate::analysis::AnalysisFailure;
@@ -28,6 +29,7 @@ use crate::build::{BuildFailure, Uncovered};
 use crate::config::ConfigFailure;
 use crate::describe;
 use crate::findings::Findings;
+use crate::fit::{Form, REPEATED};
 use crate::identity::{
     intlify_line, option_words, settlement, shell_line_but, stops_a_check, too_many_choices,
     uncomment_first, About, Choice, ChoiceFailure, IdentityFailure, Settle, Undeclared,
@@ -35,7 +37,7 @@ use crate::identity::{
 };
 use crate::kinds::{kinds, Kind};
 use crate::limits::Bytes;
-use crate::place::Place;
+use crate::place::{is_same, Place};
 use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
 use crate::release::{Problem, Unverifiable, Verification, MANIFEST_FILE, MAX_MANIFEST_BYTES};
@@ -78,9 +80,15 @@ impl Context<'_> {
     /// The command again, with its own options and then `options`, run
     /// `when`.
     fn again(&self, options: &[String], when: &str) -> Next {
-        let mut words = self.own.to_vec();
-        words.extend(options.iter().cloned());
-        Next::of(self.words, &words, when)
+        let words = [self.own, options].concat();
+        Next::of(self.words, &words, when).or_say("run the same command again")
+    }
+
+    /// The command again with `--json`, which shows every item of what its
+    /// text cuts short.
+    pub(crate) fn as_json(&self) -> Next {
+        let words = [self.own, self.options, &["--json".to_owned()]].concat();
+        Next::of(self.words, &words, "to see them all").or_say("run the same command with --json")
     }
 }
 
@@ -113,6 +121,9 @@ pub(crate) struct Next {
     pub(crate) placeholders: Vec<usize>,
     /// When to run it, or what it does.
     pub(crate) when: String,
+    /// What names it to a reader who has it at hand, or can make it of what
+    /// is, where it is too long for the room there is.
+    instead: Option<String>,
 }
 
 impl Next {
@@ -130,7 +141,22 @@ impl Next {
             argv,
             placeholders: Vec::new(),
             when: when.to_owned(),
+            instead: None,
         }
+    }
+
+    /// The command, which `words` name as well, such as `run the same command
+    /// again`.
+    pub(crate) fn or_say(mut self, words: &str) -> Self {
+        self.instead = Some(words.to_owned());
+        self
+    }
+
+    /// The words that name it in a report in `form`; `None` where that has room
+    /// for the command, or nothing but the command names it.
+    pub(crate) fn in_words(&self, form: Form) -> Option<&str> {
+        let words = self.instead.as_deref()?;
+        (!form.is_whole() && self.line().len() > REPEATED).then_some(words)
     }
 
     /// The command with `word` after its words.
@@ -190,6 +216,10 @@ pub(crate) struct Failure {
     /// What the error says under its headline, for a reader: one item for
     /// each problem, which may take several lines.
     pub(crate) details: Vec<String>,
+    /// Those of them that a choice was refused for, and that a command it
+    /// suggests leaves something to choose for: all that is listed where there
+    /// is no room for the others.
+    pub(crate) open: Vec<String>,
     /// The diagnostics that stopped it and the warnings, for a reader.
     pub(crate) found: Findings,
     /// A sentence the error ends with, for a reader.
@@ -207,6 +237,7 @@ impl Failure {
             issues: Vec::new(),
             warnings: Vec::new(),
             details: Vec::new(),
+            open: Vec::new(),
             found: Findings::default(),
             note: None,
         }
@@ -927,7 +958,8 @@ pub(crate) fn identity_failure(
                 &reason::BLOCKING_DIAGNOSTICS,
                 &format!("Couldn't read the sources. {}", found.stops()),
             )
-            .then(if found.nothing_left().is_some() {
+            // Where nothing it lists stops it, a reader is told where that is.
+            .then(if found.here().stopping.is_empty() {
                 found.elsewhere(context.options)
             } else {
                 context.again(context.options, "After fixing each issue")
@@ -1087,9 +1119,9 @@ fn placed(messages: &[(Place, String)]) -> Vec<Value> {
         .collect()
 }
 
-/// What a stopped update did not establish, the messages that are
-/// `commented` out, and the commands that settle it, each run when what it
-/// says applies.
+/// What a stopped update did not establish, first what a choice was refused
+/// for, the messages that are `commented` out, and the commands that settle
+/// it, each run when what it says applies.
 fn unresolved(
     items: &[Unestablished],
     commented: &[(Place, String)],
@@ -1147,29 +1179,49 @@ fn unresolved(
         message.push(' ');
         message.push_str(&first);
     }
-    let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message)
-        .with("commentedOut", placed(commented));
-    failure.details = items
+    let refused: Vec<String> = steps
         .iter()
-        .map(|item| detail(&item.told(options)))
+        .flatten()
+        .filter_map(|step| match step {
+            Settle::Refused(place) => Some(place.clone()),
+            _ => None,
+        })
         .collect();
-    let mut refused = Vec::new();
+    let is_among = |item: &&Unestablished, places: &[String]| match item {
+        Unestablished::Declaration(at, ..) => {
+            let location = at.location();
+            places.iter().any(|place| is_same(&location, place))
+        }
+        Unestablished::Entry(..) => false,
+    };
+    let (chosen, others): (Vec<&Unestablished>, Vec<&Unestablished>) =
+        items.iter().partition(|item| is_among(item, &refused));
+    let told = |item: &Unestablished| detail(&item.told(options));
+    let not_taken: Vec<String> = chosen
+        .into_iter()
+        .map(|item| {
+            format!(
+                "{}\n  the choice for it was not taken, so the commands below leave it out",
+                told(item)
+            )
+        })
+        .collect();
+    let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message)
+        .with("commentedOut", placed(commented))
+        .with("declarations", declarations)
+        .with("ids", ids)
+        .with("refused", refused);
+    let listed = |others: &[&Unestablished]| -> Vec<String> {
+        let others = others.iter().copied().map(told);
+        not_taken.iter().cloned().chain(others).collect()
+    };
+    failure.details = listed(&others);
     let Some(steps) = steps else {
-        return failure
-            .with("declarations", declarations)
-            .with("ids", ids)
-            .with("refused", refused)
-            .noting("Undo the edit, or remove the declaration and update.");
+        return failure.noting("Undo the edit, or remove the declaration and update.");
     };
     for step in steps {
         let next = match step {
-            Settle::Refused(place) => {
-                failure.details.push(format!(
-                    "The choice for {place} was not taken, so the commands below leave it out"
-                ));
-                refused.push(place);
-                continue;
-            }
+            Settle::Refused(_) => continue,
             Settle::TooMany { count, update } => {
                 failure = failure.with("tooManyChoices", count);
                 Next::words(update, PART_BACK)
@@ -1193,28 +1245,42 @@ fn unresolved(
                 };
                 Next::words(
                     command,
-                    &format!("To keep each candidate ID{which}, which keeps its translations{rest}"),
+                    &format!(
+                        "To keep each candidate ID{which}, which keeps its translations{rest}"
+                    ),
                 )
             }
-            Settle::Choose { command, ids } => Next {
-                placeholders: ids,
-                ..Next::words(
-                    command,
-                    "To keep candidate IDs, which keeps their translations, with one in place of each <ID>, or with --allocate <PLACE> for a declaration that keeps none",
-                )
-            },
-            Settle::Allocate { command, .. } => Next::words(
+            Settle::Choose {
                 command,
-                "To give each declaration a new ID, which starts without translations",
-            ),
+                ids,
+                places,
+            } => {
+                let mut open = others.clone();
+                open.retain(|item| is_among(item, &places));
+                failure.open = listed(&open);
+                Next {
+                    placeholders: ids,
+                    ..Next::words(
+                        command,
+                        "To keep candidate IDs, which keeps their translations, with one in place of each <ID>, or with --allocate <PLACE> for a declaration that keeps none",
+                    )
+                }
+            }
+            Settle::Allocate { command, instead } => {
+                let allocate = Next::words(
+                    command,
+                    "To give each declaration a new ID, which starts without translations",
+                );
+                if instead {
+                    allocate.or_say("run that command with --allocate <PLACE> in place of each --continue <PLACE> and its --from")
+                } else {
+                    allocate
+                }
+            }
         };
         failure = failure.then(next);
     }
-    failure
-        .with("declarations", declarations)
-        .with("ids", ids)
-        .with("refused", refused)
-        .noting("Otherwise, undo the edit.")
+    failure.noting("Otherwise, undo the edit.")
 }
 
 /// What happened to `file`, which has a section of `intlify init`.
@@ -1459,18 +1525,26 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
                 failure
             }
         }
-        SyncError::NoMessage(place) => Failure::new(
-            &reason::UNKNOWN_PLACE,
-            &format!(
-                "Can't revise a translation: no message is declared at {place}, so nothing was written."
-            ),
-        )
-        .with("place", place.clone())
-        .then(Next::of(
-            "status",
-            context.options,
-            "To see each message with its place",
-        )),
+        SyncError::NoMessage(place, beside) => {
+            let (words, when) = if *beside {
+                let path = option_words("--path", place_key(place).0);
+                (path, "To see each message of that file with its place")
+            } else {
+                (Vec::new(), "To see each message with its place")
+            };
+            Failure::new(
+                &reason::UNKNOWN_PLACE,
+                &format!(
+                    "Can't revise a translation: no message is declared at {place}, so nothing was written."
+                ),
+            )
+            .with("place", place.clone())
+            .then(Next::of(
+                "status",
+                &[&words, context.options].concat(),
+                when,
+            ))
+        }
         SyncError::Sync(intlify_sync::SyncFailure::Io(path, io::ErrorKind::NotFound)) => {
             Failure::new(
                 &reason::WORK_SET_MISSING,
@@ -1740,6 +1814,7 @@ mod tests {
 
     use super::*;
     use crate::config::Problem;
+    use crate::findings::Onward;
     use crate::identity::{Blocking, Candidate, ChoiceKind, Explained};
     use crate::scope::WHOLE;
     use crate::sources::CaptureFailure;
@@ -2763,7 +2838,8 @@ mod tests {
         let failure = within("registry update", |context| {
             identity_failure(&IdentityFailure::Blocked(items, Vec::new()), context, &[])
         });
-        let shown = crate::text::error(&failure, &["intlify".to_owned(), "--json".to_owned()]);
+        let onward = Onward::from(&failure.found, &[]);
+        let shown = crate::text::error(&failure, Form::WHOLE, None, &onward);
         for kind in 1..=7 {
             assert!(
                 shown.contains(&format!("\n  code-{kind}: It is wrong.\n  fix: Fix it.\n")),
@@ -2815,8 +2891,13 @@ mod tests {
         // A confirmation runs again with its choices.
         let (root, options) = (root(), options());
         let own = ["--allocate".to_owned(), "src/app.ts:3:25".to_owned()];
+        let stopping = vec![crate::test_support::blocking(
+            "sink-value-dynamic",
+            "src/app.ts",
+            1,
+        )];
         let confirm = identity_failure(
-            &IdentityFailure::Blocked(Vec::new(), Vec::new()),
+            &IdentityFailure::Blocked(stopping, Vec::new()),
             &Context {
                 words: "registry confirm",
                 root: &root,
@@ -2956,13 +3037,17 @@ mod tests {
         );
         // A reader is shown the first of many, and a script all of them.
         let many = undeclared(&["a", "b", "c", "d", "e", "f", "g"]);
-        let shown = crate::text::error(&many, &["intlify".to_owned(), "--json".to_owned()]);
+        let all = Next::of("status", &["--json".to_owned()], "to see them all");
+        let onward = Onward::from(&many.found, &[]);
+        let shown = crate::text::error(&many, Form::WHOLE, Some(&all), &onward);
         assert_eq!(
             shown.matches("  src/app.ts:3:25  'Team inbox'\n").count(),
             SHOWN
         );
         assert!(
-            shown.contains("\n    e\n  and 2 more; to see them all, run:\n    intlify --json\n"),
+            shown.contains(
+                "\n    e\n  and 2 more; to see them all, run:\n    intlify status --json\n"
+            ),
             "{shown}"
         );
         assert_eq!(many.data["messages"].as_array().map(Vec::len), Some(7));
@@ -3159,6 +3244,10 @@ mod tests {
             reason: None,
         }]);
         assert_eq!(refused.data["refused"], json!(["src/app.ts:3:25"]));
+        assert_eq!(refused.details.len(), 1);
+        assert!(refused.details[0].ends_with(
+            "'Team inbox'\n  the choice for it was not taken, so the commands below leave it out"
+        ));
         assert_eq!(
             commands(&refused),
             ["intlify registry update --profile web"]
@@ -3203,6 +3292,62 @@ mod tests {
             crowded.next[0].when,
             "After putting part of the change back as it was, to bring in again after the update"
         );
+    }
+
+    #[test]
+    fn a_refused_choice_comes_before_what_is_left_to_choose() {
+        let candidate = |id: &str| Candidate {
+            id: id.to_owned(),
+            text: "'Archive'".to_owned(),
+            same: false,
+            removed: None,
+        };
+        let stopped = |path: &str, ids: &[&str]| {
+            let candidates = ids.iter().map(|id| candidate(id)).collect();
+            let path = path.to_owned();
+            Unestablished::Declaration(Place { path, ..at() }, "why".to_owned(), candidates)
+        };
+        let items = vec![
+            stopped("src/a.ts", &[]),
+            stopped("src/b.ts", &["0a1b", "2c3d"]),
+            stopped("src/caf\u{e9}.ts", &["0a1b", "2c3d"]),
+        ];
+        let refused = [Choice {
+            // As some file systems spell it.
+            place: "src/cafe\u{301}.ts:3:25".to_owned(),
+            kind: ChoiceKind::Allocate,
+            reason: None,
+        }];
+        let failure = identity_failure(
+            &IdentityFailure::Unresolved(items, Vec::new()),
+            &Context {
+                words: "registry confirm",
+                root: &root(),
+                config: &root().join("web.json"),
+                options: &[],
+                located: &[],
+                own: &[],
+                scope: &WHOLE,
+            },
+            &refused,
+        );
+        let places = |items: &[String]| -> Vec<String> {
+            let places = items.iter().map(|item| item.split("  ").next().unwrap());
+            places.map(str::to_owned).collect()
+        };
+        // The first takes a new ID, and the second one of several.
+        assert_eq!(
+            places(&failure.details),
+            ["src/caf\u{e9}.ts:3:25", "src/a.ts:3:25", "src/b.ts:3:25"]
+        );
+        assert_eq!(
+            places(&failure.open),
+            ["src/caf\u{e9}.ts:3:25", "src/b.ts:3:25"]
+        );
+        assert_eq!(failure.details[0], failure.open[0]);
+        let not_taken = "\n  the choice for it was not taken, so the commands below leave it out";
+        assert!(failure.open[0].ends_with(not_taken), "{:?}", failure.open);
+        assert!(!failure.open[1].contains(not_taken), "{:?}", failure.open);
     }
 
     #[test]
@@ -3551,7 +3696,15 @@ mod tests {
                 commands(&update),
                 ["intlify registry update --cwd app --config web.json --profile web"]
             );
-            let unknown = sync_failure(&SyncError::NoMessage("src/a.ts:1:1".to_owned()), context);
+            let unknown = |beside| {
+                let place = "src/a.ts:1:1".to_owned();
+                sync_failure(&SyncError::NoMessage(place, beside), context)
+            };
+            assert_eq!(
+                commands(&unknown(true)),
+                ["intlify status --path src/a.ts --cwd app --config web.json --profile web"]
+            );
+            let unknown = unknown(false);
             assert_eq!(
                 (unknown.reason.name, unknown.exit_code()),
                 ("unknown_place", 2)

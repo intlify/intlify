@@ -18,11 +18,13 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use intlify_sync::place_key;
+
 use crate::args::closest;
 use crate::config::ProjectConfig;
 use crate::diagnostics::codes;
 use crate::html::PAGE;
-use crate::identity::{listing, shell_word};
+use crate::identity::{listing, option_words, shell_word};
 use crate::names::composed;
 use crate::sources::{unit_paths, MODULE_UNREAD};
 
@@ -35,14 +37,22 @@ pub(crate) struct Scope {
     /// Each file, or directory whose files are, in it, by its path below the
     /// project root; none where every file is.
     paths: Vec<String>,
+    /// Whether paths were named, such as that of the root, which every file is
+    /// in.
+    named: bool,
     /// The code of the one kind of diagnostic in it; none where each is.
     kind: Option<String>,
+    /// The place its list goes on from, as `path:line:column`; none where that
+    /// starts at the first.
+    from: Option<String>,
 }
 
 /// All of a project.
 pub(crate) static WHOLE: Scope = Scope {
     paths: Vec::new(),
+    named: false,
     kind: None,
+    from: None,
 };
 
 /// Why an option does not say what to list.
@@ -71,20 +81,23 @@ impl NoScope {
 impl Scope {
     /// The part of the project of `config`, read from the file `config_file`,
     /// that `paths` and `kind` name as a command that runs in `dir` is given
-    /// them. All of it, where the sources cannot be read: the command then says
-    /// that, and lists nothing.
+    /// them, with its list `from` a place. All of it, where the sources cannot
+    /// be read: the command then says that, and lists nothing.
     pub(crate) fn read(
         paths: &[String],
         kind: Option<&str>,
+        from: Option<&str>,
         dir: &Path,
         config_file: &Path,
         config: &ProjectConfig,
     ) -> Result<Self, NoScope> {
         let mut scope = Self {
             paths: Vec::new(),
+            named: !paths.is_empty(),
             kind: kind.map(kind_of).transpose()?,
+            from: from.map(place_of).transpose()?,
         };
-        if paths.is_empty() {
+        if paths.is_empty() && from.is_none() {
             return Ok(scope);
         }
         let Ok(mut read) = unit_paths(&config.root, &config.exclude) else {
@@ -95,9 +108,17 @@ impl Scope {
         if config.root.join(PAGE).is_file() {
             read.push(PAGE.to_owned());
         }
+        let bases = [config.root.as_path(), dir];
+        if let Some(from) = &mut scope.from {
+            // Its file may be gone since the list was made, which goes on from
+            // where it was.
+            let (path, line, column) = place_key(from);
+            if let Some(path) = named(path, bases, &read).filter(|path| !path.is_empty()) {
+                *from = format!("{path}:{line}:{column}");
+            }
+        }
         let mut is_whole = false;
         for path in paths {
-            let bases = [config.root.as_path(), dir];
             let Some(found) = named(path, bases, &read) else {
                 return Err(unread(path, bases, config, &read));
             };
@@ -112,12 +133,41 @@ impl Scope {
         Ok(scope)
     }
 
+    /// The files at `paths`, each as a report writes it.
+    pub(crate) fn files(paths: &[&str]) -> Self {
+        Self {
+            paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+            named: true,
+            kind: None,
+            from: None,
+        }
+    }
+
     /// The part that `paths` and `kind` name, each as a report writes it.
     #[cfg(test)]
     pub(crate) fn of(paths: &[&str], kind: Option<&str>) -> Self {
         Self {
             paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+            named: !paths.is_empty(),
             kind: kind.map(str::to_owned),
+            from: None,
+        }
+    }
+
+    /// The same part, with its list from the first of what is in it.
+    pub(crate) fn without_start(&self) -> Self {
+        Self {
+            from: None,
+            ..self.clone()
+        }
+    }
+
+    /// The same part, with its list from `place`.
+    #[cfg(test)]
+    pub(crate) fn from(&self, place: &str) -> Self {
+        Self {
+            from: Some(place.to_owned()),
+            ..self.clone()
         }
     }
 
@@ -126,9 +176,38 @@ impl Scope {
         self.paths.is_empty() && self.kind.is_none()
     }
 
+    /// Whether a list is of each item in it, however many there are. One of a
+    /// project that is asked for no part of it has the items a reader needs
+    /// most.
+    pub(crate) const fn lists_each(&self) -> bool {
+        self.named
+    }
+
+    /// Whether the files at `paths`, below the project root, are all it names,
+    /// for one kind of diagnostic or for each.
+    pub(crate) fn is_of(&self, paths: &[&str]) -> bool {
+        let names = |path: &&str| self.paths.iter().any(|own| own == path);
+        self.paths.len() == paths.len() && paths.iter().all(names)
+    }
+
     /// The code of the one kind of diagnostic in it, unless each is.
     pub(crate) fn kind(&self) -> Option<&str> {
         self.kind.as_deref()
+    }
+
+    /// The place its list goes on from, as `path:line:column`, unless that
+    /// starts at the first.
+    pub(crate) fn start(&self) -> Option<&str> {
+        self.from.as_deref()
+    }
+
+    /// The options that name it again, but for where its list starts.
+    pub(crate) fn words(&self) -> Vec<String> {
+        let root = (self.named && self.paths.is_empty()).then_some(".");
+        let paths = self.paths.iter().map(String::as_str).chain(root);
+        let paths = paths.map(|path| option_words("--path", path));
+        let kind = self.kind.iter().map(|kind| option_words("--kind", kind));
+        paths.chain(kind).flatten().collect()
     }
 
     /// Whether the file at `path`, below the project root, is in it.
@@ -186,6 +265,26 @@ fn kind_of(given: &str) -> Result<String, NoScope> {
     Err(NoScope::new(
         format!("Can't use --kind {shown}: it is not the code of a diagnostic."),
         closest(given, codes.iter()),
+    ))
+}
+
+/// The place `given` names, such as `src/app.ts:3:25`; that of a whole file has
+/// zeros for its line and column.
+fn place_of(given: &str) -> Result<String, NoScope> {
+    let mut parts = given.rsplitn(3, ':');
+    let mut has_number = || {
+        parts
+            .next()
+            .is_some_and(|part| part.parse::<usize>().is_ok())
+    };
+    let has_both = has_number() && has_number();
+    if has_both && parts.next().is_some_and(|path| !path.is_empty()) {
+        return Ok(given.to_owned());
+    }
+    let shown = shell_word(given);
+    Err(NoScope::new(
+        format!("Can't use --next {shown}: it is not a place, path:line:column."),
+        None,
     ))
 }
 
@@ -345,7 +444,7 @@ mod tests {
         let file = dir.path().join("app/intlify.config.json");
         let config = read_config(&file, None).unwrap();
         let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
-        Scope::read(&paths, kind, &dir.path().join(cwd), &file, &config)
+        Scope::read(&paths, kind, None, &dir.path().join(cwd), &file, &config)
     }
 
     /// Why `path` is refused for a command that runs at the project root, and
@@ -402,6 +501,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_path_that_names_a_file_from_both_is_the_one_from_the_configuration() {
+        let dir = project();
+        let other = dir.path().join("app/src/src/main.ts");
+        fs::create_dir_all(other.parent().unwrap()).unwrap();
+        fs::write(other, "").unwrap();
+        for (written, named) in [
+            ("src/main.ts", "src/main.ts"),
+            ("./src/src/main.ts", "src/src/main.ts"),
+            ("main.ts", "src/main.ts"),
+        ] {
+            assert_eq!(
+                read_from(&dir, "app/src", &[written], None),
+                Ok(Scope::of(&[named], None)),
+                "{written}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_path_is_plain_without_what_leads_nowhere() {
+        for (written, plain_one) in [
+            ("a/b", "a/b"),
+            ("./a", "a"),
+            ("a/../b/./c", "b/c"),
+            ("a/b/../../c", "c"),
+            // What leads out of it is no name to take back.
+            ("../a", "../a"),
+            ("a/../../b", "../b"),
+        ] {
+            assert_eq!(plain(Path::new(written)), Path::new(plain_one), "{written}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_path_through_a_link_names_the_file_it_leads_to() {
@@ -412,6 +545,91 @@ mod tests {
             read_from(&dir, "app", &[through.to_str().unwrap()], None),
             Ok(Scope::of(&["src/main.ts"], None))
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_followed_from_the_configuration_and_from_the_directory() {
+        let dir = project();
+        let link = |to: &str, at: &str| {
+            std::os::unix::fs::symlink(dir.path().join(to), dir.path().join(at)).unwrap();
+        };
+        link("app", "linked");
+        link("app/src/ui", "app/menus");
+        let written_so = dir.path().join("app/src/menus/menu.ts");
+        fs::create_dir_all(written_so.parent().unwrap()).unwrap();
+        fs::write(written_so, "").unwrap();
+        for (cwd, written, named) in [
+            ("", "linked/src/main.ts", "src/main.ts"),
+            ("", "menus/menu.ts", "src/ui/menu.ts"),
+            ("app", "menus", "src/ui"),
+            // What is there as it is written comes before where a link leads.
+            ("app/src", "menus/menu.ts", "src/menus/menu.ts"),
+        ] {
+            assert_eq!(
+                read_from(&dir, cwd, &[written], None),
+                Ok(Scope::of(&[named], None)),
+                "{written} in {cwd}"
+            );
+        }
+        // A test is excluded wherever the link to it is.
+        let why = "Intlify does not read it, as \"src/tests\" of sources.exclude matches it.";
+        assert_eq!(
+            read_from(&dir, "", &["linked/src/tests/menu.ts"], None)
+                .unwrap_err()
+                .message,
+            format!("Can't use --path linked/src/tests/menu.ts: {why}")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_below_a_project_that_a_link_leads_to_is_found() {
+        let dir = project();
+        std::os::unix::fs::symlink(dir.path().join("app"), dir.path().join("linked")).unwrap();
+        let file = dir.path().join("linked/intlify.config.json");
+        let config = read_config(&file, None).unwrap();
+        let there = dir.path().join("app/src/main.ts");
+        let there = [there.to_str().unwrap().to_owned()];
+        assert_eq!(
+            Scope::read(&there, None, None, dir.path(), &file, &config),
+            Ok(Scope::of(&["src/main.ts"], None))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_configuration_that_is_a_link_is_named_as_it_is_written() {
+        let dir = project();
+        let file = dir.path().join("app/intlify.config.json");
+        let shared = dir.path().join("shared.json");
+        fs::rename(&file, &shared).unwrap();
+        std::os::unix::fs::symlink(shared, file).unwrap();
+        for (cwd, written) in [
+            ("app", "intlify.config.json"),
+            ("app/src", "../intlify.config.json"),
+        ] {
+            assert_eq!(
+                read_from(&dir, cwd, &[written], None),
+                Ok(Scope::of(&["intlify.config.json"], None)),
+                "{written} in {cwd}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_nowhere_is_there_and_read_by_nothing() {
+        let dir = project();
+        for name in ["gone.ts", "gone.test.ts"] {
+            std::os::unix::fs::symlink("nowhere", dir.path().join("app").join(name)).unwrap();
+        }
+        assert!(refused(&dir, "gone.ts")
+            .0
+            .starts_with("Can't use --path gone.ts: Intlify reads nothing there."));
+        assert!(refused(&dir, "gone.test.ts")
+            .0
+            .starts_with("Can't use --path gone.test.ts: Intlify does not read it, as "));
     }
 
     #[cfg(target_os = "macos")]
@@ -431,13 +649,18 @@ mod tests {
             read_from(&dir, "app", &["src/ui", "src/main.ts", "./src/ui"], None),
             Ok(Scope::of(&["src/ui", "src/main.ts"], None))
         );
-        for all in [&[][..], &["."], &["src/main.ts", "./"]] {
-            assert_eq!(read_from(&dir, "app", all, None), Ok(WHOLE.clone()));
+        assert_eq!(read_from(&dir, "app", &[], None), Ok(WHOLE.clone()));
+        for all in [&["."][..], &["src/main.ts", "./"], &["./", "src/main.ts"]] {
+            let root = read_from(&dir, "app", all, None).unwrap();
+            assert!(root.is_whole() && root.holds("src/ui/menu.ts"));
+            // Named, it has each item of a list, on whichever page.
+            assert!(root.lists_each() && !WHOLE.lists_each());
+            assert_eq!(root.words(), ["--path", "."]);
         }
         // One kind of all of it is not all of it.
         let kind = read_from(&dir, "app", &["."], Some("page-text")).unwrap();
-        assert_eq!(kind, Scope::of(&[], Some("page-text")));
         assert!(!kind.is_whole());
+        assert_eq!(kind.words(), ["--path", ".", "--kind", "page-text"]);
     }
 
     #[test]
@@ -472,6 +695,24 @@ mod tests {
     }
 
     #[test]
+    fn what_is_close_to_a_path_is_found_however_the_path_is_written() {
+        let dir = project();
+        for written in ["./src/mian.ts", "src/ui/../mian.ts", "src//./mian.ts"] {
+            assert_eq!(
+                refused(&dir, written).1.as_deref(),
+                Some("src/main.ts"),
+                "{written}"
+            );
+        }
+        // So is one below a configuration that is named that way.
+        let file = dir.path().join("app/src/../intlify.config.json");
+        let config = read_config(&file, None).unwrap();
+        let written = ["src/mian.ts".to_owned()];
+        let refused = Scope::read(&written, None, None, dir.path(), &file, &config).unwrap_err();
+        assert_eq!(refused.suggestion.as_deref(), Some("src/main.ts"));
+    }
+
+    #[test]
     fn a_path_intlify_does_not_read_is_refused_with_why() {
         let dir = project();
         let nothing = "Intlify reads nothing there. It reads the .ts, .mts, .js, and .mjs files under src, and index.html.";
@@ -502,6 +743,42 @@ mod tests {
     }
 
     #[test]
+    fn why_a_path_is_not_read_is_looked_for_from_the_configuration_and_the_directory() {
+        let dir = project();
+        let nothing = "Intlify reads nothing there.";
+        let excluded = "Intlify does not read it, as \"src/tests\" of sources.exclude matches it.";
+        for (cwd, written, why) in [
+            ("", "src/main.css", nothing),
+            ("", "app/src/main.css", nothing),
+            ("app/src", "main.css", nothing),
+            ("", "src/tests/menu.ts", excluded),
+            ("app/src", "tests/menu.ts", excluded),
+        ] {
+            let refused = read_from(&dir, cwd, &[written], None).unwrap_err();
+            assert!(
+                refused
+                    .message
+                    .starts_with(&format!("Can't use --path {written}: {why}")),
+                "{}",
+                refused.message
+            );
+        }
+    }
+
+    #[test]
+    fn a_page_that_is_not_there_is_no_path_of_the_project() {
+        let dir = project();
+        fs::remove_file(dir.path().join("app/index.html")).unwrap();
+        assert_eq!(
+            refused(&dir, "index.html"),
+            (
+                "Can't use --path index.html: there is no such file or directory.".to_owned(),
+                None
+            )
+        );
+    }
+
+    #[test]
     fn sources_that_cannot_be_read_are_the_commands_to_report() {
         let dir = project();
         fs::remove_dir_all(dir.path().join("app/src")).unwrap();
@@ -516,10 +793,8 @@ mod tests {
             // One that is a link stops every command.
             let src = dir.path().join("app/src");
             std::os::unix::fs::symlink(dir.path(), src).unwrap();
-            assert_eq!(
-                read_from(&dir, "app", &["src/main.ts"], None),
-                Ok(WHOLE.clone())
-            );
+            let all = read_from(&dir, "app", &["src/main.ts"], None).unwrap();
+            assert!(all.is_whole());
         }
     }
 
@@ -577,6 +852,14 @@ mod tests {
     }
 
     #[test]
+    fn a_directory_holds_a_file_however_each_spells_its_letters() {
+        let (one, other) = ("src/caf\u{e9}", "src/cafe\u{301}");
+        for (within, path) in [(one, other), (other, one), (other, other)] {
+            assert!(Scope::of(&[within], None).holds(&format!("{path}/a.ts")));
+        }
+    }
+
+    #[test]
     fn a_sentence_names_the_first_paths_and_counts_the_rest() {
         let within = |paths: &[&str]| Scope::of(paths, None).within();
         assert_eq!(within(&[]), "");
@@ -596,5 +879,63 @@ mod tests {
             json!({ "path": ["src/ui"], "kind": "page-text" })
         );
         assert_eq!(WHOLE.json(), json!({ "path": [], "kind": null }));
+    }
+
+    #[test]
+    fn a_list_goes_on_from_a_place_as_a_report_writes_it() {
+        let dir = project();
+        let file = dir.path().join("app/intlify.config.json");
+        let config = read_config(&file, None).unwrap();
+        let from = |place: &str| Scope::read(&[], None, Some(place), dir.path(), &file, &config);
+        for place in [
+            // Its file may be there no more.
+            "src/app.ts:3:25",
+            "src/main.ts:3:25",
+            // A diagnostic about a whole file is at no line of it.
+            "src/app.ts:0:0",
+            // A path may hold what comes before a line.
+            "src/a:1.ts:3:25",
+        ] {
+            assert_eq!(from(place).unwrap().start(), Some(place));
+        }
+        // Its path is read as one of the part is, here from beside the project.
+        for written in ["./src/main.ts:3:25", "app/src/main.ts:3:25"] {
+            let from = from(written).unwrap();
+            assert_eq!(from.start(), Some("src/main.ts:3:25"), "{written}");
+            assert!(from.is_whole() && !from.lists_each());
+        }
+        for written in [
+            "src/app.ts",
+            "src/app.ts:3",
+            "src/app.ts:3:",
+            "src/app.ts:x:25",
+            ":3:25",
+            "3:25",
+            "",
+        ] {
+            assert_eq!(
+                from(written).unwrap_err(),
+                NoScope {
+                    message: format!(
+                        "Can't use --next {}: it is not a place, path:line:column.",
+                        shell_word(written)
+                    ),
+                    suggestion: None,
+                }
+            );
+        }
+        assert_eq!(WHOLE.start(), None);
+    }
+
+    #[test]
+    fn it_is_named_again_without_where_its_list_started() {
+        let scope = Scope::of(&["src/ui", "-a.ts"], Some("page-text")).from("src/ui/b.ts:1:1");
+        assert_eq!(
+            scope.words(),
+            ["--path", "src/ui", "--path=-a.ts", "--kind", "page-text"]
+        );
+        assert!(WHOLE.words().is_empty());
+        // What starts later is of the same part.
+        assert!(WHOLE.from("src/ui/b.ts:1:1").is_whole());
     }
 }

@@ -9,8 +9,12 @@
 //! an error is headed by `Error: ` and a warning by `Warning: `, and a
 //! command to run is on a line of its own, indented by four spaces.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use crate::findings::Onward;
+use crate::fit::Form;
+use crate::identity::listing;
 use crate::report::{Failure, Next};
 
 /// How many items of a list a reader sees before the rest is counted.
@@ -38,6 +42,30 @@ pub(crate) fn sentence(text: &str) -> String {
     })
 }
 
+/// The files at `paths`, after a comma, to go after how many items are in
+/// them: the few that hold the most by name, and how many others there are.
+pub(crate) fn files<'a>(paths: impl Iterator<Item = &'a str>) -> String {
+    let mut files: Vec<(&str, usize)> = Vec::new();
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    for path in paths {
+        let index = *seen.entry(path).or_insert(files.len());
+        if index == files.len() {
+            files.push((path, 0));
+        }
+        files[index].1 += 1;
+    }
+    files.sort_by_key(|(_, items)| std::cmp::Reverse(*items));
+    let mut named: Vec<String> = files
+        .iter()
+        .take(SHOWN)
+        .map(|(path, _)| (*path).to_owned())
+        .collect();
+    if files.len() > SHOWN {
+        named.push(count(files.len() - SHOWN, "more file", "more files"));
+    }
+    format!(", in {}", listing(&named))
+}
+
 /// Each line of each of `items`, indented by two spaces.
 pub(crate) fn indented(items: &[String]) -> String {
     let mut out = String::new();
@@ -48,29 +76,36 @@ pub(crate) fn indented(items: &[String]) -> String {
 }
 
 /// The first [`SHOWN`] of `items`, indented; then how many more there are,
-/// and `all`, the command that shows them all.
-pub(crate) fn shown(items: &[String], all: &[String]) -> String {
+/// and `all`, the command that shows them all, as a report in `form` names it.
+pub(crate) fn shown(items: &[String], all: Option<&Next>, form: Form) -> String {
     let mut out = indented(&items[..items.len().min(SHOWN)]);
     if items.len() > SHOWN {
-        let _ = writeln!(
-            out,
-            "  and {} more; to see them all, run:\n    {}",
-            items.len() - SHOWN,
-            crate::identity::shell_line(all)
-        );
+        let _ = write!(out, "  and {} more", items.len() - SHOWN);
+        if let Some(all) = all {
+            let _ = match all.in_words(form) {
+                Some(words) => write!(out, "; {}, {words}", all.when),
+                None => write!(out, "; {}, run:\n    {}", all.when, all.line()),
+            };
+        }
+        out.push('\n');
     }
     out
 }
 
-/// What to run next: each command after what it does, at most `limit`
-/// times. The commands that follow one another under the same words are run
-/// in that order, and are shown together. A placeholder, such as `<PLACE>`,
-/// is written as it is, to be replaced, as in the `command` of a JSON
-/// document.
-pub(crate) fn steps(next: &[Next], limit: usize) -> String {
+/// What to run next, as a report in `form` says it: each command after what it
+/// does, at most `limit` times. The commands that follow one another under the
+/// same words are run in that order, and are shown together. A placeholder,
+/// such as `<PLACE>`, is written as it is, to be replaced, as in the `command`
+/// of a JSON document.
+pub(crate) fn steps(next: &[Next], limit: usize, form: Form) -> String {
     let mut out = String::new();
     for together in next.chunk_by(|a, b| a.when == b.when).take(limit) {
-        let _ = writeln!(out, "{}, run:", together[0].when);
+        let when = &together[0].when;
+        if let Some(words) = together[0].in_words(form) {
+            let _ = writeln!(out, "{when}, {words}.");
+            continue;
+        }
+        let _ = writeln!(out, "{when}, run:");
         for next in together {
             let _ = writeln!(out, "    {}", next.line());
         }
@@ -78,28 +113,45 @@ pub(crate) fn steps(next: &[Next], limit: usize) -> String {
     out
 }
 
-/// `failure` as an error for a reader: its headline, each diagnostic that
-/// stopped it, its details with the command `all` that shows them all, the
-/// commands that recover, the sentence it ends with, and the warnings it
-/// gave.
-pub(crate) fn error(failure: &Failure, all: &[String]) -> String {
-    let mut out = format!("Error: {}\n", failure.message);
-    out.push_str(&failure.found.stopping_text());
-    out.push_str(&shown(&failure.details, all));
-    if !failure.next.is_empty() || failure.note.is_some() {
-        out.push('\n');
+/// `failure` as an error for a reader, in `form`: its headline, the
+/// diagnostics that stopped it, its details with the command `all` that shows
+/// them all, the commands that recover, the sentence it ends with, and the
+/// warnings it gave. Where that leaves some out, what to run comes last, and
+/// the command that lists what is left out, which `onward` names, is the first
+/// of it.
+pub(crate) fn error(
+    failure: &Failure,
+    form: Form,
+    all: Option<&Next>,
+    onward: &Onward<'_>,
+) -> String {
+    let found = &failure.found;
+    let details = if form.is_whole() || failure.open.is_empty() {
+        &failure.details
+    } else {
+        &failure.open
+    };
+    let mut commands = String::new();
+    if let Some(nothing) = found.nothing_left() {
+        let _ = writeln!(commands, "{nothing}");
     }
-    if let Some(nothing) = failure.found.nothing_left() {
-        let _ = writeln!(out, "{nothing}");
-    }
-    out.push_str(&steps(&failure.next, OPTIONS));
+    commands.push_str(&steps(onward.more(form).as_slice(), 1, form));
+    commands.push_str(&steps(&failure.next, OPTIONS, form));
     if let Some(note) = &failure.note {
-        let _ = writeln!(out, "{note}");
+        let _ = writeln!(commands, "{note}");
     }
-    let warnings = failure.found.warnings_text();
-    if !warnings.is_empty() {
-        out.push('\n');
-        out.push_str(&warnings);
+    let warnings = found.warnings_text(form);
+    let files = onward.files_text(form);
+    let parts = if form.is_whole() {
+        [commands, warnings, files]
+    } else {
+        [warnings, files, commands]
+    };
+    let mut out = format!("Error: {}\n", failure.message);
+    out.push_str(&found.stopping_text(form));
+    out.push_str(&shown(details, all, form));
+    for part in parts.iter().filter(|part| !part.is_empty()) {
+        let _ = write!(out, "\n{part}");
     }
     out
 }
@@ -162,12 +214,29 @@ pub(crate) fn table(header: &[String], rows: &[Vec<String>], terminal: bool) -> 
 mod tests {
     use super::*;
     use crate::findings::Findings;
+    use crate::fit::Lists;
     use crate::reason;
-    use crate::scope::WHOLE;
+    use crate::scope::{Scope, WHOLE};
     use crate::test_support::{blocking, warning};
 
     fn words(line: &str) -> Vec<String> {
         line.split(' ').map(str::to_owned).collect()
+    }
+
+    /// The command `line`, which shows all of a list.
+    fn all(line: &str) -> Next {
+        Next::words(words(line), "to see them all")
+    }
+
+    /// `failure` as a report in `form` says it, whose details `line` shows.
+    fn said(failure: &Failure, form: Form, line: &str) -> String {
+        let onward = Onward::from(&failure.found, &[]);
+        error(failure, form, Some(&all(line)), &onward)
+    }
+
+    /// `failure` as a report with room for all of it says it.
+    fn whole(failure: &Failure, line: &str) -> String {
+        said(failure, Form::WHOLE, line)
     }
 
     #[test]
@@ -192,15 +261,22 @@ mod tests {
     fn a_list_shows_five_items_and_counts_the_rest() {
         let items: Vec<String> = (1..=7).map(|n| format!("item {n}")).collect();
         assert_eq!(
-            shown(&items, &words("intlify status --json")),
+            shown(
+                &items,
+                Some(&all("intlify status --json")),
+                Form::WHOLE
+            ),
             "  item 1\n  item 2\n  item 3\n  item 4\n  item 5\n  and 2 more; to see them all, run:\n    intlify status --json\n"
         );
         assert_eq!(
-            shown(&items[..5], &[]),
+            shown(&items[..5], None, Form::WHOLE),
             "  item 1\n  item 2\n  item 3\n  item 4\n  item 5\n"
         );
-        assert_eq!(shown(&["a\n  b".to_owned()], &[]), "  a\n    b\n");
-        assert_eq!(shown(&[], &[]), "");
+        assert_eq!(
+            shown(&["a\n  b".to_owned()], None, Form::WHOLE),
+            "  a\n    b\n"
+        );
+        assert_eq!(shown(&[], None, Form::WHOLE), "");
     }
 
     #[test]
@@ -217,11 +293,11 @@ mod tests {
             Next::of("sync", &[], "Never shown"),
         ];
         assert_eq!(
-            error(&failure, &[]),
+            whole(&failure, "intlify"),
             "Error: Couldn't find the file.\n  one\n\nTo create it, run:\n    intlify init\nTo create another, run:\n    intlify init --config web.json\n"
         );
         let bare = Failure::new(&reason::IO_FAILED, "Couldn't read a.json.");
-        assert_eq!(error(&bare, &[]), "Error: Couldn't read a.json.\n");
+        assert_eq!(whole(&bare, "intlify"), "Error: Couldn't read a.json.\n");
         let mut noted = Failure::new(&reason::IO_FAILED, "Couldn't read a.json.");
         noted.note = Some("Fix it.".to_owned());
         noted.found = Findings::new(
@@ -233,7 +309,7 @@ mod tests {
             &WHOLE,
         );
         assert_eq!(
-            error(&noted, &words("intlify sync --json")),
+            whole(&noted, "intlify sync --json"),
             "Error: Couldn't read a.json.\n\nFix it.\n\nWarning: The project has 2 warnings that stop a production build\n  page-text: It is page-text.\n  fix: Fix it.\n    src/a.ts:1:1  'a'\n    src/a.ts:2:1  'a'\n"
         );
     }
@@ -245,7 +321,7 @@ mod tests {
             .map(|n| blocking(&format!("code-{n}"), "src/a.ts", n))
             .collect();
         failure.found = Findings::new(&items, &[], &WHOLE);
-        let shown = error(&failure, &words("intlify registry update --json"));
+        let shown = whole(&failure, "intlify registry update --json");
         assert!(shown.contains("  code-7: It is code-7.\n  fix: Fix it.\n    src/a.ts:7:1  'a'\n"));
         assert!(!shown.contains("more; to see them all"), "{shown}");
     }
@@ -260,10 +336,10 @@ mod tests {
             Next::of("sync", &[], "Once it is back"),
         ];
         assert_eq!(
-            steps(&next, 2),
+            steps(&next, 2, Form::WHOLE),
             "Once it is back, run:\n    intlify status\nAfter removing it, run:\n    intlify registry init\n    intlify registry update\n"
         );
-        assert!(steps(&next, 3).ends_with("Once it is back, run:\n    intlify sync\n"));
+        assert!(steps(&next, 3, Form::WHOLE).ends_with("Once it is back, run:\n    intlify sync\n"));
     }
 
     #[test]
@@ -273,7 +349,7 @@ mod tests {
             .placeholder("<PROJECT>")
             .options(&["--cwd".to_owned(), "<APP>".to_owned()]);
         assert_eq!(
-            steps(&[next], 2),
+            steps(&[next], 2, Form::WHOLE),
             "To name it, run:\n    intlify init --project <PROJECT> --cwd \"<APP>\"\n"
         );
     }
@@ -314,5 +390,169 @@ mod tests {
             "Place\tText\tID\nsrc/app.ts:3:22\t'Save'\t0a1b\nsrc/a.ts:1:1\t'A longer text'\t2c\n"
         );
         assert_eq!(table(&header, &[], false), "Place\tText\tID\n");
+    }
+
+    /// The form that shows five of each kind, and the files below them.
+    const SHORT: Form = Form {
+        lists: Lists::First(5),
+        fixes: true,
+        files: 20,
+        rows: 0,
+    };
+
+    #[test]
+    fn files_are_named_from_the_one_with_the_most_items() {
+        let named = |paths: &str| files(paths.split(' ').filter(|path| !path.is_empty()));
+        assert_eq!(named("a.ts"), ", in a.ts");
+        assert_eq!(named("a.ts b.ts b.ts"), ", in b.ts and a.ts");
+        assert_eq!(named("a b c d e"), ", in a, b, c, d, and e");
+        assert_eq!(
+            named("a b c d e f f"),
+            ", in f, a, b, c, d, and 1 more file"
+        );
+        assert_eq!(
+            named("a b c d e f g h"),
+            ", in a, b, c, d, e, and 3 more files"
+        );
+    }
+
+    #[test]
+    fn a_short_error_ends_with_what_to_run_and_lists_more_first() {
+        let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, "Couldn't read the sources.");
+        let stopping: Vec<_> = (1..=9)
+            .map(|line| blocking("text-assembled", "src/a.ts", line))
+            .collect();
+        let warned: Vec<_> = (1..=8)
+            .map(|line| warning("page-text", "src/b.ts", line))
+            .collect();
+        failure.found = Findings::new(&stopping, &warned, &WHOLE);
+        failure.next = vec![
+            Next::of("registry update", &[], "After fixing each issue"),
+            Next::of("status", &[], "To see the messages"),
+            Next::of("sync", &[], "Never shown"),
+        ];
+        failure.note = Some("Then build.".to_owned());
+        let shown = said(&failure, SHORT, "intlify status --json");
+        let lines: Vec<&str> = shown
+            .lines()
+            .filter(|line| !line.starts_with("    src/"))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "Error: Couldn't read the sources.",
+                "  text-assembled: It is text-assembled.",
+                "  fix: Fix it.",
+                "  9 places in src/a.ts; the first 5:",
+                "",
+                "Warning: The project has 8 warnings that stop a production build",
+                "  page-text: It is page-text.",
+                "  fix: Fix it.",
+                "  8 places in src/b.ts; the first 5:",
+                "",
+                "Files to settle first, by their diagnostics, then their warnings:",
+                "  src/a.ts  9 diagnostics",
+                "  src/b.ts  8 warnings",
+                "",
+                "To list what is left in the first 2 files to settle, run:",
+                "    intlify status --path src/a.ts --path src/b.ts",
+                "After fixing each issue, run:",
+                "    intlify registry update",
+                "To see the messages, run:",
+                "    intlify status",
+                "Then build.",
+            ]
+        );
+        // With room for all of it, the commands stay above the warnings.
+        let whole = whole(&failure, "intlify status --json");
+        let at = |line: &str| whole.find(line).unwrap();
+        assert!(at("After fixing each issue") < at("Warning: "), "{whole}");
+        assert!(!whole.contains("Files to settle"), "{whole}");
+    }
+
+    #[test]
+    fn an_error_with_a_page_of_one_kind_ends_with_what_to_run() {
+        let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, "Couldn't read the sources.");
+        let stopping = [blocking("text-assembled", "src/a.ts", 1)];
+        let warned: Vec<_> = (1..=3)
+            .map(|line| warning("page-text", "src/b.ts", line))
+            .collect();
+        failure.found = Findings::new(&stopping, &warned, &Scope::of(&[], Some("page-text")));
+        failure.next = vec![Next::of("registry update", &[], "After fixing each issue")];
+        // No list is short but the one the command was run for.
+        let page = Form {
+            rows: 2,
+            ..Form::WHOLE
+        };
+        assert_eq!(
+            said(&failure, page, "intlify status --json"),
+            concat!(
+                "Error: Couldn't read the sources.\n",
+                "\n",
+                "Warning: All of the project's 3 warnings are page-text; they stop a production build\n",
+                "  page-text: It is page-text.\n",
+                "  fix: Fix it.\n",
+                "    src/b.ts:1:1  'a'\n",
+                "    src/b.ts:2:1  'a'\n",
+                "  and 1 more from src/b.ts:3:1 on\n",
+                "\n",
+                "To go on from there, run:\n",
+                "    intlify status --kind page-text --next src/b.ts:3:1\n",
+                "After fixing each issue, run:\n",
+                "    intlify registry update\n",
+            )
+        );
+    }
+
+    #[test]
+    fn a_short_error_details_what_is_left_to_choose_alone() {
+        let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, "3 have no ID.");
+        failure.details = ["one", "two", "three"].map(str::to_owned).to_vec();
+        let shown = |failure: &Failure, form| said(failure, form, "intlify registry update --json");
+        // Each is there while none is singled out.
+        assert_eq!(
+            shown(&failure, SHORT),
+            "Error: 3 have no ID.\n  one\n  two\n  three\n"
+        );
+        failure.open = vec!["two".to_owned()];
+        assert_eq!(shown(&failure, SHORT), "Error: 3 have no ID.\n  two\n");
+        assert_eq!(
+            shown(&failure, Form::WHOLE),
+            "Error: 3 have no ID.\n  one\n  two\n  three\n"
+        );
+    }
+
+    #[test]
+    fn a_command_with_no_room_for_it_is_said_in_words() {
+        let choices: Vec<String> = (1..=100)
+            .flat_map(|line| ["--allocate".to_owned(), format!("src/a.ts:{line}:7")])
+            .collect();
+        let again = Next::of("registry confirm", &choices, "After fixing the file")
+            .or_say("run the same command again");
+        assert_eq!(
+            steps(std::slice::from_ref(&again), 1, SHORT),
+            "After fixing the file, run the same command again.\n"
+        );
+        let run = |next: &Next| format!("After fixing the file, run:\n    {}\n", next.line());
+        assert_eq!(
+            steps(std::slice::from_ref(&again), 1, Form::WHOLE),
+            run(&again)
+        );
+        // One that nothing else names, or that is short, is written out.
+        let named = Next::of("registry confirm", &choices, "After fixing the file");
+        assert_eq!(steps(std::slice::from_ref(&named), 1, SHORT), run(&named));
+        let short = Next::of("registry confirm", &choices[..2], "After fixing the file")
+            .or_say("run the same command again");
+        assert_eq!(steps(std::slice::from_ref(&short), 1, SHORT), run(&short));
+        // So is the one that shows all of a list.
+        let items: Vec<String> = (1..=7).map(|n| format!("item {n}")).collect();
+        let all = Next::of("registry confirm", &choices, "to see them all")
+            .or_say("run the same command with --json");
+        assert!(shown(&items, Some(&all), SHORT).ends_with(
+            "  item 5\n  and 2 more; to see them all, run the same command with --json\n"
+        ));
+        assert!(shown(&items, Some(&all), Form::WHOLE)
+            .ends_with(&format!("to see them all, run:\n    {}\n", all.line())));
+        assert!(shown(&items, None, SHORT).ends_with("  item 5\n  and 2 more\n"));
     }
 }

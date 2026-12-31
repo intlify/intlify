@@ -321,7 +321,7 @@ fn the_status_of_a_settled_part_names_what_is_next() {
             "Kept as written in src/ui: 3 values with noIntent(); --kept lists each\n",
             "Not asked about: 1 string in src/ui that reads as a name; --unasked lists each\n",
             "1 message in src/ui lacks a current translation\n",
-            "\nTo list what is left in the file that has the most, run:\n    intlify status --path src/app.ts\n",
+            "\nTo list what is left in the next file to settle, run:\n    intlify status --path src/app.ts\n",
         )
     );
     settle("src/app.ts", "'Primary'", "'primary'");
@@ -342,7 +342,7 @@ fn the_status_of_a_settled_part_names_what_is_next() {
     assert_eq!((kind.exit_code, kind.stdout.as_str()), (0, ""));
     assert_eq!(
         kind.stderr,
-        "No text-undecided is left.\n\nTo see whether anything else would stop a build, run:\n    intlify status --check\n"
+        "No text-undecided is left.\n\nTo check the whole project, run:\n    intlify status --check\n"
     );
 }
 
@@ -359,7 +359,7 @@ fn the_status_of_a_part_stops_at_what_is_outside_it() {
     assert!(
         outside.stderr.starts_with(concat!(
             "Error: Couldn't read the sources. 1 diagnostic stops the command, and it is not in src/ui/menu.ts.\n",
-            "\nAfter fixing each issue, run:\n    intlify status --path src/ui/menu.ts\n",
+            "\nTo list what is left in the next file to settle, run:\n    intlify status --path src/app.ts\n",
             "\nWarning: 2 of the project's 3 warnings are in src/ui/menu.ts; they stop a production build\n",
         )),
         "{}",
@@ -387,7 +387,7 @@ fn the_status_of_a_part_stops_at_what_is_outside_it() {
         concat!(
             "Error: Couldn't read the sources. 1 diagnostic stops the command, and it is not sink-value-dynamic in src/ui.\n",
             "\nNo sink-value-dynamic is left in src/ui. Some kinds are found only once nothing stops the command.\n",
-            "To list what is left in the file that has the most, run:\n    intlify status --path src/ui/menu.ts\n",
+            "To list what is left in the next file to settle, run:\n    intlify status --path src/ui/menu.ts\n",
         )
     );
     // The whole of it is as before.

@@ -1,0 +1,392 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! How much of what a project holds a command tells a reader at once.
+//!
+//! A project may hold thousands of places to settle and thousands of
+//! messages. No person reads such a list, and what runs a command for a coding
+//! agent cuts it, often in the middle and without a word. So a command writes
+//! at most [`MOST`] bytes for a reader: all there is where that fits, and
+//! otherwise less of each list, with how much there is in all and the command
+//! that lists the rest. Only a command to run is never cut, as it runs only
+//! whole, nor is a row of a table that is longer by itself.
+
+use crate::command::CommandOutput;
+use crate::text::SHOWN;
+
+/// The most bytes a command writes for a reader, on both streams together. A
+/// document of `--json` has no bound.
+pub(crate) const MOST: usize = 16_000;
+
+/// The longest command that only repeats what the reader ran, in bytes, that a
+/// report without room for all of it writes out; a longer one it names in
+/// words.
+pub(crate) const REPEATED: usize = 1_000;
+
+/// The most files a report names with how much is left in each.
+const FILES: usize = 20;
+
+/// Which places of each kind of diagnostic a report lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lists {
+    /// Each.
+    Whole,
+    /// Each that stops the command, and the first few of each kind it warns
+    /// of.
+    Stopping,
+    /// The first so many of each kind.
+    First(usize),
+}
+
+impl Lists {
+    /// The most places it has of a kind that stops the command; none where it
+    /// has each.
+    pub(crate) fn of_stopping(self) -> Option<usize> {
+        match self {
+            Self::Whole | Self::Stopping => None,
+            Self::First(most) => Some(most),
+        }
+    }
+
+    /// The most places it has of a kind the command warns of; none where it
+    /// has each.
+    pub(crate) fn of_warned(self) -> Option<usize> {
+        match self {
+            Self::Whole => None,
+            Self::Stopping => Some(SHOWN),
+            Self::First(most) => Some(most),
+        }
+    }
+}
+
+/// The lists to try, each shorter than the one before it, with whether each
+/// kind in them says how to fix it. Where not even one place of each kind fits
+/// beside its fix, the places are what a reader needs first: the command that
+/// lists them says how to fix each.
+const SHORTER: [(Lists, bool); 14] = [
+    (Lists::Whole, true),
+    (Lists::Stopping, true),
+    (Lists::First(SHOWN), true),
+    (Lists::First(4), true),
+    (Lists::First(3), true),
+    (Lists::First(2), true),
+    (Lists::First(1), true),
+    (Lists::Whole, false),
+    (Lists::Stopping, false),
+    (Lists::First(SHOWN), false),
+    (Lists::First(4), false),
+    (Lists::First(3), false),
+    (Lists::First(2), false),
+    (Lists::First(1), false),
+];
+
+/// How much of each list a report shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Form {
+    /// The places of each kind of diagnostic.
+    pub(crate) lists: Lists,
+    /// Whether each of those kinds says how to fix it.
+    pub(crate) fixes: bool,
+    /// The most files that are named with how much is left in each, below
+    /// lists that leave some places out.
+    pub(crate) files: usize,
+    /// The most items of the one list the command is run for: the rows of its
+    /// table, or the places of the kind of diagnostic it was asked for.
+    pub(crate) rows: usize,
+}
+
+impl Form {
+    /// All there is.
+    pub(crate) const WHOLE: Self = Self {
+        lists: Lists::Whole,
+        fixes: true,
+        files: 0,
+        rows: usize::MAX,
+    };
+
+    /// Whether it shows all there is.
+    pub(crate) fn is_whole(self) -> bool {
+        self == Self::WHOLE
+    }
+}
+
+/// Something written for a reader.
+pub(crate) trait Written {
+    /// How many bytes it takes.
+    fn bytes(&self) -> usize;
+}
+
+impl Written for String {
+    fn bytes(&self) -> usize {
+        self.len()
+    }
+}
+
+/// What is written, with the form it is written in.
+impl<T: Written> Written for (T, Form) {
+    fn bytes(&self) -> usize {
+        self.0.bytes()
+    }
+}
+
+impl Written for CommandOutput {
+    fn bytes(&self) -> usize {
+        self.stdout.len() + self.stderr.len()
+    }
+}
+
+/// What `write` writes in the form that shows the most of what fits in
+/// [`MOST`] bytes. The one list the command is run for has `rows` items, the
+/// first `least` of which are shown whatever else is: what room there is
+/// goes to the diagnostics first, then to the files, and then to the rest of
+/// that list.
+pub(crate) fn fitted<T: Written>(rows: usize, least: usize, write: impl Fn(Form) -> T) -> T {
+    let whole = write(Form::WHOLE);
+    if whole.bytes() <= MOST {
+        return whole;
+    }
+    let fits = |form: Form| write(form).bytes() <= MOST;
+    let mut form = Form {
+        lists: Lists::First(0),
+        fixes: false,
+        files: 0,
+        rows: least.min(rows),
+    };
+    let mut shorter = SHORTER.into_iter().map(|(lists, fixes)| Form {
+        lists,
+        fixes,
+        ..form
+    });
+    if let Some(shorter) = shorter.find(|shorter| fits(*shorter)) {
+        form = shorter;
+    }
+    form.files = most(0, FILES, |files| fits(Form { files, ..form }));
+    form.rows = most(form.rows, rows, |rows| fits(Form { rows, ..form }));
+    write(form)
+}
+
+/// The most from `least` to `all` that `fits`; `least` where no more does.
+fn most(least: usize, all: usize, fits: impl Fn(usize) -> bool) -> usize {
+    if fits(all) {
+        return all;
+    }
+    let (mut fitting, mut over) = (least, all);
+    while fitting + 1 < over {
+        let middle = fitting + (over - fitting) / 2;
+        if fits(middle) {
+            fitting = middle;
+        } else {
+            over = middle;
+        }
+    }
+    fitting
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    /// A report of a project, by how many bytes each of its parts takes.
+    struct Sizes {
+        /// The lists of diagnostics, whole; those that stop the command, with
+        /// a few of the others; and one place of each kind.
+        lists: [usize; 3],
+        /// How to fix each kind.
+        fixes: usize,
+        /// A file that is named with how much is left in it.
+        file: usize,
+        /// An item of the list the command is run for, and how many there are.
+        row: (usize, usize),
+    }
+
+    impl Sizes {
+        /// What the report is in `form`.
+        fn of(&self, form: Form) -> usize {
+            let [whole, stopping, place] = self.lists;
+            let lists = match form.lists {
+                Lists::Whole => whole,
+                Lists::Stopping => stopping,
+                Lists::First(most) => place * most,
+            };
+            let fixes = if form.fixes { self.fixes } else { 0 };
+            lists + fixes + self.file * form.files + self.row.0 * self.row.1.min(form.rows)
+        }
+
+        /// The form it is written in where `least` items are always shown, and
+        /// the forms that were tried before.
+        fn fitted(&self, least: usize) -> (Form, Vec<Form>) {
+            let tried = RefCell::new(Vec::new());
+            let written = fitted(self.row.1, least, |form| {
+                tried.borrow_mut().push(form);
+                " ".repeat(self.of(form))
+            });
+            let mut tried = tried.into_inner();
+            let last = tried.pop().unwrap();
+            assert_eq!(written.len(), self.of(last));
+            (last, tried)
+        }
+    }
+
+    #[test]
+    fn what_fits_is_written_whole_at_once() {
+        let sizes = Sizes {
+            lists: [MOST - 100, 0, 0],
+            fixes: 0,
+            file: 1,
+            row: (10, 10),
+        };
+        assert_eq!(sizes.fitted(0), (Form::WHOLE, Vec::new()));
+    }
+
+    #[test]
+    fn what_stops_the_command_is_listed_whole_while_that_fits() {
+        let sizes = Sizes {
+            lists: [MOST + 1, MOST, 1],
+            fixes: 0,
+            file: 0,
+            row: (0, 0),
+        };
+        assert_eq!(sizes.fitted(0).0.lists, Lists::Stopping);
+    }
+
+    #[test]
+    fn otherwise_as_many_of_each_kind_are_listed_as_fit() {
+        for (place, most) in [
+            (3_200, 5),
+            (3_201, 4),
+            (5_000, 3),
+            (8_000, 2),
+            (16_000, 1),
+            (16_001, 0),
+        ] {
+            let sizes = Sizes {
+                lists: [MOST * 2, MOST * 2, place],
+                fixes: 0,
+                file: 0,
+                row: (0, 0),
+            };
+            assert_eq!(sizes.fitted(0).0.lists, Lists::First(most), "{place}");
+        }
+    }
+
+    #[test]
+    fn a_place_of_each_kind_comes_before_how_to_fix_it() {
+        for (lists, place, fixes, expected) in [
+            // One place of each fits beside the fixes, though all do without.
+            (MOST, 2_000, 14_000, (Lists::First(1), true)),
+            // None does, and all of them do without.
+            (MOST, 2_000, 14_001, (Lists::Whole, false)),
+            // None does, and not all of them do without.
+            (MOST + 1, 6_000, 12_000, (Lists::First(2), false)),
+            (MOST + 1, MOST + 1, 1, (Lists::First(0), false)),
+        ] {
+            let sizes = Sizes {
+                lists: [lists, lists, place],
+                fixes,
+                file: 0,
+                row: (0, 0),
+            };
+            let (form, _) = sizes.fitted(0);
+            assert_eq!((form.lists, form.fixes), expected, "{lists} {place}");
+        }
+    }
+
+    #[test]
+    fn the_files_and_then_the_rows_are_given_what_room_is_left() {
+        let sizes = Sizes {
+            lists: [MOST * 2, MOST * 2, 2_000],
+            fixes: 0,
+            file: 100,
+            row: (10, 9_999),
+        };
+        let shown = |lists, files, rows| Form {
+            lists,
+            fixes: true,
+            files,
+            rows,
+        };
+        // Five of each kind take 10,000 bytes, and twenty files 2,000.
+        assert_eq!(sizes.fitted(0).0, shown(Lists::First(5), FILES, 400));
+        let sizes = Sizes { file: 700, ..sizes };
+        assert_eq!(sizes.fitted(0).0, shown(Lists::First(5), 8, 40));
+    }
+
+    #[test]
+    fn a_list_that_alone_is_too_long_leaves_the_diagnostics_whole() {
+        let sizes = Sizes {
+            lists: [6_000, 5_000, 1],
+            fixes: 0,
+            file: 0,
+            row: (100, 200),
+        };
+        let (form, _) = sizes.fitted(0);
+        assert_eq!((form.lists, form.rows), (Lists::Whole, 100));
+    }
+
+    #[test]
+    fn the_least_of_a_list_is_shown_whatever_else_is() {
+        let sizes = Sizes {
+            lists: [9_000, 9_000, 1_000],
+            fixes: 0,
+            file: 0,
+            row: (4_000, 9),
+        };
+        // Three of them leave room for four of each kind.
+        let (form, _) = sizes.fitted(3);
+        assert_eq!((form.lists, form.rows), (Lists::First(4), 3));
+        // Where even the least does not fit, no other list is shown.
+        let (form, _) = sizes.fitted(5);
+        assert_eq!((form.lists, form.files, form.rows), (Lists::First(0), 0, 5));
+        // There is no more of a list than it has.
+        assert_eq!(
+            Sizes {
+                row: (4_000, 2),
+                ..sizes
+            }
+            .fitted(5)
+            .0
+            .rows,
+            2
+        );
+    }
+
+    #[test]
+    fn a_list_has_no_more_rows_than_items_though_none_fits() {
+        let sizes = Sizes {
+            lists: [1, 1, 1],
+            fixes: 0,
+            file: 0,
+            row: (MOST, 2),
+        };
+        assert_eq!(sizes.fitted(5).0.rows, 2);
+    }
+
+    #[test]
+    fn the_most_that_fits_is_found_at_either_end_and_between() {
+        for bound in 0..=20 {
+            assert_eq!(most(0, 20, |tried| tried <= bound), bound);
+            assert_eq!(most(7, 20, |tried| tried <= bound), bound.max(7));
+        }
+        assert_eq!(most(3, 3, |_| false), 3);
+        assert_eq!(most(0, 0, |_| false), 0);
+    }
+
+    #[test]
+    fn a_text_is_counted_in_bytes() {
+        assert_eq!(Written::bytes(&"aé…".to_owned()), 6);
+        assert_eq!(("aé…".to_owned(), Form::WHOLE).bytes(), 6);
+    }
+
+    #[test]
+    fn both_streams_of_a_command_are_counted() {
+        let output = CommandOutput {
+            exit_code: 0,
+            stdout: "abc".to_owned(),
+            stderr: "é".to_owned(),
+            stderr_first: false,
+        };
+        assert_eq!(output.bytes(), 5);
+    }
+}

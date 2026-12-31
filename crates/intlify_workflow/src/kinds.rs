@@ -5,7 +5,7 @@
 //! each kind means and how to fix it once, then each place it is reported at.
 
 use std::collections::HashMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use crate::identity::{About, Reported, Warning};
 use crate::place::Place;
@@ -41,26 +41,35 @@ pub struct Told {
 }
 
 impl Kind {
-    /// What a reader is told of the kind before its places: its code, what it
-    /// means and how to fix it, each on a line of its own; or the sentence.
+    /// What a reader is told of the kind before its places: its code and what
+    /// it means, then, on a line of its own, how to fix it, if `fixes`; or the
+    /// sentence.
     #[must_use]
-    pub fn said(&self) -> String {
+    pub fn said(&self, fixes: bool) -> String {
         match &self.means {
-            Some(Means { meaning, fix }) => format!("{}: {meaning}\nfix: {fix}", self.reason),
+            Some(Means { meaning, fix }) if fixes => {
+                format!("{}: {meaning}\nfix: {fix}", self.reason)
+            }
+            Some(Means { meaning, .. }) => format!("{}: {meaning}", self.reason),
             None => self.reason.clone(),
         }
+    }
+
+    /// The same, then each place on a line of its own, indented by two spaces.
+    pub(crate) fn listed(&self, fixes: bool) -> String {
+        let mut out = self.said(fixes);
+        for place in &self.places {
+            let _ = write!(out, "\n  {}", place.shown());
+        }
+        out
     }
 }
 
 impl fmt::Display for Kind {
-    /// What it says once, then each place on a line of its own, indented by
-    /// two spaces.
+    /// What it says once, how to fix it too, then each place on a line of its
+    /// own, indented by two spaces.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.said())?;
-        for place in &self.places {
-            write!(f, "\n  {}", place.shown())?;
-        }
-        Ok(())
+        f.write_str(&self.listed(true))
     }
 }
 
@@ -228,6 +237,34 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_is_listed_with_its_fix_or_without() {
+        let kind = |means| Kind {
+            reason: "code-a".to_owned(),
+            means,
+            places: vec![Told {
+                place: place(1),
+                about: None,
+            }],
+        };
+        let coded = kind(Some(Means {
+            meaning: "It is a.".to_owned(),
+            fix: "Fix it.".to_owned(),
+        }));
+        assert_eq!(
+            coded.listed(true),
+            "code-a: It is a.\nfix: Fix it.\n  src/app.ts:1:3  'a'"
+        );
+        assert_eq!(
+            coded.listed(false),
+            "code-a: It is a.\n  src/app.ts:1:3  'a'"
+        );
+        // A sentence has none.
+        for fixes in [true, false] {
+            assert_eq!(kind(None).listed(fixes), "code-a\n  src/app.ts:1:3  'a'");
+        }
+    }
+
+    #[test]
     fn a_kind_keeps_its_code_its_meaning_its_fix_and_each_place() {
         let found = [
             Warning {
@@ -291,6 +328,19 @@ mod tests {
         assert_eq!(
             told(2, Some("$x")),
             same("src/app.ts:2:3  ($x)  'a'", "src/app.ts  ($x)  'a'")
+        );
+    }
+
+    #[test]
+    fn a_place_names_three_of_those_it_is_about_and_counts_the_others() {
+        let places = (1..=5).map(|line| format!("src/b.ts:{line}:1"));
+        let told = Told {
+            place: place(9),
+            about: Some(About::Places("also at".into(), places.collect())),
+        };
+        assert_eq!(
+            told.shown(),
+            "src/app.ts:9:3  (also at src/b.ts:1:1, src/b.ts:2:1, src/b.ts:3:1, and 2 more places)  'a'"
         );
     }
 

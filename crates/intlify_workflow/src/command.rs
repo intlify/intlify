@@ -21,20 +21,24 @@
 //! directory it is given, against the Release manifest there. The commands,
 //! their options and their help come from one table.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use intlify_store::CandidateWarning;
+use intlify_sync::place_key;
 use serde_json::json;
 
 use crate::args::{self, Asked, Given, Misuse};
 use crate::config::{read_config, ProjectConfig};
-use crate::findings::Findings;
+use crate::findings::{Findings, Onward};
+use crate::fit::{fitted, Form, MOST};
 use crate::help;
 use crate::identity::{
     self, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
     UpdateOutcome, UpdateReport, Warning,
 };
+use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::release::{self, Verification, MANIFEST_FILE};
 use crate::report::{self, next_json, Context, Failure, InitAgain, Next};
@@ -155,7 +159,11 @@ fn helped(command: &Command, reporter: Reporter) -> CommandOutput {
 fn misused(misuse: &Misuse, reporter: Reporter) -> CommandOutput {
     let failure = report::usage_failure(misuse);
     match reporter {
-        Reporter::Text => CommandOutput::stopped(failure.exit_code(), text::error(&failure, &[])),
+        Reporter::Text => {
+            let onward = Onward::from(&failure.found, &[]);
+            let said = text::error(&failure, Form::WHOLE, None, &onward);
+            CommandOutput::stopped(failure.exit_code(), said)
+        }
         Reporter::Json => failed(&failure),
     }
 }
@@ -181,31 +189,35 @@ fn stopped(failure: &Failure, context: &Context<'_>, reporter: Reporter) -> Comm
 }
 
 /// The output of a command that failed as `failure` says, for a reader: the
-/// error on standard error, whose lists point at the command run with
-/// `--json` to show them all.
+/// error on standard error, whose lists point at the command that shows more
+/// of them.
 fn failed_text(failure: &Failure, context: &Context<'_>) -> CommandOutput {
-    CommandOutput::stopped(
-        failure.exit_code(),
-        text::error(failure, &with_json(context)),
-    )
+    let onward = Onward::from(&failure.found, context.options);
+    // A list that goes on has to come to an end.
+    fitted(failure.found.places_on(), 1, |form| {
+        let said = text::error(failure, form, Some(&context.as_json()), &onward);
+        CommandOutput::stopped(failure.exit_code(), said)
+    })
 }
 
-/// The command of `context` again, with `--json`, which shows every item of
-/// what its text cuts short.
-fn with_json(context: &Context<'_>) -> Vec<String> {
-    let mut argv = intlify_words(context.words, context.own);
-    argv.extend(context.options.iter().cloned());
-    argv.push("--json".to_owned());
-    argv
-}
-
-/// `intlify`, the words of a command, and `options`, each a word of its own.
-fn intlify_words(words: &str, options: &[String]) -> Vec<String> {
-    std::iter::once("intlify")
-        .chain(words.split(' '))
-        .map(str::to_owned)
-        .chain(options.iter().cloned())
-        .collect()
+/// The command that shows the messages at `places`, each with its ID, given
+/// `options`: those of their files, or, where these are many, of every file.
+/// Where each `is_new`, none has a translation, and the list of the project
+/// has those first.
+fn messages_at<'a>(
+    places: impl Iterator<Item = &'a Place>,
+    is_new: bool,
+    options: &[String],
+) -> Next {
+    let mut files: BTreeSet<&str> = places.map(|place| place.path.as_str()).collect();
+    if is_new {
+        files.clear();
+    } else if files.len() > text::SHOWN {
+        files = BTreeSet::from([SOURCE_DIR]);
+    }
+    let words = files.iter().flat_map(|file| option_words("--path", file));
+    let words: Vec<String> = words.chain(options.iter().cloned()).collect();
+    Next::of("status", &words, "to see them all")
 }
 
 /// The output of a command that succeeded, for a reader: `receipt` on
@@ -269,7 +281,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         ["registry", "confirm"] => Operation::Confirm,
         ["sync"] => Operation::Sync,
         ["import"] => Operation::Import,
-        _ => match status_asked(given) {
+        _ => match status_asked(given, reporter) {
             Ok(operation) => operation,
             Err(message) => return misused(&Misuse::new(command, message), reporter),
         },
@@ -298,7 +310,8 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         }
     };
     let (paths, kind) = (given.list(&table::PATH), given.value(&table::KIND));
-    let scope = match Scope::read(&paths, kind, &root, &config_path, &config) {
+    let from = given.value(&table::NEXT);
+    let scope = match Scope::read(&paths, kind, from, &root, &config_path, &config) {
         Ok(scope) => scope,
         Err(NoScope {
             message,
@@ -321,12 +334,15 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
     }
 }
 
-/// What `given` asks `intlify status` to do.
-fn status_asked(given: &Given) -> Result<Operation, String> {
+/// What `given` asks `intlify status` to do, for `reporter` to report.
+fn status_asked(given: &Given, reporter: Reporter) -> Result<Operation, String> {
     let check = given.switch(&table::CHECK);
     let is_given = |option: &Opt| given.value(option).is_some();
+    if reporter == Reporter::Json && is_given(&table::NEXT) {
+        return Err("Can't use --next with --json, which lists all there is.".to_owned());
+    }
     if check {
-        if let Some(part) = [&table::PATH, &table::KIND]
+        if let Some(part) = [&table::PATH, &table::KIND, &table::NEXT]
             .into_iter()
             .find(|option| is_given(option))
         {
@@ -387,10 +403,13 @@ fn verify_release(
     };
     match reporter {
         Reporter::Json => failed(&failure),
-        Reporter::Text => CommandOutput::stopped(
-            failure.exit_code(),
-            text::error(&failure, &verify_line(given.operand.as_deref(), &options)),
-        ),
+        Reporter::Text => {
+            let words = verify_line(given.operand.as_deref(), &options);
+            let all = Next::words(words, "to see them all");
+            let onward = Onward::from(&failure.found, &[]);
+            let said = text::error(&failure, Form::WHOLE, Some(&all), &onward);
+            CommandOutput::stopped(failure.exit_code(), said)
+        }
     }
 }
 
@@ -489,11 +508,25 @@ fn init(
         ..*context
     };
     match (registered, reporter) {
-        (Ok(outcome), Reporter::Text) => receipted(
-            terminal,
-            Some(&config.display().to_string()),
-            initialized(dir, config, &written, outcome.as_ref(), context.located),
-        ),
+        (Ok(outcome), Reporter::Text) => {
+            let warnings = outcome.as_ref().map(|outcome| &outcome.warnings[..]);
+            let found = Findings::new(&[], warnings.unwrap_or_default(), &WHOLE);
+            let onward = Onward::from(&found, context.located);
+            fitted(0, 0, |form| {
+                receipted(
+                    terminal,
+                    Some(&config.display().to_string()),
+                    initialized(
+                        dir,
+                        config,
+                        &written,
+                        outcome.as_ref(),
+                        (&found, &onward, form),
+                        context.located,
+                    ),
+                )
+            })
+        }
         (Ok(outcome), Reporter::Json) => succeeded(&initialized_json(
             config,
             &written,
@@ -502,14 +535,19 @@ fn init(
         )),
         (Err(failure), Reporter::Text) => {
             let stopped = report::unregistered(&failure, &update);
-            CommandOutput {
-                exit_code: stopped.exit_code(),
-                ..receipted(
-                    terminal,
-                    Some(&config.display().to_string()),
-                    uninitialized(dir, config, &written, &stopped, &update),
-                )
-            }
+            let onward = Onward::from(&stopped.found, update.options);
+            fitted(0, 0, |form| {
+                let why = text::error(&stopped, form, Some(&update.as_json()), &onward);
+                let settles = stopped.found.warns_of_a_stop();
+                CommandOutput {
+                    exit_code: stopped.exit_code(),
+                    ..receipted(
+                        terminal,
+                        Some(&config.display().to_string()),
+                        uninitialized(dir, config, &written, (&why, settles), update.options),
+                    )
+                }
+            })
         }
         (Err(failure), Reporter::Json) => {
             let mut stopped = report::unregistered(&failure, &update);
@@ -681,16 +719,16 @@ fn plugin_call(config: &Path) -> String {
 }
 
 /// What `intlify init`, run in `dir`, wrote, what the update that followed it
-/// did, unless it was not to run, and what to do next; each command it
-/// suggests is given `options`.
+/// did, unless it was not to run, with the warnings it `found`, in a form, and
+/// what to do next; each command it suggests is given `options`.
 fn initialized(
     dir: &Path,
     config: &Path,
     written: &scaffold::Report,
     outcome: Option<&UpdateOutcome>,
+    (found, onward, form): (&Findings, &Onward<'_>, Form),
     options: &[String],
 ) -> String {
-    let warnings = outcome.map_or(&[][..], |outcome| &outcome.warnings);
     let mut out = created(config, written);
     if let Some(UpdateReport::Updated(changes)) = outcome.map(|outcome| &outcome.report) {
         let given: Vec<String> = changes
@@ -703,7 +741,9 @@ fn initialized(
             "Created an identity registry in {STATE_DIR}, with an ID for {}",
             text::count(given.len(), "message", "messages")
         );
-        out.push_str(&text::shown(&given, &intlify_words("status", options)));
+        // None of them has a translation, and each of those is shown.
+        let all = Next::of("status", options, "to see them all");
+        out.push_str(&text::shown(&given, Some(&all), form));
     } else {
         let _ = writeln!(out, "Created an empty identity registry in {STATE_DIR}");
         if !written.config.root.join(SOURCE_DIR).is_dir() {
@@ -714,33 +754,41 @@ fn initialized(
             );
         }
     }
-    if !warnings.is_empty() {
-        out.push('\n');
-        out.push_str(&Findings::new(&[], warnings, &WHOLE).warnings_text());
+    for part in [found.warnings_text(form), onward.files_text(form)] {
+        if !part.is_empty() {
+            let _ = write!(out, "\n{part}");
+        }
     }
-    let settles = warnings.iter().any(Warning::stops_a_check);
-    out.push_str(&steps_after_init(dir, config, settles, options));
+    let more = onward.more(form);
+    let settles = found.warns_of_a_stop();
+    out.push_str(&steps_after_init(
+        dir,
+        config,
+        more.as_ref(),
+        settles,
+        options,
+    ));
     out
 }
 
 /// What `intlify init`, run in `dir`, wrote before the update that followed it
-/// `stopped`, which stays, why it stopped, and what to do next; each command
-/// it suggests is given the options of `update`.
+/// stopped, which stays, `why` that stopped, and what to do next, with how to
+/// settle its warnings when it `settles` some. Each command it suggests is given
+/// `options`.
 fn uninitialized(
     dir: &Path,
     config: &Path,
     written: &scaffold::Report,
-    stopped: &Failure,
-    update: &Context<'_>,
+    (why, settles): (&str, bool),
+    options: &[String],
 ) -> String {
     let mut out = created(config, written);
     let _ = writeln!(
         out,
         "Created an empty identity registry in {STATE_DIR}\nAll of this stays, so do not run intlify init again\n"
     );
-    out.push_str(&text::error(stopped, &with_json(update)));
-    let settles = stopped.found.warns_of_a_stop();
-    out.push_str(&steps_after_init(dir, config, settles, update.options));
+    out.push_str(why);
+    out.push_str(&steps_after_init(dir, config, None, settles, options));
     out
 }
 
@@ -830,8 +878,15 @@ fn vite_config(dir: &Path) -> &'static str {
 
 /// What to do after `intlify init`, which wrote `config` as named from `dir`,
 /// where it runs, and whose update gave a warning that stops a build when
-/// `settles`; each command is given `options`.
-fn steps_after_init(dir: &Path, config: &Path, settles: bool, options: &[String]) -> String {
+/// `settles`; `more` lists those it left out, and each command is given
+/// `options`.
+fn steps_after_init(
+    dir: &Path,
+    config: &Path,
+    more: Option<&Next>,
+    settles: bool,
+    options: &[String],
+) -> String {
     let command = |words: &str| intlify_line(words, options);
     let mut plugin = vec!["import intlify from 'intlify/vite'".to_owned()];
     if config != Path::new(DEFAULT_CONFIG) {
@@ -840,6 +895,9 @@ fn steps_after_init(dir: &Path, config: &Path, settles: bool, options: &[String]
     }
     plugin.push(format!("plugins: [{}]", plugin_call(config)));
     let mut steps = Vec::new();
+    if let Some(more) = more {
+        steps.push((more.when.clone(), vec![more.line()]));
+    }
     if settles {
         steps.push((
             "Settle each warning as its fix says; this file helps decide about each string"
@@ -878,11 +936,13 @@ fn steps_after_init(dir: &Path, config: &Path, settles: bool, options: &[String]
 
 /// The options `given` names that only its command takes, as words in the
 /// order given, for a command that runs it again: the choices of
-/// `registry confirm`, for one.
+/// `registry confirm`, for one. Where a list went on from is not among them,
+/// as what runs again starts at the first.
 fn own_words(given: &Given) -> Vec<String> {
     let mut words = Vec::new();
     for (opt, value) in &given.options {
-        if table::GLOBALS.iter().any(|global| global.name == opt.name) {
+        let is_global = table::GLOBALS.iter().any(|global| global.name == opt.name);
+        if is_global || opt.name == table::NEXT.name {
             continue;
         }
         let name = format!("--{}", opt.name);
@@ -1067,11 +1127,13 @@ fn execute(
             Err(failure) => sync_failed(&failure),
         },
         Operation::Import => match sync::import(config) {
-            Ok(imported) => receipted(
-                terminal,
-                (imported.count > 0).then_some(STORE_DIR),
-                imported_text(&imported, options),
-            ),
+            Ok(imported) => fitted(imported.warnings.len(), 0, |form| {
+                receipted(
+                    terminal,
+                    (imported.count > 0).then_some(STORE_DIR),
+                    imported_text(&imported, options, form.rows),
+                )
+            }),
             Err(failure) => sync_failed(&failure),
         },
         Operation::Status { check, shows } => match sync::list(config) {
@@ -1081,11 +1143,11 @@ fn execute(
     }
 }
 
-/// What an import took into the Store, what it left, and each translation
-/// its author is told something of, those told the same together: all of
-/// them, as the import cannot be run again to show the rest. A command it
-/// names is given `options`.
-fn imported_text(imported: &sync::Imported, options: &[String]) -> String {
+/// What an import took into the Store, what it left, and the translations its
+/// author is told something of, those told the same together, at most `most`
+/// of them: as many as there is room for, as the import cannot be run again
+/// to show the rest. A command it names is given `options`.
+fn imported_text(imported: &sync::Imported, options: &[String], most: usize) -> String {
     let left = text::count(imported.left, "optional item", "optional items");
     if imported.count == 0 {
         let rest = if imported.left > 0 {
@@ -1105,12 +1167,16 @@ fn imported_text(imported: &sync::Imported, options: &[String]) -> String {
     let mut asking = Vec::new();
     let mut unchanged = Vec::new();
     for (subject, warning) in &imported.warnings {
+        let path = place_key(&subject.place).0;
         match warning {
-            CandidateWarning::NumberFunction(_) => asking.push(format!("{subject}: {warning}")),
-            CandidateWarning::Unchanged => unchanged.push(subject.to_string()),
+            CandidateWarning::NumberFunction(_) => {
+                asking.push((path, format!("{subject}: {warning}")));
+            }
+            CandidateWarning::Unchanged => unchanged.push((path, subject.to_string())),
         }
     }
-    let mut warn = |items: &[String], one: &str, many: &str, fix: &str| {
+    let mut most = most;
+    let mut warn = |items: &[(&str, String)], one: &str, many: &str, fix: &str| {
         if items.is_empty() {
             return;
         }
@@ -1120,8 +1186,18 @@ fn imported_text(imported: &sync::Imported, options: &[String]) -> String {
             text::count(items.len(), "translation", "translations"),
             if items.len() == 1 { one } else { many },
         );
-        for item in items {
+        let (shown, others) = items.split_at(items.len().min(most));
+        most -= shown.len();
+        for (_, item) in shown {
             let _ = writeln!(receipt, "    {item}");
+        }
+        if !others.is_empty() {
+            let _ = writeln!(
+                receipt,
+                "    and {} more{}",
+                others.len(),
+                text::files(others.iter().map(|(path, _)| *path))
+            );
         }
     };
     warn(
@@ -1150,8 +1226,16 @@ fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
     } else {
         "Nothing is left to translate; there is no work set to fill\n".to_owned()
     };
-    for place in &synced.untranslated {
+    for place in synced.untranslated.iter().take(text::SHOWN) {
         let _ = writeln!(out, "The message at {place} has no translation to revise");
+    }
+    if let Some(others @ 1..) = synced.untranslated.len().checked_sub(text::SHOWN) {
+        let _ = writeln!(
+            out,
+            "{} more of the places named {} no translation to revise",
+            others,
+            if others == 1 { "has" } else { "have" }
+        );
     }
     if synced.kept > 0 {
         let _ = writeln!(
@@ -1384,13 +1468,25 @@ fn updated(
 ) -> CommandOutput {
     match result {
         Ok(outcome) => {
-            let mut receipt = reported(&outcome.report, context.options);
-            let warned = Findings::new(&[], &outcome.warnings, &WHOLE).warnings_text();
-            if !warned.is_empty() {
-                receipt.push('\n');
-                receipt.push_str(&warned);
-            }
-            receipted(terminal, Some(STATE_DIR), receipt)
+            let found = Findings::new(&[], &outcome.warnings, &WHOLE);
+            let onward = Onward::from(&found, context.options);
+            let retired = match &outcome.report {
+                UpdateReport::Updated(changes) => changes.retirements(),
+                UpdateReport::Unchanged => Vec::new(),
+            };
+            fitted(retired.len(), room_for(&retired), |form| {
+                let mut receipt = reported(&outcome.report, form, context.options);
+                for part in [
+                    found.warnings_text(form),
+                    onward.files_text(form),
+                    text::steps(onward.more(form).as_slice(), 1, form),
+                ] {
+                    if !part.is_empty() {
+                        let _ = write!(receipt, "\n{part}");
+                    }
+                }
+                receipted(terminal, Some(STATE_DIR), receipt)
+            })
         }
         Err(failure) => failed_text(
             &report::identity_failure(&failure, context, choices),
@@ -1399,9 +1495,22 @@ fn updated(
     }
 }
 
-/// What an update did; the command that shows each message is given
-/// `options`.
-fn reported(report: &UpdateReport, options: &[String]) -> String {
+/// How many of the first of `lines` a quarter of a report has room for, and
+/// a few in any case.
+fn room_for(lines: &[String]) -> usize {
+    let mut room = MOST / 4;
+    let fits = |line: &&String| {
+        let size = line.len() + "  \n".len();
+        let fits = size <= room;
+        room = room.saturating_sub(size);
+        fits
+    };
+    lines.iter().take_while(fits).count().max(text::SHOWN)
+}
+
+/// What an update did, in `form`, whose rows are the retired IDs; the command
+/// that shows each message is given `options`.
+fn reported(report: &UpdateReport, form: Form, options: &[String]) -> String {
     match report {
         UpdateReport::Unchanged => "The identity registry is up to date\n".to_owned(),
         UpdateReport::Updated(changes) => {
@@ -1415,25 +1524,32 @@ fn reported(report: &UpdateReport, options: &[String]) -> String {
             ] {
                 let _ = writeln!(out, "  {label:<10} {count}");
             }
-            let mut items: Vec<String> = Vec::new();
-            for (label, list) in [
-                ("continued", &changes.continued),
-                ("allocated", &changes.allocated),
-                ("restored ", &changes.restored),
+            let (mut items, mut places) = (Vec::new(), Vec::new());
+            for (label, list, is_new) in [
+                ("continued", &changes.continued, false),
+                ("allocated", &changes.allocated, true),
+                ("restored ", &changes.restored, false),
             ] {
                 items.extend(
                     list.iter()
                         .map(|(id, place)| format!("{label}  {id}  {place}")),
                 );
+                places.extend(list.iter().map(|(_, place)| (place, is_new)));
             }
             if !items.is_empty() {
+                let left_out = places.get(text::SHOWN..).unwrap_or_default();
+                let is_new = left_out.iter().all(|(_, is_new)| *is_new);
+                let left_out = left_out.iter().map(|(place, _)| *place);
                 out.push('\n');
-                out.push_str(&text::shown(&items, &intlify_words("status", options)));
+                out.push_str(&text::shown(
+                    &items,
+                    Some(&messages_at(left_out, is_new, options)),
+                    form,
+                ));
             }
-            let retired = changes.retirements();
-            if !retired.is_empty() {
+            if !changes.retired.is_empty() {
                 out.push('\n');
-                out.push_str(&text::indented(&retired));
+                out.push_str(&changes.retired_text(form.rows));
             }
             out
         }
@@ -1445,7 +1561,7 @@ mod tests {
     use super::*;
     use crate::identity::About;
     use crate::limits::CAPTURE_LIMITS;
-    use crate::place::Place;
+    use crate::project::LAST_UPDATE;
 
     /// What `line` asks of `intlify registry confirm`: its choices, or the
     /// usage error it makes.
@@ -3406,6 +3522,14 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_check_names_in_its_document_what_recovers_with_the_options_it_was_given() {
+        let dir = checked_project("");
+        let check = run(&args("status --check --json --profile app"), dir.path()).unwrap();
+        let next = &error_of(&check)["next"];
+        assert_eq!(next[0]["command"], "intlify sync --profile app");
+    }
+
+    #[test]
     fn a_status_check_passes_when_everything_is_translated_and_nothing_warns() {
         let dir = checked_project("");
         translate_all(dir.path());
@@ -4195,7 +4319,7 @@ mod tests {
                 .collect(),
         };
         assert_eq!(
-            imported_text(&imported(1, 0), &[]),
+            imported_text(&imported(1, 0), &[], usize::MAX),
             "Imported 1 translation into .intlify/store\n"
         );
         // What it left empty is counted, and an import of nothing says so.
@@ -4204,18 +4328,18 @@ mod tests {
             ..imported(count, 0)
         };
         assert_eq!(
-            imported_text(&left(3, 2), &[]),
+            imported_text(&left(3, 2), &[], usize::MAX),
             "Imported 3 translations into .intlify/store\nLeft 2 optional items empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 1), &[]),
+            imported_text(&left(0, 1), &[], usize::MAX),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported; 1 optional item may stay empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 0), &[]),
+            imported_text(&left(0, 0), &[], usize::MAX),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported\n"
         );
-        let one = imported_text(&imported(2, 1), &[]);
+        let one = imported_text(&imported(2, 1), &[], usize::MAX);
         assert!(
             one.starts_with(
                 "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  fix: If the value is always a number, annotate it"
@@ -4223,7 +4347,7 @@ mod tests {
             "{one}"
         );
         // The work set is gone, so no other run could show the sixth.
-        let six = imported_text(&imported(6, 6), &[]);
+        let six = imported_text(&imported(6, 6), &[], usize::MAX);
         let (_, warned) = six
             .split_once(
                 "\nWarning: 6 translations ask something of a call that their source does not\n  fix: ",
@@ -4261,7 +4385,7 @@ mod tests {
                     })
                     .collect(),
             };
-            imported_text(&imported, &args("--profile web"))
+            imported_text(&imported, &args("--profile web"), usize::MAX)
         };
         assert_eq!(
             warned(&[(3, CandidateWarning::Unchanged)]),
@@ -4411,6 +4535,70 @@ mod tests {
         );
     }
 
+    /// How an update says to go on, that gave each message of `of` its ID as
+    /// the label there says, in the file it is named with: the paths after
+    /// `intlify status`.
+    fn seen_by(of: &[(&str, &str)]) -> String {
+        let named = |label: &str| -> Vec<(String, Place)> {
+            let of = of.iter().filter(|(said, _)| *said == label);
+            let of = of.map(|(_, path)| Place {
+                path: (*path).to_owned(),
+                line: 1,
+                column: 1,
+                text: "'Save'".to_owned(),
+            });
+            of.map(|place| ("0a1b".to_owned(), place)).collect()
+        };
+        let changes = identity::Changes {
+            kept: 0,
+            continued: named("continued"),
+            allocated: named("allocated"),
+            restored: named("restored"),
+            retired: Vec::new(),
+        };
+        let said = reported(&UpdateReport::Updated(changes), Form::WHOLE, &[]);
+        let (_, command) = said
+            .split_once(" more; to see them all, run:\n    intlify status")
+            .unwrap_or_else(|| panic!("{said}"));
+        command.trim().to_owned()
+    }
+
+    #[test]
+    fn the_new_messages_an_update_does_not_list_are_first_in_the_status_of_the_project() {
+        // Those of any number of files, as none has a translation.
+        let new = ["a", "b", "c", "d", "e", "f", "g"].map(|name| ("allocated", name));
+        assert_eq!(seen_by(&new), "");
+        assert_eq!(seen_by(&[("allocated", "src/a.ts"); 7]), "");
+        // What it lists itself is not looked at.
+        let listed = [("continued", "src/a.ts"); 5];
+        assert_eq!(
+            seen_by(&[&listed[..], &[("allocated", "src/b.ts")]].concat()),
+            ""
+        );
+    }
+
+    #[test]
+    fn a_message_that_may_have_its_translation_is_seen_with_its_file() {
+        // The first five are listed: those that go on, then the new ones.
+        let new = [("allocated", "src/a.ts"); 5];
+        for (label, seen) in [
+            ("continued", "--path src/a.ts --path src/b.ts"),
+            ("restored", "--path src/b.ts"),
+        ] {
+            let others = [(label, "src/b.ts"); 6];
+            assert_eq!(seen_by(&[&new[..], &others].concat()), seen, "{label}");
+        }
+        // Where the files are many, all of them are named at once.
+        let many = ["a", "b", "c", "d", "e"].map(|name| ("continued", name));
+        let others = ["f", "g", "h", "i", "j"].map(|name| ("continued", name));
+        assert_eq!(
+            seen_by(&[many, others].concat()),
+            "--path f --path g --path h --path i --path j"
+        );
+        let one_more = [&many[..], &others, &[("continued", "k")]].concat();
+        assert_eq!(seen_by(&one_more), "--path src");
+    }
+
     #[test]
     fn an_update_lists_what_changed_below_its_counts() {
         let at = |line| Place {
@@ -4428,7 +4616,7 @@ mod tests {
         };
         let counts = "Updated the identity registry in .intlify/registry\n  kept       3\n  continued  0\n  allocated  0\n  restored   0\n  retired    0\n";
         assert_eq!(
-            reported(&UpdateReport::Updated(changes.clone()), &[]),
+            reported(&UpdateReport::Updated(changes.clone()), Form::WHOLE, &[]),
             counts
         );
         changes.restored.push(("0a1b".to_owned(), at(2)));
@@ -4436,7 +4624,7 @@ mod tests {
             .retired
             .push(crate::test_support::retired_at("2c3d", &at(7)));
         assert_eq!(
-            reported(&UpdateReport::Updated(changes.clone()), &[]),
+            reported(&UpdateReport::Updated(changes.clone()), Form::WHOLE, &[]),
             counts
                 .replace("restored   0", "restored   1")
                 .replace("retired    0", "retired    1")
@@ -4456,10 +4644,10 @@ mod tests {
                 .map(|(id, at)| crate::test_support::retired_at(id, at)),
         );
         let options = ["--config", "web.json"].map(str::to_owned);
-        let cut = reported(&UpdateReport::Updated(changes), &options);
+        let cut = reported(&UpdateReport::Updated(changes), Form::WHOLE, &options);
         assert!(
             cut.contains(
-                "\n  and 1 more; to see them all, run:\n    intlify status --config web.json\n\n  retired    2c3d  was at "
+                "\n  and 1 more; to see them all, run:\n    intlify status --path src/app.ts --config web.json\n\n  retired    2c3d  was at "
             ),
             "{cut}"
         );
@@ -4484,7 +4672,7 @@ mod tests {
         let (dir, init) = initialized_with(&source, "--config web.json --no-agents");
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
         assert!(init.stderr.contains(more), "{}", init.stderr);
-        // An update that gives each its ID again says the same.
+        // So is that of an update that gives each its ID again.
         std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
         for command in ["registry init", "registry update"] {
             let output = run(&args(&format!("{command} --config web.json")), dir.path()).unwrap();
@@ -5071,6 +5259,630 @@ mod tests {
         assert_eq!(
             words(Some("-out"), &[]),
             "intlify release verify --json -- -out"
+        );
+    }
+
+    /// How many bytes a command wrote for a reader.
+    fn size(output: &CommandOutput) -> usize {
+        output.stdout.len() + output.stderr.len()
+    }
+
+    /// What an update that retired `count` IDs, each in a file of its own,
+    /// writes.
+    fn retiring(count: usize) -> CommandOutput {
+        retiring_beside(Vec::new(), count)
+    }
+
+    /// As [`retiring`], in a project with `warnings`.
+    fn retiring_beside(warnings: Vec<Warning>, count: usize) -> CommandOutput {
+        let gone = (0..count).map(|n| {
+            let place = Place {
+                path: format!("src/{n:03}.ts"),
+                line: 1,
+                column: 9,
+                text: "'Save'".to_owned(),
+            };
+            crate::test_support::retired_at(&format!("{n:032x}"), &place)
+        });
+        let changes = identity::Changes {
+            kept: 0,
+            continued: Vec::new(),
+            allocated: Vec::new(),
+            restored: Vec::new(),
+            retired: gone.collect(),
+        };
+        let outcome = UpdateOutcome {
+            report: UpdateReport::Updated(changes),
+            warnings,
+        };
+        in_context(|context| updated(Ok(outcome), context, &[], Terminal::default()))
+    }
+
+    #[test]
+    fn an_update_lists_the_retired_ids_there_is_room_for_and_says_where_the_rest_are() {
+        let few = retiring(100);
+        assert_eq!(few.stderr.matches("  retired    0").count(), 100);
+        assert!(
+            few.stderr.ends_with("src/099.ts:1:9  'Save'\n"),
+            "{}",
+            few.stderr
+        );
+        let many = retiring(1_000);
+        assert!(many.stderr.contains("  retired    1000\n"));
+        let row = "  retired    00000000000000000000000000000000  was at src/000.ts:1:9  'Save'\n";
+        assert!(size(&many) <= MOST && size(&many) + row.len() > MOST);
+        let shown = many.stderr.matches("  was at src/").count();
+        assert_eq!(
+            many.stderr.lines().last().unwrap(),
+            format!(
+                "  and {} more, in src/{:03}.ts, src/{:03}.ts, src/{:03}.ts, src/{:03}.ts, src/{:03}.ts, and {} more files; until the next update, .intlify/registry/artifacts/update.json holds each as a \"retire\" decision",
+                1_000 - shown,
+                shown,
+                shown + 1,
+                shown + 2,
+                shown + 3,
+                shown + 4,
+                1_000 - shown - 5
+            )
+        );
+    }
+
+    #[test]
+    fn a_quarter_of_a_report_is_for_what_no_other_command_shows() {
+        let line = |size: usize| "a".repeat(size - "  \n".len());
+        let quarter = MOST / 4;
+        assert_eq!(room_for(&vec![line(100); 60]), quarter / 100);
+        assert_eq!(room_for(&vec![line(100); 30]), 30);
+        assert_eq!(room_for(&vec![line(quarter / 10); 60]), 10);
+        // A few are shown however long they are.
+        assert_eq!(room_for(&vec![line(quarter); 60]), text::SHOWN);
+        assert_eq!(room_for(&[]), text::SHOWN);
+    }
+
+    #[test]
+    fn an_update_keeps_room_for_the_retired_ids_however_much_it_warns_of() {
+        // The first five places of each of so many kinds leave less of it.
+        let kinds = (0..70).map(|n| format!("kind-{n}"));
+        let warnings = kinds.flat_map(|kind| {
+            (1..=10).map(move |line| crate::test_support::warning(&kind, "src/a.ts", line))
+        });
+        let update = retiring_beside(warnings.collect(), 1_000);
+        assert!(size(&update) <= MOST);
+        let row = "  retired    00000000000000000000000000000000  was at src/000.ts:1:9  'Save'\n";
+        let shown = update.stderr.matches("  was at src/").count();
+        assert!(shown >= MOST / 4 / row.len(), "{}", update.stderr);
+    }
+
+    #[test]
+    fn the_file_named_for_the_retired_ids_holds_each_until_the_next_update() {
+        let dir = project_of(3);
+        let output = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            output.stderr
+        };
+        output("init --project mail --no-agents");
+        let held = || -> Vec<String> {
+            let text = std::fs::read_to_string(dir.path().join(LAST_UPDATE)).unwrap();
+            let update: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let decisions = update["body"]["decisions"].as_array().unwrap();
+            decisions
+                .iter()
+                .filter(|decision| decision["kind"] == "retire")
+                .map(|decision| decision["intentId"]["value"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert!(held().is_empty());
+        let unit = dir.path().join("src/app.ts");
+        std::fs::write(&unit, "export const none = 1\n").unwrap();
+        let told = output("registry update");
+        let mut retired: Vec<String> = told
+            .lines()
+            .filter_map(|line| line.strip_prefix("  retired    ")?.split_once("  was at "))
+            .map(|(id, _)| id.to_owned())
+            .collect();
+        let mut held_now = held();
+        retired.sort();
+        held_now.sort();
+        assert_eq!(held_now.len(), 3);
+        assert_eq!(held_now, retired);
+        // One that changes nothing leaves them there.
+        output("registry update");
+        assert_eq!(held().len(), 3);
+    }
+
+    #[test]
+    fn an_import_lists_the_translations_there_is_room_for() {
+        let dir = project_of(400);
+        let output = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            output
+        };
+        output("init --project mail --target-locale de --no-agents");
+        output("sync");
+        // Each candidate is what its source is.
+        let path = dir.path().join(WORK_SET);
+        let mut set: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for item in set["items"].as_array_mut().unwrap() {
+            item["candidate"] = item["source"].clone();
+        }
+        std::fs::write(&path, set.to_string()).unwrap();
+        let import = output("import");
+        assert!(size(&import) <= MOST);
+        let shown = import.stderr.matches("  in de\n").count();
+        assert!((100..400).contains(&shown), "{}", import.stderr);
+        assert!(
+            import
+                .stderr
+                .contains("\nWarning: 400 translations are the same as their source\n"),
+            "{}",
+            import.stderr
+        );
+        assert!(
+            import
+                .stderr
+                .contains(&format!("\n    and {} more, in src/app.ts\n", 400 - shown)),
+            "{}",
+            import.stderr
+        );
+        // Another would not fit.
+        let row = import.stderr.lines().rev().nth(1).unwrap().len() + 1;
+        assert!(size(&import) + row > MOST);
+    }
+
+    #[test]
+    fn the_document_of_an_import_names_its_fix_with_the_options_it_was_given() {
+        let dir = checked_project("");
+        assert_eq!(run(&args("sync"), dir.path()).unwrap().exit_code, 0);
+        let path = dir.path().join(WORK_SET);
+        let mut set: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        set["items"][0]["candidate"] = set["items"][0]["source"].clone();
+        std::fs::write(&path, set.to_string()).unwrap();
+        let import = json_of(&run(&args("import --json --profile app"), dir.path()).unwrap());
+        assert_eq!(import["warnings"][0]["reason"], "candidate_unchanged");
+        let fix = import["warnings"][0]["fix"].as_str().unwrap();
+        assert!(
+            fix.contains("run `intlify sync --profile app --revise` with its place"),
+            "{fix}"
+        );
+    }
+
+    #[test]
+    fn an_import_gives_the_room_to_what_asks_more_of_a_call_first() {
+        let subject = |n: usize| intlify_sync::Subject {
+            requirement: intlify_planning::Requirement {
+                intent_id: format!("{n:032x}"),
+                revision: "r1".to_owned(),
+                locale: "ja".to_owned(),
+            },
+            place: format!("src/{}.ts:{n}:9", if n < 4 { "a" } else { "b" }),
+            text: "'Save'".to_owned(),
+        };
+        let asks = CandidateWarning::NumberFunction("n".to_owned());
+        let same = CandidateWarning::Unchanged;
+        let imported = sync::Imported {
+            count: 9,
+            left: 0,
+            warnings: (1..=8)
+                .map(|n| (subject(n), if n % 2 == 0 { &asks } else { &same }.clone()))
+                .collect(),
+        };
+        let lines = |most: usize| -> Vec<String> {
+            let text = imported_text(&imported, &[], most);
+            let lines = text.lines().filter_map(|line| line.strip_prefix("    "));
+            lines
+                .map(|line| line.split("  ").next().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(
+            lines(5),
+            [
+                "src/a.ts:2:9",
+                "src/b.ts:4:9",
+                "src/b.ts:6:9",
+                "src/b.ts:8:9",
+                "src/a.ts:1:9",
+                "and 3 more, in src/b.ts and src/a.ts",
+            ]
+        );
+        assert_eq!(
+            lines(0),
+            [
+                "and 4 more, in src/b.ts and src/a.ts",
+                "and 4 more, in src/a.ts and src/b.ts"
+            ]
+        );
+        // One that is left out is counted as well.
+        assert_eq!(lines(7).last().unwrap(), "and 1 more, in src/b.ts");
+        assert_eq!(lines(8).last().unwrap(), "src/b.ts:7:9");
+    }
+
+    #[test]
+    fn a_sync_names_the_first_places_without_a_translation_to_revise() {
+        let synced = |count: usize| {
+            let places = (1..=count).map(|line| format!("src/app.ts:{line}:9"));
+            let synced = sync::Synced {
+                untranslated: places.collect(),
+                ..sync::Synced::default()
+            };
+            synced_text(&synced, &[])
+        };
+        let named = |text: &str| text.matches(" has no translation to revise\n").count();
+        assert_eq!(named(&synced(5)), 5);
+        assert!(!synced(5).contains("more of the places named"));
+        let six = synced(6);
+        assert!(
+            six.contains(
+                "The message at src/app.ts:5:9 has no translation to revise\n1 more of the places named has no translation to revise\n"
+            ),
+            "{six}"
+        );
+        let many = synced(700);
+        assert!(
+            many.contains(
+                "The message at src/app.ts:5:9 has no translation to revise\n695 more of the places named have no translation to revise\n"
+            ),
+            "{many}"
+        );
+        assert_eq!(named(&many), 5);
+    }
+
+    #[test]
+    fn a_path_is_read_from_the_directory_the_command_runs_in_too() {
+        let (dir, _) = initialized_with(HEADED, "--no-agents");
+        let status = run(
+            &args("status --json --config ../intlify.config.json --path app.ts"),
+            &dir.path().join("src"),
+        );
+        assert_eq!(
+            json_of(&status.unwrap())["filter"]["path"],
+            json!(["src/app.ts"])
+        );
+    }
+
+    #[test]
+    fn a_document_names_what_is_close_to_what_an_option_names() {
+        let (dir, _) = initialized_with(HEADED, "--no-agents");
+        for (option, close) in [
+            ("--path src/ap.ts", "src/app.ts"),
+            ("--kind text-undecide", "text-undecided"),
+        ] {
+            let line = format!("status --json {option}");
+            let refused = error_of(&run(&args(&line), dir.path()).unwrap());
+            assert_eq!(refused["reason"], "invalid_arguments");
+            assert_eq!(refused["data"], json!({ "suggestion": close }));
+        }
+    }
+
+    #[test]
+    fn a_switch_of_the_status_that_is_off_asks_for_nothing() {
+        let (dir, _) = initialized_with(HEADED, "--no-agents");
+        let status = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            (output.stdout, output.stderr)
+        };
+        assert_eq!(
+            status("status --path src --no-check --no-kept --no-unasked"),
+            status("status --path src")
+        );
+    }
+
+    #[test]
+    fn a_list_goes_on_neither_in_a_document_nor_in_a_check() {
+        let dir = project_of(1);
+        let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        let output = |line: &str| run(&args(line), dir.path()).unwrap();
+        let document = output("status --json --next src/app.ts:1:1");
+        assert_eq!(
+            error_of(&document)["message"],
+            "Can't use --next with --json, which lists all there is."
+        );
+        let check = output("status --check --next src/app.ts:1:1");
+        assert_eq!(check.exit_code, 2);
+        assert!(
+            check.stderr.starts_with(
+                "Error: Can't use --check with --next: a check is of the whole project.\n"
+            ),
+            "{}",
+            check.stderr
+        );
+        assert_eq!(output("status --next src/app.ts:1:1").exit_code, 0);
+    }
+
+    /// A project whose one unit shows `count` values no one can translate.
+    fn values_of(count: usize) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        let lines = (0..count).map(|n| format!("  heading.textContent = value{n}()\n"));
+        let unit = format!(
+            "export function render(): void {{\n  const heading = document.querySelector('h1')!\n{}}}\n",
+            lines.collect::<String>()
+        );
+        std::fs::write(dir.path().join("src/app.ts"), unit).unwrap();
+        let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+        assert_eq!(init.exit_code, 1, "{}", init.stderr);
+        assert!(size(&init) <= MOST);
+        dir
+    }
+
+    #[test]
+    fn a_stopped_command_that_is_to_run_again_starts_its_list_at_the_first() {
+        let dir = values_of(3);
+        let line = "status --kind sink-value-dynamic --next src/app.ts:4:1";
+        let stopped = run(&args(line), dir.path()).unwrap();
+        assert!(
+            stopped.stderr.contains(concat!(
+                "\n    src/app.ts:4:25  value1()\n    src/app.ts:5:25  value2()\n",
+                "  and 1 before src/app.ts:4:1\n",
+            )),
+            "{}",
+            stopped.stderr
+        );
+        assert!(
+            stopped.stderr.contains(
+                "\nAfter fixing each issue, run:\n    intlify status --kind sink-value-dynamic\n"
+            ),
+            "{}",
+            stopped.stderr
+        );
+    }
+
+    #[test]
+    fn what_stops_a_command_is_listed_to_the_end_by_the_commands_it_names() {
+        let dir = values_of(1_500);
+        let next = |output: &CommandOutput, when: &str| -> Option<String> {
+            let (_, after) = output
+                .stderr
+                .split_once(&format!("{when}, run:\n    intlify "))?;
+            Some(after.lines().next().unwrap().to_owned())
+        };
+        let places = |output: &CommandOutput| -> Vec<String> {
+            let lines = output.stderr.lines();
+            let places = lines.filter_map(|line| line.strip_prefix("    src/app.ts:"));
+            places
+                .map(|place| place.split(':').next().unwrap().to_owned())
+                .collect()
+        };
+        let output = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 1);
+            assert!(size(&output) <= MOST);
+            output
+        };
+        for command in ["registry update", "status", "sync", "status --kept"] {
+            let stopped = output(command);
+            assert!(
+                stopped
+                    .stderr
+                    .contains("  1500 places in src/app.ts; the first 5:\n"),
+                "{}",
+                stopped.stderr
+            );
+            let first = next(&stopped, "To list each sink-value-dynamic there").unwrap();
+            assert_eq!(first, "status --path src/app.ts --kind sink-value-dynamic");
+        }
+        let mut listed = Vec::new();
+        let mut line = "status --path src/app.ts --kind sink-value-dynamic".to_owned();
+        loop {
+            let page = output(&line);
+            listed.extend(places(&page));
+            match next(&page, "To go on from there") {
+                Some(on) => line = on,
+                None => break,
+            }
+        }
+        let each: Vec<String> = (3..1_503).map(|line| line.to_string()).collect();
+        assert_eq!(listed, each);
+    }
+
+    /// What `intlify status --profile web`, asked for `scope`, writes of what
+    /// stops it at the first line of each file at `paths`.
+    fn stopped_at(paths: &[&str], scope: &Scope) -> CommandOutput {
+        let stopping = paths
+            .iter()
+            .map(|path| crate::test_support::blocking("sink-value-dynamic", path, 1));
+        let failure = IdentityFailure::Blocked(stopping.collect(), Vec::new());
+        in_context(|context| {
+            let context = Context {
+                words: "status",
+                options: &["--profile", "web"].map(str::to_owned),
+                scope,
+                ..*context
+            };
+            failed_text(&report::identity_failure(&failure, &context, &[]), &context)
+        })
+    }
+
+    #[test]
+    fn a_stopped_command_names_what_lists_more_with_the_options_it_was_given() {
+        let stopped = stopped_at(&["src/app.ts"; 900], &WHOLE);
+        assert!(size(&stopped) <= MOST);
+        assert!(
+            stopped.stderr.contains(
+                "\nTo list each sink-value-dynamic there, run:\n    intlify status --path src/app.ts --kind sink-value-dynamic --profile web\n"
+            ),
+            "{}",
+            stopped.stderr
+        );
+    }
+
+    #[test]
+    fn what_stops_a_command_is_listed_to_the_end_where_the_command_after_it_takes_all_the_room() {
+        // The command names each of the paths again.
+        let dir = format!("src/{}/", "a".repeat(200));
+        let paths: Vec<String> = (10..90).map(|n| format!("{dir}{n}.ts")).collect();
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let part = Scope::of(&paths, Some("sink-value-dynamic"));
+        // The files a page has a place in, and whether another comes after it.
+        let page = |scope: &Scope| {
+            let stopped = stopped_at(&paths, scope).stderr;
+            let place = format!("\n    {dir}");
+            let places = stopped.split(&place).skip(1);
+            let files: Vec<String> = places.map(|rest| rest[..2].to_owned()).collect();
+            (files, stopped.contains("To go on from there, run:"))
+        };
+        let from = |file: &str| part.from(&format!("{dir}{file}.ts:1:1"));
+        assert_eq!(page(&part), (vec!["10".to_owned()], true));
+        assert_eq!(page(&from("11")), (vec!["11".to_owned()], true));
+        assert_eq!(page(&from("89")), (vec!["89".to_owned()], false));
+    }
+
+    #[test]
+    fn init_that_warns_of_more_than_fits_says_first_how_to_list_the_rest() {
+        let texts: Vec<String> = (0..900).map(|n| format!("  'Text {n}',\n")).collect();
+        let source = format!("export const TEXTS = [\n{}]\n", texts.concat());
+        let (_dir, init) = initialized_with(&source, "--no-agents");
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        assert!(size(&init) <= MOST);
+        assert!(
+            init.stderr.contains(concat!(
+                "  900 places in src/app.ts; the first 5:\n",
+                "    src/app.ts:2:3  'Text 0'\n",
+                "    src/app.ts:3:3  'Text 1'\n",
+                "    src/app.ts:4:3  'Text 2'\n",
+                "    src/app.ts:5:3  'Text 3'\n",
+                "    src/app.ts:6:3  'Text 4'\n",
+                "\n",
+                "Next steps:\n",
+                "  To list each text-undecided there:\n",
+                "    intlify status --path src/app.ts --kind text-undecided\n",
+                "  Settle each warning as its fix says; this file helps decide about each string:\n",
+            )),
+            "{}",
+            init.stderr
+        );
+    }
+
+    #[test]
+    fn init_that_stops_at_more_than_fits_says_once_how_to_list_the_rest() {
+        let values = (0..900).map(|n| format!("  heading.textContent = value{n}()\n"));
+        let source = format!(
+            "export function render(): void {{\n  const heading = document.querySelector('h1')!\n{}}}\n",
+            values.collect::<String>()
+        );
+        let (_dir, init) = initialized_with(&source, "--no-agents");
+        assert_eq!(init.exit_code, 1, "{}", init.stderr);
+        assert!(size(&init) <= MOST);
+        // Nothing warns, so what comes first of what is left to do is not to
+        // settle a warning.
+        assert!(
+            init.stderr.contains(concat!(
+                "\nTo list each sink-value-dynamic there, run:\n",
+                "    intlify status --path src/app.ts --kind sink-value-dynamic\n",
+                "After fixing each issue, run:\n",
+                "    intlify registry update\n",
+                "\n",
+                "Next steps:\n",
+                "  Add the plugin in ",
+            )),
+            "{}",
+            init.stderr
+        );
+    }
+
+    #[test]
+    fn an_update_that_warns_of_more_than_fits_ends_with_how_to_list_the_rest() {
+        let texts: Vec<String> = (0..900).map(|n| format!("  'Text {n}',\n")).collect();
+        let source = format!("export const TEXTS = [\n{}]\n", texts.concat());
+        let (dir, _) = initialized_with(&source, "--no-agents");
+        let update = run(&args("registry update"), dir.path()).unwrap();
+        assert_eq!(update.exit_code, 0, "{}", update.stderr);
+        assert!(size(&update) <= MOST);
+        assert!(
+            update.stderr.starts_with(
+                "The identity registry is up to date\n\nWarning: The project has 900 warnings that stop a production build\n"
+            ),
+            "{}",
+            update.stderr
+        );
+        assert!(
+            update.stderr.ends_with(
+                "\n\nTo list each text-undecided there, run:\n    intlify status --path src/app.ts --kind text-undecided\n"
+            ),
+            "{}",
+            update.stderr
+        );
+    }
+
+    #[test]
+    fn what_is_left_out_is_counted_by_file_with_the_command_that_lists_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("app/src");
+        std::fs::create_dir_all(&src).unwrap();
+        for (name, count) in [("a", 300), ("b", 400)] {
+            let texts: Vec<String> = (0..count).map(|n| format!("  'Text {n}',\n")).collect();
+            let unit = format!("export const TEXTS = [\n{}]\n", texts.concat());
+            std::fs::write(src.join(format!("{name}.ts")), unit).unwrap();
+        }
+        let output = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            output.stderr
+        };
+        let listed = concat!(
+            "    src/a.ts:6:3  'Text 4'\n",
+            "\n",
+            "Files to settle first, by their warnings:\n",
+            "  src/b.ts  400 warnings\n",
+            "  src/a.ts  300 warnings\n",
+            "\n",
+        );
+        let init = output("init --project mail --no-agents --cwd app");
+        assert!(
+            init.contains(&format!(
+                "{listed}Next steps:\n  To list what is left in the first file to settle:\n    intlify status --path src/b.ts --cwd app\n"
+            )),
+            "{init}"
+        );
+        let update = output("registry update --cwd app");
+        assert!(
+            update.contains(&format!(
+                "{listed}To list what is left in the first file to settle, run:\n    intlify status --path src/b.ts --cwd app\n"
+            )),
+            "{update}"
+        );
+    }
+
+    #[test]
+    fn a_stopped_confirmation_names_all_with_its_choices_or_says_so_in_words() {
+        let dir = project_of(240);
+        let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        // Each message moves to another file, so each needs a choice.
+        let unit = dir.path().join("src/app.ts");
+        std::fs::rename(&unit, dir.path().join("src/view.ts")).unwrap();
+        std::fs::write(&unit, "export const none = 1\n").unwrap();
+        let confirm = |count: usize| {
+            let choices = (0..count).map(|n| {
+                // The columns of a number of one, two, and three digits.
+                let column = 19 + n.to_string().len();
+                format!(" --allocate src/view.ts:{}:{column}", 3 + n * 2)
+            });
+            let line = format!("registry confirm{}", choices.collect::<String>());
+            let output = run(&args(&line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 2, "{}", output.stderr);
+            (output, line)
+        };
+        let (few, line) = confirm(2);
+        assert!(
+            few.stderr.contains(&format!(
+                " more; to see them all, run:\n    intlify {line} --json\n"
+            )),
+            "{}",
+            few.stderr
+        );
+        let (many, line) = confirm(200);
+        assert!(!many.stderr.contains(&format!("{line} --json")));
+        assert!(
+            many.stderr
+                .contains(" more; to see them all, run the same command with --json\n"),
+            "{}",
+            many.stderr
         );
     }
 }

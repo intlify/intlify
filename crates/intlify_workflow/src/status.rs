@@ -7,6 +7,7 @@
 //! and as one JSON document.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use intlify_sync::place_key;
@@ -14,13 +15,15 @@ use serde_json::json;
 
 use crate::build::Listing;
 use crate::command::{CommandOutput, Terminal};
-use crate::findings::Findings;
-use crate::identity::{intlify_line, Warning};
+use crate::findings::{Findings, Onward};
+use crate::fit::{fitted, Form, MOST};
+use crate::identity::{intlify_line, option_words, Warning};
 use crate::kept::{self, Kept};
-use crate::place::{excerpt, on_one_line, Place};
+use crate::place::{excerpt, on_one_line, Place, SHORTENED};
 use crate::report::{self, next_json, Context, Failure, Next};
 use crate::scope::Scope;
 use crate::sync;
+use crate::table;
 use crate::text;
 use crate::translations::{fallback_line, TranslationProblem};
 
@@ -37,25 +40,257 @@ pub(crate) enum Shows {
     Kind,
 }
 
-/// The text a project keeps as written, as a table: where it is, what keeps
-/// it, and the reason given for it.
-fn kept_table(kept: &[Kept], terminal: bool) -> String {
-    let header = ["Place", "Text", "Kept by", "Reason"].map(str::to_owned);
-    let rows: Vec<Vec<String>> = kept
-        .iter()
-        .map(|kept| {
+impl Shows {
+    /// The switch that asks for it, without its `--`, if one does.
+    fn option(self) -> Option<&'static str> {
+        match self {
+            Self::Kept => Some(table::KEPT.name),
+            Self::Unasked => Some(table::UNASKED.name),
+            Self::Messages | Self::Kind => None,
+        }
+    }
+}
+
+/// What the rows of a table are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Rows {
+    /// Each message.
+    #[default]
+    Messages,
+    /// Each message that lacks a current translation, of so many messages.
+    Lacking(usize),
+    /// Each text kept as written.
+    Kept,
+    /// The same, with the start of its reason.
+    KeptInShort,
+    /// Each string that is not asked about.
+    Strings,
+    /// The same, one row for all that read alike.
+    Alike,
+}
+
+/// What `intlify status` lists as a table.
+#[derive(Default)]
+struct Table {
+    header: Vec<String>,
+    /// Its rows, each of which starts with its place, in the order of those.
+    rows: Vec<Vec<String>>,
+    of: Rows,
+    /// How many rows come before the place it starts at.
+    before: usize,
+}
+
+impl Table {
+    /// What `shows` names of `part`: each message, with the state of its
+    /// translation into each of `locales`; each text that is kept; or each
+    /// string that is not asked about.
+    fn of(part: &Listing<sync::Listed>, locales: &[String], shows: Shows) -> Self {
+        let table = match shows {
+            Shows::Messages => Self::of_messages(&part.messages, locales),
+            Shows::Kept => Self::of_kept(&part.kept, str::to_owned),
+            Shows::Unasked => Self::of_unasked(part.unasked.as_deref().unwrap_or_default()),
+            Shows::Kind => return Self::default(),
+        };
+        table.in_order()
+    }
+
+    /// What a reader needs most of that: the messages that lack a translation;
+    /// each text that is kept, with the start of its reason; or each string
+    /// that is not asked about, once.
+    fn in_short(part: &Listing<sync::Listed>, locales: &[String], shows: Shows) -> Self {
+        let table = match shows {
+            Shows::Messages => Self {
+                of: Rows::Lacking(part.messages.len()),
+                ..Self::of_messages(
+                    part.messages.iter().filter(|listed| lacking(listed)),
+                    locales,
+                )
+            },
+            Shows::Kept => Self {
+                of: Rows::KeptInShort,
+                ..Self::of_kept(&part.kept, excerpt)
+            },
+            Shows::Unasked => Self::of_strings(part.unasked.as_deref().unwrap_or_default()),
+            Shows::Kind => return Self::default(),
+        };
+        table.in_order()
+    }
+
+    /// The same rows, in the order of their places.
+    fn in_order(mut self) -> Self {
+        self.rows
+            .sort_by(|one, other| place_key(&one[0]).cmp(&place_key(&other[0])));
+        self
+    }
+
+    /// The same table, from the row at `start` on, or from the first after it;
+    /// from the very first without one.
+    fn from(self, start: Option<&str>) -> Self {
+        let before = start.map_or(0, |start| {
+            let is_before = |row: &Vec<String>| place_key(&row[0]) < place_key(start);
+            self.rows.partition_point(is_before)
+        });
+        Self { before, ..self }
+    }
+
+    /// `messages`: where each is, its text, its ID, and the state of its
+    /// translation into each of `locales`.
+    fn of_messages<'a>(
+        messages: impl IntoIterator<Item = &'a sync::Listed>,
+        locales: &[String],
+    ) -> Self {
+        let mut header: Vec<String> = ["Place", "Text", "ID"].map(str::to_owned).to_vec();
+        header.extend(locales.iter().cloned());
+        let rows = messages.into_iter().map(|listed| {
+            let message = &listed.message;
+            let mut row = vec![
+                message.place.clone(),
+                message.text.clone(),
+                message.intent_id.clone(),
+            ];
+            row.extend(listed.locales.iter().map(|(_, state)| state.shown()));
+            row
+        });
+        Self {
+            header,
+            rows: rows.collect(),
+            ..Self::default()
+        }
+    }
+
+    /// The text a project keeps as written: where it is, what keeps it, and
+    /// the reason given for it, as `shorten` leaves it.
+    fn of_kept(kept: &[Kept], shorten: impl Fn(&str) -> String) -> Self {
+        let rows = kept.iter().map(|kept| {
             vec![
                 kept.place.location(),
                 kept_texts(kept),
                 kept.by.shown().to_owned(),
                 // A cell holds no line or column of its own.
                 kept.reason.as_deref().map_or_else(String::new, |reason| {
-                    on_one_line(&reason.split_whitespace().collect::<Vec<_>>().join(" "))
+                    let words: Vec<&str> = reason.split_whitespace().collect();
+                    shorten(&on_one_line(&words.join(" ")))
                 }),
             ]
-        })
-        .collect();
-    text::table(&header, &rows, terminal)
+        });
+        Self {
+            header: ["Place", "Text", "Kept by", "Reason"]
+                .map(str::to_owned)
+                .to_vec(),
+            rows: rows.collect(),
+            of: Rows::Kept,
+            ..Self::default()
+        }
+    }
+
+    /// The strings that are not asked about: where each is.
+    fn of_unasked(unasked: &[Place]) -> Self {
+        let rows = unasked.iter();
+        Self {
+            header: ["Place", "Text"].map(str::to_owned).to_vec(),
+            rows: rows
+                .map(|place| vec![place.location(), place.text.clone()])
+                .collect(),
+            of: Rows::Strings,
+            ..Self::default()
+        }
+    }
+
+    /// The strings that are not asked about, each once: the first place it is
+    /// at, and at how many it is.
+    fn of_strings(unasked: &[Place]) -> Self {
+        let mut strings: Vec<(&Place, usize)> = Vec::new();
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        for place in unasked {
+            let next = strings.len();
+            let index = *seen.entry(&place.text).or_insert(next);
+            // Of a long one, only the start is at hand.
+            if index == next || place.text.ends_with(SHORTENED) {
+                strings.push((place, 1));
+            } else {
+                strings[index].1 += 1;
+            }
+        }
+        let rows = strings
+            .into_iter()
+            .map(|(place, places)| vec![place.location(), place.text.clone(), places.to_string()]);
+        Self {
+            header: ["Place", "Text", "Places"].map(str::to_owned).to_vec(),
+            rows: rows.collect(),
+            of: Rows::Alike,
+            ..Self::default()
+        }
+    }
+
+    /// The rows a report shows that has room for `most`.
+    fn shown(&self, most: usize) -> &[Vec<String>] {
+        let rows = &self.rows[self.before..];
+        &rows[..rows.len().min(most)]
+    }
+
+    /// The place of the first row after those.
+    fn next(&self, most: usize) -> Option<&str> {
+        let row = self.rows[self.before..].get(most)?;
+        Some(&row[0])
+    }
+
+    /// Those rows below the header.
+    fn text(&self, most: usize, terminal: bool) -> String {
+        text::table(&self.header, self.shown(most), terminal)
+    }
+
+    /// What those rows are of all there is, as a line for a reader, with the
+    /// option that lists what they are not; empty where they are all.
+    fn said(&self, most: usize) -> String {
+        let (shown, all) = (self.shown(most).len(), self.rows.len());
+        let has_all = shown == all;
+        let (said, others) = match self.of {
+            Rows::Messages | Rows::Kept | Rows::Strings if has_all => return String::new(),
+            Rows::Messages => (format!("{shown} of {all} messages"), ""),
+            Rows::Kept => (format!("{shown} of {all} texts kept as written"), ""),
+            Rows::Strings => (format!("{shown} of {all} strings"), ""),
+            Rows::Lacking(messages) => {
+                let of = format!("of {messages} in all");
+                let lack = match all {
+                    1 => "1 message that lacks a current translation".to_owned(),
+                    many => format!("{many} messages that lack a current translation"),
+                };
+                let said = if has_all {
+                    format!("only the {lack}, {of}")
+                } else {
+                    format!("{shown} of the {lack}, {of}")
+                };
+                (said, "each message of a file or directory")
+            }
+            Rows::KeptInShort => {
+                let each = "with the start of its reason";
+                let said = if has_all {
+                    format!("each text kept as written, {each}")
+                } else {
+                    format!("{shown} of {all} texts kept as written, each {each}")
+                };
+                (said, "those of a file or directory with the whole of it")
+            }
+            Rows::Alike => {
+                let said = if has_all {
+                    "each string at its first place".to_owned()
+                } else {
+                    format!("{shown} of {all} strings, each at its first place")
+                };
+                (said, "each place in a file or directory")
+            }
+        };
+        let after = match self.before {
+            0 => String::new(),
+            before => format!(", after {before} before them"),
+        };
+        let path = if others.is_empty() {
+            String::new()
+        } else {
+            format!("; --{} lists {others}", table::PATH.name)
+        };
+        format!("Listed: {said}{after}{path}\n")
+    }
 }
 
 /// The texts `kept` keeps, as a table shows them: the start of the first,
@@ -91,16 +326,6 @@ fn kept_json(kept: &[Kept]) -> serde_json::Value {
             })
         })
         .collect()
-}
-
-/// The strings that are not asked about, as a table: where each is.
-fn unasked_table(unasked: &[Place], terminal: bool) -> String {
-    let header = ["Place", "Text"].map(str::to_owned);
-    let rows: Vec<Vec<String>> = unasked
-        .iter()
-        .map(|place| vec![place.location(), place.text.clone()])
-        .collect();
-    text::table(&header, &rows, terminal)
 }
 
 /// How many strings are not asked about, as JSON, and each of them when it
@@ -152,27 +377,6 @@ fn locales_of(messages: &[sync::Listed]) -> Vec<String> {
     locales.map(|(locale, _)| locale.clone()).collect()
 }
 
-/// `messages` as a table: where each is, its text, its ID, and the state of
-/// its translation into each of `locales`.
-fn message_table(messages: &[sync::Listed], locales: &[String], terminal: bool) -> String {
-    let mut header: Vec<String> = ["Place", "Text", "ID"].map(str::to_owned).to_vec();
-    header.extend(locales.iter().cloned());
-    let rows: Vec<Vec<String>> = messages
-        .iter()
-        .map(|listed| {
-            let message = &listed.message;
-            let mut row = vec![
-                message.place.clone(),
-                message.text.clone(),
-                message.intent_id.clone(),
-            ];
-            row.extend(listed.locales.iter().map(|(_, state)| state.shown()));
-            row
-        })
-        .collect();
-    text::table(&header, &rows, terminal)
-}
-
 /// How much is `kept` as written `within` a part of the project, as a line for
 /// a reader, which names the option that lists it, unless it is `listed`.
 fn kept_line(kept: &[Kept], listed: bool, within: &str) -> String {
@@ -205,11 +409,11 @@ fn unasked_line(unasked: Option<&[Place]>, listed: bool, within: &str) -> String
 
 /// How many of `messages`, those `within` a part of the project, lack a
 /// current translation, and in which of `locales` others fall back, as lines
-/// for a reader, who is told of so many warnings, `warned`, above it.
+/// for a reader; the last one ends with `look`, what else needs one.
 fn translations_said(
     messages: &[sync::Listed],
     locales: &[String],
-    warned: usize,
+    look: &str,
     within: &str,
 ) -> String {
     let mut said = String::new();
@@ -219,15 +423,6 @@ fn translations_said(
         }
     }
     let missing = messages.iter().filter(|listed| lacking(listed)).count();
-    let look = if warned == 0 {
-        String::new()
-    } else {
-        format!(
-            "; {} above {} a look",
-            text::count(warned, "warning", "warnings"),
-            if warned == 1 { "needs" } else { "need" }
-        )
-    };
     let _ = match (missing, messages.is_empty()) {
         (0, true) => Ok(()),
         (0, false) => {
@@ -271,11 +466,12 @@ fn translation_steps(messages: &[sync::Listed], options: &[String]) -> String {
     text::next_steps(&steps)
 }
 
-/// What a reader runs next after a list of a part of the project, in which
-/// `messages` are and of which `found` is; `None` after one of all of it, or
-/// where nothing is left but what `messages` lack, which a list of one kind of
-/// diagnostic is not about.
-fn onward(found: &Findings, messages: &[sync::Listed], context: &Context<'_>) -> Option<Next> {
+/// What a reader runs after a list of a part of the project that leaves out
+/// nothing, or once what it leaves out is settled too: `messages` are in that
+/// part, and `found` is what is found there. `None` after a list of the whole
+/// project, or where nothing is left but what `messages` lack, which a list of
+/// one kind of diagnostic is not about.
+fn after(found: &Findings, messages: &[sync::Listed], context: &Context<'_>) -> Option<Next> {
     let messages = if context.scope.kind().is_some() {
         &[]
     } else {
@@ -302,7 +498,9 @@ fn onward(found: &Findings, messages: &[sync::Listed], context: &Context<'_>) ->
 /// asked about, and how many messages lack a current translation, with
 /// what to run when some do. All of it is of the part of the project that
 /// `context` says, and a list of one kind of diagnostic is among the warnings.
-/// On a terminal, a blank line parts the table from what follows it.
+/// Where that is more than a reader takes in, each list is shorter, and a
+/// command lists what is left out. On a terminal, a blank line parts the table
+/// from what follows it.
 pub(crate) fn listed_text(
     listing: &Listing<sync::Listed>,
     context: &Context<'_>,
@@ -310,83 +508,220 @@ pub(crate) fn listed_text(
     check: bool,
     shows: Shows,
 ) -> CommandOutput {
-    let found = Findings::new(&[], &listing.warnings, context.scope);
     let part = part_of(listing, context.scope);
-    let within = context.scope.within();
-    let unasked = part.unasked.as_deref();
     // The columns are those of the whole project.
     let locales = locales_of(&listing.messages);
-    let has_rows = match shows {
-        Shows::Messages => !part.messages.is_empty(),
-        Shows::Kept => !part.kept.is_empty(),
-        Shows::Unasked => unasked.is_some_and(|unasked| !unasked.is_empty()),
-        Shows::Kind => false,
+    let first = context.scope.without_start();
+    let mut listed = Status {
+        found: Findings::new(&[], &listing.warnings, context.scope),
+        table: Table::of(&part, &locales, shows),
+        failure: checked(check, &listing.messages, &listing.warnings),
+        part,
+        locales,
+        shows,
+        context: Context {
+            scope: &first,
+            ..*context
+        },
+        terminal,
     };
-    // On a terminal, a table without rows is not worth its header.
-    let stdout = match shows {
-        Shows::Kind => String::new(),
-        _ if terminal.stdout && !has_rows => String::new(),
-        Shows::Messages => message_table(&part.messages, &locales, terminal.stdout),
-        Shows::Kept => kept_table(&part.kept, terminal.stdout),
-        Shows::Unasked => unasked_table(unasked.unwrap_or_default(), terminal.stdout),
-    };
-    // On a terminal, the table and what follows it share the screen, so a
-    // blank line parts them.
-    let mut stderr = if terminal.stdout && has_rows {
-        "\n".to_owned()
-    } else {
-        String::new()
-    };
-    let warnings = found.warnings_text();
-    if !warnings.is_empty() {
-        stderr.push_str(&warnings);
-        stderr.push('\n');
+    // Where a report of a whole project has no room for each row of its table,
+    // that has what a reader needs most of it. A page after the first is of the
+    // same table, so whether the first has room decides for each. Of the files
+    // a reader names, it has each row.
+    if shows != Shows::Kind && !context.scope.lists_each() {
+        match listed.with_each_row() {
+            Some(output) if context.scope.start().is_none() => return output,
+            Some(_) => {}
+            None => listed.shorten(),
+        }
     }
-    if let Some(nothing) = found.nothing_left() {
-        let _ = writeln!(stderr, "{nothing}");
+    listed.context.scope = context.scope;
+    listed.table = listed.table.from(context.scope.start());
+    listed.fitted().0
+}
+
+/// What `intlify status` is about to write for a reader.
+struct Status<'a> {
+    /// The warnings.
+    found: Findings,
+    table: Table,
+    /// What of the project it was asked for.
+    part: Cow<'a, Listing<sync::Listed>>,
+    /// Each requested locale.
+    locales: Vec<String>,
+    shows: Shows,
+    /// What fails its check, if it is one and something does.
+    failure: Option<String>,
+    context: Context<'a>,
+    terminal: Terminal,
+}
+
+impl Status<'_> {
+    /// It as one report, with the form that has room for.
+    fn fitted(&self) -> (CommandOutput, Form) {
+        let rows = self.found.places_on() + self.table.shown(usize::MAX).len();
+        // A list that goes on has to come to an end.
+        let least = usize::from(self.goes_on() || self.shows == Shows::Kind);
+        let onward = Onward::from(&self.found, self.context.options);
+        fitted(rows, least, |form| (self.text(form, &onward), form))
     }
-    if shows != Shows::Kind {
-        if part.messages.is_empty() {
+
+    /// It as one report, if that has room for each row of the table.
+    fn with_each_row(&self) -> Option<CommandOutput> {
+        // Where the table alone is too long, nothing else is written.
+        if self.table.text(usize::MAX, self.terminal.stdout).len() > MOST {
+            return None;
+        }
+        let (output, form) = self.fitted();
+        (form.rows >= self.table.rows.len()).then_some(output)
+    }
+
+    /// Leave in the table what a reader needs most of it. One of nothing says
+    /// less, and so does one that is no shorter.
+    fn shorten(&mut self) {
+        let size = |table: &Table| table.text(usize::MAX, self.terminal.stdout).len();
+        let shorter = Table::in_short(&self.part, &self.locales, self.shows);
+        if !shorter.rows.is_empty() && size(&shorter) < size(&self.table) {
+            self.table = shorter;
+        }
+    }
+
+    /// Whether its list goes on from a place.
+    fn goes_on(&self) -> bool {
+        self.context.scope.start().is_some()
+    }
+
+    /// All of it, with as much of each list as `form` says, and the commands
+    /// that list the rest, which `onward` names.
+    fn text(&self, form: Form, onward: &Onward<'_>) -> CommandOutput {
+        let has_rows = !self.table.shown(form.rows).is_empty();
+        // On a terminal, a table without rows is not worth its header.
+        let stdout = if self.shows == Shows::Kind || self.terminal.stdout && !has_rows {
+            String::new()
+        } else {
+            self.table.text(form.rows, self.terminal.stdout)
+        };
+        // There, the table and what follows it share the screen, so a blank
+        // line parts them.
+        let mut stderr = if self.terminal.stdout && has_rows {
+            "\n".to_owned()
+        } else {
+            String::new()
+        };
+        // A page of a table that goes on says no more than how many there are
+        // of what the first page listed.
+        let goes_on = self.goes_on() && self.shows != Shows::Kind;
+        let more = onward.more(form).filter(|_| !goes_on);
+        let warnings = if goes_on {
+            self.found.warnings_counted()
+        } else {
+            self.found.warnings_text(form)
+        };
+        for part in [self.rows_said(form), warnings, onward.files_text(form)] {
+            if !part.is_empty() {
+                stderr.push_str(&part);
+                stderr.push('\n');
+            }
+        }
+        stderr.push_str(&self.counted(form));
+        let after = after(&self.found, &self.part.messages, &self.context);
+        let translates = after.is_none();
+        // The rest of the list comes before any other file, but the update after
+        // what is settled of it does not wait for the rest.
+        let after = after.filter(|_| more.is_none() || self.found.stops_here());
+        let next: Vec<Next> = more.into_iter().chain(after).collect();
+        if !next.is_empty() {
+            if !stderr.ends_with("\n\n") {
+                stderr.push('\n');
+            }
+            stderr.push_str(&text::steps(&next, next.len(), form));
+        }
+        if translates {
+            stderr.push_str(&translation_steps(
+                &self.part.messages,
+                self.context.options,
+            ));
+        }
+        // What fails a check comes last, after what the table shows.
+        if let Some(headline) = &self.failure {
+            let _ = writeln!(stderr, "\nError: {headline}");
+        }
+        // The table comes first: what follows it is about it.
+        CommandOutput {
+            exit_code: i32::from(self.failure.is_some()),
+            stdout,
+            stderr,
+            stderr_first: false,
+        }
+    }
+
+    /// Which rows of the table a report in `form` shows, and the command that
+    /// goes on after them. Empty where it shows a row for each of what it
+    /// lists.
+    fn rows_said(&self, form: Form) -> String {
+        let said = self.table.said(form.rows);
+        let is_past = self.table.before > 0 && self.table.shown(usize::MAX).is_empty();
+        let (from, when) = match self.table.next(form.rows) {
+            Some(next) => (option_words("--next", next), "To go on from there"),
+            None if is_past => (Vec::new(), "To list each from the first"),
+            None => return said,
+        };
+        let shows = self.shows.option().map(|option| format!("--{option}"));
+        let words = shows.into_iter().chain(self.context.scope.words());
+        let words = words
+            .chain(from)
+            .chain(self.context.options.iter().cloned());
+        let on = Next::of("status", &words.collect::<Vec<_>>(), when);
+        said + &text::steps(&[on], 1, form)
+    }
+
+    /// That its warnings need a look, to go after how many messages lack a
+    /// translation, in a report in `form`; empty without one, and on a page of
+    /// a table that goes on, which lists none.
+    fn look(&self, form: Form) -> String {
+        let warned = self.part.warnings.len();
+        if warned == 0 || self.goes_on() {
+            return String::new();
+        }
+        // Of many it lists the first few, and no reader is to look for the
+        // others there.
+        let above = if self.found.lists_each_warning(form) {
+            " above"
+        } else {
+            ""
+        };
+        let need = if warned == 1 { "needs" } else { "need" };
+        let warnings = text::count(warned, "warning", "warnings");
+        format!("; {warnings}{above} {need} a look")
+    }
+
+    /// How much there is of what it does not list, and how many messages lack
+    /// a translation, as lines for a reader of a report in `form`. A list of
+    /// one kind of diagnostic is about nothing else.
+    fn counted(&self, form: Form) -> String {
+        let mut out = String::new();
+        if let Some(nothing) = self.found.nothing_left() {
+            let _ = writeln!(out, "{nothing}");
+        }
+        if self.shows == Shows::Kind {
+            return out;
+        }
+        let within = self.context.scope.within();
+        let messages = &self.part.messages;
+        if messages.is_empty() {
             let sources = if within.is_empty() {
                 " in the sources"
             } else {
                 &within
             };
-            let _ = writeln!(stderr, "No messages{sources}");
+            let _ = writeln!(out, "No messages{sources}");
         }
-        stderr.push_str(&kept_line(&part.kept, shows == Shows::Kept, &within));
-        stderr.push_str(&unasked_line(unasked, shows == Shows::Unasked, &within));
-        let warned = part.warnings.len();
-        stderr.push_str(&translations_said(
-            &part.messages,
-            &locales,
-            warned,
-            &within,
-        ));
-    }
-    match onward(&found, &part.messages, context) {
-        Some(next) => {
-            if !stderr.ends_with("\n\n") {
-                stderr.push('\n');
-            }
-            stderr.push_str(&text::steps(&[next], 1));
-        }
-        None => stderr.push_str(&translation_steps(&part.messages, context.options)),
-    }
-    // What fails a check comes last, after what the table shows.
-    let exit_code = match checked(check, &listing.messages, &listing.warnings) {
-        Some(headline) => {
-            let _ = writeln!(stderr, "\nError: {headline}");
-            1
-        }
-        None => 0,
-    };
-    // The table comes first: what follows it is about it.
-    CommandOutput {
-        exit_code,
-        stdout,
-        stderr,
-        stderr_first: false,
+        let is_listed = |shows: Shows| self.shows == shows;
+        let unasked = self.part.unasked.as_deref();
+        out + &kept_line(&self.part.kept, is_listed(Shows::Kept), &within)
+            + &unasked_line(unasked, is_listed(Shows::Unasked), &within)
+            + &translations_said(messages, &self.locales, &self.look(form), &within)
     }
 }
 
@@ -518,7 +853,7 @@ pub(crate) fn listed_json(
 ) -> serde_json::Value {
     let found = Findings::new(&[], &listing.warnings, context.scope);
     let part = part_of(listing, context.scope);
-    let next = onward(&found, &part.messages, context).or_else(|| {
+    let next = after(&found, &part.messages, context).or_else(|| {
         part.messages.iter().any(translatable).then(|| {
             Next::of(
                 "sync",
@@ -588,6 +923,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+    use crate::args;
     use crate::command::DEFAULT_CONFIG;
     use crate::kept::KeptBy;
     use crate::scope::WHOLE;
@@ -687,7 +1023,7 @@ mod tests {
             Some("Red\u{1b}[31m and\u{7}\ta\r\nbell"),
         )];
         for terminal in [false, true] {
-            let table = kept_table(&kept, terminal);
+            let table = Table::of_kept(&kept, str::to_owned).text(usize::MAX, terminal);
             assert!(table.ends_with("Red\\x1b[31m and\\x07 a bell\n"), "{table}");
         }
         // A document holds it as it was written.
@@ -844,6 +1180,105 @@ mod tests {
                 ("", format!("{none}{said}"))
             );
         }
+    }
+
+    #[test]
+    fn what_is_kept_is_counted_within_the_part_it_is_in() {
+        let kept = [kept(KeptBy::NoIntent, 1, &["'a'"], None)];
+        let within = " in src/ui";
+        for (kept, listed, line) in [
+            (
+                &kept[..],
+                false,
+                "Kept as written in src/ui: 1 value with noIntent(); --kept lists each\n",
+            ),
+            (
+                &kept[..],
+                true,
+                "Kept as written in src/ui: 1 value with noIntent()\n",
+            ),
+            (&[], false, ""),
+            (&[], true, "Nothing is kept as written in src/ui\n"),
+        ] {
+            assert_eq!(kept_line(kept, listed, within), line);
+        }
+    }
+
+    #[test]
+    fn what_is_not_asked_about_is_counted_within_the_part_it_is_in() {
+        let places = unasked(2, &["'done'"]);
+        let within = " in src/ui";
+        for (unasked, listed, line) in [
+            (
+                Some(&places[..1]),
+                false,
+                "Not asked about: 1 string in src/ui that reads as a name; --unasked lists each\n",
+            ),
+            (
+                Some(&places[..]),
+                true,
+                "Not asked about: 2 strings in src/ui that read as names\n",
+            ),
+            (Some(&[]), false, ""),
+            (
+                Some(&[]),
+                true,
+                "Each string in src/ui nothing decides about is asked about\n",
+            ),
+            // That is so of all of the project.
+            (
+                None,
+                true,
+                "No string is asked about: \"textCheck\" is \"off\"\n",
+            ),
+        ] {
+            assert_eq!(unasked_line(unasked, listed, within), line);
+        }
+    }
+
+    #[test]
+    fn the_translations_are_counted_within_the_part_they_are_of() {
+        let falls_back = |place: &str| {
+            let mut listed = listed_at(place, "0a");
+            listed.locales[1].1 = sync::LocaleState::Fallback {
+                definition_locale: "en".to_owned(),
+                problem: TranslationProblem::Missing,
+            };
+            listed
+        };
+        let lacks_one = listed_at("src/ui/a.ts:1:1", "0a");
+        let locales = ["en", "ja"].map(str::to_owned);
+        let within = " in src/ui";
+        for (messages, said) in [
+            (vec![], ""),
+            (
+                translated(1),
+                "Every message in src/ui has a current translation in each requested locale\n",
+            ),
+            (
+                vec![falls_back("src/ui/a.ts:1:1")],
+                "ja falls back to en for 1 message in src/ui\nEvery message in src/ui has a current translation or a fallback in each requested locale\n",
+            ),
+            (
+                vec![lacks_one.clone()],
+                "1 message in src/ui lacks a current translation\n",
+            ),
+            (
+                vec![lacks_one.clone(), lacks_one],
+                "2 messages in src/ui lack a current translation\n",
+            ),
+        ] {
+            assert_eq!(
+                translations_said(&messages, &locales, "", within),
+                said
+            );
+        }
+        let lacking = [1, 2].map(|line| listed_at(&format!("src/ui/a.ts:{line}:1"), "0a"));
+        let look = "; 3 warnings above need a look";
+        assert_eq!(
+            translations_said(&lacking, &locales, look, within),
+            "2 messages in src/ui lack a current translation; 3 warnings above need a look\n"
+        );
     }
 
     #[test]
@@ -1170,5 +1605,775 @@ mod tests {
             (none.stdout.as_str(), none.stderr.as_str()),
             ("Place\tText\tID\n", "No messages in the sources\n")
         );
+    }
+
+    /// What `intlify status --profile web`, asked for `shows` in `scope`,
+    /// writes of `listing`.
+    fn told(listing: &Listing<sync::Listed>, scope: &Scope, shows: Shows) -> CommandOutput {
+        let options = ["--profile", "web"].map(str::to_owned);
+        in_context(|context| {
+            let context = Context {
+                scope,
+                options: &options,
+                ..*context
+            };
+            listed_text(listing, &context, Terminal::default(), false, shows)
+        })
+    }
+
+    /// The command that a report goes on with, as its words.
+    fn goes_on(output: &CommandOutput) -> Option<String> {
+        let (_, on) = output
+            .stderr
+            .split_once("To go on from there, run:\n    ")?;
+        Some(on.lines().next().unwrap().to_owned())
+    }
+
+    /// The place that the command a report goes on with starts from.
+    fn next_of(output: &CommandOutput) -> Option<String> {
+        let line = goes_on(output)?;
+        let words = args::read(
+            &line
+                .split(' ')
+                .skip(1)
+                .map(str::to_owned)
+                .collect::<Vec<_>>(),
+        );
+        let Some(Ok(args::Asked::Run(given))) = words else {
+            panic!("{line}");
+        };
+        Some(given.value(&table::NEXT).unwrap().to_owned())
+    }
+
+    /// The first cell of each row of `output`, page after page of `listing`.
+    fn places_of_pages(
+        listing: &Listing<sync::Listed>,
+        scope: &Scope,
+        shows: Shows,
+    ) -> Vec<Vec<String>> {
+        let mut pages = Vec::new();
+        let mut scope = scope.clone();
+        loop {
+            let output = told(listing, &scope, shows);
+            assert!(output.stdout.len() + output.stderr.len() <= MOST);
+            let rows = output.stdout.lines().skip(1);
+            let places = rows.map(|row| row.split('\t').next().unwrap().to_owned());
+            pages.push(places.collect());
+            match next_of(&output) {
+                Some(next) => scope = scope.from(&next),
+                None => return pages,
+            }
+        }
+    }
+
+    /// So many messages, one on each line of `src/a.ts` from the first, each of
+    /// whose translations is there.
+    fn translated(count: usize) -> Vec<sync::Listed> {
+        let listed = (1..=count).map(|line| {
+            let mut listed = listed_at(&format!("src/a.ts:{line}:1"), &format!("{line:032x}"));
+            listed.locales[1].1 = sync::LocaleState::Translated;
+            listed
+        });
+        listed.collect()
+    }
+
+    #[test]
+    fn a_table_with_room_for_it_is_whole_and_says_nothing_of_its_rows() {
+        let few = told(&listing(&translated(3), &[]), &WHOLE, Shows::Messages);
+        assert_eq!(few.stdout.lines().count(), 4);
+        assert_eq!(
+            few.stderr,
+            "Every message has a current translation in each requested locale\n"
+        );
+    }
+
+    #[test]
+    fn a_part_without_a_message_has_the_columns_of_the_project() {
+        let few = listing(&translated(1), &[]);
+        let output = told(&few, &Scope::of(&["src/b.ts"], None), Shows::Messages);
+        assert_eq!(output.stdout, "Place\tText\tID\ten\tja\n");
+        assert_eq!(
+            output.stderr,
+            concat!(
+                "No diagnostic is left in src/b.ts.\n",
+                "No messages in src/b.ts\n",
+                "\n",
+                "To check the whole project, run:\n",
+                "    intlify status --check --profile web\n",
+            )
+        );
+    }
+
+    #[test]
+    fn a_report_with_as_much_as_there_is_room_for_is_of_each_message() {
+        // How many rows it has, and how many bytes, where the first of two
+        // messages lacks a translation, and the other has a text so long.
+        let of = |text: usize| {
+            let mut messages = translated(2);
+            messages[0] = listed_at("src/a.ts:1:1", "0a");
+            messages[1].message.text = "a".repeat(text);
+            let output = told(&listing(&messages, &[]), &WHOLE, Shows::Messages);
+            let rows = output.stdout.lines().count() - 1;
+            (rows, output.stdout.len() + output.stderr.len())
+        };
+        let (_, least) = of(0);
+        assert_eq!(of(MOST - least), (2, MOST));
+        assert_eq!(of(MOST - least + 1).0, 1);
+    }
+
+    #[test]
+    fn beside_many_warnings_a_table_is_of_what_lacks_a_translation_where_not_each_row_fits() {
+        // Alone, each table would fit.
+        let warned: Vec<Warning> = (1..=300)
+            .map(|line| crate::test_support::warning("page-text", "src/w.ts", line))
+            .collect();
+        let of = |count: usize| {
+            let mut messages = translated(count);
+            let last = messages.len() - 1;
+            messages[last] = listed_at(&format!("src/a.ts:{count}:1"), "0a");
+            let table = Table::of_messages(&messages, &locales_of(&messages));
+            assert!(table.text(usize::MAX, false).len() <= MOST);
+            listing(&messages, &warned)
+        };
+        // Each row has room beside the first few of the warnings.
+        let few = told(&of(100), &WHOLE, Shows::Messages);
+        assert_eq!(few.stdout.lines().count(), 101);
+        assert!(few.stderr.starts_with("Warning: "), "{}", few.stderr);
+        let many = of(200);
+        let first = told(&many, &WHOLE, Shows::Messages);
+        let rows: Vec<&str> = first.stdout.lines().skip(1).collect();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].starts_with("src/a.ts:200:1\t"), "{}", rows[0]);
+        assert!(
+            first.stderr.starts_with(
+                "Listed: only the 1 message that lacks a current translation, of 200 in all; "
+            ),
+            "{}",
+            first.stderr
+        );
+        // A page after the first says no more than how many warnings there
+        // are, and so has more room, but it is of the same table.
+        let on = told(&many, &WHOLE.from("src/a.ts:150:1"), Shows::Messages);
+        assert_eq!(on.stdout.lines().skip(1).collect::<Vec<_>>(), rows);
+        let past = told(&many, &WHOLE.from("src/b.ts:1:1"), Shows::Messages);
+        assert!(
+            past.stderr.starts_with(
+                "Listed: 0 of the 1 message that lacks a current translation, of 200 in all, after 1 before them; "
+            ),
+            "{}",
+            past.stderr
+        );
+        // So has one of a table with room for each row on the first.
+        let on = told(&of(100), &WHOLE.from("src/a.ts:99:1"), Shows::Messages);
+        assert_eq!(on.stdout.lines().count(), 3);
+        assert!(
+            on.stderr
+                .starts_with("Listed: 2 of 100 messages, after 98 before them\n"),
+            "{}",
+            on.stderr
+        );
+    }
+
+    #[test]
+    fn a_table_is_measured_as_it_is_written() {
+        // On a terminal, the place of each row is as wide as the longest.
+        let mut messages = translated(60);
+        messages[0] = listed_at(&format!("src/{}.ts:1:1", "a".repeat(300)), "0a");
+        let all = listing(&messages, &[]);
+        for (stdout, rows, said) in [
+            (false, 60, "1 message lacks"),
+            (
+                true,
+                1,
+                "\nListed: only the 1 message that lacks a current translation, of 60 in all; --path lists each message of a file or directory\n\n1 message lacks",
+            ),
+        ] {
+            let terminal = Terminal { stdout };
+            let output =
+                in_context(|context| listed_text(&all, context, terminal, false, Shows::Messages));
+            assert_eq!(output.stdout.lines().count() - 1, rows);
+            assert!(output.stderr.starts_with(said), "{}", output.stderr);
+        }
+    }
+
+    #[test]
+    fn a_long_table_is_listed_page_by_page() {
+        let all = listing(&translated(700), &[]);
+        let first = told(&all, &WHOLE, Shows::Messages);
+        let rows = first.stdout.lines().count() - 1;
+        assert!(first.stderr.starts_with(&format!(
+            "Listed: {rows} of 700 messages\nTo go on from there, run:\n    intlify status --next src/a.ts:{}:1 --profile web\n\nEvery message",
+            rows + 1
+        )), "{}", first.stderr);
+        // Another row would not fit.
+        let row = first.stdout.lines().last().unwrap().len() + 1;
+        assert!(first.stdout.len() + first.stderr.len() + row > MOST);
+        let pages = places_of_pages(&all, &WHOLE, Shows::Messages);
+        assert!(pages.len() > 2);
+        let places = translated(700)
+            .into_iter()
+            .map(|listed| listed.message.place);
+        assert_eq!(pages.concat(), places.collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_page_after_the_first_says_how_many_come_before_it() {
+        let all = listing(&translated(700), &[]);
+        let last = told(&all, &WHOLE.from("src/a.ts:699:1"), Shows::Messages);
+        assert_eq!(last.stdout.lines().count(), 3);
+        assert!(last
+            .stderr
+            .starts_with("Listed: 2 of 700 messages, after 698 before them\n\nEvery message"));
+        assert_eq!(goes_on(&last), None);
+        let past = told(&all, &WHOLE.from("src/b.ts:1:1"), Shows::Messages);
+        assert_eq!(past.stdout, "Place\tText\tID\ten\tja\n");
+        assert!(past.stderr.starts_with(concat!(
+            "Listed: 0 of 700 messages, after 700 before them\n",
+            "To list each from the first, run:\n    intlify status --profile web\n",
+            "\nEvery message",
+        )));
+        // Of a table without a row, there is no first.
+        let none = told(
+            &listing(&[], &[]),
+            &WHOLE.from("src/b.ts:1:1"),
+            Shows::Messages,
+        );
+        assert_eq!(none.stderr, "No messages in the sources\n");
+    }
+
+    #[test]
+    fn a_page_starts_in_the_order_of_the_lines_and_not_of_their_digits() {
+        let all = listing(&translated(700), &[]);
+        for line in [9, 10, 99, 100] {
+            let place = format!("src/a.ts:{line}:1");
+            let page = told(&all, &WHOLE.from(&place), Shows::Messages);
+            let first = page.stdout.lines().nth(1).unwrap();
+            assert!(first.starts_with(&format!("{place}\t")), "{first}");
+            assert!(
+                page.stderr
+                    .contains(&format!(" of 700 messages, after {} before", line - 1)),
+                "{}",
+                page.stderr
+            );
+        }
+    }
+
+    #[test]
+    fn a_table_of_rows_longer_than_a_report_comes_to_an_end() {
+        let mut messages = translated(3);
+        for listed in &mut messages {
+            listed.message.text = "a".repeat(MOST);
+        }
+        let warned = [1, 2, 3].map(|n| crate::test_support::warning("page-text", "src/a.ts", n));
+        let all = listing(&messages, &warned);
+        let page = |scope: &Scope| {
+            let output = told(&all, scope, Shows::Messages);
+            let rows = output.stdout.lines().skip(1);
+            let places = rows.map(|row| row.split('\t').next().unwrap().to_owned());
+            (places.collect::<Vec<_>>(), next_of(&output))
+        };
+        // The first page has no room for a row, and each after it has one all
+        // the same.
+        let [first, second, third] = [1, 2, 3].map(|line| format!("src/a.ts:{line}:1"));
+        assert_eq!(page(&WHOLE), (vec![], Some(first.clone())));
+        assert_eq!(
+            page(&WHOLE.from(&first)),
+            (vec![first], Some(second.clone()))
+        );
+        assert_eq!(
+            page(&WHOLE.from(&second)),
+            (vec![second], Some(third.clone()))
+        );
+        assert_eq!(page(&WHOLE.from(&third)), (vec![third], None));
+    }
+
+    #[test]
+    fn a_terminal_has_no_header_where_no_row_fits_below_it() {
+        let mut messages = translated(1);
+        messages[0].message.text = "a".repeat(MOST);
+        let output = in_context(|context| {
+            let terminal = Terminal { stdout: true };
+            let all = listing(&messages, &[]);
+            listed_text(&all, context, terminal, false, Shows::Messages)
+        });
+        assert_eq!(output.stdout, "");
+        assert!(
+            output.stderr.starts_with("Listed: 0 of 1 messages\n"),
+            "{}",
+            output.stderr
+        );
+    }
+
+    #[test]
+    fn the_messages_of_a_long_table_that_lack_a_translation_are_all_it_has() {
+        let mut messages = translated(700);
+        for line in [3, 500, 690] {
+            messages[line - 1] = listed_at(&format!("src/a.ts:{line}:1"), "0a");
+        }
+        let few = listing(&messages, &[]);
+        let output = told(&few, &WHOLE, Shows::Messages);
+        assert_eq!(
+            places_of_pages(&few, &WHOLE, Shows::Messages),
+            [["src/a.ts:3:1", "src/a.ts:500:1", "src/a.ts:690:1"]]
+        );
+        assert!(
+            output.stderr.starts_with(concat!(
+                "Listed: only the 3 messages that lack a current translation, of 700 in all",
+                "; --path lists each message of a file or directory\n",
+                "\n3 messages lack a current translation\n"
+            )),
+            "{}",
+            output.stderr
+        );
+        // A page has the same rows as the first, from its place on.
+        let on = told(&few, &WHOLE.from("src/a.ts:400:1"), Shows::Messages);
+        assert_eq!(on.stdout.lines().count(), 3);
+        assert!(
+            on.stderr.starts_with(concat!(
+                "Listed: 2 of the 3 messages that lack a current translation, of 700 in all",
+                ", after 1 before them; --path lists each message of a file or directory\n",
+            )),
+            "{}",
+            on.stderr
+        );
+        // One of them is said to be one.
+        messages[2] = translated(3).remove(2);
+        messages[499] = translated(500).remove(499);
+        let one = listing(&messages, &[]);
+        for (scope, said) in [
+            (
+                WHOLE.clone(),
+                "only the 1 message that lacks a current translation, of 700 in all; ",
+            ),
+            (
+                WHOLE.from("src/a.ts:695:1"),
+                "0 of the 1 message that lacks a current translation, of 700 in all, after 1 before them; ",
+            ),
+        ] {
+            let told = told(&one, &scope, Shows::Messages).stderr;
+            assert!(told.starts_with(&format!("Listed: {said}")), "{told}");
+        }
+        // With room for all, each message is there.
+        let all = listing(&messages[..5], &[]);
+        assert_eq!(
+            told(&all, &WHOLE, Shows::Messages).stdout.lines().count(),
+            6
+        );
+        // Where each lacks one, they are the messages there are.
+        let lacking: Vec<sync::Listed> = (1..=300)
+            .map(|line| listed_at(&format!("src/a.ts:{line}:1"), &format!("{line:032x}")))
+            .collect();
+        let first = told(&listing(&lacking, &[]), &WHOLE, Shows::Messages);
+        let rows = first.stdout.lines().count() - 1;
+        let listed = format!("Listed: {rows} of 300 messages\nTo go on");
+        assert!(first.stderr.starts_with(&listed), "{}", first.stderr);
+    }
+
+    #[test]
+    fn a_long_list_of_the_files_named_has_each_item() {
+        let mut messages = translated(700);
+        messages[2] = listed_at("src/a.ts:3:1", "0a");
+        let reason = "This name is written so in every language it is sold in";
+        let all = Listing {
+            unasked: Some(unasked(2_000, &["'a'", "'b'"])),
+            kept: (1..=900)
+                .map(|line| kept(KeptBy::Annotation, line, &["'a'"], Some(reason)))
+                .collect(),
+            ..listing(&messages, &[])
+        };
+        for (shows, items) in [
+            (Shows::Messages, 700),
+            (Shows::Unasked, 2_000),
+            (Shows::Kept, 900),
+        ] {
+            // The root is all of the project, asked for by its name.
+            for part in [Scope::of(&["src"], None), Scope::files(&[])] {
+                let pages = places_of_pages(&all, &part, shows);
+                assert_eq!(pages.concat().len(), items, "{shows:?}");
+                let first = told(&all, &part, shows);
+                assert!(!first.stderr.contains("--path lists"), "{}", first.stderr);
+            }
+        }
+        let first = told(&all, &Scope::of(&["src"], None), Shows::Kept);
+        assert!(first.stdout.contains(reason), "{}", first.stdout);
+    }
+
+    #[test]
+    fn a_long_list_that_nothing_shortens_is_as_it_was() {
+        // Strings that differ, and reasons that are short.
+        let differ: Vec<String> = (1..=1_000).map(|at| format!("'name-{at}'")).collect();
+        let differ: Vec<&str> = differ.iter().map(String::as_str).collect();
+        let all = Listing {
+            unasked: Some(unasked(1_000, &differ)),
+            kept: (1..=900)
+                .map(|line| kept(KeptBy::Annotation, line, &["'a'"], Some("A brand")))
+                .collect(),
+            ..listing(&[], &[])
+        };
+        for (shows, header, what) in [
+            (Shows::Unasked, "Place\tText\n", "of 1000 strings"),
+            (
+                Shows::Kept,
+                "Place\tText\tKept by\tReason\n",
+                "of 900 texts kept as written",
+            ),
+        ] {
+            let first = told(&all, &WHOLE, shows);
+            let rows = first.stdout.lines().count() - 1;
+            assert!(first.stdout.starts_with(header), "{}", first.stdout);
+            let listed = format!("Listed: {rows} {what}\nTo go on from there, run:\n");
+            assert!(first.stderr.starts_with(&listed), "{}", first.stderr);
+        }
+    }
+
+    /// The places from the line `1` to the line `last` of `src/a.ts`, whose
+    /// texts are `texts` in turn.
+    fn unasked(last: usize, texts: &[&str]) -> Vec<Place> {
+        let places = (1..=last).zip(texts.iter().cycle());
+        let places = places.map(|(line, text)| Place {
+            path: "src/a.ts".to_owned(),
+            line,
+            column: 1,
+            text: (*text).to_owned(),
+        });
+        places.collect()
+    }
+
+    #[test]
+    fn a_long_list_of_what_is_not_asked_about_has_each_string_once() {
+        let all = |count: usize, texts: &[&str]| Listing {
+            unasked: Some(unasked(count, texts)),
+            ..listing(&translated(1), &[])
+        };
+        let few = told(&all(3, &["'a'", "'b'"]), &WHOLE, Shows::Unasked);
+        assert_eq!(few.stdout.lines().count(), 4);
+        assert!(few.stderr.starts_with("Not asked about: 3 strings"));
+        let many = told(&all(2_000, &["'a'", "'b'", "'a'"]), &WHOLE, Shows::Unasked);
+        assert_eq!(
+            many.stdout,
+            "Place\tText\tPlaces\nsrc/a.ts:1:1\t'a'\t1333\nsrc/a.ts:2:1\t'b'\t667\n"
+        );
+        assert!(
+            many.stderr.starts_with(concat!(
+                "Listed: each string at its first place",
+                "; --path lists each place in a file or directory\n",
+                "\nNot asked about: 2000 "
+            )),
+            "{}",
+            many.stderr
+        );
+    }
+
+    #[test]
+    fn a_list_with_no_room_left_for_what_is_said_of_it_is_cut() {
+        // Alone, all of its rows would fit.
+        let count = 845;
+        let listed = |texts: &[&str]| {
+            let places = unasked(count, texts);
+            assert!(Table::of_unasked(&places).text(usize::MAX, false).len() <= MOST);
+            Listing {
+                unasked: Some(places),
+                ..listing(&translated(1), &[])
+            }
+        };
+        // Of strings that read alike, a row for each says all there is.
+        let alike = told(&listed(&["'a'", "'b'"]), &WHOLE, Shows::Unasked);
+        assert_eq!(
+            alike.stdout,
+            "Place\tText\tPlaces\nsrc/a.ts:1:1\t'a'\t423\nsrc/a.ts:2:1\t'b'\t422\n"
+        );
+        // Nothing is shorter of those that differ.
+        let differ: Vec<String> = ('\u{4e00}'..).take(count).map(String::from).collect();
+        let differ: Vec<&str> = differ.iter().map(String::as_str).collect();
+        let all = listed(&differ);
+        let first = told(&all, &WHOLE, Shows::Unasked);
+        let rows = first.stdout.lines().count() - 1;
+        assert!(rows < count, "{rows}");
+        assert!(first
+            .stdout
+            .starts_with("Place\tText\nsrc/a.ts:1:1\t\u{4e00}\n"));
+        assert!(
+            first
+                .stderr
+                .starts_with(&format!("Listed: {rows} of {count} strings\nTo go on")),
+            "{}",
+            first.stderr
+        );
+        let pages = places_of_pages(&all, &WHOLE, Shows::Unasked);
+        assert_eq!(pages.concat().len(), count);
+    }
+
+    #[test]
+    fn strings_of_which_only_the_start_is_shown_are_not_taken_for_one() {
+        let long = "'the start of a long one…";
+        let all = Listing {
+            unasked: Some(unasked(1_000, &[long, "'b'"])),
+            ..listing(&[], &[])
+        };
+        let pages = places_of_pages(&all, &WHOLE, Shows::Unasked);
+        assert_eq!(pages.concat().len(), 501);
+        let first = told(&all, &WHOLE, Shows::Unasked);
+        assert!(first.stdout.starts_with(&format!(
+            "Place\tText\tPlaces\nsrc/a.ts:1:1\t{long}\t1\nsrc/a.ts:2:1\t'b'\t500\nsrc/a.ts:3:1\t{long}\t1\n"
+        )));
+        let rows = first.stdout.lines().count() - 1;
+        assert!(first.stderr.starts_with(&format!(
+            "Listed: {rows} of 501 strings, each at its first place; --path lists each place in "
+        )));
+        assert!(goes_on(&first)
+            .unwrap()
+            .starts_with("intlify status --unasked --next src/a.ts:"));
+    }
+
+    #[test]
+    fn a_long_list_of_what_is_kept_has_the_start_of_each_reason() {
+        let reason = "This name is written so in every language it is sold in";
+        let all = |count: usize| Listing {
+            kept: (1..=count)
+                .map(|line| kept(KeptBy::Annotation, line, &["'a'"], Some(reason)))
+                .collect(),
+            ..listing(&translated(1), &[])
+        };
+        let few = told(&all(3), &WHOLE, Shows::Kept);
+        assert_eq!(few.stdout.matches(reason).count(), 3);
+        let many = told(&all(900), &WHOLE, Shows::Kept);
+        let start = excerpt(reason);
+        assert_eq!(many.stdout.matches(reason).count(), 0);
+        let rows = many.stdout.lines().count() - 1;
+        assert_eq!(many.stdout.matches(&start).count(), rows);
+        let listed = format!(
+            "Listed: {rows} of 900 texts kept as written, each with the start of its reason{}\n",
+            "; --path lists those of a file or directory with the whole of it"
+        );
+        assert!(many.stderr.starts_with(&listed), "{}", many.stderr);
+        assert!(goes_on(&many)
+            .unwrap()
+            .starts_with("intlify status --kept --next src/app.ts:"));
+        let pages = places_of_pages(&all(900), &WHOLE, Shows::Kept);
+        assert_eq!(pages.concat().len(), 900);
+    }
+
+    #[test]
+    fn a_page_of_a_part_is_of_the_same_part() {
+        let mut messages = translated(700);
+        messages.extend(translated(5).into_iter().map(|mut listed| {
+            listed.message.place = listed.message.place.replace("src/a.ts", "src/b.ts");
+            listed
+        }));
+        let all = listing(&messages, &[]);
+        let part = Scope::of(&["src/a.ts"], None);
+        let first = told(&all, &part, Shows::Messages);
+        assert!(goes_on(&first)
+            .unwrap()
+            .starts_with("intlify status --path src/a.ts --next src/a.ts:"));
+        let pages = places_of_pages(&all, &part, Shows::Messages);
+        assert_eq!(pages.concat().len(), 700);
+    }
+
+    #[test]
+    fn the_diagnostics_have_the_room_before_the_table() {
+        let warned: Vec<Warning> = (1..=1_000)
+            .map(|line| {
+                let path = if line % 3 == 0 {
+                    "src/b.ts"
+                } else {
+                    "src/a.ts"
+                };
+                crate::test_support::warning("page-text", path, line)
+            })
+            .collect();
+        let output = told(&listing(&translated(700), &warned), &WHOLE, Shows::Messages);
+        let rows = output.stdout.lines().count() - 1;
+        assert!(
+            output.stderr.starts_with(&format!(
+                concat!(
+                    "Listed: {} of 700 messages\n",
+                    "To go on from there, run:\n",
+                    "    intlify status --next src/a.ts:{}:1 --profile web\n",
+                    "\n",
+                    "Warning: The project has 1000 warnings that stop a production build\n",
+                    "  page-text: It is page-text.\n",
+                    "  fix: Fix it.\n",
+                    "  1000 places in 2 files; the first 5:\n",
+                    "    src/a.ts:1:1  'a'\n",
+                    "    src/a.ts:2:1  'a'\n",
+                    "    src/b.ts:3:1  'a'\n",
+                    "    src/a.ts:4:1  'a'\n",
+                    "    src/a.ts:5:1  'a'\n",
+                    "\n",
+                    "Files to settle first, by their warnings:\n",
+                    "  src/a.ts  667 warnings\n",
+                    "  src/b.ts  333 warnings\n",
+                    "\n",
+                    "Every message has a current translation in each requested locale; 1000 warnings need a look\n",
+                    "\n",
+                    "To list each page-text in the first file to settle, run:\n",
+                    "    intlify status --path src/a.ts --kind page-text --profile web\n",
+                ),
+                rows,
+                rows + 1
+            )),
+            "{}",
+            output.stderr
+        );
+        assert!(rows > 100, "{rows}");
+        // A page of the table counts them, and lists them no more, nor sends a
+        // reader to look at them.
+        let page = told(
+            &listing(&translated(700), &warned),
+            &WHOLE.from("src/a.ts:2:1"),
+            Shows::Messages,
+        );
+        assert!(goes_on(&page).is_some());
+        assert!(
+            page.stderr.contains(concat!(
+                "\n\nWarning: The project has 1000 warnings that stop a production build\n",
+                "\nEvery message has a current translation in each requested locale\n",
+            )),
+            "{}",
+            page.stderr
+        );
+    }
+
+    #[test]
+    fn a_list_of_one_kind_is_all_that_is_listed_page_by_page() {
+        let warned: Vec<Warning> = (1..=1_200)
+            .map(|line| crate::test_support::warning("page-text", "src/a.ts", line))
+            .collect();
+        let all = listing(&translated(700), &warned);
+        let mut scope = Scope::of(&["src"], Some("page-text"));
+        let mut places = 0;
+        loop {
+            let page = told(&all, &scope, Shows::Kind);
+            assert_eq!(page.stdout, "");
+            assert!(page.stderr.len() <= MOST);
+            assert!(page.stderr.starts_with(
+                "Warning: All of the project's 1200 warnings are page-text in src; they stop a production build\n"
+            ));
+            places += page.stderr.matches("\n    src/a.ts:").count();
+            let after =
+                "\nAfter settling each warning, run:\n    intlify registry update --profile web\n";
+            let Some(next) = next_of(&page) else {
+                assert!(
+                    page.stderr.ends_with(&format!("\n{after}")),
+                    "{}",
+                    page.stderr
+                );
+                break;
+            };
+            assert_eq!(
+                goes_on(&page).unwrap(),
+                format!("intlify status --path src --kind page-text --next {next} --profile web")
+            );
+            assert!(page.stderr.ends_with(after), "{}", page.stderr);
+            scope = scope.from(&next);
+        }
+        assert_eq!(places, 1_200);
+    }
+
+    #[test]
+    fn a_list_of_what_stops_nothing_goes_on_before_the_next_file_to_settle() {
+        let mut warned: Vec<Warning> = (1..=1_200)
+            .map(|line| crate::test_support::warning("message-repeated", "src/a.ts", line))
+            .collect();
+        warned.push(crate::test_support::warning("page-text", "index.html", 1));
+        let all = listing(&translated(3), &warned);
+        let other = "\nTo list what is left in the next file to settle, run:\n    intlify status --path index.html --profile web\n";
+        let mut scope = Scope::of(&[], Some("message-repeated"));
+        let first = told(&all, &scope, Shows::Kind);
+        let next = next_of(&first).unwrap();
+        assert!(!first.stderr.contains(other), "{}", first.stderr);
+        assert!(
+            first.stderr.ends_with(&format!(
+                "\nTo go on from there, run:\n    intlify status --kind message-repeated --next {next} --profile web\n"
+            )),
+            "{}",
+            first.stderr
+        );
+        // Its last page is followed by that file.
+        let mut page = first;
+        while let Some(next) = next_of(&page) {
+            scope = scope.from(&next);
+            page = told(&all, &scope, Shows::Kind);
+        }
+        assert!(page.stderr.ends_with(other), "{}", page.stderr);
+    }
+
+    #[test]
+    fn one_blank_line_comes_before_what_to_run_next() {
+        let warned = [crate::test_support::warning("page-text", "src/a.ts", 1)];
+        let all = listing(&translated(1), &warned);
+        for (kind, shows, before) in [
+            // Nothing is counted below a list of one kind.
+            (Some("page-text"), Shows::Kind, "    src/a.ts:1:1  'a'\n"),
+            (None, Shows::Messages, "1 warning above needs a look\n"),
+        ] {
+            let output = told(&all, &Scope::of(&["src"], kind), shows);
+            assert!(
+                output.stderr.contains(&format!(
+                    "{before}\nAfter settling each warning, run:\n    intlify"
+                )),
+                "{}",
+                output.stderr
+            );
+        }
+    }
+
+    #[test]
+    fn a_list_of_one_kind_comes_to_an_end_where_the_command_after_it_takes_all_the_room() {
+        // The command names each of the paths again.
+        let dir = format!("src/{}/", "a".repeat(200));
+        let paths: Vec<String> = (10..90).map(|n| format!("{dir}{n}.ts")).collect();
+        let warned = paths
+            .iter()
+            .map(|path| crate::test_support::warning("page-text", path, 1));
+        let all = listing(&translated(1), &warned.collect::<Vec<_>>());
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let part = Scope::of(&paths, Some("page-text"));
+        // The files a page has a place in, and the one the next starts from.
+        let page = |scope: &Scope| {
+            let output = told(&all, scope, Shows::Kind);
+            let place = format!("\n    {dir}");
+            let places = output.stderr.split(&place).skip(1);
+            let files = places.map(|rest| rest[..2].to_owned());
+            let next = next_of(&output).map(|next| next[dir.len()..].to_owned());
+            (files.collect::<Vec<_>>(), next)
+        };
+        let from = |file: &str| part.from(&format!("{dir}{file}.ts:1:1"));
+        let at = |file: &str| Some(format!("{file}.ts:1:1"));
+        assert_eq!(page(&part), (vec!["10".to_owned()], at("11")));
+        assert_eq!(page(&from("11")), (vec!["11".to_owned()], at("12")));
+        assert_eq!(page(&from("89")), (vec!["89".to_owned()], None));
+    }
+
+    #[test]
+    fn on_a_terminal_the_columns_are_as_wide_as_what_a_page_shows() {
+        let mut messages = translated(700);
+        let path = "src/a/long/path/to/the/last/one.ts";
+        messages.push(listed_at(&format!("{path}:1:1"), "0a"));
+        for listed in &mut messages {
+            listed.locales[1].1 = sync::LocaleState::Translated;
+        }
+        // The rows are in the order of their places, whatever they come in.
+        messages.rotate_left(300);
+        let output = in_context(|context| {
+            listed_text(
+                &listing(&messages, &[]),
+                context,
+                Terminal { stdout: true },
+                false,
+                Shows::Messages,
+            )
+        });
+        assert!(output
+            .stdout
+            .lines()
+            .nth(1)
+            .unwrap()
+            .starts_with("src/a.ts:1:1"));
+        assert!(!output.stdout.contains(path));
+        let first = output.stdout.lines().next().unwrap();
+        assert!(first.starts_with("Place           Text"), "{first}");
+        assert!(output.stderr.starts_with("\nListed: "), "{}", output.stderr);
     }
 }

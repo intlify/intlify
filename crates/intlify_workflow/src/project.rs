@@ -35,6 +35,9 @@ use crate::units::refused_in;
 /// Where the registry state is kept, below the project root.
 pub const STATE_DIR: &str = ".intlify/registry";
 
+/// The file there that holds what the last update decided of each ID.
+pub(crate) const LAST_UPDATE: &str = ".intlify/registry/artifacts/update.json";
+
 /// The most lines one derived edit may change.
 const MAX_CHANGED_LINES: usize = 4096;
 
