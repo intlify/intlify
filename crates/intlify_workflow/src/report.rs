@@ -2796,11 +2796,12 @@ mod tests {
             let most = crate::identity::MostChanged {
                 unit: "src/app.ts".to_owned(),
                 places: 400,
+                recorded: Some(327),
             };
             let named =
                 identity_failure(&IdentityFailure::TooMuchChanged(Some(most)), context, &[]);
             assert!(named.message.ends_with(
-                "Too much changed since the last update for one update to record, the most of it in src/app.ts, where 400 places changed: update after each part of the change."
+                "Too much changed since the last update for one update to record, the most of it in src/app.ts, where 400 places changed, of which one update records 327 at most: update after each part of the change."
             ));
             assert_eq!(named.data["path"], "src/app.ts");
             assert_eq!(commands(&named), commands(&failure));

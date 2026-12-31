@@ -590,6 +590,9 @@ pub struct MostChanged {
     pub unit: String,
     /// How many places changed in it.
     pub places: usize,
+    /// How many of those one update records at most, where that is not each: a
+    /// change of a unit with many messages is recorded with each of them.
+    pub recorded: Option<usize>,
 }
 
 impl fmt::Display for MostChanged {
@@ -599,7 +602,11 @@ impl fmt::Display for MostChanged {
             "the most of it in {}, where {}",
             on_one_line(&self.unit),
             text::count(self.places, "place changed", "places changed")
-        )
+        )?;
+        match self.recorded {
+            Some(most) => write!(f, ", of which one update records {most} at most"),
+            None => Ok(()),
+        }
     }
 }
 
@@ -2454,12 +2461,18 @@ fn most_changed(
                 declared.get(next).is_some_and(|range| meets(*range, &now))
             })
             .count();
+        if carried == 0 {
+            return None;
+        }
         let size = serde_json::to_vec(edit).map_or(0, |edit| edit.len());
+        let changed = edit.replacements().len();
+        let most = usize::try_from(identity_limits().replacements).unwrap_or(usize::MAX);
         let changed = MostChanged {
             unit: places.path(after.unit().as_str())?.to_owned(),
-            places: edit.replacements().len(),
+            places: changed,
+            recorded: Some(most / carried).filter(|most| *most < changed),
         };
-        (carried > 0).then_some((carried * size, changed))
+        Some((carried * size, changed))
     };
     // From the last, so that of two with as much the first is named.
     let of_each = edits.iter().rev().filter_map(recorded);
@@ -3170,16 +3183,25 @@ mod tests {
 
     #[test]
     fn too_much_changed_names_the_unit_the_most_of_it_is_in() {
-        let said = |unit: &str, places| {
-            let unit = unit.to_owned();
-            IdentityFailure::TooMuchChanged(Some(MostChanged { unit, places })).to_string()
+        let said = |unit: &str, places, recorded| {
+            let most = MostChanged {
+                unit: unit.to_owned(),
+                places,
+                recorded,
+            };
+            IdentityFailure::TooMuchChanged(Some(most)).to_string()
         };
-        let many = said("src/app.ts", 400);
+        let many = said("src/app.ts", 400, None);
         assert!(
             many.starts_with("too much changed since the last update for one update to record, the most of it in src/app.ts, where 400 places changed, so nothing was updated; "),
             "{many}"
         );
-        let one = said("src/a\nb.ts", 1);
+        let some = said("src/app.ts", 400, Some(327));
+        assert!(
+            some.contains(" in src/app.ts, where 400 places changed, of which one update records 327 at most, so nothing was updated; "),
+            "{some}"
+        );
+        let one = said("src/a\nb.ts", 1, None);
         assert!(
             one.contains(" in src/a\\nb.ts, where 1 place changed, so "),
             "{one}"
@@ -3231,8 +3253,11 @@ mod tests {
     }
 
     fn most_in(unit: &str, places: usize) -> MostChanged {
-        let unit = unit.to_owned();
-        MostChanged { unit, places }
+        MostChanged {
+            unit: unit.to_owned(),
+            places,
+            recorded: None,
+        }
     }
 
     #[test]
@@ -3721,8 +3746,7 @@ mod tests {
     /// That more changed than one update records, in the one unit of
     /// [`project_of`].
     fn all_in_the_app(places: usize) -> IdentityFailure {
-        let unit = "src/app.ts".to_owned();
-        IdentityFailure::TooMuchChanged(Some(MostChanged { unit, places }))
+        IdentityFailure::TooMuchChanged(Some(most_in("src/app.ts", places)))
     }
 
     #[test]
@@ -3748,6 +3772,32 @@ mod tests {
         assert!(
             matches!(update(&config), Ok(UpdateReport::Updated(changes)) if changes.kept == 330)
         );
+    }
+
+    #[test]
+    fn more_places_than_one_update_records_of_a_unit_say_how_many_it_does() {
+        // Each of 800 messages would record each of 800 changed lines.
+        let (dir, config) = project_of(800);
+        let path = dir.path().join("src/app.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        let space = |lines: usize| {
+            let spaced = source.replacen("intent('", "intent( '", lines);
+            std::fs::write(&path, spaced).unwrap();
+        };
+        for places in [800, 656] {
+            space(places);
+            let most = MostChanged {
+                recorded: Some(655),
+                ..most_in("src/app.ts", places)
+            };
+            assert_eq!(
+                update(&config),
+                Err(IdentityFailure::TooMuchChanged(Some(most)))
+            );
+        }
+        // Of so many, each is recorded, and nothing is said of it.
+        space(655);
+        assert_eq!(most_of(&config), Some(most_in("src/app.ts", 655)));
     }
 
     #[test]
