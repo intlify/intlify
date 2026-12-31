@@ -23,7 +23,7 @@ fix: Write the whole text as one message with placeholders, such as `intent('Hel
   src/page.ts:41:22  'Seats: ' + seats
 ```
 
-A place a diagnostic about one parameter is at names the parameter before its text, as in `src/app.ts:3:5  ($name)  intent('Hi {$who}')`, and one about a bound of the analysis names the bound. A message that is not valid MF2 is reported by the parser's code, such as `unclosed-expression`, with the parser's description of what is wrong. With `--json`, each diagnostic is an item of its own, with its code, what it means, how to fix it, and its place.
+A place a diagnostic about one parameter is at names the parameter before its text, as in `src/app.ts:3:5  ($name)  intent('Hi {$who}')`, and one about a bound of the analysis names the bound. A message that is not valid MF2 is reported by the parser's code, such as `unclosed-expression`, with the parser's description of what is wrong. With `--json`, each kind of diagnostic is an item, with its code, what it means, how to fix it, and each place it is at.
 
 | Code | What it means | How to fix it |
 | --- | --- | --- |

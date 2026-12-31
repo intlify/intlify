@@ -29,8 +29,8 @@ use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
     intlify_line, option_words, settlement, shell_line_but, too_many_choices, uncomment_first,
-    About, Blocking, Choice, ChoiceFailure, Explained, IdentityFailure, Settle, Undeclared,
-    Unestablished, Warning, BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
+    About, Choice, ChoiceFailure, IdentityFailure, Settle, Undeclared, Unestablished, Warning,
+    BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
 };
 use crate::kinds::{kinds, Kind};
 use crate::limits::Bytes;
@@ -285,49 +285,45 @@ pub(crate) fn place_of(location: &str, text: &str) -> Value {
     })
 }
 
-/// A diagnostic at `at` that reports `reason`, a code when it is
-/// `explained` and else a sentence, given `unexplained` as its reason: its
-/// place as `field`, its code, what it is about, what it means, how to fix
-/// it, and its place.
-fn diagnostic(at: &Place, reason: &str, explained: Option<&Explained>, unexplained: &str) -> Value {
-    match explained {
-        Some(explained) => json!({
-            "field": at.location(),
-            "reason": reason,
-            "about": explained.about.as_ref().map(About::whole),
-            "message": explained.meaning,
-            "fix": explained.fix,
-            "place": place(at),
-        }),
-        None => json!({
-            "field": at.location(),
-            "reason": unexplained,
-            "about": null,
-            "message": reason,
-            "fix": null,
-            "place": place(at),
-        }),
-    }
+/// One kind of what a command found at `places`: what it is called, what it
+/// means, and how to fix it, each once however many places there are, and
+/// before them.
+fn kind(reason: &str, message: &str, fix: Option<&str>, places: &[Value]) -> Value {
+    json!({
+        "reason": reason,
+        "message": message,
+        "fix": fix,
+        "count": places.len(),
+        "places": places,
+    })
 }
 
-/// A warning of the analysis or the build.
-pub(crate) fn warning(warning: &Warning) -> Value {
-    diagnostic(
-        &warning.place,
-        &warning.reason,
-        warning.explained.as_ref(),
-        reason::BUILD_WARNING,
-    )
+/// Each of `kinds`, with its places and what it is about at each; one that is
+/// a sentence rather than a code is given `unexplained` as its reason.
+fn by_kind(kinds: &[Kind], unexplained: &str) -> Vec<Value> {
+    kinds
+        .iter()
+        .map(|found| {
+            let places: Vec<Value> = found
+                .places
+                .iter()
+                .map(|told| {
+                    let mut at = place(&told.place);
+                    at["about"] = json!(told.about.as_ref().map(About::whole));
+                    at
+                })
+                .collect();
+            match &found.means {
+                Some(means) => kind(&found.reason, &means.meaning, Some(&means.fix), &places),
+                None => kind(unexplained, &found.reason, None, &places),
+            }
+        })
+        .collect()
 }
 
-/// A diagnostic that blocks the analysis, as an issue.
-fn blocking(item: &Blocking) -> Value {
-    diagnostic(
-        &item.place,
-        &item.reason,
-        item.explained.as_ref(),
-        reason::BUILD_ERROR,
-    )
+/// Each kind of `warnings`, which the analysis or the build gave.
+pub(crate) fn warnings(warnings: &[Warning]) -> Vec<Value> {
+    by_kind(&kinds(warnings), reason::BUILD_WARNING)
 }
 
 /// Why `intlify status --check` failed, `headline`: each translation that
@@ -382,7 +378,7 @@ pub(crate) fn check_failure(
     if !refused.is_empty() {
         failure = failure.noting(&refused_locales_fix(&refused));
     }
-    failure.warnings = warnings.iter().map(warning).collect();
+    failure.warnings = self::warnings(warnings);
     failure
 }
 
@@ -898,9 +894,9 @@ pub(crate) fn identity_failure(
                 ),
             )
             .then(context.again(context.options, "After fixing each issue"));
-            failure.issues = items.iter().map(blocking).collect();
-            failure.warnings = warnings.iter().map(warning).collect();
             failure.stopping = kinds(items);
+            failure.issues = by_kind(&failure.stopping, reason::BUILD_ERROR);
+            failure.warnings = self::warnings(warnings);
             failure.warned.clone_from(warnings);
             failure
         }
@@ -1634,29 +1630,44 @@ pub(crate) fn unchanged_fix(options: &[String]) -> String {
     )
 }
 
-/// A warning an import gave about one translation: what it asks of a call
-/// that its source does not, or that it is the same as its source. It has
-/// what a diagnostic has, and names the item as an issue does; the command
-/// its fix names is given `options`.
-pub(crate) fn import_warning(
-    subject: &intlify_sync::Subject,
-    warning: &intlify_store::CandidateWarning,
+/// Each kind of `warnings`, which an import gave about the translations it
+/// took: that one asks of a call what its source does not, or is the same as
+/// its source. Each place is that of the message, with the item the
+/// translation answers; the command a fix names is given `options`.
+pub(crate) fn import_warnings(
+    warnings: &[(intlify_sync::Subject, intlify_store::CandidateWarning)],
     options: &[String],
-) -> Value {
-    let (reason, about, fix) = match warning {
-        intlify_store::CandidateWarning::NumberFunction(name) => (
-            reason::NUMBER_FUNCTION_ON_TEXT,
-            Some(format!("${name}")),
-            number_fix(options),
-        ),
-        intlify_store::CandidateWarning::Unchanged => {
-            (reason::CANDIDATE_UNCHANGED, None, unchanged_fix(options))
+) -> Vec<Value> {
+    let mut found: Vec<(&intlify_store::CandidateWarning, Vec<Value>)> = Vec::new();
+    for (subject, warning) in warnings {
+        let mut at = place_of(&subject.place, &subject.text);
+        at["about"] = match warning {
+            intlify_store::CandidateWarning::NumberFunction(name) => json!(format!("${name}")),
+            intlify_store::CandidateWarning::Unchanged => Value::Null,
+        };
+        let requirement = &subject.requirement;
+        at["intentId"] = json!(requirement.intent_id);
+        at["revision"] = json!(requirement.revision);
+        at["locale"] = json!(requirement.locale);
+        match found.iter_mut().find(|(like, _)| *like == warning) {
+            Some((_, places)) => places.push(at),
+            None => found.push((warning, vec![at])),
         }
-    };
-    let mut warned = item(subject, reason, &warning.to_string());
-    warned["about"] = Value::from(about);
-    warned["fix"] = Value::from(fix);
-    warned
+    }
+    found
+        .into_iter()
+        .map(|(warning, places)| {
+            let (reason, fix) = match warning {
+                intlify_store::CandidateWarning::NumberFunction(_) => {
+                    (reason::NUMBER_FUNCTION_ON_TEXT, number_fix(options))
+                }
+                intlify_store::CandidateWarning::Unchanged => {
+                    (reason::CANDIDATE_UNCHANGED, unchanged_fix(options))
+                }
+            };
+            kind(reason, &warning.to_string(), Some(&fix), &places)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1668,7 +1679,7 @@ mod tests {
 
     use super::*;
     use crate::config::Problem;
-    use crate::identity::{Candidate, ChoiceKind};
+    use crate::identity::{Blocking, Candidate, ChoiceKind, Explained};
     use crate::sources::CaptureFailure;
     use crate::text::SHOWN;
 
@@ -2078,63 +2089,86 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_diagnostic_keeps_its_code_meaning_and_fix() {
-        let explained = Explained {
-            about: Some(About::Name("$name".to_owned())),
-            meaning: "It is missing.".to_owned(),
-            fix: "Pass it.".to_owned(),
-        };
-        assert_eq!(
-            warning(&Warning {
-                place: at(),
-                reason: "parameter-missing".to_owned(),
-                explained: Some(explained),
-            }),
-            json!({
-                "field": "src/app.ts:3:25",
-                "reason": "parameter-missing",
-                "about": "$name",
-                "message": "It is missing.",
-                "fix": "Pass it.",
-                "place": { "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox'" },
-            })
-        );
-        // A line names some of many places, and a document all of them.
-        let places = ["a", "b", "c", "d", "e"].map(str::to_owned);
-        let repeated = warning(&Warning {
-            place: at(),
-            reason: "message-repeated".to_owned(),
+    /// A warning at `line` of the unit, with what `code` means, `about` it.
+    fn warning(code: &str, line: usize, about: Option<About>) -> Warning {
+        Warning {
+            place: Place { line, ..at() },
+            reason: code.to_owned(),
             explained: Some(Explained {
-                about: Some(About::Places("also at".into(), places.into())),
-                meaning: "It is there too.".to_owned(),
-                fix: "Declare it once.".to_owned(),
+                about,
+                meaning: "It is missing.".to_owned(),
+                fix: "Pass it.".to_owned(),
             }),
-        });
-        assert_eq!(repeated["about"], "also at a, b, c, d, and e");
-        let sentence = warning(&Warning {
-            place: at(),
-            reason: "the ja translation formats it".to_owned(),
-            explained: None,
-        });
+        }
+    }
+
+    #[test]
+    fn a_kind_of_warning_says_its_meaning_and_fix_once_before_its_places() {
+        let about = Some(About::Name("$name".to_owned()));
+        let written = warnings(&[
+            warning("parameter-missing", 3, about),
+            warning("page-text", 4, None),
+            warning("parameter-missing", 9, None),
+        ]);
+        // The members come in this order, which a reader of its start relies on.
         assert_eq!(
-            (
-                sentence["reason"].clone(),
-                sentence["message"].clone(),
-                sentence["fix"].clone()
-            ),
-            (
-                json!("build_warning"),
-                json!("the ja translation formats it"),
-                Value::Null
+            written[0].to_string(),
+            concat!(
+                r#"{"reason":"parameter-missing","message":"It is missing.","fix":"Pass it.","count":2,"places":["#,
+                r#"{"path":"src/app.ts","line":3,"column":25,"text":"'Team inbox'","about":"$name"},"#,
+                r#"{"path":"src/app.ts","line":9,"column":25,"text":"'Team inbox'","about":null}]}"#,
             )
         );
-        let blocked = blocking(&Blocking {
+        assert_eq!(written.len(), 2);
+        assert_eq!(
+            (&written[1]["reason"], &written[1]["count"]),
+            (&json!("page-text"), &json!(1))
+        );
+        assert!(warnings(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_document_names_each_of_the_places_a_warning_is_about() {
+        // A line for a reader names some of them.
+        let places = ["a", "b", "c", "d", "e"].map(str::to_owned);
+        let about = About::Places("also at".into(), places.into());
+        assert_eq!(
+            warnings(&[warning("message-repeated", 3, Some(about))])[0]["places"][0]["about"],
+            "also at a, b, c, d, and e"
+        );
+    }
+
+    #[test]
+    fn what_the_build_says_in_a_sentence_has_a_reason_of_its_own() {
+        let sentence = "the ja translation formats it";
+        let warned = Warning {
             place: at(),
-            reason: "it cannot be read".to_owned(),
+            reason: sentence.to_owned(),
             explained: None,
+        };
+        let said = |written: &Value| {
+            [&written["reason"], &written["message"], &written["fix"]].map(Value::clone)
+        };
+        assert_eq!(
+            said(&warnings(&[warned])[0]),
+            [json!("build_warning"), json!(sentence), Value::Null]
+        );
+        let blocked = Blocking {
+            place: at(),
+            reason: sentence.to_owned(),
+            explained: None,
+        };
+        let failure = within("sync", |context| {
+            identity_failure(
+                &IdentityFailure::Blocked(vec![blocked], Vec::new()),
+                context,
+                &[],
+            )
         });
-        assert_eq!(blocked["reason"], "build_error");
+        assert_eq!(
+            said(&failure.issues[0]),
+            [json!("build_error"), json!(sentence), Value::Null]
+        );
     }
 
     #[test]
@@ -3650,27 +3684,46 @@ mod tests {
             .ends_with("in ja: its translation changed since the entry was written"));
         assert!(replaced.details[1].ends_with("in ja: it has a translation already"));
         let options = ["--profile".to_owned(), "web".to_owned()];
-        let warned = import_warning(
-            &subject("src/app.ts:2:9"),
-            &intlify_store::CandidateWarning::NumberFunction("count".to_owned()),
+        let number = |name: &str| intlify_store::CandidateWarning::NumberFunction(name.to_owned());
+        let warned = import_warnings(
+            &[
+                (subject("src/app.ts:2:9"), number("count")),
+                (
+                    subject("src/app.ts:2:9"),
+                    intlify_store::CandidateWarning::Unchanged,
+                ),
+                (subject("src/app.ts:4:9"), number("count")),
+                (subject("src/app.ts:4:9"), number("size")),
+            ],
             &options,
         );
+        let [counts, unchanged, sizes] = warned.as_slice() else {
+            panic!("{warned:?}");
+        };
         assert_eq!(
-            (warned["reason"].clone(), warned["field"].clone()),
-            (json!("number_function_on_text"), json!("0a1b/ja"))
+            counts["places"],
+            json!([2, 4].map(|line| json!({
+                "path": "src/app.ts",
+                "line": line,
+                "column": 9,
+                "text": "'Save'",
+                "about": "$count",
+                "intentId": "0a1b",
+                "revision": "r1",
+                "locale": "ja",
+            })))
         );
-        assert_eq!(warned["about"], "$count");
         assert_eq!(
-            warned["fix"],
+            [counts, sizes].map(|kind| (kind["reason"].clone(), kind["count"].clone())),
+            [2, 1].map(|count| (json!("number_function_on_text"), json!(count)))
+        );
+        assert!(sizes["message"].as_str().unwrap().contains(" $size "));
+        assert_eq!(
+            counts["fix"],
             "If the value is always a number, annotate it with `:number` or `:integer` in the source, such as `{$count :number}`; otherwise run `intlify sync --profile web --revise` with its place, and write the translation without a numeric function on it."
         );
-        let unchanged = import_warning(
-            &subject("src/app.ts:2:9"),
-            &intlify_store::CandidateWarning::Unchanged,
-            &options,
-        );
         assert_eq!(unchanged["reason"], "candidate_unchanged");
-        assert_eq!(unchanged["about"], Value::Null);
+        assert_eq!(unchanged["places"][0]["about"], Value::Null);
         assert_eq!(
             unchanged["message"],
             "the candidate is the same as its source, so the message shows untranslated in this locale"

@@ -517,10 +517,7 @@ fn initialized_json(
     let warnings = outcome.map_or(&[][..], |outcome| &outcome.warnings);
     let mut document = written_json(config, written, outcome.map(|outcome| &outcome.report));
     document.insert("outcome".to_owned(), json!("created"));
-    document.insert(
-        "warnings".to_owned(),
-        warnings.iter().map(report::warning).collect(),
-    );
+    document.insert("warnings".to_owned(), json!(report::warnings(warnings)));
     let when = if outcome.is_none() {
         "To give each message in the sources an ID, and after each edit of UI text"
     } else if warnings.iter().any(Warning::stops_a_check) {
@@ -1554,13 +1551,7 @@ fn execute_json(
                     "left": imported.left,
                 },
                 "outcome": if imported.count > 0 { "imported" } else { "unchanged" },
-                "warnings": imported
-                    .warnings
-                    .iter()
-                    .map(|(subject, warning)| {
-                        report::import_warning(subject, warning, options)
-                    })
-                    .collect::<Vec<_>>(),
+                "warnings": report::import_warnings(&imported.warnings, options),
                 "next": [],
             })),
             Err(failure) => failed(&report::sync_failure(&failure, context)),
@@ -1701,7 +1692,7 @@ fn listed_json(
         "summary": listed_summary(messages),
         "kept": kept_json(kept),
         "unasked": unasked_json(unasked.as_deref(), shows == Shows::Unasked),
-        "warnings": warnings.iter().map(report::warning).collect::<Vec<_>>(),
+        "warnings": report::warnings(warnings),
         "next": next_json(&next),
     })
 }
@@ -1749,7 +1740,7 @@ fn updated_json(outcome: &UpdateOutcome) -> serde_json::Value {
             UpdateReport::Unchanged => "unchanged",
             UpdateReport::Updated(_) => "updated",
         },
-        "warnings": outcome.warnings.iter().map(report::warning).collect::<Vec<_>>(),
+        "warnings": report::warnings(&outcome.warnings),
         "next": [],
     })
 }
@@ -2760,23 +2751,15 @@ mod tests {
             document["registry"]["changes"][0]["place"]["text"],
             "'Team inbox'"
         );
-        let warned: Vec<(&str, &str)> = document["warnings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|warning| {
-                (
-                    warning["reason"].as_str().unwrap(),
-                    warning["place"]["text"].as_str().unwrap(),
-                )
-            })
-            .collect();
+        let warnings = document["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), 1);
         assert_eq!(
-            warned,
-            [
-                ("text-undecided", "'Primary'"),
-                ("text-undecided", "'Social'")
-            ]
+            (&warnings[0]["reason"], &warnings[0]["count"]),
+            (&json!("text-undecided"), &json!(2))
+        );
+        assert_eq!(
+            [0, 1].map(|place| &warnings[0]["places"][place]["text"]),
+            ["'Primary'", "'Social'"]
         );
         assert_eq!(
             document["next"][0],
@@ -2857,7 +2840,7 @@ mod tests {
         assert_eq!((output.exit_code, output.stdout.as_str()), (1, ""));
         let error = error_of(&output);
         assert_eq!(error["reason"], "blocking_diagnostics");
-        assert_eq!(error["issues"][0]["place"]["line"], 2);
+        assert_eq!(error["issues"][0]["places"][0]["line"], 2);
         assert_eq!(error["warnings"][0]["reason"], "text-undecided");
         let data = &error["data"];
         assert_eq!(data["config"]["path"], "intlify.config.json");
@@ -3227,7 +3210,7 @@ mod tests {
         let warned = json("registry update --json");
         assert_eq!(warned["outcome"], "updated");
         assert_eq!(warned["warnings"][0]["reason"], "markup-not-assembled");
-        assert_eq!(warned["warnings"][0]["place"]["line"], 5);
+        assert_eq!(warned["warnings"][0]["places"][0]["line"], 5);
 
         unit("'Hello, ' + name");
         let blocked = run(&args("registry update --json"), dir.path()).unwrap();
@@ -3235,8 +3218,12 @@ mod tests {
         let blocked = error_of(&blocked);
         assert_eq!(blocked["reason"], "blocking_diagnostics");
         assert_eq!(blocked["issues"][0]["reason"], "sink-value-dynamic");
-        assert_eq!(blocked["issues"][0]["field"], "src/app.ts:3:25");
-        assert_eq!(blocked["issues"][0]["place"]["line"], 3);
+        assert_eq!(blocked["issues"][0]["count"], 1);
+        let place = &blocked["issues"][0]["places"][0];
+        assert_eq!(
+            [&place["path"], &place["line"], &place["column"]],
+            [&json!("src/app.ts"), &json!(3), &json!(25)]
+        );
         assert!(blocked["issues"][0]["fix"]
             .as_str()
             .unwrap()
@@ -3731,8 +3718,8 @@ mod tests {
         let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
         let warning = &listed["warnings"][0];
         assert_eq!(warning["reason"], "fallback_unused");
-        assert_eq!(warning["about"], "messageFallback.ja");
-        assert_eq!(warning["place"]["path"], DEFAULT_CONFIG);
+        assert_eq!(warning["places"][0]["about"], "messageFallback.ja");
+        assert_eq!(warning["places"][0]["path"], DEFAULT_CONFIG);
         let text = run(&args("status"), dir.path()).unwrap().stderr;
         assert!(
             text.contains(&format!("    {DEFAULT_CONFIG}:"))
@@ -3906,8 +3893,9 @@ mod tests {
         );
         let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
         assert_eq!(error["warnings"][0]["reason"], "page-text");
-        assert_eq!(error["warnings"][0]["place"]["path"], "index.html");
+        assert_eq!(error["warnings"][0]["places"][0]["path"], "index.html");
         assert_eq!(error["warnings"].as_array().unwrap().len(), 1);
+        assert_eq!(error["warnings"][0]["count"], 1);
         // Marked to stay as written, the title is not warned of.
         std::fs::write(&page, "<title translate=\"no\">Inbox</title>\n").unwrap();
         let text = run(&args("status --check"), dir.path()).unwrap();
@@ -4841,11 +4829,9 @@ mod tests {
         let imported = json_of(&run(&args("import --json"), dir.path()).unwrap());
         assert_eq!(imported["store"]["imported"], 1);
         let warning = &imported["warnings"][0];
-        assert_eq!(
-            (warning["reason"].clone(), warning["locale"].clone()),
-            (json!("number_function_on_text"), json!("ja"))
-        );
-        assert_eq!(warning["place"]["path"], "src/app.ts");
+        assert_eq!(warning["reason"], "number_function_on_text");
+        assert_eq!(warning["places"][0]["locale"], "ja");
+        assert_eq!(warning["places"][0]["path"], "src/app.ts");
     }
 
     #[test]
@@ -4876,8 +4862,9 @@ mod tests {
         let warnings = imported["warnings"].as_array().unwrap();
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert_eq!(warnings[0]["reason"], "candidate_unchanged");
-        assert_eq!(warnings[0]["locale"], "ja");
-        assert_eq!(warnings[0]["place"]["text"], "'Text 1'");
+        assert_eq!(warnings[0]["count"], 1);
+        assert_eq!(warnings[0]["places"][0]["locale"], "ja");
+        assert_eq!(warnings[0]["places"][0]["text"], "'Text 1'");
         // It is a translation all the same.
         let checked = run(&args("status --check"), dir.path()).unwrap();
         assert_eq!(checked.exit_code, 0, "{}", checked.stderr);

@@ -111,13 +111,16 @@ fn said(result: &intlify_cli::CliRunResult) -> Vec<String> {
         .into_iter()
         .filter_map(|key| document[key].as_array())
         .flatten()
-        .map(|item| {
-            format!(
-                "{} {}:{}",
-                item["reason"].as_str().unwrap(),
-                item["place"]["path"].as_str().unwrap_or_default(),
-                item["place"]["line"]
-            )
+        .flat_map(|kind| {
+            let places = kind["places"].as_array().unwrap();
+            places.iter().map(|place| {
+                format!(
+                    "{} {}:{}",
+                    kind["reason"].as_str().unwrap(),
+                    place["path"].as_str().unwrap_or_default(),
+                    place["line"]
+                )
+            })
         })
         .collect()
 }

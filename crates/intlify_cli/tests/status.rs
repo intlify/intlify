@@ -269,7 +269,7 @@ fn the_check_fails_on_a_string_nothing_decides_about_until_it_is_decided() {
     let error = error_of(&failed);
     assert_eq!(error["message"], "The check failed: 2 warnings remain.");
     assert_eq!(error["warnings"][0]["reason"], "text-undecided");
-    assert_eq!(error["warnings"][1]["place"]["text"], "'Dark'");
+    assert_eq!(error["warnings"][0]["places"][1]["text"], "'Dark'");
     let path = dir.path().join("intlify.config.json");
     let stopping = || {
         let config = read_config(&path, None).unwrap();
@@ -352,7 +352,7 @@ fn the_notes_on_two_places_that_disagree_or_repeat_fail_no_check() {
     assert_eq!(
         warnings
             .iter()
-            .map(|warning| (&warning["reason"], &warning["about"]))
+            .map(|warning| (&warning["reason"], &warning["places"][0]["about"]))
             .collect::<Vec<_>>(),
         [
             (
@@ -532,8 +532,9 @@ fn the_check_passes_on_a_locale_that_falls_back_and_fails_where_a_translation_is
     assert_eq!(error["issues"].as_array().unwrap().len(), messages);
     assert_eq!(error["issues"][0]["locale"], "ja-JP");
     assert_eq!(error["warnings"][0]["reason"], "fallback_unused");
-    assert_eq!(error["warnings"][0]["about"], "messageFallback.ja-JP");
-    assert_eq!(error["warnings"][0]["place"]["path"], "intlify.config.json");
+    let place = &error["warnings"][0]["places"][0];
+    assert_eq!(place["about"], "messageFallback.ja-JP");
+    assert_eq!(place["path"], "intlify.config.json");
 }
 
 #[test]
