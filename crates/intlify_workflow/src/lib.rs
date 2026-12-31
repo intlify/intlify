@@ -70,6 +70,7 @@ pub mod scaffold;
 mod scope;
 pub mod serving;
 pub mod sources;
+mod status;
 pub mod sync;
 mod table;
 #[cfg(test)]
