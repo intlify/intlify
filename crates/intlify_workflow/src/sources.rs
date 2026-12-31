@@ -571,7 +571,10 @@ mod tests {
             module_unread("src/A.test.ts", Some("src/a.test.ts"), Some("src/**")),
         ];
         assert_eq!(
-            crate::identity::grouped(&warnings),
+            crate::kinds::kinds(&warnings)
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
             [format!(
                 concat!(
                     "module-unread: {}\nfix: {}",

@@ -11,7 +11,8 @@
 
 use std::fmt::Write as _;
 
-use crate::identity::{grouped, Warning};
+use crate::identity::Warning;
+use crate::kinds::{kinds, Kind};
 use crate::report::{Failure, Next};
 
 /// How many items of a list a reader sees before the rest is counted.
@@ -79,17 +80,19 @@ pub(crate) fn steps(next: &[Next], limit: usize) -> String {
     out
 }
 
-/// `failure` as an error for a reader: its headline, its details with the
-/// command `all` that shows them all, or all of them when they are
-/// diagnostics, the commands that recover, the sentence it ends with, and
-/// the warnings it gave.
+/// Each of `kinds`, indented by two spaces.
+fn by_kind(kinds: &[Kind]) -> String {
+    indented(&kinds.iter().map(ToString::to_string).collect::<Vec<_>>())
+}
+
+/// `failure` as an error for a reader: its headline, each diagnostic that
+/// stopped it, its details with the command `all` that shows them all, the
+/// commands that recover, the sentence it ends with, and the warnings it
+/// gave.
 pub(crate) fn error(failure: &Failure, all: &[String]) -> String {
     let mut out = format!("Error: {}\n", failure.message);
-    if failure.grouped {
-        out.push_str(&indented(&failure.details));
-    } else {
-        out.push_str(&shown(&failure.details, all));
-    }
+    out.push_str(&by_kind(&failure.stopping));
+    out.push_str(&shown(&failure.details, all));
     if !failure.next.is_empty() || failure.note.is_some() {
         out.push('\n');
     }
@@ -133,7 +136,7 @@ pub(crate) fn warnings(warnings: &[Warning]) -> String {
         "Warning: The project has {}{consequence}\n",
         count(all, "warning", "warnings"),
     );
-    out.push_str(&indented(&grouped(warnings)));
+    out.push_str(&by_kind(&kinds(warnings)));
     out
 }
 
@@ -264,12 +267,11 @@ mod tests {
     #[test]
     fn an_error_of_diagnostics_shows_every_kind_whole() {
         let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, "Couldn't read the sources.");
-        failure.details = (1..=7)
-            .map(|n| format!("code-{n}: It is wrong.\nfix: Fix it.\n  src/a.ts:{n}:1  'a'"))
+        failure.stopping = (1..=7)
+            .flat_map(|n| kinds(&[warning(&format!("code-{n}"), n)]))
             .collect();
-        failure.grouped = true;
         let shown = error(&failure, &words("intlify registry update --json"));
-        assert!(shown.contains("  code-7: It is wrong.\n  fix: Fix it.\n    src/a.ts:7:1  'a'\n"));
+        assert!(shown.contains("  code-7: It is code-7.\n  fix: Fix it.\n    src/a.ts:7:1  'a'\n"));
         assert!(!shown.contains("more; to see them all"), "{shown}");
     }
 

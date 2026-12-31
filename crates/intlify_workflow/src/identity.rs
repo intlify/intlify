@@ -25,7 +25,7 @@
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 use std::fs;
 use std::ops::Range;
@@ -56,6 +56,7 @@ use crate::analysis::{self, AnalysisFailure, Strings};
 use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
 use crate::describe;
+use crate::kinds::{also_warned, listed_as_kinds};
 use crate::limits::{host_limits, identity_limits, CAPTURE_LIMITS, CONFIRMATIONS, STATE_LIMITS};
 use crate::names::composed;
 use crate::place::{is_same, on_one_line, Former, Lines, Place, Places};
@@ -360,8 +361,8 @@ impl About {
     }
 
     /// The same without the line and the column of any place, as
-    /// [`Told::subject`] holds it.
-    fn subject(&self) -> String {
+    /// [`Told::subject`](crate::kinds::Told::subject) says it.
+    pub(crate) fn subject(&self) -> String {
         match self {
             Self::Name(name) => name.clone(),
             Self::Places(said, places) => {
@@ -484,117 +485,6 @@ impl Reported for Warning {
     fn explained(&self) -> Option<&Explained> {
         self.explained.as_ref()
     }
-}
-
-/// One kind of diagnostic, for a reader.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Kind {
-    /// Its code, what it means and how to fix it, each on a line of its
-    /// own; or a sentence, for a diagnostic reported as one rather than a
-    /// code.
-    pub said: String,
-    /// Each place it is reported at.
-    pub places: Vec<Told>,
-}
-
-/// One place a diagnostic is reported at, for a reader.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Told {
-    /// The place, with what the diagnostic is about, when it is about more,
-    /// and the text there.
-    pub shown: String,
-    /// The same without the lines and the columns, so that a reader who was
-    /// told of it is not told again when an edit elsewhere in a file moves
-    /// it.
-    pub subject: String,
-}
-
-impl fmt::Display for Kind {
-    /// What it says once, then each place on a line of its own, indented by
-    /// two spaces.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.said)?;
-        for place in &self.places {
-            write!(f, "\n  {}", place.shown)?;
-        }
-        Ok(())
-    }
-}
-
-/// Each kind of diagnostic of `items`, for a reader, in the order of their
-/// first place, each with its places in the order given.
-pub fn kinds<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a T>) -> Vec<Kind> {
-    type Said<'k> = (&'k str, Option<(&'k str, &'k str)>);
-    let mut kinds: Vec<Kind> = Vec::new();
-    let mut seen: HashMap<Said<'a>, usize> = HashMap::new();
-    for item in items {
-        let explained = item.explained();
-        let (reason, means) = (
-            item.reason(),
-            explained.map(|explained| (explained.meaning.as_str(), explained.fix.as_str())),
-        );
-        let place = item.place();
-        let about = explained.and_then(|explained| explained.about.as_ref());
-        let line = |at: &str, about: Option<String>| {
-            let line = match about {
-                Some(about) => format!("{at}  ({about})  {}", place.text),
-                None => format!("{at}  {}", place.text),
-            };
-            line.trim_end().to_owned()
-        };
-        let told = Told {
-            shown: line(&place.location(), about.map(ToString::to_string)),
-            subject: line(&place.path, about.map(About::subject)),
-        };
-        let index = *seen.entry((reason, means)).or_insert(kinds.len());
-        if index == kinds.len() {
-            kinds.push(Kind {
-                said: match means {
-                    Some((meaning, fix)) => format!("{reason}: {meaning}\nfix: {fix}"),
-                    None => reason.to_owned(),
-                },
-                places: Vec::new(),
-            });
-        }
-        kinds[index].places.push(told);
-    }
-    kinds
-}
-
-/// [`kinds`], each as the text a reader sees.
-pub(crate) fn grouped<'a, T: Reported + 'a>(items: impl IntoIterator<Item = &'a T>) -> Vec<String> {
-    kinds(items).iter().map(ToString::to_string).collect()
-}
-
-/// Each line of each of `groups`, indented by two spaces, after a line
-/// break.
-fn listed(f: &mut impl fmt::Write, groups: &[String]) -> fmt::Result {
-    for line in groups.iter().flat_map(|group| group.lines()) {
-        write!(f, "\n  {line}")?;
-    }
-    Ok(())
-}
-
-/// Each kind of diagnostic of `items`, as [`grouped`] gives them, below the
-/// line before.
-pub(crate) fn listed_as_kinds<'a, T: Reported + 'a>(
-    f: &mut impl fmt::Write,
-    items: impl IntoIterator<Item = &'a T>,
-) -> fmt::Result {
-    listed(f, &grouped(items))
-}
-
-/// After why something stopped, the project's `warnings`, when it has any.
-pub(crate) fn also_warned(f: &mut impl fmt::Write, warnings: &[Warning]) -> fmt::Result {
-    if warnings.is_empty() {
-        return Ok(());
-    }
-    write!(
-        f,
-        "\nwarning: the project also has {} warning(s):",
-        warnings.len()
-    )?;
-    listed(f, &grouped(warnings))
 }
 
 /// Why an operation did not complete.
@@ -850,7 +740,7 @@ impl fmt::Display for IdentityFailure {
                     "the sources have {} blocking diagnostic(s):",
                     items.len()
                 )?;
-                listed(f, &grouped(items))?;
+                listed_as_kinds(f, items)?;
                 also_warned(f, warnings)
             }
             Self::Derive(unit, failure) => write!(
@@ -2739,110 +2629,6 @@ mod tests {
         assert!(!warning(crate::reason::FALLBACK_UNUSED).stops_a_check());
         assert!(!warning("text-kept-elsewhere").stops_a_check());
         assert!(!warning("message-repeated").stops_a_check());
-    }
-
-    #[test]
-    fn diagnostics_of_one_kind_are_listed_once_under_it_with_every_place() {
-        let warning = |line, reason: &str, explained: Option<Explained>| Warning {
-            place: place(line, 3, "'a'"),
-            reason: reason.to_owned(),
-            explained,
-        };
-        let mut about = Some(explained("It is extra."));
-        if let Some(explained) = about.as_mut() {
-            explained.about = Some(About::Name("$size".to_owned()));
-        }
-        let unit = Warning {
-            place: Place {
-                path: "src/b.ts".to_owned(),
-                line: 0,
-                column: 0,
-                text: String::new(),
-            },
-            reason: "code-b".to_owned(),
-            explained: Some(explained("It is b.")),
-        };
-        let groups = grouped(&[
-            warning(9, "code-a", Some(explained("It is a."))),
-            warning(2, "parameter-extra", about),
-            warning(4, "code-a", Some(explained("It is a."))),
-            // The same code with another meaning is another kind.
-            warning(5, "code-a", Some(explained("It is a, for ja."))),
-            warning(6, "a sentence", None),
-            unit,
-        ]);
-        assert_eq!(
-            groups,
-            [
-                "code-a: It is a.\nfix: Fix it.\n  src/app.ts:9:3  'a'\n  src/app.ts:4:3  'a'",
-                "parameter-extra: It is extra.\nfix: Fix it.\n  src/app.ts:2:3  ($size)  'a'",
-                "code-a: It is a, for ja.\nfix: Fix it.\n  src/app.ts:5:3  'a'",
-                "a sentence\n  src/app.ts:6:3  'a'",
-                "code-b: It is b.\nfix: Fix it.\n  src/b.ts:0:0",
-            ]
-        );
-        assert!(grouped::<Warning>(&[]).is_empty());
-    }
-
-    #[test]
-    fn a_place_is_the_same_subject_wherever_its_line_is() {
-        let warning = |line, about: Option<&str>| Warning {
-            place: place(line, 3, "'a'"),
-            reason: "code-a".to_owned(),
-            explained: Some(Explained {
-                about: about.map(|name| About::Name(name.to_owned())),
-                ..explained("It is a.")
-            }),
-        };
-        let told = |shown: &str, subject: &str| Told {
-            shown: shown.to_owned(),
-            subject: subject.to_owned(),
-        };
-        assert_eq!(
-            kinds(&[warning(9, None), warning(12, None), warning(2, Some("$x"))]),
-            [Kind {
-                said: "code-a: It is a.\nfix: Fix it.".to_owned(),
-                places: vec![
-                    told("src/app.ts:9:3  'a'", "src/app.ts  'a'"),
-                    told("src/app.ts:12:3  'a'", "src/app.ts  'a'"),
-                    told("src/app.ts:2:3  ($x)  'a'", "src/app.ts  ($x)  'a'"),
-                ],
-            }]
-        );
-    }
-
-    #[test]
-    fn a_place_is_the_same_subject_wherever_the_places_it_is_about_are() {
-        let warning = |line, places: &[&str]| Warning {
-            place: place(line, 3, "'a'"),
-            reason: "code-a".to_owned(),
-            explained: Some(Explained {
-                about: Some(About::Places(
-                    "also at".into(),
-                    places.iter().map(|&place| place.to_owned()).collect(),
-                )),
-                ..explained("It is a.")
-            }),
-        };
-        let told = [
-            warning(9, &["src/app.ts:10:3", "src/a:b.ts:1:20"]),
-            warning(12, &["src/app.ts:13:3", "src/a:b.ts:7:1"]),
-            warning(12, &["src/app.ts:13:3"]),
-        ];
-        let places = kinds(&told).remove(0).places;
-        assert_eq!(
-            places[0].shown,
-            "src/app.ts:9:3  (also at src/app.ts:10:3 and src/a:b.ts:1:20)  'a'"
-        );
-        let subjects: Vec<&str> = places.iter().map(|told| told.subject.as_str()).collect();
-        assert_eq!(
-            subjects,
-            [
-                "src/app.ts  (also at src/app.ts and src/a:b.ts)  'a'",
-                "src/app.ts  (also at src/app.ts and src/a:b.ts)  'a'",
-                "src/app.ts  (also at src/app.ts)  'a'",
-            ]
-        );
     }
 
     #[test]

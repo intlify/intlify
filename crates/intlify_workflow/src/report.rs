@@ -28,11 +28,11 @@ use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
 use crate::describe;
 use crate::identity::{
-    grouped, intlify_line, option_words, settlement, shell_line_but, too_many_choices,
-    uncomment_first, About, Blocking, Choice, ChoiceFailure, Explained, IdentityFailure, Settle,
-    Undeclared, Unestablished, Warning, BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY,
-    OF_SEVERAL,
+    intlify_line, option_words, settlement, shell_line_but, too_many_choices, uncomment_first,
+    About, Blocking, Choice, ChoiceFailure, Explained, IdentityFailure, Settle, Undeclared,
+    Unestablished, Warning, BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
 };
+use crate::kinds::{kinds, Kind};
 use crate::limits::Bytes;
 use crate::place::Place;
 use crate::project::STATE_DIR;
@@ -186,9 +186,8 @@ pub(crate) struct Failure {
     /// What the error says under its headline, for a reader: one item for
     /// each problem, which may take several lines.
     pub(crate) details: Vec<String>,
-    /// Whether `details` are diagnostics, one item for each kind, which a
-    /// reader is shown whole.
-    pub(crate) grouped: bool,
+    /// The diagnostics that stopped it, for a reader, who is shown each.
+    pub(crate) stopping: Vec<Kind>,
     /// The warnings, for a reader.
     pub(crate) warned: Vec<Warning>,
     /// A sentence the error ends with, for a reader.
@@ -206,7 +205,7 @@ impl Failure {
             issues: Vec::new(),
             warnings: Vec::new(),
             details: Vec::new(),
-            grouped: false,
+            stopping: Vec::new(),
             warned: Vec::new(),
             note: None,
         }
@@ -901,8 +900,7 @@ pub(crate) fn identity_failure(
             .then(context.again(context.options, "After fixing each issue"));
             failure.issues = items.iter().map(blocking).collect();
             failure.warnings = warnings.iter().map(warning).collect();
-            failure.details = grouped(items);
-            failure.grouped = true;
+            failure.stopping = kinds(items);
             failure.warned.clone_from(warnings);
             failure
         }

@@ -51,6 +51,7 @@ pub mod html;
 pub mod identity;
 pub mod imports;
 pub mod kept;
+pub mod kinds;
 mod limits;
 mod names;
 mod near;

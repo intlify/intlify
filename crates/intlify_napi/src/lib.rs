@@ -36,10 +36,10 @@ use intlify_workflow::build::{self, Build, BuildFailure, Unbegun};
 use intlify_workflow::config::{read_config, ProjectConfig};
 use intlify_workflow::html::warnings_in_page;
 use intlify_workflow::identity::{
-    intlify_line, kinds, options_from, options_from_anywhere, update_in_development, UpdateReport,
-    Warning,
+    intlify_line, options_from, options_from_anywhere, update_in_development, UpdateReport, Warning,
 };
 use intlify_workflow::imports::named_files;
+use intlify_workflow::kinds::kinds;
 use intlify_workflow::place::Place;
 use intlify_workflow::release::{self, Output};
 use intlify_workflow::serving::{Serving, Unserved};
@@ -150,15 +150,15 @@ pub struct WarnedPlace {
 /// Each kind of `warnings`, with its places.
 fn warning_kinds<'a>(warnings: impl IntoIterator<Item = &'a Warning>) -> Vec<WarningKind> {
     kinds(warnings)
-        .into_iter()
+        .iter()
         .map(|kind| WarningKind {
-            said: kind.said,
+            said: kind.said(),
             places: kind
                 .places
-                .into_iter()
+                .iter()
                 .map(|place| WarnedPlace {
-                    shown: place.shown,
-                    subject: place.subject,
+                    shown: place.shown(),
+                    subject: place.subject(),
                 })
                 .collect(),
         })
