@@ -34,7 +34,7 @@ use crate::identity::{
     intlify_line, option_words, settlement, shell_line, shell_line_but, stops_a_check,
     too_many_choices, uncomment_first, About, Choice, ChoiceFailure, IdentityFailure, Settle,
     Undeclared, Unestablished, Warning, BEFORE_IT_BROKE, CANDIDATES_IN_BRIEF, CANDIDATES_SHOWN,
-    IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
+    IMPORTED_SINCE, MADE_SINCE, NAMED_PLACES, NO_COPY, OF_SEVERAL,
 };
 use crate::kinds::{kinds, Kind};
 use crate::limits::Bytes;
@@ -1194,7 +1194,7 @@ fn unresolved(
             message.push_str(&too_many_choices(*count));
         }
     }
-    if let Some(first) = uncomment_first(commented) {
+    if let Some(first) = uncomment_first(commented, NAMED_PLACES) {
         message.push(' ');
         message.push_str(&first);
     }
@@ -3229,6 +3229,16 @@ mod tests {
             json!([{ "id": "0a1b", "place": place(&at()) }])
         );
         assert_eq!(stopped(Vec::new()).data["commentedOut"], json!([]));
+        // Three of the places are named, and each is in the document.
+        let many = stopped(vec![(at(), "0a1b".to_owned()); 4]);
+        assert!(
+            many.message.contains(
+                " 4 messages are commented out, at src/app.ts:3:25, src/app.ts:3:25, src/app.ts:3:25, and 1 more place: "
+            ),
+            "{}",
+            many.message
+        );
+        assert_eq!(many.data["commentedOut"].as_array().map(Vec::len), Some(4));
     }
 
     #[test]

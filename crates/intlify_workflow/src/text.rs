@@ -43,8 +43,9 @@ pub(crate) fn sentence(text: &str) -> String {
 }
 
 /// The files at `paths`, after a comma, to go after how many items are in
-/// them: the few that hold the most by name, and how many others there are.
-pub(crate) fn files<'a>(paths: impl Iterator<Item = &'a str>) -> String {
+/// them: at most `most` by name, those that hold the most, and how many others
+/// there are.
+pub(crate) fn files<'a>(paths: impl Iterator<Item = &'a str>, most: usize) -> String {
     let mut files: Vec<(&str, usize)> = Vec::new();
     let mut seen: HashMap<&str, usize> = HashMap::new();
     for path in paths {
@@ -55,13 +56,15 @@ pub(crate) fn files<'a>(paths: impl Iterator<Item = &'a str>) -> String {
         files[index].1 += 1;
     }
     files.sort_by_key(|(_, items)| std::cmp::Reverse(*items));
-    let mut named: Vec<String> = files
-        .iter()
-        .take(SHOWN)
-        .map(|(path, _)| (*path).to_owned())
-        .collect();
-    if files.len() > SHOWN {
-        named.push(count(files.len() - SHOWN, "more file", "more files"));
+    let (first, others) = files.split_at(files.len().min(most));
+    let mut named: Vec<String> = first.iter().map(|(path, _)| (*path).to_owned()).collect();
+    if !others.is_empty() {
+        let (one, many) = if first.is_empty() {
+            ("file", "files")
+        } else {
+            ("more file", "more files")
+        };
+        named.push(count(others.len(), one, many));
     }
     format!(", in {}", listing(&named))
 }
@@ -485,7 +488,8 @@ mod tests {
 
     #[test]
     fn files_are_named_from_the_one_with_the_most_items() {
-        let named = |paths: &str| files(paths.split(' ').filter(|path| !path.is_empty()));
+        let of = |paths: &str, most| files(paths.split(' '), most);
+        let named = |paths| of(paths, SHOWN);
         assert_eq!(named("a.ts"), ", in a.ts");
         assert_eq!(named("a.ts b.ts b.ts"), ", in b.ts and a.ts");
         assert_eq!(named("a b c d e"), ", in a, b, c, d, and e");
@@ -497,6 +501,10 @@ mod tests {
             named("a b c d e f g h"),
             ", in a, b, c, d, e, and 3 more files"
         );
+        // Fewer are named where a report has no room for that many.
+        assert_eq!(of("a b c c", 1), ", in c and 2 more files");
+        assert_eq!(of("a b c c", 0), ", in 3 files");
+        assert_eq!(of("a a", 0), ", in 1 file");
     }
 
     #[test]

@@ -674,7 +674,8 @@ mod tests {
         let said = said(&listed, &outside, false);
         assert!(said.len() > ASIDE, "{}", said.len());
         assert_eq!(said.matches("\n    src/a.ts:").count(), 0, "{said}");
-        assert_eq!(said.matches("\n    lib/a.ts:").count(), SHOWN, "{said}");
+        // One of them, so that each report goes on from the one before.
+        assert_eq!(said.matches("\n    lib/a.ts:").count(), 1, "{said}");
     }
 
     #[test]

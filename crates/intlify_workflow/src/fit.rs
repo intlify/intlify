@@ -9,7 +9,8 @@
 //! at most [`MOST`] bytes for a reader: all there is where that fits, and
 //! otherwise less of each list, with how much there is in all and the command
 //! that lists the rest. Only a command to run is never cut, as it runs only
-//! whole, nor is a row of a table that is longer by itself. A build writes as
+//! whole, nor is the first item of what a report is about, such as a row of a
+//! table, that is longer by itself. A build writes as
 //! much of what stops it, [`MODULE`] of one module that it cannot make, and
 //! [`ASIDE`] of what stops nothing; a dev server writes [`ASIDE`] of anything
 //! but such a module. What a log puts before an entry, such as who writes it,
@@ -161,10 +162,10 @@ impl Written for CommandOutput {
 
 /// What `write` writes in the form that shows the most of what fits in
 /// [`MOST`] bytes. The one list the command is run for has `rows` items, the
-/// first `least` of which are shown whatever else is: what room there is
-/// goes to the diagnostics first, then to the files, and then to the rest of
-/// that list. Only a report too long with no diagnostic at all has fewer of its
-/// other items.
+/// first `least` of which come before all else: what room there is goes to
+/// the diagnostics first, then to the files, and then to the rest of that
+/// list. Only a report too long with no diagnostic at all has fewer of its
+/// other items, and of those first ones.
 pub(crate) fn fitted<T: Written>(rows: usize, least: usize, write: impl Fn(Form) -> T) -> T {
     fitted_in(MOST, rows, least, write)
 }
@@ -196,10 +197,16 @@ pub(crate) fn fitted_in<T: Written>(
     if let Some(shorter) = shorter.find(|shorter| fits(*shorter)) {
         form = shorter;
     } else {
+        let few = |items: usize| Form {
+            items,
+            rows: form.rows.min(items.max(1)),
+            ..form
+        };
         // Where leaving out each does not help either, as beside a command,
-        // which is never cut, the first is there to say what this is about.
-        let least = usize::from(!fits(Form { items: 0, ..form }));
-        form.items = most(least, SHOWN, |items| fits(Form { items, ..form }));
+        // which is never cut, the first is there to say what this is about,
+        // unless a row does.
+        let least = usize::from(form.rows == 0 && !fits(few(0)));
+        form = few(most(least, SHOWN, |items| fits(few(items))));
     }
     form.files = most(0, FILES, |files| fits(Form { files, ..form }));
     form.rows = most(form.rows, rows, |rows| fits(Form { rows, ..form }));
@@ -243,6 +250,8 @@ mod tests {
         row: (usize, usize),
         /// An item of what else the report is about.
         item: usize,
+        /// What is there in any form, as a command to run is.
+        always: usize,
     }
 
     impl Sizes {
@@ -256,7 +265,8 @@ mod tests {
             };
             let fixes = if form.fixes { self.fixes } else { 0 };
             let rows = self.row.0 * self.row.1.min(form.rows);
-            lists + fixes + self.file * form.files + rows + self.item * form.items
+            let items = self.item * form.items;
+            self.always + lists + fixes + self.file * form.files + rows + items
         }
 
         /// The form it is written in where `least` items are always shown, and
@@ -413,20 +423,39 @@ mod tests {
         // Three of them leave room for four of each kind.
         let (form, _) = sizes.fitted(3);
         assert_eq!((form.lists, form.rows), (Lists::First(4), 3));
-        // Where even the least does not fit, no other list is shown.
-        let (form, _) = sizes.fitted(5);
-        assert_eq!((form.lists, form.files, form.rows), (Lists::First(0), 0, 5));
         // There is no more of a list than it has.
-        assert_eq!(
-            Sizes {
-                row: (4_000, 2),
-                ..sizes
-            }
-            .fitted(5)
-            .0
-            .rows,
-            2
-        );
+        let short = Sizes {
+            row: (4_000, 2),
+            ..sizes
+        };
+        let (form, _) = short.fitted(5);
+        assert_eq!((form.lists, form.rows), (Lists::First(5), 2));
+    }
+
+    #[test]
+    fn fewer_than_the_least_of_a_list_are_shown_where_that_has_no_room() {
+        let sizes = Sizes {
+            lists: [9_000, 9_000, 1_000],
+            row: (4_000, 9),
+            ..Sizes::default()
+        };
+        let (form, _) = sizes.fitted(5);
+        assert_eq!((form.lists, form.rows), (Lists::First(0), 4));
+        // As many of the other items are left out, and then there may be room
+        // for some more rows.
+        let sizes = Sizes {
+            row: (3_000, 9),
+            item: 3_000,
+            ..sizes
+        };
+        let (form, _) = sizes.fitted(5);
+        assert_eq!((form.items, form.rows), (2, 3));
+        // The first is there where nothing makes the report fit, and none of
+        // the others is then.
+        for row in [(MOST + 1, 9), (MOST * 2, 9), (MOST + 1, 1)] {
+            let (form, _) = Sizes { row, ..sizes }.fitted(5);
+            assert_eq!((form.items, form.rows), (0, 1), "{row:?}");
+        }
     }
 
     #[test]
@@ -450,24 +479,20 @@ mod tests {
             let (form, _) = Sizes { item, ..sizes }.fitted(0);
             assert_eq!((form.lists, form.items), (Lists::First(0), items), "{item}");
         }
-        // The first is there where nothing makes the report fit.
-        let row = (MOST + 1, 1);
+        // The first is there where nothing makes the report fit, as beside a
+        // command that takes all the room, though the list the command is run
+        // for has nothing in it.
         for item in [1, 100, MOST] {
-            let (form, _) = Sizes { row, item, ..sizes }.fitted(1);
-            assert_eq!((form.lists, form.items), (Lists::First(0), 1), "{item}");
+            let beside = Sizes {
+                always: MOST + 1,
+                item,
+                ..sizes
+            };
+            for least in [0, SHOWN] {
+                let (form, _) = beside.fitted(least);
+                assert_eq!((form.lists, form.items), (Lists::First(0), 1), "{item}");
+            }
         }
-    }
-
-    #[test]
-    fn a_list_has_no_more_rows_than_items_though_none_fits() {
-        let sizes = Sizes {
-            lists: [1, 1, 1],
-            fixes: 0,
-            file: 0,
-            row: (MOST, 2),
-            ..Sizes::default()
-        };
-        assert_eq!(sizes.fitted(5).0.rows, 2);
     }
 
     #[test]

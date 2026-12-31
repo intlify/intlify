@@ -138,11 +138,12 @@ impl Changes {
             .collect()
     }
 
-    /// Those lines, indented, or the first `most` of them, and where the others
-    /// are, since no command names an ID once it is retired.
-    pub(crate) fn retired_text(&self, most: usize) -> String {
+    /// Those lines, indented, or the first of them, as many as a report in
+    /// `form` has rows, and where the others are, since no command names an ID
+    /// once it is retired.
+    pub(crate) fn retired_text(&self, form: Form) -> String {
         let lines = self.retirements();
-        let (shown, others) = lines.split_at(lines.len().min(most));
+        let (shown, others) = lines.split_at(lines.len().min(form.rows));
         let mut out = text::indented(shown);
         if !others.is_empty() {
             let gone = self.retired[shown.len()..].iter();
@@ -151,7 +152,7 @@ impl Changes {
                 out,
                 "  and {} more{}; until the next update, {LAST_UPDATE} holds each as a \"retire\" decision",
                 others.len(),
-                text::files(paths)
+                text::files(paths, form.items)
             );
         }
         out
@@ -168,7 +169,7 @@ impl Changes {
             self.retired.len()
         );
         fitted_in(ASIDE, self.retired.len(), SHOWN, |form| {
-            text::below(&counts, &self.retired_text(form.rows))
+            text::below(&counts, &self.retired_text(form))
         })
     }
 }
@@ -362,7 +363,7 @@ pub struct Warning {
 }
 
 /// The most places a line for a reader names of those a diagnostic is about.
-const NAMED_PLACES: usize = 3;
+pub(crate) const NAMED_PLACES: usize = 3;
 
 /// What a diagnostic is about besides its place.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -381,6 +382,18 @@ impl About {
         match self {
             Self::Name(name) => name.clone(),
             Self::Places(said, places) => format!("{said} {}", listing(places)),
+        }
+    }
+
+    /// The same with at most `most` of the places, and how many more there are.
+    fn naming(&self, most: usize) -> String {
+        match self {
+            Self::Places(said, places) if places.len() > most => {
+                let (named, rest) = places.split_at(most);
+                let more = text::count(rest.len(), "more place", "more places");
+                format!("{said} {}", listing(&[named, &[more]].concat()))
+            }
+            whole => whole.whole(),
         }
     }
 
@@ -407,14 +420,7 @@ impl fmt::Display for About {
     /// As a line for a reader holds it: some of the places, and how many
     /// more there are.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Places(said, places) if places.len() > NAMED_PLACES => {
-                let (named, rest) = places.split_at(NAMED_PLACES);
-                let more = crate::text::count(rest.len(), "more place", "more places");
-                write!(f, "{said} {}", listing(&[named, &[more]].concat()))
-            }
-            whole => f.write_str(&whole.whole()),
-        }
+        f.write_str(&self.naming(NAMED_PLACES))
     }
 }
 
@@ -721,9 +727,9 @@ fn said_of_comments(messages: &[(Place, String)], form: Form, options: &[String]
 }
 
 /// What to do first about the messages that are commented out, which a command
-/// that settles an update retires or continues with another text; nothing
-/// when there is none.
-pub(crate) fn uncomment_first(commented: &[(Place, String)]) -> Option<String> {
+/// that settles an update retires or continues with another text, with at most
+/// `most` of their places; nothing when there is none.
+pub(crate) fn uncomment_first(commented: &[(Place, String)], most: usize) -> Option<String> {
     let (are, they, them, theirs) = match commented.len() {
         0 => return None,
         1 => ("is", "it is", "it", "its ID and its translations"),
@@ -741,7 +747,7 @@ pub(crate) fn uncomment_first(commented: &[(Place, String)]) -> Option<String> {
     Some(format!(
         "{} {are} commented out, {}: if {they} to come back, uncomment {them} first, which keeps {theirs}.",
         text::count(commented.len(), "message", "messages"),
-        About::Places("at".into(), places)
+        About::Places("at".into(), places).naming(most)
     ))
 }
 
@@ -1013,7 +1019,9 @@ fn unresolved_report(
             format!("{headline}:\n{list}  and {more} more, which `{all} --json` names\n")
         }
     };
-    if let Some(first) = uncomment_first(commented) {
+    // Where there is room for fewer items, there is for fewer of these too.
+    let places = NAMED_PLACES.min(form.items.max(1));
+    if let Some(first) = uncomment_first(commented, places) {
         let _ = writeln!(out, "{first}");
     }
     let Some(steps) = settlement(items, options, choices) else {
@@ -6055,13 +6063,13 @@ mod tests {
                 .map(|line| (place(line, 5, "'Save'"), format!("id-{line}")))
                 .collect()
         };
-        assert_eq!(uncomment_first(&commented(0)), None);
+        assert_eq!(uncomment_first(&commented(0), NAMED_PLACES), None);
         assert_eq!(
-            uncomment_first(&commented(1)).unwrap(),
+            uncomment_first(&commented(1), NAMED_PLACES).unwrap(),
             "1 message is commented out, at src/app.ts:1:5: if it is to come back, uncomment it first, which keeps its ID and its translations."
         );
         assert_eq!(
-            uncomment_first(&commented(5)).unwrap(),
+            uncomment_first(&commented(5), NAMED_PLACES).unwrap(),
             "5 messages are commented out, at src/app.ts:1:5, src/app.ts:2:5, src/app.ts:3:5, and 2 more places: if they are to come back, uncomment them first, which keeps their IDs and their translations."
         );
         let items = [stopped(place(3, 7, "'a'"), vec![])];
@@ -6070,6 +6078,24 @@ mod tests {
             report.contains("\n1 message is commented out, at src/app.ts:1:5: if it is to come back, uncomment it first, which keeps its ID and its translations.\nTo give each declaration a new ID, run:\n"),
             "{report}"
         );
+        // A report with room for fewer items names fewer of them.
+        for (items, named) in [(5, 3), (3, 3), (2, 2), (1, 1), (0, 1)] {
+            let form = Form {
+                items,
+                ..Form::WHOLE
+            };
+            let stopping = [stopped(place(30, 7, "'a'"), vec![])];
+            let report = unresolved_report(&stopping, &commented(5), form, &[], &[]);
+            let line = report
+                .lines()
+                .find(|line| line.contains(" commented out, "));
+            let line = line.unwrap();
+            assert_eq!(line.matches("src/app.ts:").count(), named, "{line}");
+            assert!(
+                line.contains(&format!(" {} more places: ", 5 - named)),
+                "{line}"
+            );
+        }
     }
 
     #[test]
@@ -6169,23 +6195,52 @@ mod tests {
     fn the_retired_ids_past_the_first_are_counted_down_to_the_last_one() {
         let told = retiring(3, 1);
         let lines = told.retirements();
+        let text = |rows| {
+            told.retired_text(Form {
+                rows,
+                ..Form::WHOLE
+            })
+        };
         for shown in 0..3 {
             let mut first = text::indented(&lines[..shown]);
             let _ = write!(first, "  and {} more, in src/a", 3 - shown);
-            assert!(
-                told.retired_text(shown).starts_with(&first),
-                "{}",
-                told.retired_text(shown)
-            );
+            assert!(text(shown).starts_with(&first), "{}", text(shown));
         }
-        assert_eq!(told.retired_text(3), text::indented(&lines));
+        assert_eq!(text(3), text::indented(&lines));
+        // The files of the others are as many as a report has room for.
+        let form = Form {
+            rows: 1,
+            items: 1,
+            ..Form::WHOLE
+        };
+        let text = told.retired_text(form);
+        assert!(
+            text.contains("  and 2 more, in src/a1.ts and 1 more file; until the next update, "),
+            "{text}"
+        );
     }
 
     #[test]
-    fn a_development_session_says_the_first_few_retired_ids_however_long_they_are() {
-        let said = retiring(SHOWN + 2, ASIDE).in_short();
-        assert_eq!(said.matches("\n  retired ").count(), SHOWN, "{said}");
-        assert!(said.contains("\n  and 2 more, in src/"), "{said}");
+    fn a_development_session_says_as_many_retired_ids_as_there_is_room_for() {
+        // With long paths these are fewer than a few, as are the files of the
+        // others, but the first is there however long it is.
+        for (length, shown, files) in [
+            (1, 40, 0),
+            (60, 25, 5),
+            (300, 6, 5),
+            (500, 4, 3),
+            (900, 2, 2),
+            (1_500, 1, 1),
+            (ASIDE, 1, 0),
+        ] {
+            let said = retiring(40, length).in_short();
+            let case = format!("{length}: {}, {said}", said.len());
+            assert_eq!(said.len() <= ASIDE, length < ASIDE, "{case}");
+            assert_eq!(said.matches("\n  retired ").count(), shown, "{case}");
+            let others = said.lines().find(|line| line.starts_with("  and "));
+            let named = others.map_or(0, |others| others.matches(".ts").count());
+            assert_eq!(named, files, "{case}");
+        }
     }
 
     /// `count` declarations that stopped an update, each with as many IDs as

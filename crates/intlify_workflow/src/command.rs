@@ -1121,21 +1121,11 @@ fn execute(
             terminal,
         ),
         Operation::Sync => match sync::sync(config, named.revise) {
-            Ok(synced) => receipted(
-                terminal,
-                (synced.items() > 0).then_some(WORK_SET),
-                synced_text(&synced, options),
-            ),
+            Ok(synced) => synced_output(&synced, options, terminal),
             Err(failure) => sync_failed(&failure),
         },
         Operation::Import => match sync::import(config) {
-            Ok(imported) => fitted(imported.warnings.len(), 0, |form| {
-                receipted(
-                    terminal,
-                    (imported.count > 0).then_some(STORE_DIR),
-                    imported_text(&imported, options, form.rows),
-                )
-            }),
+            Ok(imported) => imported_output(&imported, options, terminal),
             Err(failure) => sync_failed(&failure),
         },
         Operation::Status { check, shows } => match sync::list(config) {
@@ -1145,11 +1135,24 @@ fn execute(
     }
 }
 
+/// What the command writes of an import: where it put what it took, and
+/// [`imported_text`].
+fn imported_output(
+    imported: &sync::Imported,
+    options: &[String],
+    terminal: Terminal,
+) -> CommandOutput {
+    let written = (imported.count > 0).then_some(STORE_DIR);
+    fitted(imported.warnings.len(), 0, |form| {
+        receipted(terminal, written, imported_text(imported, options, form))
+    })
+}
+
 /// What an import took into the Store, what it left, and the translations its
-/// author is told something of, those told the same together, at most `most`
-/// of them: as many as there is room for, as the import cannot be run again
-/// to show the rest. A command it names is given `options`.
-fn imported_text(imported: &sync::Imported, options: &[String], most: usize) -> String {
+/// author is told something of, those told the same together, as many of them
+/// as a report in `form` has rows: as there is room for, as the import cannot
+/// be run again to show the rest. A command it names is given `options`.
+fn imported_text(imported: &sync::Imported, options: &[String], form: Form) -> String {
     let left = text::count(imported.left, "optional item", "optional items");
     if imported.count == 0 {
         let rest = if imported.left > 0 {
@@ -1177,7 +1180,7 @@ fn imported_text(imported: &sync::Imported, options: &[String], most: usize) -> 
             CandidateWarning::Unchanged => unchanged.push((path, subject.to_string())),
         }
     }
-    let mut most = most;
+    let mut most = form.rows;
     let mut warn = |items: &[(&str, String)], one: &str, many: &str, fix: &str| {
         if items.is_empty() {
             return;
@@ -1198,7 +1201,7 @@ fn imported_text(imported: &sync::Imported, options: &[String], most: usize) -> 
                 receipt,
                 "    and {} more{}",
                 others.len(),
-                text::files(others.iter().map(|(path, _)| *path))
+                text::files(others.iter().map(|(path, _)| *path), form.items)
             );
         }
     };
@@ -1217,9 +1220,19 @@ fn imported_text(imported: &sync::Imported, options: &[String], most: usize) -> 
     receipt
 }
 
+/// What the command writes of a sync: the work set, if it wrote one, and
+/// [`synced_text`].
+fn synced_output(synced: &sync::Synced, options: &[String], terminal: Terminal) -> CommandOutput {
+    let written = (synced.items() > 0).then_some(WORK_SET);
+    fitted(0, 0, |form| {
+        receipted(terminal, written, synced_text(synced, options, form))
+    })
+}
+
 /// What a sync wrote, what it kept of the filled candidates before it, and
-/// what to do next; the command it suggests carries `options`.
-fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
+/// what to do next, as a report in `form` says it; the command it suggests
+/// carries `options`.
+fn synced_text(synced: &sync::Synced, options: &[String], form: Form) -> String {
     let written = synced.items() > 0;
     let mut out = if written {
         format!("Wrote {} to {WORK_SET}\n", written_items(synced))
@@ -1228,15 +1241,18 @@ fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
     } else {
         "Nothing is left to translate; there is no work set to fill\n".to_owned()
     };
-    for place in synced.untranslated.iter().take(text::SHOWN) {
+    let untranslated = &synced.untranslated;
+    let (first, others) = untranslated.split_at(untranslated.len().min(form.items));
+    for place in first {
         let _ = writeln!(out, "The message at {place} has no translation to revise");
     }
-    if let Some(others @ 1..) = synced.untranslated.len().checked_sub(text::SHOWN) {
+    if !others.is_empty() {
         let _ = writeln!(
             out,
-            "{} more of the places named {} no translation to revise",
-            others,
-            if others == 1 { "has" } else { "have" }
+            "{}{} of the places named {} no translation to revise",
+            others.len(),
+            if first.is_empty() { "" } else { " more" },
+            if others.len() == 1 { "has" } else { "have" }
         );
     }
     if synced.kept > 0 {
@@ -1497,8 +1513,8 @@ fn updated(
     }
 }
 
-/// How many of the first of `lines` a quarter of a report has room for, and
-/// a few in any case.
+/// How many of the first of `lines` a quarter of a report has room for, and a
+/// few in any case, which come before all else too.
 fn room_for(lines: &[String]) -> usize {
     let mut room = MOST / 4;
     let fits = |line: &&String| {
@@ -1551,7 +1567,7 @@ fn reported(report: &UpdateReport, form: Form, options: &[String]) -> String {
             }
             if !changes.retired.is_empty() {
                 out.push('\n');
-                out.push_str(&changes.retired_text(form.rows));
+                out.push_str(&changes.retired_text(form));
             }
             out
         }
@@ -3388,15 +3404,15 @@ mod tests {
             ..sync::Synced::default()
         };
         assert_eq!(
-            synced_text(&synced(2, 1, 1), &args("--config web.json")),
+            synced_text(&synced(2, 1, 1), &args("--config web.json"), Form::WHOLE),
             "Wrote 2 items to translate to .intlify/work-set.json\nKept 1 filled candidate from the work set that was there\nDropped 1 filled candidate whose message or translation changed, or that no item needs now\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import --config web.json\n"
         );
         assert_eq!(
-            synced_text(&synced(0, 0, 2), &[]),
+            synced_text(&synced(0, 0, 2), &[], Form::WHOLE),
             "Nothing is left to translate; there is no work set to fill\nDropped 2 filled candidates whose message or translation changed, or that no item needs now\n"
         );
         assert_eq!(
-            synced_text(&synced(3, 0, 0), &[]),
+            synced_text(&synced(3, 0, 0), &[], Form::WHOLE),
             "Wrote 3 items to translate to .intlify/work-set.json\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import\n"
         );
     }
@@ -4321,7 +4337,7 @@ mod tests {
                 .collect(),
         };
         assert_eq!(
-            imported_text(&imported(1, 0), &[], usize::MAX),
+            imported_text(&imported(1, 0), &[], Form::WHOLE),
             "Imported 1 translation into .intlify/store\n"
         );
         // What it left empty is counted, and an import of nothing says so.
@@ -4330,18 +4346,18 @@ mod tests {
             ..imported(count, 0)
         };
         assert_eq!(
-            imported_text(&left(3, 2), &[], usize::MAX),
+            imported_text(&left(3, 2), &[], Form::WHOLE),
             "Imported 3 translations into .intlify/store\nLeft 2 optional items empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 1), &[], usize::MAX),
+            imported_text(&left(0, 1), &[], Form::WHOLE),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported; 1 optional item may stay empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 0), &[], usize::MAX),
+            imported_text(&left(0, 0), &[], Form::WHOLE),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported\n"
         );
-        let one = imported_text(&imported(2, 1), &[], usize::MAX);
+        let one = imported_text(&imported(2, 1), &[], Form::WHOLE);
         assert!(
             one.starts_with(
                 "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  fix: If the value is always a number, annotate it"
@@ -4349,7 +4365,7 @@ mod tests {
             "{one}"
         );
         // The work set is gone, so no other run could show the sixth.
-        let six = imported_text(&imported(6, 6), &[], usize::MAX);
+        let six = imported_text(&imported(6, 6), &[], Form::WHOLE);
         let (_, warned) = six
             .split_once(
                 "\nWarning: 6 translations ask something of a call that their source does not\n  fix: ",
@@ -4363,6 +4379,42 @@ mod tests {
                 .all(|line| line.starts_with("    src/app.ts:")),
             "{six}"
         );
+    }
+
+    #[test]
+    fn an_import_names_the_files_of_what_it_does_not_list() {
+        let warned = |file: &str| {
+            let subject = intlify_sync::Subject {
+                requirement: intlify_planning::Requirement {
+                    intent_id: "0a1b".to_owned(),
+                    revision: "r1".to_owned(),
+                    locale: "ja".to_owned(),
+                },
+                place: format!("src/{file}.ts:1:9"),
+                text: "'Save'".to_owned(),
+            };
+            (subject, CandidateWarning::Unchanged)
+        };
+        let imported = sync::Imported {
+            count: 4,
+            left: 0,
+            warnings: ["a", "b", "c", "d"].map(warned).to_vec(),
+        };
+        let last = |items: usize| {
+            let form = Form {
+                items,
+                rows: 1,
+                ..Form::WHOLE
+            };
+            let text = imported_text(&imported, &[], form);
+            text.lines().last().unwrap().to_owned()
+        };
+        assert_eq!(
+            last(5),
+            "    and 3 more, in src/b.ts, src/c.ts, and src/d.ts"
+        );
+        // Of fewer files where a report has less room.
+        assert_eq!(last(1), "    and 3 more, in src/b.ts and 2 more files");
     }
 
     #[test]
@@ -4387,7 +4439,7 @@ mod tests {
                     })
                     .collect(),
             };
-            imported_text(&imported, &args("--profile web"), usize::MAX)
+            imported_text(&imported, &args("--profile web"), Form::WHOLE)
         };
         assert_eq!(
             warned(&[(3, CandidateWarning::Unchanged)]),
@@ -4441,7 +4493,7 @@ mod tests {
             ..sync::Synced::default()
         };
         assert_eq!(
-            synced_text(&synced(0, 0, 0), &[]),
+            synced_text(&synced(0, 0, 0), &[], Form::WHOLE),
             "Nothing is left to translate; there is no work set to fill\n"
         );
         // A work set that was there, with nothing left in it, is removed.
@@ -4451,12 +4503,13 @@ mod tests {
                     removed: true,
                     ..synced(0, 0, 1)
                 },
-                &[]
+                &[],
+                Form::WHOLE
             ),
             "Nothing is left to translate, so .intlify/work-set.json was removed\nDropped 1 filled candidate whose message or translation changed, or that no item needs now\n"
         );
         assert_eq!(
-            synced_text(&synced(1, 1, 2), &["--cwd".to_owned(), "app".to_owned()]),
+            synced_text(&synced(1, 1, 2), &args("--cwd app"), Form::WHOLE),
             concat!(
                 "Wrote 1 item to translate to .intlify/work-set.json\n",
                 "Kept 1 filled candidate from the work set that was there\n",
@@ -4467,7 +4520,9 @@ mod tests {
             )
         );
         assert_eq!(
-            synced_text(&synced(3, 2, 1), &[]).lines().nth(1),
+            synced_text(&synced(3, 2, 1), &[], Form::WHOLE)
+                .lines()
+                .nth(1),
             Some("Kept 2 filled candidates from the work set that was there")
         );
     }
@@ -4481,7 +4536,7 @@ mod tests {
             ..sync::Synced::default()
         };
         let lines = |synced: &sync::Synced| -> Vec<String> {
-            synced_text(synced, &[])
+            synced_text(synced, &[], Form::WHOLE)
                 .lines()
                 .filter(|line| !line.is_empty() && !line.starts_with("    "))
                 .map(str::to_owned)
@@ -5335,9 +5390,14 @@ mod tests {
 
     /// As [`retiring`], in a project with `warnings`.
     fn retiring_beside(warnings: Vec<Warning>, count: usize) -> CommandOutput {
+        retiring_far(warnings, count, 3)
+    }
+
+    /// As [`retiring_beside`], with `letters` letters in the name of each file.
+    fn retiring_far(warnings: Vec<Warning>, count: usize, letters: usize) -> CommandOutput {
         let gone = (0..count).map(|n| {
             let place = Place {
-                path: format!("src/{n:03}.ts"),
+                path: format!("src/{n:0letters$}.ts"),
                 line: 1,
                 column: 9,
                 text: "'Save'".to_owned(),
@@ -5415,6 +5475,27 @@ mod tests {
         let few = retiring_beside(warnings.collect(), 3);
         assert!(few.stderr.contains("\nTo list "), "{}", few.stderr);
         assert_eq!(few.stderr.matches("  was at src/").count(), 3);
+    }
+
+    #[test]
+    fn an_update_lists_fewer_retired_ids_than_a_few_where_their_paths_are_long() {
+        let warnings = [crate::test_support::warning("page-text", "src/a.ts", 1)];
+        for (letters, shown, files) in [
+            (2_000, 7, 0),
+            (3_000, 3, 2),
+            (5_000, 2, 1),
+            (7_000, 1, 1),
+            (15_000, 1, 0),
+        ] {
+            let update = retiring_far(warnings.to_vec(), 7, letters);
+            let text = &update.stderr;
+            assert!(size(&update) <= MOST, "{letters}: {}", size(&update));
+            assert!(text.contains("\n    src/a.ts:1:1  'a'\n"), "{letters}");
+            assert_eq!(text.matches("  was at src/").count(), shown, "{letters}");
+            let others = text.lines().find(|line| line.starts_with("  and "));
+            let named = others.map_or(0, |others| others.matches(".ts").count());
+            assert_eq!(named, files, "{letters}");
+        }
     }
 
     #[test]
@@ -5535,7 +5616,11 @@ mod tests {
                 .collect(),
         };
         let lines = |most: usize| -> Vec<String> {
-            let text = imported_text(&imported, &[], most);
+            let form = Form {
+                rows: most,
+                ..Form::WHOLE
+            };
+            let text = imported_text(&imported, &[], form);
             let lines = text.lines().filter_map(|line| line.strip_prefix("    "));
             lines
                 .map(|line| line.split("  ").next().unwrap().to_owned())
@@ -5572,7 +5657,7 @@ mod tests {
                 untranslated: places.collect(),
                 ..sync::Synced::default()
             };
-            synced_text(&synced, &[])
+            synced_text(&synced, &[], Form::WHOLE)
         };
         let named = |text: &str| text.matches(" has no translation to revise\n").count();
         assert_eq!(named(&synced(5)), 5);
@@ -5592,6 +5677,34 @@ mod tests {
             "{many}"
         );
         assert_eq!(named(&many), 5);
+        // Fewer where there is no room for that many.
+        let far = |letters: usize| {
+            let places = (1..=7).map(|n| format!("src/{n:0letters$}.ts:1:9"));
+            let synced = sync::Synced {
+                required: 1,
+                untranslated: places.collect(),
+                ..sync::Synced::default()
+            };
+            let output = synced_output(&synced, &[], Terminal::default());
+            assert_eq!(output.stdout, format!("{WORK_SET}\n"));
+            assert!(size(&output) <= MOST, "{letters}: {}", size(&output));
+            output.stderr
+        };
+        for (letters, shown) in [(1, 5), (3_000, 5), (3_400, 4), (7_000, 2), (15_000, 1)] {
+            let text = far(letters);
+            assert_eq!(named(&text), shown, "{letters}");
+            let others = format!(
+                "\n{} more of the places named have no translation to revise\n",
+                7 - shown
+            );
+            assert!(text.contains(&others), "{letters}");
+        }
+        let none = far(MOST);
+        assert_eq!(named(&none), 0);
+        assert!(
+            none.contains("\n7 of the places named have no translation to revise\n"),
+            "{none}"
+        );
     }
 
     #[test]
