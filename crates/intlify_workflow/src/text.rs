@@ -119,9 +119,10 @@ pub(crate) fn shown(items: &[String], all: Option<&Next>, form: Form) -> String 
     out
 }
 
-/// `headline` with `items` below it, as many as a report in `form` shows.
-pub(crate) fn above(headline: &str, items: &[String], form: Form) -> String {
-    match shown(items, None, form) {
+/// `headline` with `items` below it, as many as a report in `form` shows, and
+/// `all`, the command that shows them all, if one does.
+pub(crate) fn above(headline: &str, items: &[String], all: Option<&Next>, form: Form) -> String {
+    match shown(items, all, form) {
         none if none.is_empty() => format!("{headline}.\n"),
         list => format!("{headline}:\n{list}"),
     }
@@ -712,12 +713,17 @@ mod tests {
             "  item 1\n    why\n  item 2\n    why\n"
         );
         assert_eq!(
-            above("7 are declared no more", &items, form(1)),
+            above("7 are declared no more", &items, None, form(1)),
             "7 are declared no more:\n  item 1\n    why\n  and 6 more\n"
         );
         assert_eq!(
-            above("7 are declared no more", &items, form(0)),
+            above("7 are declared no more", &items, None, form(0)),
             "7 are declared no more.\n"
+        );
+        // A command that shows them is there with none of them as well.
+        assert_eq!(
+            above("7 are declared no more", &items, Some(&all), form(0)),
+            "7 are declared no more:\n  To see them all, run:\n    intlify status --json\n"
         );
     }
 }

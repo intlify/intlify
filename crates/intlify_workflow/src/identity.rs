@@ -69,7 +69,7 @@ use crate::project::{
 };
 use crate::remains::{Gone, Sources};
 use crate::replaced::{meets, Replaced};
-use crate::report::slashed;
+use crate::report::{slashed, Next};
 use crate::sources::{capture_sources, CaptureFailure, CapturedUnit};
 use crate::sync::STORE_DIR;
 use crate::text::{self, SHOWN};
@@ -688,14 +688,17 @@ fn too_much_changed(most: Option<&MostChanged>, options: &[String]) -> String {
 
 /// That messages are declared no more while their text is still there, as many
 /// of them as a report in `form` shows, and how to go on with their IDs or
-/// without them.
-fn said_of_undeclared(messages: &[Undeclared], form: Form) -> String {
+/// without them. The command that shows them all is given `options`.
+fn said_of_undeclared(messages: &[Undeclared], form: Form, options: &[String]) -> String {
     let headline = format!(
         "{} message(s) are declared no more, but their text is still there, so nothing was updated",
         messages.len()
     );
     let each: Vec<String> = messages.iter().map(Undeclared::told).collect();
-    text::above(&headline, &each, form)
+    // That stops at them too, so it writes nothing.
+    let options = [options, &["--json".to_owned()]].concat();
+    let all = Next::of("registry update", &options, "to see them all");
+    text::above(&headline, &each, Some(&all), form)
         + "Mend what broke each, such as a misspelt import or property, so that it is declared as it was, and it keeps its ID and translations. To go on without it, keep its text as written wherever it is named here, with `noIntent()` or an annotation whose reason is new to the file, or remove it."
 }
 
@@ -712,7 +715,7 @@ fn said_of_comments(messages: &[(Place, String)], form: Form, options: &[String]
         .map(|(place, id)| format!("{place}\n  {id}"));
     format!(
         "{}Uncommented, they keep their IDs and translations. To retire the IDs and go on, run:\n  {}",
-        text::above(&headline, &each.collect::<Vec<_>>(), form),
+        text::above(&headline, &each.collect::<Vec<_>>(), None, form),
         intlify_line("registry update", options)
     )
 }
@@ -777,7 +780,7 @@ impl fmt::Display for IdentityFailure {
             ),
             Self::TooMuchChanged(most) => f.write_str(&too_much_changed(most.as_ref(), &[])),
             Self::Undeclared(messages) => {
-                f.write_str(&said_of_undeclared(messages, Form::WHOLE))
+                f.write_str(&said_of_undeclared(messages, Form::WHOLE, &[]))
             }
             Self::CommentedOut(messages) => {
                 f.write_str(&said_of_comments(messages, Form::WHOLE, &[]))
@@ -924,7 +927,7 @@ impl IdentityFailure {
                 unresolved_report(items, commented, form, options, choices)
             }
             Self::TooMuchChanged(most) => too_much_changed(most.as_ref(), options),
-            Self::Undeclared(messages) => said_of_undeclared(messages, form),
+            Self::Undeclared(messages) => said_of_undeclared(messages, form, options),
             Self::CommentedOut(messages) => said_of_comments(messages, form, options),
             Self::State(_)
             | Self::Registry(_)
@@ -5875,7 +5878,13 @@ mod tests {
         let many = IdentityFailure::Undeclared(messages.clone());
         assert!(
             many.report(&[])
-                .contains(&format!("    id-{SHOWN}\n  and 1 more\nMend ")),
+                .contains(&format!("    id-{SHOWN}\n  and 1 more; to see them all, run:\n    intlify registry update --json\nMend ")),
+            "{many}"
+        );
+        let options = ["--config", "web.json"].map(str::to_owned);
+        assert!(
+            many.report(&options)
+                .contains("run:\n    intlify registry update --config web.json --json\nMend "),
             "{many}"
         );
         messages.truncate(SHOWN);
@@ -6292,15 +6301,20 @@ mod tests {
             let message = |n: usize| (far(n, 3 * length), format!("{n:032x}"));
             IdentityFailure::CommentedOut((0..7).map(message).collect())
         };
-        for (failure, headline, ends) in [
+        // The update stops at those that are declared no more and lists each in
+        // its document; it retires those that are commented out.
+        let listing = "run:\n    intlify registry update --json\n";
+        for (failure, headline, all, ends) in [
             (
                 &undeclared as &dyn Fn(usize) -> IdentityFailure,
                 "7 message(s) are declared no more, but their text is still there, so nothing was updated",
+                Some(listing),
                 ", or remove it.",
             ),
             (
                 &commented_out,
                 "7 message(s) are commented out, so nothing was updated",
+                None,
                 "\n  intlify registry update",
             ),
         ] {
@@ -6309,16 +6323,21 @@ mod tests {
                 let said = failure.report_in(Mode::Development, &[]);
                 assert!(said.len() <= ASIDE, "{length}: {}", said.len());
                 assert_eq!(said.matches("\n  src/").count(), shown, "{length}: {said}");
-                let (after, more) = match shown {
-                    0 => (".\n", String::new()),
-                    _ => (":\n", format!("\n  and {} more\n", 7 - shown)),
+                let more = |more: usize| match all {
+                    Some(all) => format!("\n  and {more} more; to see them all, {all}"),
+                    None => format!("\n  and {more} more\n"),
+                };
+                let (after, others) = match (shown, all) {
+                    (0, None) => (".\n", String::new()),
+                    (0, Some(all)) => (":\n", format!("\n  To see them all, {all}")),
+                    _ => (":\n", more(7 - shown)),
                 };
                 assert!(said.starts_with(&format!("{headline}{after}")), "{said}");
-                assert!(said.contains(&more) && said.ends_with(ends), "{said}");
+                assert!(said.contains(&others) && said.ends_with(ends), "{said}");
                 // The first few are there where they are asked for as a whole.
                 let whole = failure.to_string();
                 assert_eq!(whole.matches("\n  src/").count(), SHOWN);
-                assert!(whole.contains("\n  and 2 more\n"));
+                assert!(whole.contains(&more(2)), "{whole}");
             }
         }
     }
