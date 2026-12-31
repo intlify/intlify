@@ -386,8 +386,7 @@ impl BuildFailure {
     /// command it names.
     fn text(&self, form: Form, options: &[String]) -> String {
         match self {
-            Self::Identity(IdentityFailure::Capture(failure)) => failure.text(form),
-            Self::Identity(failure) => failure.report(options),
+            Self::Identity(failure) => failure.text(form, options, &[]),
             Self::Unresolved(items) => uncovered(items, form, options),
             Self::Translations(unusable) => untranslated(unusable, form, options),
             other => other.to_string(),

@@ -12,7 +12,8 @@
 //! whole, nor is a row of a table that is longer by itself. A build writes as
 //! much of what stops it, [`MODULE`] of one module that it cannot make, and
 //! [`ASIDE`] of what stops nothing; a dev server writes [`ASIDE`] of anything
-//! but such a module.
+//! but such a module. What a log puts before an entry, such as who writes it,
+//! is not counted.
 
 use crate::command::CommandOutput;
 use crate::text::SHOWN;
@@ -101,6 +102,9 @@ pub(crate) struct Form {
     pub(crate) lists: Lists,
     /// Whether each of those kinds says how to fix it.
     pub(crate) fixes: bool,
+    /// The most items of what else the report is about, such as the
+    /// declarations that an update stops at.
+    pub(crate) items: usize,
     /// The most files that are named with how much is left in each, below
     /// lists that leave some places out.
     pub(crate) files: usize,
@@ -114,6 +118,7 @@ impl Form {
     pub(crate) const WHOLE: Self = Self {
         lists: Lists::Whole,
         fixes: true,
+        items: SHOWN,
         files: 0,
         rows: usize::MAX,
     };
@@ -153,7 +158,8 @@ impl Written for CommandOutput {
 /// [`MOST`] bytes. The one list the command is run for has `rows` items, the
 /// first `least` of which are shown whatever else is: what room there is
 /// goes to the diagnostics first, then to the files, and then to the rest of
-/// that list.
+/// that list. Only a report too long with no diagnostic at all has fewer of its
+/// other items.
 pub(crate) fn fitted<T: Written>(rows: usize, least: usize, write: impl Fn(Form) -> T) -> T {
     fitted_in(MOST, rows, least, write)
 }
@@ -173,6 +179,7 @@ pub(crate) fn fitted_in<T: Written>(
     let mut form = Form {
         lists: Lists::First(0),
         fixes: false,
+        items: SHOWN,
         files: 0,
         rows: least.min(rows),
     };
@@ -183,6 +190,11 @@ pub(crate) fn fitted_in<T: Written>(
     });
     if let Some(shorter) = shorter.find(|shorter| fits(*shorter)) {
         form = shorter;
+    } else {
+        // Where leaving out each does not help either, as beside a command,
+        // which is never cut, the first is there to say what this is about.
+        let least = usize::from(!fits(Form { items: 0, ..form }));
+        form.items = most(least, SHOWN, |items| fits(Form { items, ..form }));
     }
     form.files = most(0, FILES, |files| fits(Form { files, ..form }));
     form.rows = most(form.rows, rows, |rows| fits(Form { rows, ..form }));
@@ -213,6 +225,7 @@ mod tests {
     use super::*;
 
     /// A report of a project, by how many bytes each of its parts takes.
+    #[derive(Default, Clone, Copy)]
     struct Sizes {
         /// The lists of diagnostics, whole; those that stop the command, with
         /// a few of the others; and one place of each kind.
@@ -223,6 +236,8 @@ mod tests {
         file: usize,
         /// An item of the list the command is run for, and how many there are.
         row: (usize, usize),
+        /// An item of what else the report is about.
+        item: usize,
     }
 
     impl Sizes {
@@ -235,7 +250,8 @@ mod tests {
                 Lists::First(most) => place * most,
             };
             let fixes = if form.fixes { self.fixes } else { 0 };
-            lists + fixes + self.file * form.files + self.row.0 * self.row.1.min(form.rows)
+            let rows = self.row.0 * self.row.1.min(form.rows);
+            lists + fixes + self.file * form.files + rows + self.item * form.items
         }
 
         /// The form it is written in where `least` items are always shown, and
@@ -285,6 +301,7 @@ mod tests {
             fixes: 0,
             file: 1,
             row: (10, 10),
+            ..Sizes::default()
         };
         assert_eq!(sizes.fitted(0), (Form::WHOLE, Vec::new()));
     }
@@ -296,6 +313,7 @@ mod tests {
             fixes: 0,
             file: 0,
             row: (0, 0),
+            ..Sizes::default()
         };
         assert_eq!(sizes.fitted(0).0.lists, Lists::Stopping);
     }
@@ -315,6 +333,7 @@ mod tests {
                 fixes: 0,
                 file: 0,
                 row: (0, 0),
+                ..Sizes::default()
             };
             assert_eq!(sizes.fitted(0).0.lists, Lists::First(most), "{place}");
         }
@@ -336,6 +355,7 @@ mod tests {
                 fixes,
                 file: 0,
                 row: (0, 0),
+                ..Sizes::default()
             };
             let (form, _) = sizes.fitted(0);
             assert_eq!((form.lists, form.fixes), expected, "{lists} {place}");
@@ -349,12 +369,13 @@ mod tests {
             fixes: 0,
             file: 100,
             row: (10, 9_999),
+            ..Sizes::default()
         };
         let shown = |lists, files, rows| Form {
             lists,
-            fixes: true,
             files,
             rows,
+            ..Form::WHOLE
         };
         // Five of each kind take 10,000 bytes, and twenty files 2,000.
         assert_eq!(sizes.fitted(0).0, shown(Lists::First(5), FILES, 400));
@@ -369,6 +390,7 @@ mod tests {
             fixes: 0,
             file: 0,
             row: (100, 200),
+            ..Sizes::default()
         };
         let (form, _) = sizes.fitted(0);
         assert_eq!((form.lists, form.rows), (Lists::Whole, 100));
@@ -381,6 +403,7 @@ mod tests {
             fixes: 0,
             file: 0,
             row: (4_000, 9),
+            ..Sizes::default()
         };
         // Three of them leave room for four of each kind.
         let (form, _) = sizes.fitted(3);
@@ -402,12 +425,42 @@ mod tests {
     }
 
     #[test]
+    fn what_else_a_report_is_about_is_shown_while_any_form_has_room_for_it() {
+        let sizes = Sizes {
+            lists: [MOST * 2, MOST * 2, 1_000],
+            item: 3_000,
+            ..Sizes::default()
+        };
+        let (form, _) = sizes.fitted(0);
+        assert_eq!((form.lists, form.items), (Lists::First(1), SHOWN));
+        // It is what is left out last, once not even one place has room.
+        let crowded = Sizes {
+            lists: [MOST * 2, MOST * 2, MOST],
+            item: 100,
+            ..sizes
+        };
+        let (form, _) = crowded.fitted(0);
+        assert_eq!((form.lists, form.items), (Lists::First(0), SHOWN));
+        for (item, items) in [(3_201, 4), (8_000, 2), (MOST + 1, 0)] {
+            let (form, _) = Sizes { item, ..sizes }.fitted(0);
+            assert_eq!((form.lists, form.items), (Lists::First(0), items), "{item}");
+        }
+        // The first is there where nothing makes the report fit.
+        let row = (MOST + 1, 1);
+        for item in [1, 100, MOST] {
+            let (form, _) = Sizes { row, item, ..sizes }.fitted(1);
+            assert_eq!((form.lists, form.items), (Lists::First(0), 1), "{item}");
+        }
+    }
+
+    #[test]
     fn a_list_has_no_more_rows_than_items_though_none_fits() {
         let sizes = Sizes {
             lists: [1, 1, 1],
             fixes: 0,
             file: 0,
             row: (MOST, 2),
+            ..Sizes::default()
         };
         assert_eq!(sizes.fitted(5).0.rows, 2);
     }

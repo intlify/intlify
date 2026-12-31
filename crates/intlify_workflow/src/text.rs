@@ -96,21 +96,35 @@ pub(crate) fn indented(items: &[String]) -> String {
     out
 }
 
-/// The first [`SHOWN`] of `items`, indented; then how many more there are,
-/// and `all`, the command that shows them all, as a report in `form` names it.
+/// The first of `items`, as many as a report in `form` shows, indented; then
+/// how many more there are, and `all`, the command that shows them all. Where
+/// it shows none, what it is about says how many there are.
 pub(crate) fn shown(items: &[String], all: Option<&Next>, form: Form) -> String {
-    let mut out = indented(&items[..items.len().min(SHOWN)]);
-    if items.len() > SHOWN {
-        let _ = write!(out, "  and {} more", items.len() - SHOWN);
-        if let Some(all) = all {
-            let _ = match all.in_words(form) {
-                Some(words) => write!(out, "; {}, {words}", all.when),
-                None => write!(out, "; {}, run:\n    {}", all.when, all.line()),
-            };
-        }
-        out.push('\n');
+    let (first, others) = items.split_at(items.len().min(form.items));
+    let mut out = indented(first);
+    if others.is_empty() {
+        return out;
     }
+    let more = (!first.is_empty()).then(|| format!("and {} more", others.len()));
+    let all = all.map(|all| match all.in_words(form) {
+        Some(words) => format!("{}, {words}", all.when),
+        None => format!("{}, run:\n    {}", all.when, all.line()),
+    });
+    let _ = match (more, all) {
+        (Some(more), Some(all)) => writeln!(out, "  {more}; {all}"),
+        (Some(more), None) => writeln!(out, "  {more}"),
+        (None, Some(all)) => writeln!(out, "  {}", sentence(&all)),
+        (None, None) => Ok(()),
+    };
     out
+}
+
+/// `headline` with `items` below it, as many as a report in `form` shows.
+pub(crate) fn above(headline: &str, items: &[String], form: Form) -> String {
+    match shown(items, None, form) {
+        none if none.is_empty() => format!("{headline}.\n"),
+        list => format!("{headline}:\n{list}"),
+    }
 }
 
 /// `list` below the line `headline`, without a line break after it.
@@ -166,10 +180,10 @@ pub(crate) fn error(
     onward: &Onward<'_>,
 ) -> String {
     let found = &failure.found;
-    let details = if form.is_whole() || failure.open.is_empty() {
+    let details = if form.is_whole() || failure.brief.is_empty() {
         &failure.details
     } else {
-        &failure.open
+        &failure.brief
     };
     let mut commands = String::new();
     if let Some(nothing) = found.nothing_left() {
@@ -463,9 +477,9 @@ mod tests {
     /// The form that shows five of each kind, and the files below them.
     const SHORT: Form = Form {
         lists: Lists::First(5),
-        fixes: true,
         files: 20,
         rows: 0,
+        ..Form::WHOLE
     };
 
     #[test]
@@ -627,16 +641,16 @@ mod tests {
     }
 
     #[test]
-    fn a_short_error_details_what_is_left_to_choose_alone() {
+    fn a_short_error_says_its_details_in_brief_where_it_has_them_so() {
         let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, "3 have no ID.");
         failure.details = ["one", "two", "three"].map(str::to_owned).to_vec();
         let shown = |failure: &Failure, form| said(failure, form, "intlify registry update --json");
-        // Each is there while none is singled out.
+        // The same as at length, where it has no others.
         assert_eq!(
             shown(&failure, SHORT),
             "Error: 3 have no ID.\n  one\n  two\n  three\n"
         );
-        failure.open = vec!["two".to_owned()];
+        failure.brief = vec!["two".to_owned()];
         assert_eq!(shown(&failure, SHORT), "Error: 3 have no ID.\n  two\n");
         assert_eq!(
             shown(&failure, Form::WHOLE),
@@ -676,5 +690,34 @@ mod tests {
         assert!(shown(&items, Some(&all), Form::WHOLE)
             .ends_with(&format!("to see them all, run:\n    {}\n", all.line())));
         assert!(shown(&items, None, SHORT).ends_with("  item 5\n  and 2 more\n"));
+    }
+
+    #[test]
+    fn a_report_without_room_shows_fewer_of_the_items_it_is_about() {
+        let items: Vec<String> = (1..=7).map(|n| format!("item {n}\n  why")).collect();
+        let form = |items| Form { items, ..SHORT };
+        let all = Next::of("status", &["--json".to_owned()], "to see them all");
+        assert_eq!(
+            shown(&items, Some(&all), form(2)),
+            "  item 1\n    why\n  item 2\n    why\n  and 5 more; to see them all, run:\n    intlify status --json\n"
+        );
+        assert_eq!(
+            shown(&items, Some(&all), form(0)),
+            "  To see them all, run:\n    intlify status --json\n"
+        );
+        assert_eq!(shown(&items, None, form(0)), "");
+        // As many as there are leave nothing to add.
+        assert_eq!(
+            shown(&items[..2], Some(&all), form(2)),
+            "  item 1\n    why\n  item 2\n    why\n"
+        );
+        assert_eq!(
+            above("7 are declared no more", &items, form(1)),
+            "7 are declared no more:\n  item 1\n    why\n  and 6 more\n"
+        );
+        assert_eq!(
+            above("7 are declared no more", &items, form(0)),
+            "7 are declared no more.\n"
+        );
     }
 }

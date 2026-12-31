@@ -33,7 +33,8 @@ use crate::fit::{Form, REPEATED};
 use crate::identity::{
     intlify_line, option_words, settlement, shell_line_but, stops_a_check, too_many_choices,
     uncomment_first, About, Choice, ChoiceFailure, IdentityFailure, Settle, Undeclared,
-    Unestablished, Warning, BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY, OF_SEVERAL,
+    Unestablished, Warning, BEFORE_IT_BROKE, CANDIDATES_IN_BRIEF, CANDIDATES_SHOWN, IMPORTED_SINCE,
+    MADE_SINCE, NO_COPY, OF_SEVERAL,
 };
 use crate::kinds::{kinds, Kind};
 use crate::limits::Bytes;
@@ -227,10 +228,9 @@ pub(crate) struct Failure {
     /// What the error says under its headline, for a reader: one item for
     /// each problem, which may take several lines.
     pub(crate) details: Vec<String>,
-    /// Those of them that a choice was refused for, and that a command it
-    /// suggests leaves something to choose for: all that is listed where there
-    /// is no room for the others.
-    pub(crate) open: Vec<String>,
+    /// What it says in their place where there is no room for them all; empty
+    /// where that is the first of them.
+    pub(crate) brief: Vec<String>,
     /// The diagnostics that stopped it and the warnings, for a reader.
     pub(crate) found: Findings,
     /// A sentence the error ends with, for a reader.
@@ -248,7 +248,7 @@ impl Failure {
             issues: Vec::new(),
             warnings: Vec::new(),
             details: Vec::new(),
-            open: Vec::new(),
+            brief: Vec::new(),
             found: Findings::default(),
             note: None,
         }
@@ -684,12 +684,6 @@ fn clause(text: &str) -> &str {
     text.strip_suffix('.').unwrap_or(text)
 }
 
-/// An item of a report, which indents its later lines by four spaces, as
-/// a detail of an error, which indents them by two.
-fn detail(item: &impl std::fmt::Display) -> String {
-    item.to_string().replace("\n    ", "\n  ")
-}
-
 /// A usage error: its reason and sentence, the option it is about and the
 /// name it suggests, and the help to read.
 pub(crate) fn usage_failure(misuse: &Misuse) -> Failure {
@@ -1019,11 +1013,7 @@ pub(crate) fn identity_failure(
             .then(Next::of("registry update", context.options, "After mending what broke each, such as a misspelt import or property, so that it is declared as it was and keeps its ID and translations, or after keeping its text as written wherever it is named here, with noIntent() or an annotation whose reason is new to the file, or removing it"));
             failure.details = messages
                 .iter()
-                .map(|message| {
-                    let others = message.about_others();
-                    let others = others.map_or_else(String::new, |others| format!("\n  {others}"));
-                    format!("{}\n  {}{others}", message.place, message.id)
-                })
+                .map(Undeclared::told)
                 .collect();
             failure
         }
@@ -1207,26 +1197,24 @@ fn unresolved(
     };
     let (chosen, others): (Vec<&Unestablished>, Vec<&Unestablished>) =
         items.iter().partition(|item| is_among(item, &refused));
-    let told = |item: &Unestablished| detail(&item.told(options));
-    let not_taken: Vec<String> = chosen
-        .into_iter()
-        .map(|item| {
+    // The refused choices come first, with at most `most` candidates of each.
+    let listed = |others: &[&Unestablished], most: usize| -> Vec<String> {
+        let not_taken = chosen.iter().map(|item| {
             format!(
                 "{}\n  the choice for it was not taken, so the commands below leave it out",
-                told(item)
+                item.told(options, most)
             )
-        })
-        .collect();
+        });
+        let others = others.iter().map(|item| item.told(options, most));
+        not_taken.chain(others).collect()
+    };
     let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message)
         .with("commentedOut", placed(commented))
         .with("declarations", declarations)
         .with("ids", ids)
         .with("refused", refused);
-    let listed = |others: &[&Unestablished]| -> Vec<String> {
-        let others = others.iter().copied().map(told);
-        not_taken.iter().cloned().chain(others).collect()
-    };
-    failure.details = listed(&others);
+    failure.details = listed(&others, CANDIDATES_SHOWN);
+    failure.brief = listed(&others, CANDIDATES_IN_BRIEF);
     let Some(steps) = steps else {
         return failure.noting("Undo the edit, or remove the declaration and update.");
     };
@@ -1268,7 +1256,7 @@ fn unresolved(
             } => {
                 let mut open = others.clone();
                 open.retain(|item| is_among(item, &places));
-                failure.open = listed(&open);
+                failure.brief = listed(&open, CANDIDATES_IN_BRIEF);
                 Next {
                     placeholders: ids,
                     ..Next::words(
@@ -3431,10 +3419,32 @@ mod tests {
             "{:?}",
             commands(&failure)
         );
-        let [open] = failure.open.as_slice() else {
-            panic!("{:?}", failure.open);
+        let [open] = failure.brief.as_slice() else {
+            panic!("{:?}", failure.brief);
         };
         assert!(open.starts_with("src/b.ts:3:25  "), "{open}");
+    }
+
+    #[test]
+    fn what_needs_an_id_is_told_in_brief_with_the_first_of_its_candidates() {
+        let ids = ["0a", "1b", "2c", "3d", "4e"].map(|id| (id, true));
+        let named = |told: &[String]| -> Vec<usize> {
+            let each = told.iter();
+            each.map(|told| told.matches("the edit replaced ").count())
+                .collect()
+        };
+        let failure = stopped_at(&[("src/a.ts", &ids), ("src/b.ts", &ids[..2])]);
+        assert_eq!(named(&failure.details), [5, 2]);
+        assert_eq!(named(&failure.brief), [3, 2]);
+        let all = "intlify registry update --cwd app --config web.json --profile web --json";
+        assert!(failure.brief[0].ends_with(&format!("\n  and 2 more, which `{all}` names")));
+        assert_eq!(failure.brief[1], failure.details[1]);
+        // So is each where no command names those that are left to choose.
+        let many = vec![("src/a.ts", &ids[..]); crate::limits::CONFIRMATIONS + 1];
+        let failure = stopped_at(&many);
+        assert_eq!(commands(&failure).len(), 1);
+        assert_eq!(named(&failure.details), vec![5; many.len()]);
+        assert_eq!(named(&failure.brief), vec![3; many.len()]);
     }
 
     #[test]
@@ -3500,13 +3510,41 @@ mod tests {
             ["src/caf\u{e9}.ts:3:25", "src/a.ts:3:25", "src/b.ts:3:25"]
         );
         assert_eq!(
-            places(&failure.open),
+            places(&failure.brief),
             ["src/caf\u{e9}.ts:3:25", "src/b.ts:3:25"]
         );
-        assert_eq!(failure.details[0], failure.open[0]);
+        assert_eq!(failure.details[0], failure.brief[0]);
         let not_taken = "\n  the choice for it was not taken, so the commands below leave it out";
-        assert!(failure.open[0].ends_with(not_taken), "{:?}", failure.open);
-        assert!(!failure.open[1].contains(not_taken), "{:?}", failure.open);
+        assert!(failure.brief[0].ends_with(not_taken), "{:?}", failure.brief);
+        assert!(!failure.brief[1].contains(not_taken), "{:?}", failure.brief);
+    }
+
+    #[test]
+    fn what_a_choice_was_not_taken_for_is_told_in_brief_too() {
+        let candidate = |id: u32| Candidate {
+            id: format!("{id:032x}"),
+            text: "'Team inbox'".to_owned(),
+            same: false,
+            removed: None,
+        };
+        let candidates = (0..5).map(candidate).collect();
+        let item = Unestablished::Declaration(at(), "why".to_owned(), candidates);
+        let refused = Choice {
+            place: at().location(),
+            kind: ChoiceKind::Allocate,
+            reason: None,
+        };
+        let failure = within("registry confirm", |context| {
+            let failure = IdentityFailure::Unresolved(vec![item], Vec::new());
+            identity_failure(&failure, context, &[refused])
+        });
+        assert_eq!(failure.data["refused"], json!([at().location()]));
+        let named = |told: &[String]| {
+            assert_eq!(told.len(), 1);
+            told[0].matches("the edit replaced ").count()
+        };
+        assert_eq!(named(&failure.details), 5);
+        assert_eq!(named(&failure.brief), 3);
     }
 
     #[test]
@@ -3557,10 +3595,6 @@ mod tests {
         assert_eq!(refusal(io::ErrorKind::Other), "the file system refused it");
         assert_eq!(clause("it is stale."), "it is stale");
         assert_eq!(clause("it is stale"), "it is stale");
-        assert_eq!(
-            detail(&"src/app.ts:3:7  'Hi'\n    moved\n    the update removed 0a1b"),
-            "src/app.ts:3:7  'Hi'\n  moved\n  the update removed 0a1b"
-        );
     }
 
     #[test]

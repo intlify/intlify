@@ -1527,9 +1527,9 @@ mod tests {
     fn form(lists: Lists, files: usize) -> Form {
         Form {
             lists,
-            fixes: true,
             files,
             rows: 0,
+            ..Form::WHOLE
         }
     }
 

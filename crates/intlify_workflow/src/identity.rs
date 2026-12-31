@@ -58,7 +58,7 @@ use crate::build::Mode;
 use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
 use crate::describe;
-use crate::fit::{fitted_in, ASIDE};
+use crate::fit::{fitted, fitted_in, Form, ASIDE};
 use crate::limits::{host_limits, identity_limits, CAPTURE_LIMITS, CONFIRMATIONS, STATE_LIMITS};
 use crate::log;
 use crate::names::composed;
@@ -203,23 +203,24 @@ pub struct Candidate {
 }
 
 impl Unestablished {
-    /// What a report says of it, each line after the first indented; the
-    /// command it names is given `options`.
-    pub(crate) fn told(&self, options: &[String]) -> String {
+    /// What a report says of it, with at most the first `most` of its
+    /// candidates, each line after the first indented; the command it names is
+    /// given `options`.
+    pub(crate) fn told(&self, options: &[String], most: usize) -> String {
         match self {
             Self::Declaration(place, reason, candidates) => {
-                let mut told = format!("{place}\n    {reason}");
-                let shown = candidates.len().min(CANDIDATES_SHOWN);
+                let mut told = format!("{place}\n  {reason}");
+                let shown = candidates.len().min(most);
                 for candidate in &candidates[..shown] {
                     let _ = match &candidate.removed {
                         None => write!(
                             told,
-                            "\n    the edit replaced {} here: {}",
+                            "\n  the edit replaced {} here: {}",
                             candidate.id, candidate.text
                         ),
                         Some(was) => write!(
                             told,
-                            "\n    the update removed {} from {was}: {}",
+                            "\n  the update removed {} from {was}: {}",
                             candidate.id, candidate.text
                         ),
                     };
@@ -228,19 +229,22 @@ impl Unestablished {
                 if more > 0 {
                     let _ = write!(
                         told,
-                        "\n    and {more} more, which `{} --json` names",
+                        "\n  and {more} more, which `{} --json` names",
                         intlify_line("registry update", options)
                     );
                 }
                 told
             }
-            Self::Entry(id, reason) => format!("{id}\n    {reason}"),
+            Self::Entry(id, reason) => format!("{id}\n  {reason}"),
         }
     }
 }
 
 /// How many of a declaration's candidates a text names.
-const CANDIDATES_SHOWN: usize = 8;
+pub(crate) const CANDIDATES_SHOWN: usize = 8;
+
+/// How many of them one names that has no room for all it has to say.
+pub(crate) const CANDIDATES_IN_BRIEF: usize = 3;
 
 /// One explicit choice a developer names for the current declaration at
 /// `place`.
@@ -576,6 +580,13 @@ pub struct Undeclared {
 }
 
 impl Undeclared {
+    /// What a report says of it, each line after the first indented.
+    pub(crate) fn told(&self) -> String {
+        let others = self.about_others();
+        let others = others.map_or_else(String::new, |others| format!("\n  {others}"));
+        format!("{}\n  {}{others}", self.place, self.id)
+    }
+
     /// Where else its text may be, for a reader, when it may be.
     pub(crate) fn about_others(&self) -> Option<About> {
         let others: Vec<String> = self.others.iter().map(Place::location).collect();
@@ -675,44 +686,33 @@ fn too_much_changed(most: Option<&MostChanged>, options: &[String]) -> String {
     )
 }
 
-/// The first of `messages`, each with its ID, for a reader.
-fn first_of(messages: &[(Place, String)]) -> String {
-    let mut out = String::new();
-    for (place, id) in messages.iter().take(SHOWN) {
-        let _ = writeln!(out, "  {place}\n    {id}");
-    }
-    if messages.len() > SHOWN {
-        let _ = writeln!(out, "  and {} more", messages.len() - SHOWN);
-    }
-    out
-}
-
-/// That messages are declared no more while their text is still there, and
-/// how to go on with their IDs or without them.
-fn said_of_undeclared(messages: &[Undeclared]) -> String {
-    let mut out = format!(
-        "{} message(s) are declared no more, but their text is still there, so nothing was updated:\n",
+/// That messages are declared no more while their text is still there, as many
+/// of them as a report in `form` shows, and how to go on with their IDs or
+/// without them.
+fn said_of_undeclared(messages: &[Undeclared], form: Form) -> String {
+    let headline = format!(
+        "{} message(s) are declared no more, but their text is still there, so nothing was updated",
         messages.len()
     );
-    for message in messages.iter().take(SHOWN) {
-        let _ = writeln!(out, "  {}\n    {}", message.place, message.id);
-        if let Some(others) = message.about_others() {
-            let _ = writeln!(out, "    {others}");
-        }
-    }
-    if messages.len() > SHOWN {
-        let _ = writeln!(out, "  and {} more", messages.len() - SHOWN);
-    }
-    out + "Mend what broke each, such as a misspelt import or property, so that it is declared as it was, and it keeps its ID and translations. To go on without it, keep its text as written wherever it is named here, with `noIntent()` or an annotation whose reason is new to the file, or remove it."
+    let each: Vec<String> = messages.iter().map(Undeclared::told).collect();
+    text::above(&headline, &each, form)
+        + "Mend what broke each, such as a misspelt import or property, so that it is declared as it was, and it keeps its ID and translations. To go on without it, keep its text as written wherever it is named here, with `noIntent()` or an annotation whose reason is new to the file, or remove it."
 }
 
 /// That messages are commented out, so that a development session updates
-/// nothing, and how to go on. The command is given `options`.
-fn said_of_comments(messages: &[(Place, String)], options: &[String]) -> String {
+/// nothing, as many of them as a report in `form` shows, and how to go on. The
+/// command is given `options`.
+fn said_of_comments(messages: &[(Place, String)], form: Form, options: &[String]) -> String {
+    let headline = format!(
+        "{} message(s) are commented out, so nothing was updated",
+        messages.len()
+    );
+    let each = messages
+        .iter()
+        .map(|(place, id)| format!("{place}\n  {id}"));
     format!(
-        "{} message(s) are commented out, so nothing was updated:\n{}Uncommented, they keep their IDs and translations. To retire the IDs and go on, run:\n  {}",
-        messages.len(),
-        first_of(messages),
+        "{}Uncommented, they keep their IDs and translations. To retire the IDs and go on, run:\n  {}",
+        text::above(&headline, &each.collect::<Vec<_>>(), form),
         intlify_line("registry update", options)
     )
 }
@@ -776,14 +776,18 @@ impl fmt::Display for IdentityFailure {
                 describe::derive(*failure)
             ),
             Self::TooMuchChanged(most) => f.write_str(&too_much_changed(most.as_ref(), &[])),
-            Self::Undeclared(messages) => f.write_str(&said_of_undeclared(messages)),
-            Self::CommentedOut(messages) => f.write_str(&said_of_comments(messages, &[])),
+            Self::Undeclared(messages) => {
+                f.write_str(&said_of_undeclared(messages, Form::WHOLE))
+            }
+            Self::CommentedOut(messages) => {
+                f.write_str(&said_of_comments(messages, Form::WHOLE, &[]))
+            }
             Self::Host(failure) => {
                 write!(f, "the registry host refused: {}", describe::host(failure))
             }
             Self::Choice(failure) => write!(f, "{failure}, so nothing was updated"),
             Self::Unresolved(items, commented) => {
-                f.write_str(&unresolved_report(items, commented, &[], &[]))
+                f.write_str(&unresolved_report(items, commented, Form::WHOLE, &[], &[]))
             }
         }
     }
@@ -887,8 +891,7 @@ impl IdentityFailure {
     pub fn report_in(&self, mode: Mode, options: &[String]) -> String {
         match self {
             Self::Blocked(items, warnings) => log::blocked(mode, items, warnings, options),
-            Self::Capture(failure) => fitted_in(mode.room(), 0, 0, |form| failure.text(form)),
-            other => other.report(options),
+            other => fitted_in(mode.room(), 0, 0, |form| other.text(form, options, &[])),
         }
     }
 
@@ -897,6 +900,15 @@ impl IdentityFailure {
     /// again in each command, and the refused ones left out.
     #[must_use]
     pub fn report_with(&self, options: &[String], choices: &[Choice]) -> String {
+        match self {
+            Self::Blocked(..) => self.text(Form::WHOLE, options, choices),
+            other => fitted(0, 0, |form| other.text(form, options, choices)),
+        }
+    }
+
+    /// What a report in `form` says of it, after a confirmation of `choices`,
+    /// if any, with `options` given to each command.
+    pub(crate) fn text(&self, form: Form, options: &[String], choices: &[Choice]) -> String {
         match self {
             Self::Uninitialized(dir) => registry_missing(dir, options),
             Self::AlreadyInitialized(dir) => format!(
@@ -907,11 +919,13 @@ impl IdentityFailure {
             Self::Blocked(items, warnings) => {
                 log::blocked(Mode::Production, items, warnings, options)
             }
+            Self::Capture(failure) => failure.text(form),
             Self::Unresolved(items, commented) => {
-                unresolved_report(items, commented, options, choices)
+                unresolved_report(items, commented, form, options, choices)
             }
             Self::TooMuchChanged(most) => too_much_changed(most.as_ref(), options),
-            Self::CommentedOut(messages) => said_of_comments(messages, options),
+            Self::Undeclared(messages) => said_of_undeclared(messages, form),
+            Self::CommentedOut(messages) => said_of_comments(messages, form, options),
             Self::State(_)
             | Self::Registry(_)
             | Self::Update(_)
@@ -955,13 +969,14 @@ fn profile_words(profile: Option<&str>) -> Vec<String> {
     profile.map_or_else(Vec::new, |profile| option_words("--profile", profile))
 }
 
-/// The report of an update that stopped: each identity not established, the
-/// messages that are `commented` out, and how to settle them. A suggested
-/// command is given `options` first, then each of `choices` the update did
-/// not refuse.
+/// The report of an update that stopped, in `form`: each identity not
+/// established, the messages that are `commented` out, and how to settle them.
+/// A suggested command is given `options` first, then each of `choices` the
+/// update did not refuse.
 fn unresolved_report(
     items: &[Unestablished],
     commented: &[(Place, String)],
+    form: Form,
     options: &[String],
     choices: &[Choice],
 ) -> String {
@@ -971,25 +986,30 @@ fn unresolved_report(
         .iter()
         .filter(|item| matches!(item, Unestablished::Declaration(..)))
         .count();
-    let mut out = if declarations > 0 {
-        format!("{declarations} declaration(s) need an ID chosen, so nothing was updated:\n")
+    let headline = if declarations > 0 {
+        format!("{declarations} declaration(s) need an ID chosen, so nothing was updated")
     } else {
         format!(
-            "{} ID(s) lost their declarations in a way the update cannot settle, so nothing was updated:\n",
+            "{} ID(s) lost their declarations in a way the update cannot settle, so nothing was updated",
             items.len()
         )
     };
-    for item in items.iter().take(SHOWN) {
-        let _ = writeln!(out, "  {}", item.told(options));
-    }
-    if items.len() > SHOWN {
-        let _ = writeln!(
-            out,
-            "  and {} more, which `{} --json` names",
-            items.len() - SHOWN,
-            intlify_line("registry update", options)
-        );
-    }
+    let candidates = if form.is_whole() {
+        CANDIDATES_SHOWN
+    } else {
+        CANDIDATES_IN_BRIEF
+    };
+    let first = items.iter().take(form.items);
+    let first: Vec<String> = first.map(|item| item.told(options, candidates)).collect();
+    let list = text::indented(&first);
+    let all = intlify_line("registry update", options);
+    let mut out = match items.len() - first.len() {
+        0 => format!("{headline}:\n{list}"),
+        _ if first.is_empty() => format!("{headline}; `{all} --json` names each\n"),
+        more => {
+            format!("{headline}:\n{list}  and {more} more, which `{all} --json` names\n")
+        }
+    };
     if let Some(first) = uncomment_first(commented) {
         let _ = writeln!(out, "{first}");
     }
@@ -2566,6 +2586,7 @@ mod tests {
     use crate::test_support::{copy_of, former, retired_at, CONFIG};
 
     use super::*;
+    use crate::fit::MOST;
 
     /// What an update did, without the warnings it gave.
     fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
@@ -2591,7 +2612,7 @@ mod tests {
 
     /// The report of an update that stopped where no message is commented out.
     fn reported(items: &[Unestablished], options: &[String], choices: &[Choice]) -> String {
-        unresolved_report(items, &[], options, choices)
+        unresolved_report(items, &[], Form::WHOLE, options, choices)
     }
 
     /// Where the update removed the declaration of `candidate`.
@@ -2757,11 +2778,11 @@ mod tests {
             vec![candidate("0a1b", "intent('Hi')")],
         );
         assert_eq!(
-            item.told(&[]),
+            item.told(&[], CANDIDATES_SHOWN),
             concat!(
                 "src/app.ts:3:7  intent('Hi {$name}', { name })\n",
-                "    the edit meets or crosses an end of the declaration, so whether it is the same one is not shown\n",
-                "    the edit replaced 0a1b here: intent('Hi')"
+                "  the edit meets or crosses an end of the declaration, so whether it is the same one is not shown\n",
+                "  the edit replaced 0a1b here: intent('Hi')"
             )
         );
     }
@@ -2807,8 +2828,8 @@ mod tests {
             }],
         );
         assert!(item
-            .told(&[])
-            .ends_with("\n    the update removed 0a1b from src/app.ts:6:22: 'Save'"));
+            .told(&[], CANDIDATES_SHOWN)
+            .ends_with("\n  the update removed 0a1b from src/app.ts:6:22: 'Save'"));
     }
 
     #[test]
@@ -3930,22 +3951,24 @@ mod tests {
 
     #[test]
     fn a_text_names_some_of_many_candidates_and_counts_the_rest() {
-        let named = |count: usize| {
+        let named = |count: usize, most: usize| {
             let candidates = (0..count).map(|index| candidate(&format!("id{index}"), "'a'"));
             stopped(place(3, 7, "'a'"), candidates.collect())
-                .told(&["--profile".to_owned(), "web".to_owned()])
+                .told(&["--profile".to_owned(), "web".to_owned()], most)
         };
-        let all = named(CANDIDATES_SHOWN);
-        assert_eq!(all.matches("the edit replaced").count(), CANDIDATES_SHOWN);
-        assert!(!all.contains("more"));
-        let some = named(CANDIDATES_SHOWN + 2);
-        assert_eq!(some.matches("the edit replaced").count(), CANDIDATES_SHOWN);
-        assert!(
-            some.ends_with(
-                "\n    and 2 more, which `intlify registry update --profile web --json` names"
-            ),
-            "{some}"
-        );
+        for most in [CANDIDATES_IN_BRIEF, CANDIDATES_SHOWN] {
+            let all = named(most, most);
+            assert_eq!(all.matches("the edit replaced").count(), most);
+            assert!(!all.contains("more"));
+            let some = named(most + 2, most);
+            assert_eq!(some.matches("the edit replaced").count(), most);
+            assert!(
+                some.ends_with(
+                    "\n  and 2 more, which `intlify registry update --profile web --json` names"
+                ),
+                "{some}"
+            );
+        }
     }
 
     /// How many IDs each declaration of `items` that stopped names.
@@ -6032,12 +6055,8 @@ mod tests {
             uncomment_first(&commented(5)).unwrap(),
             "5 messages are commented out, at src/app.ts:1:5, src/app.ts:2:5, src/app.ts:3:5, and 2 more places: if they are to come back, uncomment them first, which keeps their IDs and their translations."
         );
-        let report = unresolved_report(
-            &[stopped(place(3, 7, "'a'"), vec![])],
-            &commented(1),
-            &[],
-            &[],
-        );
+        let items = [stopped(place(3, 7, "'a'"), vec![])];
+        let report = unresolved_report(&items, &commented(1), Form::WHOLE, &[], &[]);
         assert!(
             report.contains("\n1 message is commented out, at src/app.ts:1:5: if it is to come back, uncomment it first, which keeps its ID and its translations.\nTo give each declaration a new ID, run:\n"),
             "{report}"
@@ -6160,6 +6179,150 @@ mod tests {
         assert!(said.contains("\n  and 2 more, in src/"), "{said}");
     }
 
+    /// `count` declarations that stopped an update, each with as many IDs as
+    /// a text names, of messages of `letters` letters of three bytes in files
+    /// whose paths take `length` bytes.
+    fn crowded(count: usize, letters: usize, length: usize) -> Vec<Unestablished> {
+        let text = format!("'{}'", "\u{8a33}".repeat(letters));
+        let path = |n: usize| format!("src/{n:0width$}.ts", width = length - "src/.ts".len());
+        let former = |n: usize, at: usize| Candidate {
+            id: format!("{:032x}", n * CANDIDATES_SHOWN + at),
+            text: text.clone(),
+            same: false,
+            removed: Some(former(&format!("{}:{}:20", path(n), at + 1))),
+        };
+        let candidates = |n| (0..CANDIDATES_SHOWN).map(move |at| former(n, at));
+        let declaration = |n: usize| {
+            let at = Place {
+                path: path(n),
+                ..place(3, 20, "'New'")
+            };
+            let reason = gap_reason(BasisGap::EditAtBoundary).to_owned();
+            Unestablished::Declaration(at, reason, candidates(n).collect())
+        };
+        (0..count).map(declaration).collect()
+    }
+
+    /// The commands `said` tells a reader to run.
+    fn commands_of(said: &str) -> Vec<&str> {
+        let lines = said.lines().map(str::trim_start);
+        lines.filter(|line| line.starts_with("intlify ")).collect()
+    }
+
+    #[test]
+    fn what_needs_an_id_chosen_is_said_in_brief_past_the_bound_of_a_command() {
+        for (length, shown, named) in [
+            (16, 5, CANDIDATES_SHOWN),
+            (160, 5, CANDIDATES_IN_BRIEF),
+            (600, 2, CANDIDATES_IN_BRIEF),
+            (900, 1, CANDIDATES_IN_BRIEF),
+        ] {
+            let failure = IdentityFailure::Unresolved(crowded(5, 60, length), Vec::new());
+            let said = failure.report(&[]);
+            let case = format!("{length}: {}", said.len());
+            assert!((ASIDE..=MOST).contains(&said.len()), "{case}");
+            assert_eq!(said.matches("\n  src/").count(), shown, "{case}");
+            assert_eq!(
+                said.matches("\n    the update removed ").count(),
+                shown * named,
+                "{case}"
+            );
+            assert_eq!(failure.report_in(Mode::Production, &[]), said, "{case}");
+        }
+    }
+
+    #[test]
+    fn what_needs_an_id_chosen_is_said_in_brief_where_there_is_no_room_for_all() {
+        let options = ["--profile", "web"].map(str::to_owned);
+        for (count, letters, length, shown, named, fits) in [
+            (1, 1, 16, 1, CANDIDATES_SHOWN, true),
+            (5, 1, 16, 5, CANDIDATES_IN_BRIEF, true),
+            (5, 20, 24, 4, CANDIDATES_IN_BRIEF, true),
+            (5, 60, 24, 2, CANDIDATES_IN_BRIEF, true),
+            // The commands take the room, and then more than that.
+            (5, 60, 160, 0, 0, true),
+            (5, 60, 330, 1, CANDIDATES_IN_BRIEF, false),
+            (50, 1, 16, 1, CANDIDATES_IN_BRIEF, false),
+        ] {
+            let failure = IdentityFailure::Unresolved(crowded(count, letters, length), Vec::new());
+            let said = failure.report_in(Mode::Development, &options);
+            let case = format!("{count} {letters} {length}: {}", said.len());
+            assert_eq!(said.len() <= ASIDE, fits, "{case}");
+            assert!(
+                said.starts_with(&format!(
+                    "{count} declaration(s) need an ID chosen, so nothing was updated"
+                )),
+                "{case}"
+            );
+            assert_eq!(said.matches("\n  src/").count(), shown, "{case}");
+            assert_eq!(
+                said.matches("\n    the update removed ").count(),
+                shown * named,
+                "{case}"
+            );
+            let all = "`intlify registry update --profile web --json` names";
+            let others = match (shown, count - shown) {
+                (_, 0) => None,
+                (0, _) => Some(format!("; {all} each\n")),
+                (_, others) => Some(format!("\n  and {others} more, which {all}\n")),
+            };
+            assert!(others.is_none_or(|others| said.contains(&others)), "{case}");
+            // A command is there as a whole, whatever else is not.
+            let whole = failure.text(Form::WHOLE, &options, &[]);
+            assert_eq!(commands_of(&said), commands_of(&whole), "{case}");
+            assert_eq!(commands_of(&said).len(), 2, "{case}");
+        }
+    }
+
+    #[test]
+    fn what_a_dev_server_was_to_retire_is_said_in_brief_where_there_is_no_room_for_all() {
+        let far = |n: usize, length: usize| Place {
+            path: format!("src/{n:0length$}.ts"),
+            ..place(3, 20, "'Save'")
+        };
+        let undeclared = |length: usize| {
+            let message = |n: usize| Undeclared {
+                id: format!("{n:032x}"),
+                place: far(n, length),
+                others: vec![far(n + 7, length); 2],
+            };
+            IdentityFailure::Undeclared((0..7).map(message).collect())
+        };
+        let commented_out = |length: usize| {
+            let message = |n: usize| (far(n, 3 * length), format!("{n:032x}"));
+            IdentityFailure::CommentedOut((0..7).map(message).collect())
+        };
+        for (failure, headline, ends) in [
+            (
+                &undeclared as &dyn Fn(usize) -> IdentityFailure,
+                "7 message(s) are declared no more, but their text is still there, so nothing was updated",
+                ", or remove it.",
+            ),
+            (
+                &commented_out,
+                "7 message(s) are commented out, so nothing was updated",
+                "\n  intlify registry update",
+            ),
+        ] {
+            for (length, shown) in [(1, 5), (150, 5), (300, 3), (1_000, 1), (1_300, 0)] {
+                let failure = failure(length);
+                let said = failure.report_in(Mode::Development, &[]);
+                assert!(said.len() <= ASIDE, "{length}: {}", said.len());
+                assert_eq!(said.matches("\n  src/").count(), shown, "{length}: {said}");
+                let (after, more) = match shown {
+                    0 => (".\n", String::new()),
+                    _ => (":\n", format!("\n  and {} more\n", 7 - shown)),
+                };
+                assert!(said.starts_with(&format!("{headline}{after}")), "{said}");
+                assert!(said.contains(&more) && said.ends_with(ends), "{said}");
+                // The first few are there where they are asked for as a whole.
+                let whole = failure.to_string();
+                assert_eq!(whole.matches("\n  src/").count(), SHOWN);
+                assert!(whole.contains("\n  and 2 more\n"));
+            }
+        }
+    }
+
     #[test]
     fn a_failure_on_a_dev_server_names_its_commands_with_the_options() {
         let failure = IdentityFailure::Uninitialized("registry".into());
@@ -6217,7 +6380,7 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         // Moved to another file, it may have left the one that is gone.
         std::fs::write(dir.path().join("src/app.ts"), lines_of(1)).unwrap();
-        let told = stopped_at(&config)[0].told(&[]);
+        let told = stopped_at(&config)[0].told(&[], CANDIDATES_SHOWN);
         assert!(
             told.ends_with(" from src/user/store.ts:2:32, in a file no longer read: 'M0'"),
             "{told}"

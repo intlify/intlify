@@ -407,8 +407,10 @@ fn verify_release(
             let words = verify_line(given.operand.as_deref(), &options);
             let all = Next::words(words, "to see them all");
             let onward = Onward::from(&failure.found, &[]);
-            let said = text::error(&failure, Form::WHOLE, Some(&all), &onward);
-            CommandOutput::stopped(failure.exit_code(), said)
+            fitted(0, 0, |form| {
+                let said = text::error(&failure, form, Some(&all), &onward);
+                CommandOutput::stopped(failure.exit_code(), said)
+            })
         }
     }
 }
@@ -1537,7 +1539,7 @@ fn reported(report: &UpdateReport, form: Form, options: &[String]) -> String {
                 places.extend(list.iter().map(|(_, place)| (place, is_new)));
             }
             if !items.is_empty() {
-                let left_out = places.get(text::SHOWN..).unwrap_or_default();
+                let left_out = places.get(form.items..).unwrap_or_default();
                 let is_new = left_out.iter().all(|(_, is_new)| *is_new);
                 let left_out = left_out.iter().map(|(place, _)| *place);
                 out.push('\n');
@@ -4578,6 +4580,40 @@ mod tests {
     }
 
     #[test]
+    fn the_messages_a_shorter_report_of_an_update_does_not_list_are_seen_by_its_command() {
+        let at = |path: &str| Place {
+            path: path.to_owned(),
+            line: 1,
+            column: 9,
+            text: "'Save'".to_owned(),
+        };
+        let continued =
+            ["src/a.ts", "src/b.ts", "src/c.ts"].map(|path| ("0a1b".to_owned(), at(path)));
+        let report = UpdateReport::Updated(identity::Changes {
+            continued: continued.to_vec(),
+            ..identity::Changes::default()
+        });
+        let ends = |items: usize| {
+            let form = Form {
+                items,
+                ..Form::WHOLE
+            };
+            let said = reported(&report, form, &[]);
+            let (_, listed) = said.split_once("  retired    0\n\n").unwrap();
+            listed.to_owned()
+        };
+        assert_eq!(ends(3).matches("continued  0a1b  ").count(), 3);
+        assert_eq!(
+            ends(1),
+            "  continued  0a1b  src/a.ts:1:9  'Save'\n  and 2 more; to see them all, run:\n    intlify status --path src/b.ts --path src/c.ts\n"
+        );
+        assert_eq!(
+            ends(0),
+            "  To see them all, run:\n    intlify status --path src/a.ts --path src/b.ts --path src/c.ts\n"
+        );
+    }
+
+    #[test]
     fn a_message_that_may_have_its_translation_is_seen_with_its_file() {
         // The first five are listed: those that go on, then the new ones.
         let new = [("allocated", "src/a.ts"); 5];
@@ -5202,6 +5238,30 @@ mod tests {
     }
 
     #[test]
+    fn the_problems_of_a_release_fit_however_long_the_names_of_its_files_are() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("dist");
+        let mut manifest = release_output(&dir);
+        manifest.outputs = (0..7)
+            .map(|n| release::Output {
+                file: format!("assets/{n:05000}.js"),
+                roles: vec!["unit".to_owned()],
+                locales: Vec::new(),
+                integrity: release::digest(b"gone"),
+            })
+            .collect();
+        manifest.identity = release::identity_of(&manifest).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), release::manifest_text(&manifest)).unwrap();
+        let output = ran("release verify", root.path());
+        assert_eq!(output.exit_code, 1);
+        assert!(size(&output) <= MOST, "{}", size(&output));
+        assert_eq!(output.stderr.matches("\n  assets/").count(), 3);
+        assert!(output.stderr.contains(
+            "\n  and 4 more; to see them all, run:\n    intlify release verify --json\n"
+        ));
+    }
+
+    #[test]
     fn a_manifest_this_version_does_not_read_is_named() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("dist");
@@ -5682,6 +5742,73 @@ mod tests {
         }
         let each: Vec<String> = (3..1_503).map(|line| line.to_string()).collect();
         assert_eq!(listed, each);
+    }
+
+    /// What an update writes that stopped at `count` declarations, each with
+    /// eight IDs it may have had, in files whose paths take `length` bytes.
+    fn unresolved(count: usize, length: usize) -> CommandOutput {
+        // As much of a text as a place quotes.
+        let text = crate::place::excerpt(&"\u{8a33}".repeat(200));
+        let path = |n: usize| format!("src/{n:0width$}.ts", width = length - "src/.ts".len());
+        let candidate = |n: usize, at: usize| identity::Candidate {
+            id: format!("{:032x}", n * 8 + at),
+            text: text.clone(),
+            same: false,
+            removed: Some(crate::test_support::former(&format!("{}:{at}:20", path(n)))),
+        };
+        let declaration = |n: usize| {
+            let at = Place {
+                path: path(n),
+                line: 3,
+                column: 20,
+                text: text.clone(),
+            };
+            let candidates = (0..8).map(|at| candidate(n, at));
+            identity::Unestablished::Declaration(at, "why".to_owned(), candidates.collect())
+        };
+        let items = (0..count).map(declaration).collect();
+        let failure = IdentityFailure::Unresolved(items, Vec::new());
+        in_context(|context| {
+            failed_text(&report::identity_failure(&failure, context, &[]), context)
+        })
+    }
+
+    #[test]
+    fn a_stopped_update_fits_however_long_its_paths_and_its_texts_are() {
+        for (length, shown, named) in [
+            (16, 5, 8),
+            (400, 5, 3),
+            (500, 4, 3),
+            (800, 2, 3),
+            (1_000, 1, 3),
+            (1_500, 0, 0),
+        ] {
+            let stopped = unresolved(6, length);
+            let said = &stopped.stderr;
+            assert!(size(&stopped) <= MOST, "{length}: {}", size(&stopped));
+            assert!(said.starts_with(
+                "Error: Couldn't update the identity registry. 6 declarations need an ID chosen.\n"
+            ));
+            assert_eq!(said.matches("\n  src/").count(), shown, "{length}");
+            assert_eq!(
+                said.matches("\n    the update removed ").count(),
+                shown * named,
+                "{length}"
+            );
+            let all = if shown == 0 {
+                "\n  To see them all".to_owned()
+            } else {
+                format!("\n  and {} more; to see them all", 6 - shown)
+            };
+            assert!(
+                said.contains(&format!(
+                    "{all}, run:\n    intlify registry update --json\n"
+                )),
+                "{length}: {said}"
+            );
+            // The command to run names each of the six.
+            assert_eq!(said.matches(" --continue src/").count(), 6, "{length}");
+        }
     }
 
     /// What `intlify status --profile web`, asked for `scope`, writes of what
