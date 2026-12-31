@@ -243,11 +243,25 @@ pub fn untranslated(build: &Build, options: &[String]) -> String {
 }
 
 /// What `build` shows in another locale than the one requested, as the
-/// configuration allows: a line for each requested locale that shows any, or
-/// for the first of them, and how many more there are.
+/// configuration allows, for one log entry: a line for each requested locale
+/// that shows any, or for the first of them with how many more there are, and
+/// the command that shows each message, given `options`. Empty where nothing
+/// falls back.
 #[must_use]
-pub fn fallbacks(build: &Build) -> Vec<String> {
-    first_fallbacks(build.fallbacks().to_vec())
+pub fn fallbacks(build: &Build, options: &[String]) -> String {
+    let lines = build.fallbacks();
+    if lines.is_empty() {
+        return String::new();
+    }
+    let status = intlify_line("status --path .", options);
+    fitted_in(ASIDE, 0, 0, |form| {
+        let lines = if form.is_whole() {
+            lines.to_vec()
+        } else {
+            first_fallbacks(lines, form.items)
+        };
+        format!("{}\n  `{status}` shows each", lines.join("\n  "))
+    })
 }
 
 #[cfg(test)]
@@ -1060,13 +1074,32 @@ mod tests {
                 orders.join(", ")
             );
             let (_dir, build) = developed(1, &requested, &falling);
-            fallbacks(&build)
+            fallbacks(&build, &options())
         };
-        let line = |locale: &String| format!("{locale} falls back to en for 2 messages");
-        let few = &tags[..10];
-        assert_eq!(said(few), few.iter().map(line).collect::<Vec<_>>());
-        let mut first: Vec<String> = tags[..SHOWN].iter().map(line).collect();
-        first.push("195 more locales fall back".to_owned());
-        assert_eq!(said(&tags), first);
+        let line = |locale: &String| format!("{locale} falls back to en for 2 messages\n  ");
+        let ends = "`intlify status --path . --config web.json` shows each";
+        let whole = |locales: &[String]| locales.iter().map(line).collect::<String>() + ends;
+        // As many as an entry has room for, with what is between their lines and
+        // the command below them.
+        let fits = |most: &usize| whole(&tags[..*most]).len() <= ASIDE;
+        let most = (1..tags.len()).take_while(fits).last().unwrap();
+        assert!(whole(&tags[..most]).len() > ASIDE - 40);
+        for some in [1, 10, most] {
+            assert_eq!(said(&tags[..some]), whole(&tags[..some]));
+        }
+        for many in [most + 1, 200] {
+            let first: String = tags[..SHOWN].iter().map(line).collect();
+            let others = many - SHOWN;
+            assert_eq!(
+                said(&tags[..many]),
+                format!("{first}{others} more locales fall back\n  {ends}")
+            );
+        }
+    }
+
+    #[test]
+    fn a_build_in_which_nothing_falls_back_says_nothing_of_it() {
+        let (_dir, build) = developed(1, "[\"en\", \"ja\"]", GROUPS);
+        assert_eq!(fallbacks(&build, &options()), "");
     }
 }

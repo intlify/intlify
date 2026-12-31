@@ -18,6 +18,8 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const config = join(root, 'intlify.fallback.config.json')
 const store = join(root, '.intlify/store')
 const regional = join(store, 'ja-JP.json')
+/** The command that shows each message, for a configuration of these tests. */
+const STATUS = '`intlify status --path \\. .*intlify\\.(?:fallback|many)\\.config\\.json`'
 /** What these tests wrote, to remove after them. */
 const written: string[] = []
 
@@ -140,7 +142,9 @@ describe('a production build', () => {
     expect(said).toHaveLength(1)
     expect(said[0]).toMatch(/^info /)
     expect(said[0]).toMatch(/en-GB falls back to en for \d+ messages\n/)
-    expect(said[0]).toContain(`  ja-JP falls back to ja for ${messages} messages\n`)
+    expect(said[0]).toMatch(
+      new RegExp(`  ja-JP falls back to ja for ${messages} messages\\n  ${STATUS} shows each$`)
+    )
   })
 
   test('writes the same manifest from the same project', async () => {
@@ -178,7 +182,9 @@ describe('the dev server', () => {
     await server.transformRequest('virtual:intlify/locales')
     expect(logged.filter(message => message.includes('falls back'))).toEqual([
       expect.stringMatching(
-        /^info \[intlify\] en-GB falls back to en for \d+ messages\n {2}ja-JP falls back to ja for \d+ messages\n/
+        new RegExp(
+          `^info \\[intlify\\] en-GB falls back to en for \\d+ messages\\n  ja-JP falls back to ja for \\d+ messages\\n  ${STATUS} shows each$`
+        )
       )
     ])
     expect(logged.filter(message => message.includes('show their source text'))).toEqual([])
@@ -218,7 +224,9 @@ describe('a dev server of very many locales that fall back', () => {
       await server.close()
     }
     expect(logged.filter(message => message.includes('falls back'))).toEqual([
-      expect.stringMatching(/^info (?:.*\n){5} {2}147 more locales fall back\n/)
+      expect.stringMatching(
+        new RegExp(`^info (?:.*\\n){5}  147 more locales fall back\\n  ${STATUS} shows each$`)
+      )
     ])
   })
 })

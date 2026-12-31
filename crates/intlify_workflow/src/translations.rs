@@ -18,8 +18,7 @@ use intlify_store::{CandidateFailure, Store, Unsupplied};
 use intlify_sync::SourceMessage;
 use intlify_target_web::refuses_locale;
 
-use crate::fit::ASIDE;
-use crate::text::{count, SHOWN};
+use crate::text::count;
 
 /// What judging the definitions of a message needs of it.
 #[derive(Debug, Clone, Copy)]
@@ -174,17 +173,20 @@ pub(crate) fn tried_clause(tried: &[(String, TranslationProblem)]) -> String {
     format!("; no fallback can be used ({})", each.join("; "))
 }
 
-/// `lines`, one for each requested locale that falls back, for a report that
-/// has no room for all it has to say: the first of them, where they would take
-/// much of it, and how many more there are.
-pub(crate) fn first_fallbacks(mut lines: Vec<String>) -> Vec<String> {
-    let size: usize = lines.iter().map(String::len).sum();
-    if size > ASIDE && lines.len() > SHOWN {
-        let others = lines.split_off(SHOWN);
-        let more = ("more locale falls back", "more locales fall back");
-        lines.push(count(others.len(), more.0, more.1));
-    }
-    lines
+/// The first of `lines`, one for each requested locale that falls back, `most`
+/// at most, and how many more there are.
+pub(crate) fn first_fallbacks(lines: &[String], most: usize) -> Vec<String> {
+    let (first, others) = lines.split_at(lines.len().min(most));
+    let others = match (others.len(), first.is_empty()) {
+        (0, _) => None,
+        (locales, true) => Some(count(locales, "locale falls back", "locales fall back")),
+        (locales, false) => Some(count(
+            locales,
+            "more locale falls back",
+            "more locales fall back",
+        )),
+    };
+    first.iter().cloned().chain(others).collect()
 }
 
 /// What a requested locale shows in other locales, as one sentence without
@@ -474,23 +476,19 @@ mod tests {
     }
 
     #[test]
-    fn a_short_report_has_the_first_of_very_many_locales_that_fall_back() {
-        let lines = |many: usize, size: usize| -> Vec<String> {
-            (0..many).map(|n| format!("{n:>size$}")).collect()
-        };
-        let most = ASIDE / 100;
-        assert_eq!(first_fallbacks(lines(most, 100)), lines(most, 100));
-        let short = first_fallbacks(lines(most + 1, 100));
-        assert_eq!(short[..SHOWN], lines(SHOWN, 100));
-        let more = format!("{} more locales fall back", most + 1 - SHOWN);
-        assert_eq!(short[SHOWN..], [more]);
-        // A few are said whatever their lines take.
-        let long = lines(SHOWN, ASIDE);
-        assert_eq!(first_fallbacks(long.clone()), long);
-        assert_eq!(
-            first_fallbacks(lines(SHOWN + 1, ASIDE))[SHOWN],
-            "1 more locale falls back"
-        );
+    fn the_first_locales_that_fall_back_are_said_with_how_many_more_there_are() {
+        let lines = ["de", "fr", "it"].map(str::to_owned);
+        assert_eq!(first_fallbacks(&lines, 3), lines);
+        assert_eq!(first_fallbacks(&lines, usize::MAX), lines);
+        for (most, said) in [
+            (2, &["de", "fr", "1 more locale falls back"][..]),
+            (1, &["de", "2 more locales fall back"]),
+            (0, &["3 locales fall back"]),
+        ] {
+            assert_eq!(first_fallbacks(&lines, most), said, "{most}");
+        }
+        assert_eq!(first_fallbacks(&lines[..1], 0), ["1 locale falls back"]);
+        assert!(first_fallbacks(&[], 0).is_empty());
     }
 
     #[test]

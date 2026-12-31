@@ -157,11 +157,10 @@ export interface CatalogModule {
   /** The build's warnings. */
   readonly warnings: WarningKind[]
   /**
-   * One line for each requested locale that shows messages in another, as the
-   * configuration allows; or for the first of very many, and how many more
-   * there are.
+   * What the build shows in another locale than the one requested, as the
+   * configuration allows, for one log entry; empty where nothing is.
    */
-  readonly fallbacks: string[]
+  readonly fallbacks: string
 }
 
 /**
@@ -368,17 +367,6 @@ export interface NativeBinding {
    * @returns The module's code, the same for every project.
    */
   servicesModule(): string
-  /**
-   * Write a command a reader of the build tool's output may run, with the
-   * options that make it read the same configuration file and profile from
-   * the directory the build tool runs in.
-   *
-   * @param words - The words after `intlify`, such as `registry update`.
-   * @param config - The configuration file's path.
-   * @param profile - The profile to use, or `null` when the file declares one.
-   * @returns The command as one line for a shell.
-   */
-  commandHere(words: string, config: string, profile: string | null): string
   /**
    * Update the identity registry in a development session.
    *

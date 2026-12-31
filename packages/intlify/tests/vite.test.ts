@@ -84,7 +84,7 @@ function plugin(
     catalogModule: vi.fn<Build['catalogModule']>(() => ({
       code: 'catalog',
       warnings: [],
-      fallbacks: []
+      fallbacks: ''
     }))
   }
   const production = {
@@ -119,9 +119,6 @@ function plugin(
     servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
     excludedBy: vi.fn<NativeBinding['excludedBy']>((_config, _profile, path) => testPattern(path)),
     filesNamed: vi.fn<NativeBinding['filesNamed']>(() => ({ imports: [], urls: [] })),
-    commandHere: vi.fn<NativeBinding['commandHere']>(
-      (words, _config, profile) => `intlify ${words} --profile ${profile}`
-    ),
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
   const instance = intlify({ profile: 'web-app', ...options }, () => native)
@@ -2043,7 +2040,7 @@ describe('load', () => {
 
   test('a build does not warn when it loads the catalog, as it warns whether it does or not', () => {
     const { made, hook } = plugin()
-    made.catalogModule.mockReturnValue({ code: 'catalog', warnings: [MARKUP], fallbacks: [] })
+    made.catalogModule.mockReturnValue({ code: 'catalog', warnings: [MARKUP], fallbacks: '' })
     const build = context()
     const code = hook('load').call(build, '\0virtual:intlify/locales')
     expect(code).toBe('catalog')
@@ -2053,14 +2050,14 @@ describe('load', () => {
 
   test('the dev server leaves the warnings of the catalog to its log', () => {
     const { made, hook, logged } = plugin({}, 'serve')
-    made.catalogModule.mockReturnValue({ code: 'catalog', warnings: [MARKUP], fallbacks: [] })
+    made.catalogModule.mockReturnValue({ code: 'catalog', warnings: [MARKUP], fallbacks: '' })
     hook('load')('\0virtual:intlify/locales')
     expect(logged).toEqual([])
   })
 
   test('a test run logs what the application it loads warns of, once', () => {
     const { made, hook, logged } = plugin({}, 'serve', root, { plugins: [{ name: 'vitest' }] })
-    made.catalogModule.mockReturnValue({ code: 'catalog', warnings: [MARKUP], fallbacks: [] })
+    made.catalogModule.mockReturnValue({ code: 'catalog', warnings: [MARKUP], fallbacks: '' })
     hook('load')('\0virtual:intlify/locales')
     hook('load')('\0virtual:intlify/locales')
     expect(logged).toEqual([`warn [intlify] ${warned([MARKUP])}`])
@@ -2071,12 +2068,12 @@ describe('load', () => {
     made.catalogModule.mockImplementation(() => ({
       code: 'catalog',
       warnings: [],
-      fallbacks: ['fr-CA falls back to fr for 3 messages', 'de-AT falls back to de for 1 message']
+      fallbacks: 'fr-CA falls back to fr for 3 messages\n  `intlify status --path .` shows each'
     }))
     const build = context()
     hook('load').call(build, '\0virtual:intlify/locales')
     expect(build.said).toEqual([
-      'info fr-CA falls back to fr for 3 messages\n  de-AT falls back to de for 1 message\n  `intlify status --path . --profile web-app` shows each'
+      'info fr-CA falls back to fr for 3 messages\n  `intlify status --path .` shows each'
     ])
   })
 
@@ -2089,7 +2086,7 @@ describe('load', () => {
 
   test('the dev server says what falls back once for the same list, and again when it changes', () => {
     const { made, hook, logged } = plugin({}, 'serve')
-    const fallingBack = (fallbacks: string[]) => {
+    const fallingBack = (fallbacks: string) => {
       made.catalogModule.mockImplementation(() => ({
         code: 'catalog',
         warnings: [],
@@ -2097,14 +2094,14 @@ describe('load', () => {
       }))
       hook('load')('\0virtual:intlify/locales')
     }
-    fallingBack(['fr-CA falls back to fr for 2 messages'])
-    fallingBack(['fr-CA falls back to fr for 2 messages'])
-    fallingBack(['fr-CA falls back to fr for 1 message'])
+    fallingBack('fr-CA falls back to fr for 2 messages')
+    fallingBack('fr-CA falls back to fr for 2 messages')
+    fallingBack('fr-CA falls back to fr for 1 message')
     // Nothing falls back any more, which is nothing to say.
-    fallingBack([])
+    fallingBack('')
     expect(logged).toEqual([
-      'info [intlify] fr-CA falls back to fr for 2 messages\n  `intlify status --path . --profile web-app` shows each',
-      'info [intlify] fr-CA falls back to fr for 1 message\n  `intlify status --path . --profile web-app` shows each'
+      'info [intlify] fr-CA falls back to fr for 2 messages',
+      'info [intlify] fr-CA falls back to fr for 1 message'
     ])
   })
 

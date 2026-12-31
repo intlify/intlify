@@ -16,7 +16,7 @@ use serde_json::json;
 use crate::build::Listing;
 use crate::command::{CommandOutput, Terminal};
 use crate::findings::{Findings, Onward};
-use crate::fit::{fitted, Form, MOST};
+use crate::fit::{fitted, Form, ASIDE, MOST};
 use crate::identity::{intlify_line, option_words, Warning};
 use crate::kept::{self, Kept};
 use crate::place::{excerpt, on_one_line, Place, SHORTENED};
@@ -421,8 +421,9 @@ fn translations_said(
     let mut said = String::new();
     let falls_back = |locale: &String| fallback_line(locale, &fallbacks_of(messages, locale));
     let mut fallbacks: Vec<String> = locales.iter().filter_map(falls_back).collect();
-    if !form.is_whole() {
-        fallbacks = first_fallbacks(fallbacks);
+    // Those of very many locales would take the room of all else.
+    if !form.is_whole() && fallbacks.iter().map(String::len).sum::<usize>() > ASIDE {
+        fallbacks = first_fallbacks(&fallbacks, form.items);
     }
     for line in fallbacks {
         let _ = writeln!(said, "{line}{within}");
@@ -930,6 +931,7 @@ mod tests {
     use super::*;
     use crate::args;
     use crate::command::DEFAULT_CONFIG;
+    use crate::fit::Lists;
     use crate::kept::KeptBy;
     use crate::scope::WHOLE;
 
@@ -1536,19 +1538,43 @@ mod tests {
         );
     }
 
+    /// A message for which each of `count` locales falls back to English.
+    fn falling_back(place: &str, count: usize) -> sync::Listed {
+        let state = |n: usize| {
+            let state = sync::LocaleState::Fallback {
+                definition_locale: "en".to_owned(),
+                problem: TranslationProblem::Missing,
+            };
+            (format!("l{n:03}"), state)
+        };
+        sync::Listed {
+            locales: (0..count).map(state).collect(),
+            ..listed_at(place, "0a")
+        }
+    }
+
+    #[test]
+    fn the_locales_that_fall_back_are_said_as_there_is_room_for_them() {
+        let messages = [falling_back("src/a.ts:1:1", 200)];
+        let locales: Vec<String> = (0..200).map(|n| format!("l{n:03}")).collect();
+        let said = |count: usize, items: usize| {
+            let form = Form {
+                lists: Lists::First(0),
+                items,
+                ..Form::WHOLE
+            };
+            let said = translations_said(&messages, &locales[..count], "", "", form);
+            said.matches(" falls back to en ").count()
+        };
+        // They take less than the room there is for them, and then more.
+        assert_eq!([said(100, 5), said(100, 0)], [100, 100]);
+        assert_eq!([said(200, 5), said(200, 2), said(200, 0)], [5, 2, 0]);
+    }
+
     #[test]
     fn a_status_without_room_says_the_first_of_very_many_locales_that_fall_back() {
         let status = |locales: usize| {
-            let mut message = listed_at("src/a.ts:1:1", "0a");
-            message.locales = (0..locales)
-                .map(|n| {
-                    let state = sync::LocaleState::Fallback {
-                        definition_locale: "en".to_owned(),
-                        problem: TranslationProblem::Missing,
-                    };
-                    (format!("l{n:03}"), state)
-                })
-                .collect();
+            let message = falling_back("src/a.ts:1:1", locales);
             in_context(|context| {
                 listed_text(
                     &listing(&[message], &[]),

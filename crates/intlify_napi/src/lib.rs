@@ -38,8 +38,7 @@ use intlify_workflow::build::{self, Build, BuildFailure, Mode, Unbegun};
 use intlify_workflow::config::{read_config, ProjectConfig};
 use intlify_workflow::html::warnings_in_page;
 use intlify_workflow::identity::{
-    intlify_line, options_from, options_from_anywhere, update_in_development, About, UpdateReport,
-    Warning,
+    options_from, options_from_anywhere, update_in_development, About, UpdateReport, Warning,
 };
 use intlify_workflow::imports::named_files;
 use intlify_workflow::kinds::{kinds, Kind, Means, Told};
@@ -346,7 +345,8 @@ impl ProductionBuild {
     /// build reports and does not stop at.
     #[napi]
     pub fn catalog_module(&self) -> CatalogModule {
-        catalog_of(&self.build)
+        let options = options_here(&self.config, self.profile.as_deref());
+        catalog_of(&self.build, &options)
     }
 
     /// Read the project's files again, and fail, naming what changed, when
@@ -484,7 +484,8 @@ impl DevelopmentBuild {
     /// build reports and does not stop at.
     #[napi]
     pub fn catalog_module(&mut self, env: Env) -> Result<CatalogModule> {
-        self.served(&env).map(catalog_of)
+        let options = self.options();
+        self.served(&env).map(|build| catalog_of(build, &options))
     }
 
     /// The messages shown as source text, named by the place and the text of
@@ -630,9 +631,8 @@ pub struct CatalogModule {
     /// The build's warnings.
     pub warnings: Vec<WarningKind>,
     /// What the build shows in another locale than the one requested, as the
-    /// configuration allows: one line for each requested locale that shows
-    /// any, or for the first of very many, and how many more there are.
-    pub fallbacks: Vec<String>,
+    /// configuration allows, for one log entry; empty where nothing is.
+    pub fallbacks: String,
 }
 
 /// The module of `locale` that `build` generated.
@@ -644,12 +644,12 @@ fn module_of(build: &Build, locale: &str) -> Result<String> {
 }
 
 /// The module that lists each requested locale's module, and what `build`
-/// reports.
-fn catalog_of(build: &Build) -> CatalogModule {
+/// reports; a command that names is given `options`.
+fn catalog_of(build: &Build, options: &[String]) -> CatalogModule {
     CatalogModule {
         code: build.catalog_module(),
         warnings: warning_kinds(build.warnings()),
-        fallbacks: log::fallbacks(build),
+        fallbacks: log::fallbacks(build, options),
     }
 }
 
@@ -688,14 +688,6 @@ pub fn files_named(path: String, code: String) -> FilesNamed {
         imports: named.imports.into_iter().collect(),
         urls: named.urls.into_iter().collect(),
     }
-}
-
-/// The command `words` of `intlify` as a line for a shell, with the options
-/// that make it read the configuration file at `config` and the profile when
-/// it is run where the build tool runs.
-#[napi]
-pub fn command_here(words: String, config: String, profile: Option<String>) -> String {
-    intlify_line(&words, &options_here(&config, profile.as_deref()))
 }
 
 /// Update the registry in a development session, and describe what changed,

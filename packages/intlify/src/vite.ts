@@ -87,7 +87,6 @@ import { beside } from './warnings.ts'
 import {
   canReload,
   configPath,
-  fallingBack,
   fileOf,
   forwardsWarnings,
   GENERATED,
@@ -711,11 +710,10 @@ export default function intlify(
             // A test run is told of what the application it loads warns of.
             told = tell({ project: warnings, outside: [] })
           }
-          const status = native().commandHere('status --path .', config, profile)
           if (development) {
-            fellBack = reportFallbacks(devServer, fallbacks, fellBack, status)
-          } else if (fallbacks.length > 0) {
-            this.info(fallingBack(fallbacks, status))
+            fellBack = reportFallbacks(devServer, fallbacks, fellBack)
+          } else if (fallbacks !== '') {
+            this.info(fallbacks)
           }
           return code
         })
