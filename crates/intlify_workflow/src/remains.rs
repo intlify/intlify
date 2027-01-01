@@ -219,7 +219,7 @@ impl<'a> Decided<'a> {
         };
         for kept in kept {
             decided.reasons.insert(kept.reason());
-            let strings = kept.strings().iter();
+            let strings = kept.strings().iter().chain(kept.covered());
             decided
                 .under
                 .extend(strings.map(|range| (*range, kept.reason())));

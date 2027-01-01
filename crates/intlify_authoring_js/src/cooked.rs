@@ -125,7 +125,7 @@ pub(crate) fn settle(
 
 /// Which literal syntax is being decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     String,
     Template,
 }
@@ -149,7 +149,13 @@ pub(crate) fn cook_string(
     if !quoted {
         return Err(CookFailure::Disagreement);
     }
-    let cooked = decode(source, start + 1, end - 1, Kind::String, limits)?;
+    let cooked = decode(
+        source,
+        start + 1,
+        end - 1,
+        Kind::String,
+        limits.input_segments,
+    )?;
     if literal.lone_surrogates || literal.value.as_str() != cooked.text {
         return Err(CookFailure::Disagreement);
     }
@@ -169,7 +175,7 @@ pub(crate) fn cook_template(
     let end = element.span.end as usize;
     source.get(start..end).ok_or(CookFailure::Disagreement)?;
     let parsed = element.value.cooked.as_deref();
-    match decode(source, start, end, Kind::Template, limits) {
+    match decode(source, start, end, Kind::Template, limits.input_segments) {
         Ok(cooked) => {
             if element.lone_surrogates || parsed != Some(cooked.text.as_str()) {
                 return Err(CookFailure::Disagreement);
@@ -207,19 +213,27 @@ pub(crate) fn cook_static(
     }
 }
 
-/// Decode the content between `start` and `end`.
+/// What a program reads from the source between `start` and `end`, which is what
+/// a literal of `kind` spells or a part of it; none where that cannot be read.
+pub(crate) fn read_part(source: &str, (start, end): (u64, u64), kind: Kind) -> Option<String> {
+    let at = |offset: u64| usize::try_from(offset).ok();
+    let cooked = decode(source, at(start)?, at(end)?, kind, u64::MAX).ok()?;
+    Some(cooked.text)
+}
+
+/// Decode the content between `start` and `end` into `input_segments` at most.
 fn decode(
     source: &str,
     start: usize,
     end: usize,
     kind: Kind,
-    limits: &JsAuthoringLimits,
+    input_segments: u64,
 ) -> Result<Cooked, CookFailure> {
     let bytes = source.as_bytes();
     let mut output = Output {
         text: String::with_capacity(end - start),
         input_map: Vec::new(),
-        limit: limits.input_segments,
+        limit: input_segments,
         run: None,
     };
     let mut at = start;

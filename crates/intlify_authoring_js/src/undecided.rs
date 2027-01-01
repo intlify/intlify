@@ -74,7 +74,7 @@ use crate::markup::written::{Reading, Seen, Spelling, WrittenMarkup};
 use crate::metadata::{key, Key};
 use crate::parse::Parsed;
 use crate::producer::failure::ProducerFailure;
-use crate::producer::record::{Keeps, KeptStrings, KeptText, Unasked};
+use crate::producer::record::{Covered, Keeps, KeptStrings, KeptText, Unasked};
 use crate::producer::report::Reporter;
 use crate::profile::JsAuthoringProfile;
 use crate::span::{Ranges, SpanReporter};
@@ -323,12 +323,18 @@ const QUIET_ARIA: [&str; 44] = [
 pub(crate) struct Known<'k> {
     pub(crate) profile: &'k JsAuthoringProfile,
     pub(crate) intrinsics: &'k IntrinsicSymbols,
-    /// The ranges of the unit's declarations and of what it already reports,
-    /// but for what is said of markup, which decides about no string in it.
-    pub(crate) decided: Vec<(u64, u64)>,
+    /// The ranges of the unit's declarations.
+    pub(crate) declared: Vec<(u64, u64)>,
+    /// Those of what it already reports, where a string needs no asking about,
+    /// as its author is told of what holds it; but for what is said of markup,
+    /// whose strings are asked about.
+    pub(crate) reported: Vec<(u64, u64)>,
     /// Where each string is that is written as markup, or in it, to a place
     /// that shows it, which has said what is to be localized of it.
     pub(crate) shown: &'k BTreeSet<Key>,
+    /// Where each of them is of which it has reported some, as nothing
+    /// localizes that.
+    pub(crate) left: &'k BTreeSet<Key>,
     /// Each value written to a place that shows it as text, whatever it reads
     /// as.
     pub(crate) plain: &'k BTreeSet<Key>,
@@ -423,6 +429,8 @@ pub(crate) struct Strings {
     pub(crate) undecided: Undecided,
     /// Those that nothing decides about and that are not asked about.
     pub(crate) unasked: Unasked,
+    /// Those that nothing decides about in a value the unit reports.
+    pub(crate) covered: Covered,
     /// What the annotations and the calls of `noIntent()` keep.
     pub(crate) kept: Keeps,
 }
@@ -456,6 +464,7 @@ where
         entries: variables.entries,
         kept: &known.kept,
         shown: known.shown,
+        left: known.left,
         plain: known.plain,
         text: known.text,
         limits: known.limits,
@@ -479,15 +488,17 @@ where
     if let Some(failure) = asker.failure {
         return Err(failure);
     }
-    let decided = Ranges::new(known.decided);
+    let declared = Ranges::new(known.declared.clone());
+    let decided = Ranges::new([known.declared, known.reported].concat());
+    let is_reported = |span: Span| decided.hold(span) || known.left.contains(&key(span));
+    let is_alone = |span: Span| !is_reported(span);
+    let is_covered = |span: Span| is_reported(span) && !declared.hold(span);
     let strings = known.kept.iter().map(|(statement, reason)| {
-        let spans = asker.strings.get(statement).into_iter().flatten();
-        let ranges = spans
-            .filter(|span| !decided.hold(**span))
-            .map(|span| reporter.range(*span));
+        let spans = asker.strings.get(statement).map_or(&[][..], Vec::as_slice);
         Ok(KeptStrings {
             source: reporter.source().clone(),
-            strings: ranges.collect::<Result<_, _>>()?,
+            strings: ranges(spans, is_alone, reporter)?,
+            covered: ranges(spans, is_covered, reporter)?,
             reason: reason.as_str().into(),
         })
     });
@@ -496,7 +507,7 @@ where
     let texts = asker
         .texts
         .into_iter()
-        .filter(|kept| !decided.hold(kept.string))
+        .filter(|kept| is_alone(kept.string))
         .map(|kept| {
             Ok(KeptText {
                 text: kept.text,
@@ -505,16 +516,10 @@ where
             })
         })
         .collect::<Result<_, ProducerFailure>>()?;
-    let ranges = |mut spans: Vec<Span>| {
-        spans.retain(|span| !decided.hold(*span));
-        spans.sort_unstable();
-        let ranges = spans.into_iter().map(|span| reporter.range(span));
-        ranges.collect::<Result<Box<[ByteRange]>, ProducerFailure>>()
-    };
     let kept = Keeps {
         strings,
         texts,
-        translate: ranges(asker.translate)?,
+        translate: ranges(&asker.translate, is_alone, reporter)?,
     };
     if !known.profile.asks() {
         return Ok(Strings {
@@ -522,16 +527,37 @@ where
             ..Strings::default()
         });
     }
+    let unasked = Unasked {
+        names: ranges(&asker.names_read, is_alone, reporter)?,
+        markup: ranges(&asker.markup, is_alone, reporter)?,
+    };
     let mut asked = asker.asked;
-    asked.retain(|(span, _)| !decided.hold(*span));
+    let spans: Vec<Span> = asked.iter().map(|(span, _)| *span).collect();
+    let others = [asker.names_read, asker.markup].concat();
+    let covered = Covered {
+        asked: ranges(&spans, is_covered, reporter)?,
+        others: ranges(&others, is_covered, reporter)?,
+    };
+    asked.retain(|(span, _)| is_alone(*span));
     Ok(Strings {
         undecided: Undecided::new(asked, listed),
-        unasked: Unasked {
-            names: ranges(asker.names_read)?,
-            markup: ranges(asker.markup)?,
-        },
+        unasked,
+        covered,
         kept,
     })
+}
+
+/// The range of each of `spans` that `is_one` is true of, in source order.
+fn ranges(
+    spans: &[Span],
+    is_one: impl Fn(Span) -> bool,
+    reporter: &Reporter,
+) -> Result<Box<[ByteRange]>, ProducerFailure> {
+    let spans = spans.iter().copied();
+    let mut spans: Vec<Span> = spans.filter(|span| is_one(*span)).collect();
+    spans.sort_unstable();
+    let ranges = spans.into_iter().map(|span| reporter.range(span));
+    ranges.collect()
 }
 
 /// The bindings the unit imports from a module whose functions take no text,
@@ -682,6 +708,8 @@ struct Asker<'s, C: ?Sized> {
     kept: &'s BTreeMap<Key, String>,
     /// The strings written as markup to a place that shows it.
     shown: &'s BTreeSet<Key>,
+    /// Those of them of which the place has reported some.
+    left: &'s BTreeSet<Key>,
     /// The values written to a place that shows them as text.
     plain: &'s BTreeSet<Key>,
     /// The text of the unit.
@@ -892,12 +920,19 @@ where
         (self.statement, self.part) = around;
     }
 
+    /// Whether the string at `span` is written as markup to a place that shows
+    /// it, and nothing of it is left that the place has reported.
+    fn is_said(&self, span: Span) -> bool {
+        let string = key(span);
+        self.shown.contains(&string) && !self.left.contains(&string)
+    }
+
     /// Ask about the string at `span`, which is `text` when it joins no
     /// value, unless the place it is written in holds no text or has said what
     /// is to be localized of it, `noIntent()` keeps it, or the statement whose
     /// own it is is kept, or it is a `name` as it reads.
     fn ask(&mut self, span: Span, text: Option<&str>, name: bool) {
-        if self.quiet || self.shown.contains(&key(span)) {
+        if self.quiet || self.is_said(span) {
             return;
         }
         let statement = self
@@ -1003,15 +1038,18 @@ where
     /// Ask about what a reader sees of `written`, as [`Self::markup`] does.
     fn seen(&mut self, written: &WrittenMarkup<'_, '_>, seen: &Seen<'_, '_>) {
         self.translate.extend(&seen.kept);
-        if !written
+        let is_shown = written
             .strings()
-            .any(|string| self.shown.contains(&key(string)))
-        {
+            .any(|string| self.shown.contains(&key(string)));
+        if !is_shown {
             self.asked
                 .extend(seen.texts.iter().map(|text| (*text, Asked::Text)));
-            if self.keeping.is_none() {
-                self.markup.extend(written.strings());
-            }
+        }
+        if self.keeping.is_none() {
+            let left = self.left;
+            let strings = written.strings();
+            self.markup
+                .extend(strings.filter(|string| !is_shown || left.contains(&key(*string))));
         }
         self.within(true, |asker| {
             for string in &seen.strings {
@@ -1556,8 +1594,10 @@ mod tests {
         let known = Known {
             profile: &nodes_profile(),
             intrinsics: &IntrinsicSymbols::default(),
-            decided: Vec::new(),
+            declared: Vec::new(),
+            reported: Vec::new(),
             shown: &BTreeSet::new(),
+            left: &BTreeSet::new(),
             plain: &BTreeSet::new(),
             text: &text,
             limits: &generous(),

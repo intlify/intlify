@@ -174,6 +174,7 @@ fn assemble(
         },
         limits,
         &resolve,
+        &|_| BTreeSet::new(),
     )
     .map_err(AnalysisFailure::Producer)
 }

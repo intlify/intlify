@@ -18,6 +18,7 @@ use intlify_authoring::{
     AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, ByteRange, Detail,
     Diagnostic, Location, ReasonFamily, Region, SourceSnapshot, UnitOutcome,
 };
+use oxc_span::Span;
 
 use crate::binding::IntrinsicSymbols;
 use crate::detail;
@@ -32,11 +33,12 @@ use crate::producer::candidate::{overlapping, Recognized, Target};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::hand_over::{hand_over, warn_unassembled, HandedOver, Outputs, Settling};
 use crate::producer::record::{
-    Analyzed, Keeps, KeptStrings, KeptText, Unasked, UnitFacts, UnitRecord,
+    Analyzed, Covered, Keeps, KeptStrings, KeptText, Unasked, UnitFacts, UnitRecord,
 };
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
 use crate::profile::JsAuthoringProfile;
+use crate::span::SpanReporter as _;
 use crate::undecided::{self, Strings, Undecided};
 use crate::workspace::JsAnalysisWorkspace;
 
@@ -260,6 +262,9 @@ where
 {
     let Classified {
         recognized,
+        forms,
+        comments,
+        shown,
         strings,
         mut reporter,
         work,
@@ -291,9 +296,15 @@ where
             source: reporter.source().clone(),
             outcome,
             facts,
+            forms: forms.into_boxed_slice(),
+            comments,
+            shown,
             kept: strings.kept,
             unasked: strings.unasked,
+            covered: strings.covered,
             diagnostics: reporter.into_diagnostics(),
+            put_off: Box::default(),
+            refused: blocked,
             basis: context.basis().clone(),
             profile: profile.clone(),
         },
@@ -325,6 +336,9 @@ pub(crate) enum Classification {
 #[derive(Debug)]
 pub(crate) struct Classified {
     pub(crate) recognized: Recognized,
+    pub(crate) forms: Vec<ByteRange>,
+    pub(crate) comments: Box<[ByteRange]>,
+    pub(crate) shown: Box<[ByteRange]>,
     pub(crate) strings: Strings,
     pub(crate) reporter: Reporter,
     pub(crate) work: UnitWork,
@@ -426,11 +440,13 @@ where
         mut recognized,
         intrinsics,
         declaration_reads,
+        forms,
     } = if bindings.is_empty() {
         explicit::Explicit {
             recognized: Recognized::default(),
             intrinsics: IntrinsicSymbols::default(),
             declaration_reads: BTreeSet::new(),
+            forms: Vec::new(),
         }
     } else {
         explicit::recognize(
@@ -485,18 +501,20 @@ where
         || !kept.is_empty()
         || !recognized.exclusions.is_empty()
     {
-        let mut decided = reporter.ranges();
-        // What a value in markup holds is asked about as it is anywhere.
-        decided.retain(|range| !places.markup.contains(range));
-        decided.extend(recognized.declarations.iter().map(|declared| {
+        let declared = recognized.declarations.iter().map(|declared| {
             let range = declared.occurrence.range();
             (range.start(), range.end())
-        }));
+        });
+        let mut reported = reporter.ranges();
+        // What a value in markup holds is asked about as it is anywhere.
+        reported.retain(|range| !places.markup.contains(range));
         let known = undecided::Known {
             profile,
             intrinsics: &intrinsics,
-            decided,
+            declared: declared.collect(),
+            reported,
             shown: &places.written,
+            left: &places.left,
             plain: &places.plain,
             text,
             limits,
@@ -521,10 +539,19 @@ where
             &mut reporter,
         )?;
     }
+    let comments = parsed.program.comments.iter();
+    let comments = comments.map(|comment| reporter.range(comment.span));
+    let comments = comments.collect::<Result<_, _>>()?;
     // The tree is not needed past this point, and nothing returned borrows it.
     drop(parsed);
+    let shown = places.shown.iter();
+    let shown = shown.map(|&(start, end)| reporter.range(Span::new(start, end)));
+    let shown = shown.collect::<Result<_, _>>()?;
     Ok(Classification::Read(Classified {
         recognized,
+        forms,
+        comments,
+        shown,
         strings,
         reporter,
         work,
@@ -587,9 +614,15 @@ fn failed(
             source: reporter.source().clone(),
             outcome: UnitOutcome::Failed,
             facts: UnitFacts::default(),
+            forms: Box::default(),
+            comments: Box::default(),
+            shown: Box::default(),
             kept: Keeps::default(),
             unasked: Unasked::default(),
+            covered: Covered::default(),
             diagnostics: reporter.into_diagnostics(),
+            put_off: Box::default(),
+            refused: true,
             basis,
             profile,
         },
