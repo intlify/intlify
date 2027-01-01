@@ -46,7 +46,8 @@ use serde::{Deserialize, Serialize};
 use self::copies::{marked, unmarked};
 use self::denied::once_allowed;
 use self::lines::{laid_out, sealed};
-use self::lock::{Lock, LOCK};
+pub use self::lock::Lock;
+use self::lock::LOCK;
 
 const POINTER: &str = "current.json";
 const REGISTRY: &str = "artifacts/registry.json";

@@ -1,7 +1,8 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! What keeps two processes from writing one state directory at once.
+//! What keeps two processes from writing one directory at once, such as that of
+//! the state.
 //!
 //! The lock is the operating system's, so it ends with the process that holds
 //! it, however that ends, and leaves nothing behind. Elsewhere than on Windows
@@ -32,15 +33,21 @@ const WAIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 2 });
 /// How long is waited before the lock is tried again.
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// The right to write a state directory, until it is dropped.
-pub(super) struct Lock {
+/// The right to write the files of a directory, until it is dropped.
+#[derive(Debug)]
+pub struct Lock {
     /// What the lock is on, where the file system has locks.
     _held: Option<File>,
 }
 
 impl Lock {
-    /// Take the lock on `dir`, unless another goes on holding it.
-    pub(super) fn take(dir: &Path) -> io::Result<Option<Self>> {
+    /// Take the lock on `dir`, unless another goes on holding it: then there is
+    /// none to give, after a short wait.
+    ///
+    /// # Errors
+    ///
+    /// Returns why `dir` cannot be opened, such as where there is none.
+    pub fn take(dir: &Path) -> io::Result<Option<Self>> {
         let end = Instant::now() + WAIT;
         loop {
             let taken = Self::try_take(dir)?;
