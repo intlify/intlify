@@ -318,7 +318,7 @@ export interface DevelopmentBuild extends Build {
    * List the texts of what the project's author put off, for the check of a
    * page not to tell of them again.
    *
-   * @returns The texts, as far as the project's files spell them, each with a U+0000 for what they do not, such as a value. While it cannot be built, those of its source units are of the last build.
+   * @returns The texts, as far as the project's files spell them, each with a U+0000 for what they do not, such as a value. Markup that goes on in a tag another string starts is there with the start of one too. While it cannot be built, those of its source units are of the last build.
    */
   deferredTexts(): string[]
   /**

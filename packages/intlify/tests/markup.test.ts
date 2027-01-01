@@ -73,11 +73,8 @@ describe('withTag', () => {
     { from: 'in one between other quotes', text: " items'>Open", texts: [' items', 'Open'] },
     { from: 'before another value', text: '" title="Later" class="', texts: ['Later'] },
     { from: 'before one between other quotes', text: "' title='Later' id='", texts: ['Later'] },
-    { from: 'after a value without quotes', text: '>Open</b>', texts: ['Open'] },
-    { from: 'after such a value, as the source spells it', text: '>Open\0', texts: ['Open\0'] },
-    { from: 'after one with what it is made of', text: '\0>Open', texts: ['Open'] },
-    { from: 'after one with a space', text: ' >Open', texts: ['Open'] },
     { from: 'that a slash ends', text: '/>Open', texts: ['Open'] },
+    { from: 'that a slash ends after a value without quotes', text: '\0 />Open', texts: ['Open'] },
     { from: 'that a slash ends after a space', text: '" />Open', texts: ['Open'] },
     { from: 'that a slash ends after another value', text: 'a" />Open', texts: ['Open'] },
     { from: 'that a name ends', text: '" checked>Open', texts: ['Open'] },
@@ -90,6 +87,9 @@ describe('withTag', () => {
     'Save all',
     'R & D = 3',
     'Settings > Privacy',
+    'Settings /> Privacy',
+    '> Privacy',
+    '\0 > Privacy',
     'a "b" > c',
     '"Inbox" > Sent',
     "'Tis late > wait",
@@ -504,6 +504,12 @@ describe('heldOf', () => {
         source: '<b \0 title="Later">Open</b>',
         texts: ['Later', 'Open']
       },
+      {
+        part: 'an attribute right before another',
+        source: '<b \0title="Later">Open</b>',
+        texts: ['Later', 'Open']
+      },
+      { part: 'the name of one', source: '<b \0="Later" a\0title="Sooner">', texts: [] },
       { part: 'the name of a tag', source: '<\0 alt="Later">Open</\0>', texts: ['Later', 'Open'] },
       { part: 'the end of one', source: '<h\0 alt="Later">Open</h\0>', texts: ['Later', 'Open'] },
       { part: 'a text', source: '<b>Open \0</b>', texts: ['Open \0'] }

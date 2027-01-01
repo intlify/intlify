@@ -24,11 +24,14 @@ use oxc_span::Span;
 use crate::cooked::{read_part, Kind};
 use crate::grammar::Grammar;
 use crate::syntax::{has_letter, transparent};
-use crate::undecided::property;
+use crate::undecided::{has_tag, property};
 
 /// What stands in a text that [`spelled_in`] reads for what the source does not
 /// spell there, such as a value. No page shows one.
 pub const UNSPELLED: char = '\0';
+
+/// What stands for the start of a tag that another string has.
+const TAG_START: &str = "<x-x ";
 
 /// The texts that the strings and the templates of `text` spell, a source
 /// `grammar` reads, as far as they are in one of `places`. What is in one of
@@ -39,6 +42,11 @@ pub const UNSPELLED: char = '\0';
 /// value in it, and for each part of it that is in no place. A value that spells
 /// texts of its own, as the operands of a condition do, has each of them after
 /// that. A text with no letter is left out.
+///
+/// Markup may go on in a tag that another string starts, as that of
+/// `html += '>Open</b>'` does. Where the first sign of a tag in it is the end of
+/// one, the text follows once more, with the start of a tag before it. A string
+/// that is no markup, as that of `'> Privacy'`, is from no tag.
 #[must_use]
 pub fn spelled_in(
     text: &str,
@@ -57,11 +65,15 @@ pub fn spelled_in(
     spelled.texts
 }
 
+/// Where something starts in the source, and where it ends.
+type Extent = (u64, u64);
+
 /// What is in one of `places`, but for what is in one of `others` that starts
-/// later: where each part of that starts and ends, in order. Of two that start
-/// as one, the shorter is taken for the later, and of two as long, the place. A
-/// place in another, with none of `others` between, is a part of that.
-fn innermost(places: &[ByteRange], others: &[ByteRange]) -> Vec<(u64, u64)> {
+/// later: each part of that, in order, with the place it is a part of. Of two
+/// that start as one, the shorter is taken for the later, and of two as long,
+/// the place. A place in another, with none of `others` between, is a part of
+/// that.
+fn innermost(places: &[ByteRange], others: &[ByteRange]) -> Vec<(Extent, Extent)> {
     let of = |ranges: &[ByteRange], is_place| {
         let ranges = ranges.iter();
         let ranges = ranges.map(|range| (range.start(), Reverse(range.end()), is_place));
@@ -69,9 +81,8 @@ fn innermost(places: &[ByteRange], others: &[ByteRange]) -> Vec<(u64, u64)> {
     };
     let mut ranges = [of(places, true), of(others, false)].concat();
     ranges.sort_unstable();
-    // Each part, with a number that those of one place have in common.
-    let mut out: Vec<((u64, u64), usize)> = Vec::new();
-    let mut add = |from: u64, to: u64, of: Option<usize>| {
+    let mut out: Vec<(Extent, Extent)> = Vec::new();
+    let mut add = |from: u64, to: u64, of: Option<Extent>| {
         let Some(of) = of.filter(|_| from < to) else {
             return;
         };
@@ -80,9 +91,10 @@ fn innermost(places: &[ByteRange], others: &[ByteRange]) -> Vec<(u64, u64)> {
             _ => out.push(((from, to), of)),
         }
     };
-    // Where each of those ends that are around `at`, the innermost last.
-    let mut around: Vec<(u64, Option<usize>)> = Vec::new();
-    let (mut at, mut numbers) = (0, 0);
+    // Where each of those ends that are around `at`, the innermost last, with
+    // the place that what is in it is a part of, if any.
+    let mut around: Vec<(u64, Option<Extent>)> = Vec::new();
+    let mut at = 0;
     for (start, Reverse(end), is_place) in ranges {
         while let Some(&(last, of)) = around.last() {
             let to = last.min(start);
@@ -96,10 +108,7 @@ fn innermost(places: &[ByteRange], others: &[ByteRange]) -> Vec<(u64, u64)> {
         at = start;
         let of = is_place.then(|| {
             let around = around.last().and_then(|&(_, of)| of);
-            around.unwrap_or_else(|| {
-                numbers += 1;
-                numbers
-            })
+            around.unwrap_or((start, end))
         });
         around.push((end, of));
     }
@@ -107,15 +116,15 @@ fn innermost(places: &[ByteRange], others: &[ByteRange]) -> Vec<(u64, u64)> {
         add(at, end, of);
         at = at.max(end);
     }
-    out.into_iter().map(|(part, _)| part).collect()
+    out
 }
 
 /// What some places of a source spell.
 struct Spelled<'t> {
     text: &'t str,
-    /// Where each place starts and ends, in order, no two of which have a part
-    /// in common.
-    places: Vec<(u64, u64)>,
+    /// Each part of a place that is read, in order, no two of which have a part
+    /// in common, with that place.
+    places: Vec<(Extent, Extent)>,
     texts: Vec<String>,
 }
 
@@ -123,14 +132,22 @@ struct Spelled<'t> {
 enum Part<'n, 'a> {
     /// What a literal spells at its content, of the kind that says how its
     /// escapes are read, if they are.
-    Written(Span, Option<Kind>),
+    Written {
+        literal: Span,
+        content: Span,
+        kind: Option<Kind>,
+    },
     Value(&'n Expression<'a>),
 }
 
 /// The parts of `literal`, the last first.
 fn of_string<'n, 'a>(literal: &StringLiteral<'a>) -> Vec<Part<'n, 'a>> {
-    // Without the quotation mark at either end.
-    vec![Part::Written(literal.span.shrink(1), Some(Kind::String))]
+    vec![Part::Written {
+        literal: literal.span,
+        // Without the quotation mark at either end.
+        content: literal.span.shrink(1),
+        kind: Some(Kind::String),
+    }]
 }
 
 /// The parts of `template`, the escapes in which are read as those of `kind`
@@ -139,7 +156,11 @@ fn of_template<'n, 'a>(template: &'n TemplateLiteral<'a>, kind: Option<Kind>) ->
     let mut values = template.expressions.iter().map(Part::Value);
     let mut parts = Vec::with_capacity(template.quasis.len() + values.len());
     for element in &template.quasis {
-        parts.push(Part::Written(element.span, kind));
+        parts.push(Part::Written {
+            literal: template.span,
+            content: element.span,
+            kind,
+        });
         parts.extend(values.next());
     }
     parts.reverse();
@@ -161,30 +182,84 @@ fn is_raw(tagged: &TaggedTemplateExpression<'_>) -> bool {
     })
 }
 
-/// What `source` spells between `start` and `end` as `String.raw` gives it: no
-/// escape is read, and a line ends in a line feed, however it does there.
-fn as_spelled(source: &str, (start, end): (u64, u64)) -> Option<String> {
-    let at = |offset: u64| usize::try_from(offset).ok();
-    let spelled = source.get(at(start)?..at(end)?)?;
-    Some(spelled.replace("\r\n", "\n").replace('\r', "\n"))
+/// What is written at `span`, from where to where.
+fn extent(span: Span) -> Extent {
+    (u64::from(span.start), u64::from(span.end))
 }
 
-/// Have `text` go on after what the source does not spell of it.
-fn leave_out(text: &mut String) {
-    if !text.ends_with(UNSPELLED) {
-        text.push(UNSPELLED);
+/// What `source` has between `start` and `end`.
+fn between(source: &str, (start, end): Extent) -> &str {
+    let at = |offset: u64| usize::try_from(offset).ok();
+    let part = at(start).zip(at(end));
+    part.and_then(|(start, end)| source.get(start..end))
+        .unwrap_or_default()
+}
+
+/// What `source` spells at `part` as `String.raw` gives it: no escape is read,
+/// and a line ends in a line feed, however it does there.
+fn as_spelled(source: &str, part: Extent) -> String {
+    let spelled = between(source, part);
+    spelled.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// What some parts make one text of, as far as they are read.
+struct Made {
+    /// Where all of it is.
+    whole: Extent,
+    text: String,
+    /// Whether a place is neither all of it nor a string or a template in it, as
+    /// that of a text in markup, which has a tag beside it, is.
+    is_in_markup: bool,
+    /// Where the text first has a mark for a tag that is in no place.
+    after_tag: Option<usize>,
+}
+
+impl Made {
+    /// Have the text go on after what the source does not spell of it.
+    fn leave_out(&mut self) {
+        if !self.text.ends_with(UNSPELLED) {
+            self.text.push(UNSPELLED);
+        }
+    }
+
+    /// Have the text go on after `written`, which is in no place.
+    fn pass(&mut self, written: &str) {
+        if written.contains(['<', '>']) {
+            self.after_tag = self.after_tag.or(Some(self.text.len()));
+        }
+        self.leave_out();
+    }
+
+    /// The text with the start of the tag it may be from within, if any.
+    fn with_tag(&self) -> Option<String> {
+        // What comes after a tag beside it is from no other.
+        let first = &self.text[..self.after_tag.unwrap_or(self.text.len())];
+        let sign = first.find(['<', '>'])?;
+        let is_end = first[sign..].starts_with('>');
+        let is_markup = self.is_in_markup || has_tag(self.text.chars());
+        (is_end && is_markup).then(|| [TAG_START, &self.text].concat())
     }
 }
 
 impl Spelled<'_> {
-    /// Read the one text that `parts` make, the last of which is the first, and
-    /// then each of its values that is no part of it.
-    fn read(&mut self, mut parts: Vec<Part<'_, '_>>) {
-        let (mut text, mut values) = (String::new(), Vec::new());
+    /// Read the one text at `whole`, which `parts` make, the last of which is
+    /// the first, and then each of its values that is no part of it.
+    fn read(&mut self, whole: Span, mut parts: Vec<Part<'_, '_>>) {
+        let mut values = Vec::new();
+        let mut made = Made {
+            whole: extent(whole),
+            text: String::new(),
+            is_in_markup: false,
+            after_tag: None,
+        };
         while let Some(part) = parts.pop() {
             let value = match part {
-                Part::Written(content, kind) => {
-                    self.spell(content, kind, &mut text);
+                Part::Written {
+                    literal,
+                    content,
+                    kind,
+                } => {
+                    self.spell(literal, content, kind, &mut made);
                     continue;
                 }
                 Part::Value(value) => transparent(value),
@@ -199,45 +274,49 @@ impl Spelled<'_> {
                 }
                 Expression::BinaryExpression(sum) if is_sum(sum) => parts.extend(of_sum(sum)),
                 other => {
-                    leave_out(&mut text);
+                    made.leave_out();
                     values.push(other);
                 }
             }
         }
-        if has_letter(&text, false) {
-            self.texts.push(text);
+        if has_letter(&made.text, false) {
+            let with_tag = made.with_tag();
+            self.texts.push(made.text);
+            self.texts.extend(with_tag);
         }
         for value in values {
             self.visit_expression(value);
         }
     }
 
-    /// Add what a literal spells, all of which is at `content`, to `text`, as
-    /// far as that is in one of the places. Its escapes are read as those of
-    /// `kind` are, if they are.
-    fn spell(&self, content: Span, kind: Option<Kind>, text: &mut String) {
-        let (start, end) = (u64::from(content.start), u64::from(content.end));
-        let first = self.places.partition_point(|place| place.1 <= start);
-        let places = self.places[first..].iter();
+    /// Add what `literal` spells, all of which is at `content`, to what is
+    /// `made`, as far as that is in one of the places. Its escapes are read as
+    /// those of `kind` are, if they are.
+    fn spell(&self, literal: Span, content: Span, kind: Option<Kind>, made: &mut Made) {
+        let (start, end) = extent(content);
+        let first = self.places.partition_point(|(part, _)| part.1 <= start);
+        let parts = self.places[first..].iter();
         let mut at = start;
-        for place in places.take_while(|place| place.0 < end) {
-            let part = (start.max(place.0), end.min(place.1));
+        for (part, place) in parts.take_while(|(part, _)| part.0 < end) {
+            let has_all = place.0 <= made.whole.0 && made.whole.1 <= place.1;
+            made.is_in_markup |= !has_all && *place != extent(literal);
+            let part = (start.max(part.0), end.min(part.1));
             // One right after another is another text.
             if part.0 > start {
-                leave_out(text);
+                made.pass(between(self.text, (at, part.0)));
             }
             let read = match kind {
                 Some(kind) => read_part(self.text, part, kind),
-                None => as_spelled(self.text, part),
+                None => Some(as_spelled(self.text, part)),
             };
             match read {
-                Some(read) => text.push_str(&read),
-                None => leave_out(text),
+                Some(read) => made.text.push_str(&read),
+                None => made.leave_out(),
             }
             at = part.1;
         }
         if at < end {
-            leave_out(text);
+            made.pass(between(self.text, (at, end)));
         }
     }
 }
@@ -250,16 +329,16 @@ fn is_sum(operation: &BinaryExpression<'_>) -> bool {
 
 impl<'a> Visit<'a> for Spelled<'_> {
     fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
-        self.read(of_string(literal));
+        self.read(literal.span, of_string(literal));
     }
 
     fn visit_template_literal(&mut self, template: &TemplateLiteral<'a>) {
-        self.read(of_template(template, Some(Kind::Template)));
+        self.read(template.span, of_template(template, Some(Kind::Template)));
     }
 
     fn visit_tagged_template_expression(&mut self, tagged: &TaggedTemplateExpression<'a>) {
         if is_raw(tagged) {
-            self.read(of_template(&tagged.quasi, None));
+            self.read(tagged.span, of_template(&tagged.quasi, None));
         } else {
             walk::walk_tagged_template_expression(self, tagged);
         }
@@ -267,7 +346,7 @@ impl<'a> Visit<'a> for Spelled<'_> {
 
     fn visit_binary_expression(&mut self, operation: &BinaryExpression<'a>) {
         if is_sum(operation) {
-            self.read(of_sum(operation));
+            self.read(operation.span, of_sum(operation));
         } else {
             walk::walk_binary_expression(self, operation);
         }
@@ -387,6 +466,90 @@ mod tests {
     }
 
     #[test]
+    fn markup_that_goes_on_in_a_tag_is_given_with_the_start_of_one_too() {
+        for (source, place, text) in [
+            ("html += '>Open</b>'", ">Open", ">Open\0"),
+            ("html += ` > Open <i>it</i>`", " > Open ", " > Open \0"),
+            (
+                "html += ' checked>Open</b>'",
+                " checked>Open",
+                " checked>Open\0",
+            ),
+            ("html += id + '>Open</b>'", "id + '>Open", "\0>Open\0"),
+            // The text ends, or starts, where a string does, or a value.
+            ("html += ` > ${it} now</b>`", "> ${it} now", "\0> \0 now\0"),
+            ("html += `>Open ${it}</b>`", ">Open ${it}", ">Open \0"),
+            ("html += ' > Open ' + it", "> Open ' + it", "\0> Open \0"),
+            (
+                "html += id + '> Open' + '</b>'",
+                "id + '> Open",
+                "\0> Open\0",
+            ),
+            (
+                "html += id + '> Open ' + it + '</b>'",
+                "id + '> Open ' + it",
+                "\0> Open \0",
+            ),
+            // A place around it has the tags in it too.
+            (
+                "add([start, '>Open</b>'])",
+                "[start, '>Open</b>']",
+                ">Open</b>",
+            ),
+            ("add('>Open<br>' + row)", "'>Open<br>' + row", ">Open<br>\0"),
+        ] {
+            let with_tag = ["<x-x ", text].concat();
+            assert_eq!(spelled(source, &[place]), [text, &with_tag], "{source}");
+        }
+    }
+
+    #[test]
+    fn what_is_from_no_tag_is_given_alone() {
+        for (source, places, text) in [
+            // A sign in a string that is no markup is a part of its text.
+            ("add('> Open')", &["'> Open'"][..], "> Open"),
+            (
+                "add(`> ${name}: open`)",
+                &["`> ${name}: open`"],
+                "> \0: open",
+            ),
+            ("add('> Open ' + name)", &["'> Open '"], "> Open \0"),
+            ("add('> Open ' + name + ' it')", &["'> Open '"], "> Open \0"),
+            (
+                "add(a + `> Open ${b}` + c)",
+                &["`> Open ${b}`"],
+                "\0> Open \0",
+            ),
+            (
+                "add(a + '> Open ' + b)",
+                &["a + '> Open ' + b"],
+                "\0> Open \0",
+            ),
+            (
+                "add('Too much (>65%)')",
+                &["'Too much (>65%)'"],
+                "Too much (>65%)",
+            ),
+            (
+                "add('> Open, as 5 < 6')",
+                &["'> Open, as 5 < 6'"],
+                "> Open, as 5 < 6",
+            ),
+            // Another tag comes before the sign.
+            ("add('<b>Open</b>')", &["'<b>Open</b>'"], "<b>Open</b>"),
+            ("add('<b>> Open</b>')", &["> Open"], "\0> Open\0"),
+            (
+                "add('Open <b>it</b> > all<br>')",
+                &["Open ", " > all"],
+                "Open \0 > all\0",
+            ),
+            ("add(`<b>${n} > it</b>`)", &["${n} > it"], "\0 > it\0"),
+        ] {
+            assert_eq!(spelled(source, places), [text], "{source}");
+        }
+    }
+
+    #[test]
     fn a_place_in_another_is_read_once() {
         let unit = "a.title = `Open ${count ? 'now' : 'later'}`\n";
         let all = "`Open ${count ? 'now' : 'later'}`";
@@ -418,13 +581,20 @@ mod tests {
         };
         for (places, others, parts) in [
             // One that starts, or ends, where what is around it does.
-            (&[(2, 9)][..], &[(2, 4)][..], &[(4, 9)][..]),
-            (&[(2, 9)], &[(6, 9)], &[(2, 6)]),
-            (&[(2, 9)], &[(2, 9)], &[(2, 9)]),
+            (&[(2, 9)][..], &[(2, 4)][..], &[((4, 9), (2, 9))][..]),
+            (&[(2, 9)], &[(6, 9)], &[((2, 6), (2, 9))]),
+            (&[(2, 9)], &[(2, 9)], &[((2, 9), (2, 9))]),
             // One that starts in another and ends after it.
-            (&[(2, 6)], &[(4, 9)], &[(2, 4)]),
-            (&[(4, 9)], &[(2, 6)], &[(4, 9)]),
-            (&[(2, 6), (4, 9)], &[], &[(2, 9)]),
+            (&[(2, 6)], &[(4, 9)], &[((2, 4), (2, 6))]),
+            (&[(4, 9)], &[(2, 6)], &[((4, 9), (4, 9))]),
+            (&[(2, 6), (4, 9)], &[], &[((2, 9), (2, 6))]),
+            // One in another is a part of that.
+            (&[(2, 9), (4, 6)], &[], &[((2, 9), (2, 9))]),
+            (
+                &[(2, 9), (4, 5)],
+                &[(3, 6)],
+                &[((2, 3), (2, 9)), ((4, 5), (4, 5)), ((6, 9), (2, 9))],
+            ),
         ] {
             assert_eq!(
                 innermost(&of(places), &of(others)),

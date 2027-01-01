@@ -33,12 +33,12 @@ const MARKUP = /<|&[#a-z]/iu
 /**
  * What a text starts with that is HTML from within a tag on: the value of an
  * attribute, the end of one with that of the tag right after it, or the end of
- * the tag alone, as after a value without quotation marks. What ends a value
- * that came before may have names between it and the end of the tag. A `>` after
- * anything else is no such end, since a text has one too, as
- * `Settings > Privacy` does.
+ * a tag that a slash closes. What ends a value that came before may have names
+ * between it and the end of the tag. A `>` after anything else is no such end,
+ * since a plain text has one too, as `Settings > Privacy` and `> Privacy` do: a
+ * text of markup that has one comes with the start of its tag.
  */
-const REST_OF_TAG = /^(?:[\s\0]*\/?>|["'](?:\s[^<>"']*)?>|[^<>]*(?:=["']|["'](?:>|\s*\/>)))/u
+const REST_OF_TAG = /^(?:[\s\0]*\/>|["'](?:\s[^<>"']*)?>|[^<>]*(?:=["']|["'](?:>|\s*\/>)))/u
 
 /** What may come before such a text in its tag: another attribute, or the start of a value. */
 const STARTS_OF_TAG = ['<x-x ', '<x-x title="', "<x-x title='"]
@@ -392,9 +392,10 @@ function* valuesIn(source: string, name: string, from: number): Generator<Part, 
   const values = new Map<string, Part>()
   let at = placeOf(source, from, GAP, false)
   while (at < source.length && source[at] !== '>') {
-    // A name may start with any other sign.
+    // A name may start with any other sign. What the source does not spell
+    // right before one may be another attribute.
     const nameEnd = placeOf(source, at + 1, ATTRIBUTE_END)
-    const attribute = source.slice(at, nameEnd).toLowerCase()
+    const attribute = source.slice(at, nameEnd).toLowerCase().replace(/^\0/u, '')
     let start = placeOf(source, nameEnd, SPACES, false)
     let end = start
     at = end

@@ -3676,7 +3676,8 @@ mod tests {
             Vec::from_iter(build.deferred_texts()),
             [
                 "\0Rename\0Q&amp;A\0it\0",
-                // From within a tag on, as the code adds it to another string.
+                // From within a tag that another string starts, which it has too.
+                "<x-x >Close\0",
                 ">Close\0",
                 "In C:\\temp, \0 files",
                 "It's \0",

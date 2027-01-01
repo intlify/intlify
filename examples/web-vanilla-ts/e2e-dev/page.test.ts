@@ -235,7 +235,11 @@ describe('the check of the running page', () => {
     const put = [
       { kind: 'text-undecided', text: "'Put off'" },
       { kind: 'text-undecided', text: '`${count} left`' },
-      { kind: 'markup-text', text: '`Read <a href="#${count}">the guide</a> first`' }
+      { kind: 'markup-text', text: '`Read <a href="#${count}">the guide</a> first`' },
+      // Markup that goes on in a tag, and a text that starts with the sign that ends one.
+      { kind: 'markup-text-undecided', text: '>Close it' },
+      { kind: 'text-unfollowed', text: 'row' },
+      { kind: 'text-unfollowed', text: "'> Inbox'" }
     ].map(place => ({ path: 'src/later.ts', ...place }))
     const lines = [{ format: 'intlify-deferred', revision: '0' }, ...put]
     mkdirSync(join(record, '..'))
@@ -247,7 +251,14 @@ describe('the check of the running page', () => {
   status.append('Put off', '. ', \`\${count} left\`, '. ', ['Forgotten'].join())
   const note = document.createElement('p')
   note.innerHTML = \`Read <a href="#\${count}">the guide</a> first\`
-  document.body.append(status, note)
+  let row = '<button value=' + count
+  row += '>Close it</button>'
+  const list = document.createElement('p')
+  list.innerHTML = row
+  const [path, title] = [document.createElement('p'), document.createElement('p')]
+  path.append('> Inbox')
+  title.append(['Inbox'].join())
+  document.body.append(status, note, list, path, title)
 }
 `
     )
@@ -256,14 +267,15 @@ describe('the check of the running page', () => {
       await expect
         .poll(() => example.told.filter(line => line.includes('Deferred')))
         .toEqual([
-          '[intlify] Deferred: 3 places in 1 file are not settled yet; `intlify status --deferred --profile web-app` lists them'
+          '[intlify] Deferred: 6 places in 1 file are not settled yet; `intlify status --deferred --profile web-app` lists them'
         ])
       // As text: a test runner may rewrite an \`import()\` in a function it runs.
       await example.page.evaluate("import('/src/later.ts').then(({ show }) => show(3))")
       await saidInBoth(example)
       const [report] = reports(example.said)
       expect(report).toContain("'Forgotten'")
-      expect(report).not.toMatch(/Put off|left|Read|guide|first/u)
+      expect(report).toContain("'Inbox'")
+      expect(report).not.toMatch(/Put off|left|Read|guide|first|Close|> Inbox/u)
       // A test that asks is told of each.
       const texts = (await unlocalizedText(example.page)).map(({ text }) => text)
       expect(texts).toEqual(expect.arrayContaining(['Put off', '3 left', 'the guide', 'Forgotten']))

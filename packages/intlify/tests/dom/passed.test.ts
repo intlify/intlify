@@ -608,22 +608,35 @@ describe('hasPassed', () => {
     })
 
     test.each([
-      { from: 'after a value', template: '<li class="${}">Open</li>' },
-      { from: 'after a value without quotes', template: '<li class=${}>Open</li>' }
-    ])('with what the code adds of it from within a tag on, $from', ({ template }) => {
-      const spelled = template.split('${}')
-      expect(mistaken(template, '3', spelled)).toEqual({ count: 1, texts: [] })
-    })
+      { from: 'after a value', template: '<li class="${}">Open</li>', spelled: ['">Open\0'] },
+      {
+        from: 'after a value without quotes',
+        template: '<li class=${}>Open</li>',
+        // As a sign alone may be one of a text, the start of a tag comes with it.
+        spelled: ['>Open\0', '<x-x >Open\0']
+      },
+      {
+        from: 'before an attribute',
+        template: '<li lang="${}" title="Later">Open</li>',
+        spelled: ['\0title="Later">Open\0'],
+        count: 2
+      }
+    ])(
+      'with what the code adds of it from within a tag on, $from',
+      ({ template, spelled, count = 1 }) => {
+        expect(mistaken(template, '3', spelled)).toEqual({ count, texts: [] })
+      }
+    )
   })
 
-  test('a part of a text given besides has not where a sign alone is the end of a tag', () => {
-    const beside = besides(['Settings > Privacy'])
-    const shown = ['Settings > Privacy', 'Settings', 'Privacy']
-    expect(shown.map(text => hasPassed(text, undefined, false, beside))).toEqual([
-      true,
-      false,
-      false
-    ])
+  test.each([
+    { text: 'Settings > Privacy', shown: 'Settings > Privacy' },
+    { text: '> Privacy', shown: '> Privacy' },
+    { text: '\0 > Privacy', shown: '3 > Privacy' }
+  ])('a part of $shown given besides has not, as its sign alone is no tag', ({ text, shown }) => {
+    const beside = besides([text])
+    const all = [shown, 'Settings', 'Privacy']
+    expect(all.map(one => hasPassed(one, undefined, false, beside))).toEqual([true, false, false])
   })
 
   test('a letter given besides is a part of no word', () => {

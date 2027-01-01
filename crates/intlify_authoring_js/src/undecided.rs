@@ -758,7 +758,7 @@ struct Whole {
 
 /// Whether `text`, the characters of a string, holds a `<` that a name, or a
 /// `/` and a name, comes after, as `<b>`, `</li>` and `<unknown>` do.
-fn has_tag(text: impl Iterator<Item = char>) -> bool {
+pub(crate) fn has_tag(text: impl Iterator<Item = char>) -> bool {
     let mut text = text.peekable();
     while let Some(character) = text.next() {
         if character == '<' {
