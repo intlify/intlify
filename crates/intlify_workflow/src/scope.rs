@@ -28,7 +28,7 @@ use crate::diagnostics::codes;
 use crate::fit::LINE;
 use crate::html::{has_page, is_page, read_page_at, PAGE, PAGE_TEXT};
 use crate::identity::{listing, option_words, shell_word};
-use crate::names::{self, composed};
+use crate::names::{self, composed, Directories};
 use crate::sources::{unit_of, unit_paths, MODULE_UNREAD};
 use crate::text::echoed;
 
@@ -278,7 +278,7 @@ fn is_in(path: &str, within: &str) -> bool {
 /// known here, so one that is asked for is taken for one of them.
 pub(crate) fn pages(paths: &[String], root: &Path, dir: &Path) -> Result<Vec<Page>, NoScope> {
     const NO_NAME: &str = "its path holds a control character or a `\\`, which the record of what is deferred cannot keep; rename it";
-    const TWO: &str = "another page has the same path but for how a letter with a mark, such as `é`, is spelled, and the record of what is deferred cannot tell the two apart; rename one";
+    let mut directories = Directories::default();
     let mut pages: Vec<Page> = Vec::new();
     for given in paths {
         let Some(path) = page_at(given, [root, dir]) else {
@@ -286,12 +286,10 @@ pub(crate) fn pages(paths: &[String], root: &Path, dir: &Path) -> Result<Vec<Pag
         };
         let read = if unit_of(&path).is_none() {
             Err(NO_NAME)
-        } else if is_another(given, &path, [root, dir]) {
-            Err(TWO)
         } else if pages.iter().any(|page| page.path == path) {
             continue;
         } else {
-            read_page_at(root, &path)
+            read_page_at(&mut directories, root, &path)
         };
         match read {
             Ok(None) => {}
@@ -303,15 +301,6 @@ pub(crate) fn pages(paths: &[String], root: &Path, dir: &Path) -> Result<Vec<Pag
         }
     }
     Ok(pages)
-}
-
-/// Whether `given`, looked for from each of `bases`, the project root first,
-/// is another file than the one that `path` names, which is its path composed.
-fn is_another(given: &str, path: &str, bases: [&Path; 2]) -> bool {
-    let named = fs::canonicalize(names::found(bases[0], path)).ok();
-    let there = bases.map(|base| fs::canonicalize(base.join(given)).ok());
-    // Where nothing is at it as it is spelled, it is of the one there is.
-    there.iter().any(Option::is_some) && !there.contains(&named)
 }
 
 /// The path, composed, of the page `given` names besides `index.html` below the
@@ -998,17 +987,33 @@ mod tests {
             // One file system tells the two apart, and another has one file.
             let has_two = fs::read_to_string(beside.join(apart)).unwrap() == "Apart";
             let the_one = [page(&format!("{below}{composed}"), "Composed")];
-            let of_composed = pages_from(&dir, runs_in, &[composed]);
-            assert_eq!(of_composed.unwrap(), the_one);
-            match pages_from(&dir, runs_in, &[apart]) {
-                Ok(pages) if !has_two => assert_eq!(pages, the_one),
-                Err(refused) if has_two => {
-                    let said = refused
-                        .message
-                        .contains(": another page has the same path but for");
-                    assert!(said, "{}", refused.message);
+            for written in [apart, composed] {
+                match pages_from(&dir, runs_in, &[written]) {
+                    Ok(pages) if !has_two => assert_eq!(pages, the_one),
+                    Err(refused) if has_two => {
+                        let said = refused
+                            .message
+                            .contains(": another page has the same path but for");
+                        assert!(said, "{}", refused.message);
+                    }
+                    other => panic!("{other:?} where there are two: {has_two}"),
                 }
-                other => panic!("{other:?} where there are two: {has_two}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_is_named_from_a_directory_that_has_another_of_the_name_given() {
+        let (apart, composed) = ("e\u{301}te\u{301}.html", "\u{e9}t\u{e9}.html");
+        for (at_root, in_docs) in [(apart, composed), (composed, apart)] {
+            let dir = project_with_pages();
+            let root = dir.path().join("app");
+            fs::write(root.join(at_root), "Root").unwrap();
+            fs::write(root.join("docs").join(in_docs), "Docs").unwrap();
+            // That at the root comes first, in either spelling.
+            for written in [apart, composed] {
+                let named = pages_from(&dir, "app/docs", &[written]);
+                assert_eq!(named, Ok(vec![page(composed, "Root")]), "{written:?}");
             }
         }
     }
