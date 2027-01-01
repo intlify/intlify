@@ -937,9 +937,6 @@ fn declared_names(declaration: &Declaration<'_>) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod before;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::follow::Traced;

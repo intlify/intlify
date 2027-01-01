@@ -16,6 +16,4 @@ mod traced;
 
 pub(crate) use self::facts::Facts;
 pub(crate) use self::gather::facts;
-#[cfg(test)]
-pub(crate) use self::gather::value_symbol;
 pub(crate) use self::traced::{traces, Import, Traced, Traces};

@@ -221,7 +221,7 @@ impl Gatherer<'_> {
 }
 
 /// The binding whose value `identifier` reads, if it reads one.
-pub(crate) fn value_symbol(
+pub(super) fn value_symbol(
     identifier: &IdentifierReference<'_>,
     scoping: &Scoping,
 ) -> Option<SymbolId> {
