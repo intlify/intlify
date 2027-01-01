@@ -99,7 +99,7 @@ pub(crate) fn put_off_with(
         record.add(path, &there, |_| true);
     }
     let unread = unread.iter().map(|(path, _)| ((*path).to_owned(), None));
-    Deferral::new(record, places, &unread.collect())
+    Deferral::new(record, places, unread.collect())
 }
 
 /// Make `record` that of the project at `root`.

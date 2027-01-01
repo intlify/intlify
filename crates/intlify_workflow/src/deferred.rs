@@ -29,6 +29,7 @@ use intlify_shared_json::decode;
 use intlify_shared_json::encoding::digest_bytes;
 use serde_json::{json, Value};
 
+use crate::html::{is_other_page, told_of_others};
 use crate::identity::{About, Warning};
 use crate::names::composed;
 use crate::scaffold::Beside;
@@ -944,24 +945,47 @@ pub struct Deferral {
     record: Record,
     /// What the next update makes of it.
     renewed: Record,
+    /// The places of each file the record names, those that are put off among
+    /// them.
+    found: Found,
 }
 
 impl Deferral {
     /// What a reading of the project finds of `record`, where each of `places`
     /// is put off, and `found` has the places of each file.
-    pub(crate) fn new(record: Record, places: Vec<Warning>, found: &Found) -> Self {
+    pub(crate) fn new(record: Record, places: Vec<Warning>, found: Found) -> Self {
         let Renewed {
             record: renewed,
             unread,
             gone,
-        } = record.renewed(found);
+        } = record.renewed(&found);
         Self {
             places,
             unread,
             gone,
             record,
             renewed,
+            found,
         }
+    }
+
+    /// The same, with what is put off in the pages of the project at `root`
+    /// besides its own, as they are now.
+    #[must_use]
+    pub(crate) fn with_pages(self, root: &Path) -> Self {
+        let Self {
+            mut places,
+            record,
+            mut found,
+            ..
+        } = self;
+        places.retain(|warning| !is_other_page(&warning.place.path));
+        found.retain(|path, _| !is_other_page(path));
+        for (path, page) in told_of_others(root, &record) {
+            places.extend(page.put_off);
+            found.insert(path, page.found);
+        }
+        Self::new(record, places, found)
     }
 
     /// What the author put off, as the project was read by it.

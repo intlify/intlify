@@ -120,7 +120,7 @@ pub(crate) fn surveyed(
         });
         warnings.flatten().collect::<Vec<Warning>>()
     });
-    let deferral = Deferral::new(record, places, &found);
+    let deferral = Deferral::new(record, places, found);
     match analyzed {
         Ok(analysis) => Ok(Survey {
             units,

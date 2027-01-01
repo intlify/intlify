@@ -28,6 +28,7 @@ import {
   ownPath,
   pagePath,
   projectPath,
+  reportDeferred,
   reportUntranslated,
   reportWarnings,
   schedule,
@@ -96,6 +97,7 @@ function plugin(
     ...made,
     stopping: vi.fn<ProductionBuild['stopping']>(() => []),
     passing: vi.fn<ProductionBuild['passing']>(() => []),
+    deferred: vi.fn<ProductionBuild['deferred']>(() => ''),
     excludedBy: vi.fn<ProductionBuild['excludedBy']>(testPattern),
     check: vi.fn<ProductionBuild['check']>(),
     releaseManifest: vi.fn<ProductionBuild['releaseManifest']>(() => 'manifest')
@@ -359,7 +361,7 @@ function stopped(project: WarningKind[], outside: WarningKind[] = []): string {
  * @returns All of them.
  */
 function whole(...kinds: WarningKind[]): ProjectWarnings {
-  return { kinds, whole: true, stopsCommands: false }
+  return { kinds, whole: true, stopsCommands: false, deferred: '' }
 }
 
 const PAGE_TEXT = 'page-text'
@@ -872,6 +874,16 @@ describe('buildStart', () => {
     expect(build.said).toHaveLength(1)
   })
 
+  test('a build says where it begins how much is put off, and warns of nothing for it', () => {
+    const { production, hook } = plugin()
+    production.passing.mockReturnValue([MARKUP])
+    production.deferred.mockReturnValue('Deferred: 2 places in 1 file')
+    const build = context()
+    hook('buildStart').call(build)
+    hook('buildEnd').call(build)
+    expect(build.said).toEqual([warned([MARKUP]), 'info Deferred: 2 places in 1 file'])
+  })
+
   test('a build that warns of nothing says nothing where it begins', () => {
     const { hook } = plugin()
     const build = context()
@@ -919,6 +931,7 @@ describe('buildStart', () => {
     const { made, production, hook } = plugin({}, 'build', root, { isWorker: true })
     production.stopping.mockReturnValue([INBOX])
     production.passing.mockReturnValue([MARKUP])
+    production.deferred.mockReturnValue('Deferred: 2 places in 1 file')
     const build = context()
     hook('buildStart').call(build)
     hook('buildEnd').call(build)
@@ -1364,6 +1377,57 @@ describe('the log of the dev server', () => {
       'web-app'
     )
     expect(logged).toEqual([`warn [intlify] ${warned([MARKUP])}`])
+  })
+
+  test('it says how much is put off where it starts, and again once that changes', () => {
+    const { development, update, logged, at } = serving()
+    const after = (deferred: string) => {
+      development.warnings.mockReturnValue({ ...whole(), deferred })
+      update(join(at, 'src/app.ts'))
+      vi.advanceTimersByTime(100)
+      return logged.splice(0)
+    }
+    expect(after('Deferred: 2 places in 1 file')).toEqual([
+      'info [intlify] Deferred: 2 places in 1 file'
+    ])
+    expect(after('Deferred: 2 places in 1 file')).toEqual([])
+    expect(after('Deferred: 1 place in 1 file')).toEqual([
+      'info [intlify] Deferred: 1 place in 1 file'
+    ])
+    expect(after('')).toEqual(['info [intlify] No place is deferred any more'])
+    expect(after('')).toEqual([])
+  })
+
+  test('it says so once a page besides index.html changes too', () => {
+    const { development, update, logged, at } = serving()
+    development.warnings.mockReturnValue({ ...whole(), deferred: 'Deferred: 1 place' })
+    update(join(at, about))
+    vi.advanceTimersByTime(100)
+    expect(logged).toEqual(['info [intlify] Deferred: 1 place'])
+  })
+
+  test('what is put off is said after what is new to settle', () => {
+    const { development, update, logged, at } = serving()
+    development.warnings.mockReturnValue({ ...whole(MARKUP), deferred: 'Deferred: 1 place' })
+    update(join(at, 'src/app.ts'))
+    vi.advanceTimersByTime(100)
+    expect(logged).toEqual([
+      `warn [intlify] ${warned([MARKUP])}`,
+      'info [intlify] Deferred: 1 place'
+    ])
+  })
+
+  test('a server started again says how much is put off again', () => {
+    const { development, server, hook, logged } = serving()
+    development.warnings.mockReturnValue({ ...whole(), deferred: 'Deferred: 1 place' })
+    const started = () => {
+      hook('configureServer')(server)
+      hook('buildStart')()
+      vi.advanceTimersByTime(100)
+      return logged.splice(0)
+    }
+    expect(started()).toEqual(['info [intlify] Deferred: 1 place'])
+    expect(started()).toEqual(['info [intlify] Deferred: 1 place'])
   })
 
   test('each environment it starts is no news', () => {
@@ -3527,6 +3591,38 @@ describe('reportUntranslated', () => {
 
   test('before the dev server is configured, nothing is reported', () => {
     expect(reportUntranslated(undefined, 'a in ja', '')).toBe('')
+  })
+})
+
+describe('reportDeferred', () => {
+  test('how much is put off is said, and becomes what was reported', () => {
+    const { server, logged } = devServer()
+    expect(reportDeferred(server, 'Deferred: 1 place', '')).toBe('Deferred: 1 place')
+    expect(logged).toEqual(['info [intlify] Deferred: 1 place'])
+  })
+
+  test('what was reported is not said again', () => {
+    const { server, logged } = devServer()
+    expect(reportDeferred(server, 'Deferred: 1 place', 'Deferred: 1 place')).toBe(
+      'Deferred: 1 place'
+    )
+    expect(logged).toEqual([])
+  })
+
+  test('a project where nothing is put off is told of nothing', () => {
+    const { server, logged } = devServer()
+    expect(reportDeferred(server, '', '')).toBe('')
+    expect(logged).toEqual([])
+  })
+
+  test('that nothing is put off any more is said', () => {
+    const { server, logged } = devServer()
+    expect(reportDeferred(server, '', 'Deferred: 1 place')).toBe('')
+    expect(logged).toEqual(['info [intlify] No place is deferred any more'])
+  })
+
+  test('before the dev server is configured, nothing is reported', () => {
+    expect(reportDeferred(undefined, 'Deferred: 1 place', '')).toBe('')
   })
 })
 

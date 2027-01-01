@@ -824,8 +824,9 @@ impl fmt::Display for IdentityFailure {
             ),
             Self::Capture(failure) => write!(f, "{failure}"),
             Self::Analysis(failure) => write!(f, "{failure}"),
-            Self::Blocked(items, warnings, _) => {
-                f.write_str(&log::blocked(Mode::Production, items, warnings, &[]))
+            Self::Blocked(items, warnings, deferral) => {
+                let blocked = log::blocked(Mode::Production, items, warnings, deferral, &[]);
+                f.write_str(&blocked)
             }
             Self::Deferral(failure) => {
                 write!(
@@ -966,7 +967,9 @@ impl IdentityFailure {
     #[must_use]
     pub fn report_in(&self, mode: Mode, options: &[String]) -> String {
         match self {
-            Self::Blocked(items, warnings, _) => log::blocked(mode, items, warnings, options),
+            Self::Blocked(items, warnings, deferral) => {
+                log::blocked(mode, items, warnings, deferral, options)
+            }
             other => fitted_in(mode.room(), 0, 0, |form| other.text(form, options, &[])),
         }
     }
@@ -992,8 +995,8 @@ impl IdentityFailure {
                 dir.display(),
                 intlify_line("registry update", options)
             ),
-            Self::Blocked(items, warnings, _) => {
-                log::blocked(Mode::Production, items, warnings, options)
+            Self::Blocked(items, warnings, deferral) => {
+                log::blocked(Mode::Production, items, warnings, deferral, options)
             }
             Self::Capture(failure) => failure.text(form),
             Self::Unresolved(items, commented) => {

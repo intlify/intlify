@@ -454,8 +454,8 @@ impl Unbegun {
     #[must_use]
     pub fn report(&self, options: &[String]) -> String {
         match &self.failure {
-            BuildFailure::Identity(IdentityFailure::Blocked(items, ..)) => {
-                log::blocked(Mode::Production, items, &self.warnings, options)
+            BuildFailure::Identity(IdentityFailure::Blocked(items, _, deferral)) => {
+                log::blocked(Mode::Production, items, &self.warnings, deferral, options)
             }
             failure => log::stopped(
                 |form| failure.text(form, options),
@@ -616,19 +616,22 @@ pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFai
 /// The project's warnings, as `intlify status` lists them but for its notes and
 /// for those of a page besides `index.html`, which whoever serves that one tells
 /// of: whatever keeps a build of it from being made, a diagnostic that stops the
-/// analysis, a message without an ID, or one without a translation.
-pub fn project_warnings(config: &ProjectConfig) -> Result<Vec<Warning>, BuildFailure> {
+/// analysis, a message without an ID, or one without a translation. With what
+/// its author put off.
+pub fn project_warnings(config: &ProjectConfig) -> Result<(Vec<Warning>, Deferral), BuildFailure> {
     let context = analysis::context_for(config)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
     match capture_and_analyze(config, &context) {
         Ok(survey) => {
             let refused = unmakeable(&survey.units, &survey.analysis);
-            Ok(warnings_of(config, &survey, refused))
+            let found = warnings_of(config, &survey, refused);
+            Ok((found, survey.deferral))
         }
-        Err(IdentityFailure::Blocked(_, found, _)) => {
+        Err(IdentityFailure::Blocked(_, found, deferral)) => {
             let found = found.into_iter();
             let found = found.filter(|warning| !is_other_page(&warning.place.path));
-            Ok(config.warnings.iter().cloned().chain(found).collect())
+            let found = config.warnings.iter().cloned().chain(found);
+            Ok((found.collect(), *deferral))
         }
         Err(failure) => Err(BuildFailure::Identity(failure)),
     }
@@ -761,7 +764,8 @@ pub fn begin(config: &ProjectConfig) -> Result<Build, Box<Unbegun>> {
         Box::new(Unbegun {
             // Those of its own are among the project's.
             failure: failure.without_warnings(),
-            warnings: project_warnings(config).unwrap_or_else(|_| config.warnings.clone()),
+            warnings: project_warnings(config)
+                .map_or_else(|_| config.warnings.clone(), |(warnings, _)| warnings),
         })
     })
 }
@@ -3504,10 +3508,10 @@ mod tests {
         // A message has no ID yet.
         let (dir, config) = project_with_a_page(&app);
         assert!(matches!(prepare(&config), Err(BuildFailure::Unresolved(_))));
-        assert_eq!(warned(&project_warnings(&config).unwrap()), expected);
+        assert_eq!(warned(&project_warnings(&config).unwrap().0), expected);
         // Nothing keeps it.
         update(&config).unwrap();
-        assert_eq!(warned(&project_warnings(&config).unwrap()), expected);
+        assert_eq!(warned(&project_warnings(&config).unwrap().0), expected);
         assert_eq!(warned(&listed(&config).unwrap().warnings), expected);
         // A diagnostic stops the analysis.
         let stopped = app.replace("intent('Welcome')", "String(1)");
@@ -3516,7 +3520,7 @@ mod tests {
             prepare(&config),
             Err(BuildFailure::Identity(IdentityFailure::Blocked(..)))
         ));
-        assert_eq!(warned(&project_warnings(&config).unwrap()), expected);
+        assert_eq!(warned(&project_warnings(&config).unwrap().0), expected);
         // The sources cannot be read.
         fs::remove_dir_all(dir.path().join("src")).unwrap();
         fs::write(dir.path().join("src"), "").unwrap();
@@ -3534,11 +3538,8 @@ mod tests {
         fs::write(&path, falling).unwrap();
         let config = read_config(&path, None).unwrap();
         assert_eq!(config.warnings.len(), 1);
-        let reasons: Vec<String> = project_warnings(&config)
-            .unwrap()
-            .into_iter()
-            .map(|warning| warning.reason)
-            .collect();
+        let (warnings, _) = project_warnings(&config).unwrap();
+        let reasons: Vec<String> = warnings.into_iter().map(|warning| warning.reason).collect();
         assert_eq!(reasons, [crate::reason::FALLBACK_UNUSED, "page-text"]);
     }
 
@@ -3560,7 +3561,9 @@ mod tests {
             assert_eq!(build.deferral().count(), deferred(1, 1), "{mode:?}");
             assert_eq!(places_of(&build.deferral().gone), 1, "{mode:?}");
         }
-        assert!(!project_warnings(&config).unwrap().iter().any(is_page));
+        let (warnings, deferral) = project_warnings(&config).unwrap();
+        assert!(!warnings.iter().any(is_page));
+        assert_eq!(deferral.count(), deferred(1, 1));
     }
 
     #[test]
@@ -3573,7 +3576,8 @@ mod tests {
         record.add("about.html", &[Deferrable::of_page("About")], |_| true);
         write_record(&record, dir.path());
         let of_pages = || {
-            let warnings = project_warnings(&config).unwrap();
+            let (warnings, deferral) = project_warnings(&config).unwrap();
+            assert_eq!(deferral.count(), deferred(1, 1));
             let warnings = warnings.into_iter().map(|warning| warning.place);
             let of_pages = warnings.filter(|place| crate::html::is_page(&place.path));
             of_pages.map(|place| place.text).collect::<Vec<_>>()

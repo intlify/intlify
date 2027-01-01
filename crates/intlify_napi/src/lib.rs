@@ -311,6 +311,15 @@ impl ProductionBuild {
         warning_kinds(self.build.passing())
     }
 
+    /// What to say of what the author of the project put off, for one log
+    /// entry: how much there is, which the build ships as it is written, and
+    /// how much is gone from the sources. Empty where there is neither.
+    #[napi]
+    pub fn deferred(&self) -> String {
+        let options = options_here(&self.config, self.profile.as_deref());
+        log::deferred(self.build.deferral(), Mode::Production, &options)
+    }
+
     /// The warnings of each of `pages`, and of each of `modules`. The build
     /// stops at each of them.
     #[napi]
@@ -522,6 +531,7 @@ impl DevelopmentBuild {
             kinds: warning_kinds(&warned.warnings),
             whole: warned.whole,
             stops_commands: warned.stops_commands,
+            deferred: log::deferred(&warned.deferral, Mode::Development, &self.options()),
         })
     }
 
@@ -563,6 +573,10 @@ pub struct ProjectWarnings {
     pub whole: bool,
     /// Whether a command stops too at what keeps one from being made.
     pub stops_commands: bool,
+    /// What to say of what the author of the project put off, for one log
+    /// entry: how much there is, and how much is gone from the sources. Empty
+    /// where there is neither.
+    pub deferred: String,
 }
 
 /// A page the build tool serves besides the project's `index.html`.

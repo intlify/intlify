@@ -1,9 +1,9 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! What a command says of the places whose author put them off: how many there
-//! are, which of them the sources hold no more, and the command that lists
-//! them.
+//! What a command, a build, and a dev server say of the places whose author
+//! put them off: how many there are, which of them the sources hold no more,
+//! and the command that lists them.
 //!
 //! Nothing stops at such a place, so nothing but this keeps a reader from
 //! taking a command that ends well for one that found nothing to settle.
@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 
 use serde_json::{json, Value};
 
+use crate::build::Mode;
 use crate::deferred::{places_of, Deferral, Deferred, Unfound, RECORD};
 use crate::findings::{Findings, Onward};
 use crate::fit::{fitted_in, Form, MOST};
@@ -145,6 +146,39 @@ pub(crate) fn counted(deferred: Deferred, scope: &Scope) -> String {
         amount(deferred, scope),
         table::DEFERRED.name,
     )
+}
+
+/// What a build of `mode` says of what is put off, for one log entry, every
+/// line indented under the first: how much there is, which a production build
+/// ships as it is written, and how much of it is gone from the sources, which a
+/// check stops at. Empty where there is neither. Each command it names is given
+/// `options`.
+pub(crate) fn in_a_build(deferral: &Deferral, mode: Mode, options: &[String]) -> String {
+    let deferred = deferral.count();
+    let mut lines = Vec::new();
+    if deferred.places > 0 {
+        let shown = match (mode, deferred.places) {
+            (Mode::Production, 1) => ", so its text may be shown as written in every locale",
+            (Mode::Production, _) => ", so their text may be shown as written in every locale",
+            (Mode::Development, _) => "",
+        };
+        lines.push(format!(
+            "{}{shown}; {}",
+            not_settled(deferred),
+            listed_by(deferred.places, options)
+        ));
+    }
+    let gone = places_of(&deferral.gone);
+    if gone > 0 {
+        let them = if gone == 1 { "it" } else { "them" };
+        lines.push(format!(
+            "{}; run `{}` to take {them} out of the record, as `{}` fails until then",
+            no_more(gone, ""),
+            intlify_line("registry update", options),
+            intlify_line("status --check", options),
+        ));
+    }
+    lines.join("\n  ")
 }
 
 /// How many of `left`, the places that are put off and that the sources in the
@@ -521,6 +555,60 @@ mod tests {
             ),
         ] {
             assert_eq!(counted(deferred, scope), said);
+        }
+    }
+
+    #[test]
+    fn a_build_says_how_much_is_put_off_and_the_dev_server_as_much() {
+        let list = "`intlify status --deferred --cwd \"my app\"` lists";
+        let shown = "text may be shown as written in every locale";
+        let none = put_off(Vec::new(), &[]);
+        let one = put_off(vec![warning("page-text", "src/a.ts", 4)], &[]);
+        let three = put_off(three(), &[]);
+        for (deferral, mode, said) in [
+            (&none, Mode::Production, String::new()),
+            (&none, Mode::Development, String::new()),
+            (
+                &one,
+                Mode::Production,
+                format!("Deferred: 1 place in 1 file is not settled yet, so its {shown}; {list} it"),
+            ),
+            (
+                &three,
+                Mode::Production,
+                format!("Deferred: 3 places in 2 files are not settled yet, so their {shown}; {list} them"),
+            ),
+            (
+                &three,
+                Mode::Development,
+                format!("Deferred: 3 places in 2 files are not settled yet; {list} them"),
+            ),
+        ] {
+            assert_eq!(in_a_build(deferral, mode, &options()), said);
+        }
+    }
+
+    #[test]
+    fn a_build_says_that_a_place_is_gone_which_a_check_stops_at() {
+        let update = "run `intlify registry update --cwd \"my app\"` to take";
+        let check =
+            "out of the record, as `intlify status --check --cwd \"my app\"` fails until then";
+        for mode in [Mode::Production, Mode::Development] {
+            assert_eq!(
+                in_a_build(&put_off(Vec::new(), &[("src/a.ts", 1)]), mode, &options()),
+                format!("1 deferred place is gone from the sources; {update} it {check}")
+            );
+            let both = in_a_build(&put_off(three(), &[("src/a.ts", 2)]), mode, &options());
+            let lines: Vec<_> = both.split('\n').collect();
+            assert_eq!(lines.len(), 2, "{both}");
+            assert!(
+                lines[0].starts_with("Deferred: 3 places in 2 files "),
+                "{both}"
+            );
+            assert_eq!(
+                lines[1],
+                format!("  2 deferred places are gone from the sources; {update} them {check}")
+            );
         }
     }
 

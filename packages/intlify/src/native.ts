@@ -103,6 +103,12 @@ export interface ProjectWarnings {
   readonly whole: boolean
   /** Whether a command stops too at what keeps one from being made. */
   readonly stopsCommands: boolean
+  /**
+   * What to say of what the author of the project put off, for one log entry:
+   * how much there is, and how much is gone from the sources. Empty where there
+   * is neither.
+   */
+  readonly deferred: string
 }
 
 /**
@@ -233,6 +239,13 @@ export interface ProductionBuild extends Build {
    * @returns The others.
    */
   passing(): WarningKind[]
+  /**
+   * Say how much of the project its author put off, which the build ships as
+   * it is written, and how much is gone from the sources, for one log entry.
+   *
+   * @returns How many places there are of each, and the commands for them; empty where there is neither.
+   */
+  deferred(): string
   /**
    * Find the pattern that excludes a file from the source units, as
    * {@link NativeBinding.excludedBy} does, in the configuration as the build

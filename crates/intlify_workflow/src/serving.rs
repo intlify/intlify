@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 use crate::build::{prepare_for, project_warnings, Build, BuildFailure, Mode};
 use crate::config::{read_config, ConfigFailure, ProjectConfig};
-use crate::deferred::Record;
+use crate::deferred::{Deferral, Record};
 use crate::identity::Warning;
 
 /// What a dev server serves the modules of one project from.
@@ -50,6 +50,8 @@ pub struct Warned {
     /// Whether a command that lists them stops too at what keeps one from being
     /// made.
     pub stops_commands: bool,
+    /// What the project's author put off, which is not among them.
+    pub deferral: Deferral,
 }
 
 impl Serving {
@@ -117,15 +119,21 @@ impl Serving {
     pub fn warnings(&mut self) -> Result<Warned, Unserved> {
         let failure = match self.build() {
             Ok(build) => {
+                let (warnings, deferral) = (build.warnings().to_vec(), build.deferral().clone());
                 return Ok(Warned {
-                    warnings: build.warnings().to_vec(),
+                    warnings,
                     whole: true,
                     stops_commands: false,
+                    // A page that changed has no build made again.
+                    deferral: match self.config.parent() {
+                        Some(root) => deferral.with_pages(root),
+                        None => deferral,
+                    },
                 });
             }
             Err(failure) => failure,
         };
-        let warnings = project_warnings(&self.read()?).map_err(Unserved::Build)?;
+        let (warnings, deferral) = project_warnings(&self.read()?).map_err(Unserved::Build)?;
         Ok(Warned {
             warnings,
             whole: false,
@@ -133,6 +141,7 @@ impl Serving {
                 Unserved::Configuration(_) => true,
                 Unserved::Build(failure) => failure.stops_commands(),
             },
+            deferral,
         })
     }
 
@@ -164,9 +173,11 @@ mod tests {
 
     use super::*;
     use crate::build::source_messages;
-    use crate::deferred::{Deferrable, RECORD};
+    use crate::defer::defer;
+    use crate::deferred::{places_of, Deferrable, RECORD};
     use crate::html::PAGE;
     use crate::identity::{init, update};
+    use crate::scope::Scope;
     use crate::test_support::{write_record, CONFIG};
 
     const APP: &str = "import { intent } from 'intlify'\nexport const save = intent('Save')\n";
@@ -239,6 +250,57 @@ mod tests {
         let there: Vec<_> = texts.iter().map(|text| Deferrable::of_page(text)).collect();
         record.add(path, &there, |_| true);
         write_record(&record, dir);
+    }
+
+    /// Add `src/names.ts`, whose one string is put off.
+    fn put_names_off(dir: &Path) {
+        let names = "document.body.append(...['Team inbox'])\n";
+        save(dir, "src/names.ts", names);
+        let config = read_config(&dir.join("intlify.config.json"), None).unwrap();
+        defer(&config, &Scope::of(&["src/names.ts"], None), &[]).unwrap();
+    }
+
+    #[test]
+    fn what_is_put_off_is_counted_beside_the_warnings_whatever_stops_a_build() {
+        let (dir, mut serving) = served();
+        fs::write(dir.path().join(PAGE), "<h1>Inbox</h1>\n<p>Help</p>\n").unwrap();
+        put_off(dir.path(), PAGE, &["Inbox"]);
+        let app = "document.body.textContent = String(1)\n";
+        for (code, whole) in [(APP, true), (app, false)] {
+            fs::write(dir.path().join("src/app.ts"), code).unwrap();
+            serving.changed();
+            let warned = serving.warnings().unwrap();
+            assert_eq!(warned.whole, whole);
+            let texts: Vec<_> = warned
+                .warnings
+                .iter()
+                .map(|w| w.place.text.as_str())
+                .collect();
+            assert_eq!(texts, ["'Help'"]);
+            assert_eq!(warned.deferral.places.len(), 1);
+            assert_eq!(warned.deferral.places[0].place.text, "'Inbox'");
+        }
+    }
+
+    #[test]
+    fn a_page_the_server_serves_besides_is_counted_as_it_is_now() {
+        let (dir, mut serving) = served();
+        put_names_off(dir.path());
+        let about = dir.path().join("about.html");
+        fs::write(&about, "<h1>About</h1>\n<p>Us</p>\n").unwrap();
+        put_off(dir.path(), "about.html", &["About", "Us"]);
+        let counted = |serving: &mut Serving| {
+            let deferral = serving.warnings().unwrap().deferral;
+            (deferral.places.len(), places_of(&deferral.gone))
+        };
+        assert_eq!(counted(&mut serving), (3, 0));
+        // No build is made from it, so none is made again.
+        fs::write(&about, "<h1>About</h1>\n<p>You</p>\n").unwrap();
+        assert!(!serving.look_again());
+        assert_eq!(counted(&mut serving), (2, 1));
+        // What the sources have stays as the build read it.
+        fs::remove_file(&about).unwrap();
+        assert_eq!(counted(&mut serving), (1, 2));
     }
 
     #[test]

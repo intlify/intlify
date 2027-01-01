@@ -44,6 +44,11 @@
  * it starts, and what is new as it comes, and stops at none; a test run,
  * which serves its tests too, leaves out the page and the module.
  *
+ * What the author of the project put off with `intlify defer` stops neither
+ * and is not listed: a production build says where it begins how many places
+ * there are, as their text may ship as it is written, and the dev server says
+ * so where it starts and as the number changes.
+ *
  * A production build reads the files again once it has read its modules, and
  * once it wrote its output, and stops, naming what changed, when they are
  * not as they were where it began. The catalog, each locale module and each
@@ -102,6 +107,7 @@ import {
   PAGE,
   pagePath,
   projectPath,
+  reportDeferred,
   reportFallbacks,
   reportRefusal,
   reportUntranslated,
@@ -267,6 +273,8 @@ export default function intlify(
   let inWorker = false
   let reported = ''
   let fellBack = ''
+  // How much of the project its author put off, as it was last said.
+  let putOff = ''
   let told: Told = new Map()
   // Why the last update of the registry was refused, if it was.
   let refusal = ''
@@ -440,6 +448,7 @@ export default function intlify(
       const now = tell({ project: project.kinds, outside }, project.stopsCommands)
       // What only a whole build finds is not gone while none can be made.
       told = project.whole ? now : new Map([...told, ...now])
+      putOff = reportDeferred(devServer, project.deferred, putOff)
     })
   }
   // Whether a change to a file changes what the dev server makes, or says. A
@@ -529,6 +538,7 @@ export default function intlify(
       }
       latest = begun()
       told = new Map()
+      putOff = ''
       refusal = ''
       dev.ws.on(PAGE_REPORT, (report: unknown) => {
         if (!isPageReport(report)) {
@@ -574,6 +584,10 @@ export default function intlify(
       if (passing.length > 0) {
         const all = [...stopping, ...passing]
         this.warn(worded({ project: passing, outside: [] }, { beside: all }).text)
+      }
+      const deferred = inWorker ? '' : build.deferred()
+      if (deferred !== '') {
+        this.info(deferred)
       }
     },
     transformIndexHtml: {
@@ -836,8 +850,10 @@ export default function intlify(
         return undefined
       }
       if (file.endsWith('.html')) {
-        // What the page still shows as written once it loads is said again.
+        // What the page still shows as written once it loads is said again,
+        // and how much of it is put off.
         unlocalized.clear()
+        logSoon()
       }
       if (!isChange(this, file)) {
         return undefined

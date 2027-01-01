@@ -483,6 +483,28 @@ export function reportFallbacks(
 }
 
 /**
+ * Say how much of the project its author put off, once for each count.
+ *
+ * @param server - The dev server, once it is configured.
+ * @param deferred - What there is to say of it, empty where nothing is put off.
+ * @param reported - What was last reported, empty where nothing was.
+ * @returns What is reported now, which is `reported` when nothing was.
+ */
+export function reportDeferred(
+  server: DevServer | undefined,
+  deferred: string,
+  reported: string
+): string {
+  if (server === undefined || deferred === reported) {
+    return reported
+  }
+  server.config.logger.info(
+    `[intlify] ${deferred === '' ? 'No place is deferred any more' : deferred}`
+  )
+  return deferred
+}
+
+/**
  * Do something once it is no longer asked for again for {@link DELAY_MS}, so
  * a burst of changes, such as the files one update writes, or of modules,
  * such as those a page loads, does it once.
