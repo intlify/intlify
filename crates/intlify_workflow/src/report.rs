@@ -46,7 +46,7 @@ use crate::scaffold::{ScaffoldFailure, SectionChange, AGENTS_FILE};
 use crate::scope::Scope;
 use crate::sync::SyncError;
 use crate::sync::STORE_DIR;
-use crate::text::{self, count, sentence};
+use crate::text::{self, count, echoed, sentence};
 use crate::translations::{tried_clause, TranslationProblem};
 
 /// Where a command ran, for the documents it writes: the words that name
@@ -561,7 +561,8 @@ pub(crate) fn release_unverifiable(
     unverifiable: &Unverifiable,
     options: &[String],
 ) -> Failure {
-    let manifest = manifest_path(directory);
+    let shown = echoed(directory);
+    let manifest = manifest_path(&shown);
     let unusable = |why: &str| {
         Failure::new(
             &reason::RELEASE_INVALID,
@@ -594,7 +595,7 @@ pub(crate) fn release_unverifiable(
             ),
         ),
         Unverifiable::NotAFile => unusable("It is not a regular file."),
-        Unverifiable::Outside => unusable(&format!("It leads outside {directory} through a link.")),
+        Unverifiable::Outside => unusable(&format!("It leads outside {shown} through a link.")),
         Unverifiable::TooLarge => {
             unusable(&format!("It is larger than {}.", Bytes(MAX_MANIFEST_BYTES)))
         }
@@ -608,10 +609,11 @@ pub(crate) fn release_unverifiable(
 /// and as a line for a reader.
 pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> Failure {
     let problems = &verification.problems;
+    let shown = echoed(directory);
     let mut failure = Failure::new(
         &reason::RELEASE_MISMATCH,
         &format!(
-            "The output in {directory} doesn't match its Release manifest. It has {}.",
+            "The output in {shown} doesn't match its Release manifest. It has {}.",
             count(problems.len(), "problem", "problems")
         ),
     )
@@ -633,7 +635,7 @@ pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> 
             Problem::Outside(file) => (
                 file.as_str(),
                 reason::FILE_OUTSIDE,
-                format!("{} is outside {directory}", printable(file)),
+                format!("{} is outside {shown}", printable(file)),
             ),
             Problem::Missing(file) => (
                 file.as_str(),
@@ -757,7 +759,7 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
             &reason::CONFIG_MISSING,
             &format!(
                 "Couldn't find the configuration file {}. Run the command in the directory that holds it, or name it with --cwd or --config.",
-                context.path(path)
+                echoed(&context.path(path))
             ),
         )
         .with("path", context.path(path))
@@ -774,7 +776,7 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
             &reason::IO_FAILED,
             &format!(
                 "Couldn't read the configuration file {}: {}.",
-                context.path(path),
+                echoed(&context.path(path)),
                 refusal(*kind)
             ),
         )
@@ -822,7 +824,8 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
             Failure::new(
                 &reason::UNKNOWN_PROFILE,
                 &format!(
-                    "Can't find the profile {id} in {file}. It declares {}.",
+                    "Can't find the profile {} in {file}. It declares {}.",
+                    echoed(id),
                     text::names(ids)
                 ),
             ),
@@ -1380,7 +1383,7 @@ pub(crate) fn scaffold_failure(
             &format!(
                 "Can't create the identity registry in {}. It is already there, without its configuration file {}.",
                 context.path(registry),
-                context.path(config)
+                echoed(&context.path(config))
             ),
         )
         .with("path", context.path(registry))
@@ -1390,7 +1393,8 @@ pub(crate) fn scaffold_failure(
         ScaffoldFailure::Project(value) => Failure::new(
             &reason::INVALID_PROJECT,
             &format!(
-                "Can't use {value} as the project's ID. Write lowercase letters, digits, ., _ and -, starting and ending with a letter or a digit."
+                "Can't use {} as the project's ID. Write lowercase letters, digits, ., _ and -, starting and ending with a letter or a digit.",
+                echoed(value)
             ),
         )
         .with("value", value.as_str())
@@ -1399,7 +1403,7 @@ pub(crate) fn scaffold_failure(
             &reason::MISSING_PROJECT,
             &format!(
                 "Can't make the project's ID from the package.json name or the name of {}.",
-                dir.display()
+                echoed(&dir.display().to_string())
             ),
         )
         .with("path", context.path(dir))
@@ -1407,7 +1411,8 @@ pub(crate) fn scaffold_failure(
         ScaffoldFailure::Locale(value) => Failure::new(
             &reason::INVALID_LOCALE,
             &format!(
-                "Can't use {value} as a locale. Write subtags of ASCII letters and digits joined by -, such as en or pt-BR."
+                "Can't use {} as a locale. Write subtags of ASCII letters and digits joined by -, such as en or pt-BR.",
+                echoed(value)
             ),
         )
         .with("value", value.as_str()),
@@ -1486,7 +1491,11 @@ pub(crate) fn scaffold_failure(
         .noting("Name another file with --config, or pass --no-agents."),
         ScaffoldFailure::Io(path, kind) => Failure::new(
             &reason::IO_FAILED,
-            &format!("Couldn't write {}: {}.", context.path(path), refusal(*kind)),
+            &format!(
+                "Couldn't write {}: {}.",
+                echoed(&context.path(path)),
+                refusal(*kind)
+            ),
         )
         .with("path", context.path(path)),
     }
@@ -1560,7 +1569,8 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
             Failure::new(
                 &reason::UNKNOWN_PLACE,
                 &format!(
-                    "Can't revise a translation: no message is declared at {place}, so nothing was written."
+                    "Can't revise a translation: no message is declared at {}, so nothing was written.",
+                    echoed(place)
                 ),
             )
             .with("place", place.clone())
@@ -1840,8 +1850,9 @@ mod tests {
     use super::*;
     use crate::config::Problem;
     use crate::findings::Onward;
-    use crate::fit::Lists;
+    use crate::fit::{Lists, LINE};
     use crate::identity::{Blocking, Candidate, ChoiceKind, Explained};
+    use crate::release;
     use crate::scope::WHOLE;
     use crate::sources::CaptureFailure;
     use crate::text::SHOWN;
@@ -2265,11 +2276,11 @@ mod tests {
         });
     }
 
-    #[test]
-    fn each_problem_shows_a_name_from_a_manifest_escaped_and_keeps_it_as_its_field() {
-        use crate::release::{self, Basis, Manifest, Specification};
+    /// A manifest that names no output.
+    fn empty_manifest() -> release::Manifest {
+        use crate::release::{Basis, Manifest, Specification};
         let digest = release::digest(b"");
-        let manifest = Manifest {
+        Manifest {
             format: release::FORMAT.to_owned(),
             revision: release::REVISION.to_owned(),
             identity: digest.clone(),
@@ -2285,7 +2296,46 @@ mod tests {
             locales: vec!["en".to_owned()],
             selections: Vec::new(),
             outputs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn what_a_command_was_given_is_said_back_by_its_two_ends() {
+        let ends = ["a".repeat(LINE / 4), "b".repeat(LINE / 4)];
+        let given = ends.join(&"-".repeat(LINE));
+        let shown = ends.join("…");
+        let manifest = empty_manifest();
+        let problems = vec![release::Problem::Outside("index.js".to_owned())];
+        let output = release_mismatch(&given, &Verification { manifest, problems });
+        assert_eq!(output.details, [format!("index.js is outside {shown}")]);
+        let retry = InitAgain {
+            words: vec!["intlify".to_owned(), "init".to_owned()],
+            project: Vec::new(),
         };
+        within("init", |context| {
+            let path = root().join(&given);
+            let missing = ConfigFailure::Read(path.clone(), io::ErrorKind::NotFound);
+            let config = config_failure(&missing, context);
+            let lost = ScaffoldFailure::RegistryExists {
+                registry: root().join(STATE_DIR),
+                config: path,
+            };
+            let registry = scaffold_failure(&lost, context, &retry);
+            let unnamed = ScaffoldFailure::NoProject(PathBuf::from(&given));
+            let project = scaffold_failure(&unnamed, context, &retry);
+            for failure in [&output, &config, &registry, &project] {
+                assert!(failure.message.contains(&shown), "{}", failure.message);
+            }
+            // A program reads the whole of it.
+            assert_eq!(output.data["directory"], given);
+            assert_eq!(config.data["path"], given);
+            assert_eq!(project.data["path"], given);
+        });
+    }
+
+    #[test]
+    fn each_problem_shows_a_name_from_a_manifest_escaped_and_keeps_it_as_its_field() {
+        let manifest = empty_manifest();
         let name = "a\u{1b}[2J.js".to_owned();
         let problems = vec![
             release::Problem::Outside(name.clone()),

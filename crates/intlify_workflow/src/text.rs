@@ -9,12 +9,14 @@
 //! an error is headed by `Error: ` and a warning by `Warning: `, and a
 //! command to run is on a line of its own, indented by four spaces.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::findings::Onward;
-use crate::fit::{Form, ASIDE};
+use crate::fit::{Form, ASIDE, LINE};
 use crate::identity::{listing, places_named};
+use crate::place::SHORTENED;
 use crate::report::{Failure, Next};
 
 /// How many items of a list a reader sees before the rest is counted.
@@ -88,6 +90,18 @@ pub(crate) fn names(names: &[String]) -> String {
         out.push_str(name);
     }
     out
+}
+
+/// What a command was `given`, as a report says it back: the whole, or, of
+/// one that takes more than [`LINE`] bytes, its start and its end. Whoever gave
+/// it has the rest, and needs what is said of it.
+pub(crate) fn echoed(given: &str) -> Cow<'_, str> {
+    if given.len() <= LINE {
+        return Cow::Borrowed(given);
+    }
+    let start = &given[..given.floor_char_boundary(LINE / 4)];
+    let end = &given[given.ceil_char_boundary(given.len() - LINE / 4)..];
+    Cow::Owned(format!("{start}{SHORTENED}{end}"))
 }
 
 /// Each line of each of `items`, indented by two spaces.
@@ -313,6 +327,26 @@ mod tests {
         assert_eq!(sentence("no messages"), "No messages");
         assert_eq!(sentence(""), "");
         assert_eq!(sentence("é"), "É");
+    }
+
+    #[test]
+    fn what_was_given_is_said_back_whole_or_by_its_two_ends() {
+        let whole = "a".repeat(LINE);
+        assert_eq!(echoed(&whole), whole);
+        let end = |letter: &str| letter.repeat(LINE / 4);
+        let longer = [end("a"), "b".repeat(LINE), end("c")].concat();
+        assert_eq!(echoed(&longer), format!("{}…{}", end("a"), end("c")));
+        let one_more = "a".repeat(LINE + 1);
+        assert_eq!(echoed(&one_more), format!("{}…{}", end("a"), end("a")));
+        // Each letter that is there is whole, whatever bytes it takes.
+        let words = "保存".repeat(LINE);
+        let shown = echoed(&words);
+        let (start, end) = shown.split_once('…').unwrap();
+        assert!(words.starts_with(start) && words.ends_with(end));
+        let most = LINE / 4;
+        for end in [start, end] {
+            assert!((most - 2..=most).contains(&end.len()), "{}", end.len());
+        }
     }
 
     #[test]

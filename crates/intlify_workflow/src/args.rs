@@ -18,6 +18,7 @@ use std::slice;
 use crate::identity::shell_word;
 use crate::reason::{self, Reason};
 use crate::table::{self, Command, Opt, Takes, REPLACED};
+use crate::text::echoed;
 
 /// What the arguments ask for.
 #[derive(Debug)]
@@ -240,7 +241,10 @@ fn option(
         if let Some(value) = inline {
             return Err(Misuse::new(
                 command,
-                format!("Can't use --{name}={value}. --{name} takes no value."),
+                format!(
+                    "Can't use --{name}={}. --{name} takes no value.",
+                    echoed(value)
+                ),
             ));
         }
         return set(given, opt, "false");
@@ -261,7 +265,10 @@ fn take(
         Takes::Nothing => match inline {
             Some(value) => Err(Misuse::new(
                 command,
-                format!("Can't use --{name}={value}. --{name} takes no value."),
+                format!(
+                    "Can't use --{name}={}. --{name} takes no value.",
+                    echoed(value)
+                ),
             )),
             None => Ok(()),
         },
@@ -270,7 +277,10 @@ fn take(
             Some("false") => set(given, opt, "false"),
             Some(value) => Err(Misuse::new(
                 command,
-                format!("Can't use --{name}={value}. Use --{name} or --no-{name}."),
+                format!(
+                    "Can't use --{name}={}. Use --{name} or --no-{name}.",
+                    echoed(value)
+                ),
             )),
         },
         Takes::Value | Takes::List | Takes::Each => {
@@ -338,7 +348,7 @@ fn items(given: &mut Given, opt: &'static Opt, value: &str) -> Result<(), Misuse
         if given.list(opt).iter().any(|known| known == item) {
             return Err(Misuse::new(
                 given.command,
-                format!("Can't use --{name} {} twice.", shell_word(item)),
+                format!("Can't use --{name} {} twice.", shell_word(&echoed(item))),
             ));
         }
         given.options.push((opt, item.to_owned()));
@@ -349,7 +359,8 @@ fn items(given: &mut Given, opt: &'static Opt, value: &str) -> Result<(), Misuse
 /// A word that names nothing to `command`: a command below it, if it has
 /// any, or else an argument it does not take.
 fn unexpected(command: &'static Command, word: &str) -> Misuse {
-    let quoted = shell_word(word);
+    let shown = echoed(word);
+    let quoted = shell_word(&shown);
     if command.children().next().is_none() {
         return Misuse::new(
             command,
@@ -375,7 +386,7 @@ fn unexpected(command: &'static Command, word: &str) -> Misuse {
 fn unknown(command: &'static Command, option: &str) -> Misuse {
     let mut misuse = Misuse::new(
         command,
-        format!("Unknown option {option} for {}.", command.name()),
+        format!("Unknown option {} for {}.", echoed(option), command.name()),
     );
     misuse.reason = &reason::UNKNOWN_OPTION;
     misuse.option = Some(option.to_owned());

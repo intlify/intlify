@@ -30,6 +30,7 @@ use crate::build::{listed, source_messages, BuildFailure, Listing};
 use crate::config::ProjectConfig;
 use crate::place::{is_same, Place};
 use crate::report::refused_locales;
+use crate::text::echoed;
 use crate::translations::{translation_mends, usable, Judged, TranslationProblem};
 
 /// Where the Store is kept, below the project root.
@@ -58,7 +59,9 @@ impl fmt::Display for SyncError {
             Self::Build(failure) => write!(f, "{failure}"),
             Self::Store(failure) => write!(f, "{failure}"),
             Self::Sync(failure) => write!(f, "{failure}"),
-            Self::NoMessage(place, _) => write!(f, "no message is declared at {place}"),
+            Self::NoMessage(place, _) => {
+                write!(f, "no message is declared at {}", echoed(place))
+            }
         }
     }
 }
@@ -630,6 +633,11 @@ mod tests {
                 SyncError::NoMessage(none, beside)
             );
         }
+        let given = "a".repeat(1_000);
+        assert_eq!(
+            SyncError::NoMessage(given.clone(), false).to_string(),
+            format!("no message is declared at {}", echoed(&given))
+        );
     }
 
     #[test]

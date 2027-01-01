@@ -28,6 +28,7 @@ use crate::html::{has_page, PAGE};
 use crate::identity::{listing, option_words, shell_word};
 use crate::names::composed;
 use crate::sources::{unit_paths, MODULE_UNREAD};
+use crate::text::echoed;
 
 /// The most paths a sentence names.
 const NAMED: usize = 3;
@@ -259,7 +260,8 @@ fn is_in(path: &str, within: &str) -> bool {
 
 /// The code `given` names a kind of diagnostic by.
 fn kind_of(given: &str) -> Result<String, NoScope> {
-    let shown = shell_word(given);
+    let shown = echoed(given);
+    let shown = shell_word(&shown);
     if given == MODULE_UNREAD.code {
         return Err(NoScope::new(
             format!("Can't use --kind {shown}: only a build and the dev server look for it."),
@@ -289,7 +291,8 @@ fn place_of(given: &str) -> Result<String, NoScope> {
     if has_both && parts.next().is_some_and(|path| !path.is_empty()) {
         return Ok(given.to_owned());
     }
-    let shown = shell_word(given);
+    let shown = echoed(given);
+    let shown = shell_word(&shown);
     Err(NoScope::new(
         format!("Can't use --next {shown}: it is not a place, path:line:column."),
         None,
@@ -401,7 +404,7 @@ fn near(path: &str, read: &[String]) -> Option<String> {
 /// Why `given` names nothing among the files `read` of the project of
 /// `config`, looked for from each of `bases`.
 fn unread(given: &str, bases: [&Path; 2], config: &ProjectConfig, read: &[String]) -> NoScope {
-    let option = format!("Can't use --path {}", shell_word(given));
+    let option = format!("Can't use --path {}", shell_word(&echoed(given)));
     let is_there = |base: &&Path| base.join(given).symlink_metadata().is_ok();
     let Some(base) = bases.into_iter().find(is_there) else {
         return NoScope::new(

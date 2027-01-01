@@ -247,7 +247,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         Some(dir) if !cwd.join(dir).is_dir() => {
             let message = format!(
                 "Can't use --cwd {}: it is not a directory.",
-                shell_word(dir)
+                shell_word(&text::echoed(dir))
             );
             return misused(&Misuse::new(command, message), reporter);
         }
@@ -809,15 +809,24 @@ fn created(config: &Path, written: &scaffold::Report) -> String {
         .iter()
         .map(crate::exclude::Pattern::as_str)
         .collect();
+    let echoed = |given: &str| text::echoed(given).into_owned();
+    let locales: Vec<String> = project
+        .requested_locales
+        .iter()
+        .map(|locale| echoed(locale))
+        .collect();
     let mut members = vec![
-        ("projectId", project.owner.identity().as_str().to_owned()),
-        ("selectionScope", project.scope.as_str().to_owned()),
-        ("requestedLocales", project.requested_locales.join(", ")),
+        ("projectId", echoed(project.owner.identity().as_str())),
+        ("selectionScope", echoed(project.scope.as_str())),
+        ("requestedLocales", text::names(&locales)),
         (
             "defaultRequestedLocale",
-            project.default_requested_locale.clone(),
+            echoed(&project.default_requested_locale),
         ),
-        ("defaultSourceLocale", project.default_source_locale.clone()),
+        (
+            "defaultSourceLocale",
+            echoed(&project.default_source_locale),
+        ),
         ("sources.exclude", wrapped(&excluded, 26)),
     ];
     if !project.text_check {
@@ -1008,6 +1017,14 @@ struct NamedChoice {
     reason: Option<String>,
 }
 
+impl NamedChoice {
+    /// The option it was given by, as an error names it.
+    fn echoed(&self) -> String {
+        let place = text::echoed(&self.place);
+        format!("--{} {}", self.flag, shell_word(&place))
+    }
+}
+
 /// The choices of `registry confirm`, in the order `given` names them: each
 /// `--continue` or `--restore` takes the `--from` after it, and each choice
 /// the `--reason` after it, if any.
@@ -1028,17 +1045,10 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
                 )
             }
             ("from", Some(choice)) if choice.flag == "allocate" => {
-                return Err(format!(
-                    "Can't use --from with --allocate {}.",
-                    shell_word(&choice.place)
-                ))
+                return Err(format!("Can't use --from with {}.", choice.echoed()))
             }
             ("from", Some(choice)) if choice.from.is_some() => {
-                return Err(format!(
-                    "Can't use --from twice with --{} {}.",
-                    choice.flag,
-                    shell_word(&choice.place)
-                ))
+                return Err(format!("Can't use --from twice with {}.", choice.echoed()))
             }
             ("from", Some(choice)) => choice.from = Some(value.clone()),
             ("reason", None) => {
@@ -1046,9 +1056,8 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
             }
             ("reason", Some(choice)) if choice.reason.is_some() => {
                 return Err(format!(
-                    "Can't use --reason twice with --{} {}.",
-                    choice.flag,
-                    shell_word(&choice.place)
+                    "Can't use --reason twice with {}.",
+                    choice.echoed()
                 ))
             }
             ("reason", Some(choice)) => choice.reason = Some(value.clone()),
@@ -1064,14 +1073,10 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
     named
         .into_iter()
         .map(|choice| {
+            let shown = choice.echoed();
             let kind = match (choice.flag, choice.from) {
                 ("allocate", _) => ChoiceKind::Allocate,
-                (flag, None) => {
-                    return Err(format!(
-                        "Can't use --{flag} {} without a --from.",
-                        shell_word(&choice.place)
-                    ))
-                }
+                (_, None) => return Err(format!("Can't use {shown} without a --from.")),
                 ("continue", Some(from)) => ChoiceKind::Continue(from),
                 (_, Some(from)) => ChoiceKind::Restore(from),
             };
@@ -1577,7 +1582,7 @@ fn reported(report: &UpdateReport, form: Form, options: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fit::FAILED;
+    use crate::fit::{FAILED, LINE};
     use crate::identity::About;
     use crate::limits::CAPTURE_LIMITS;
     use crate::project::LAST_UPDATE;
@@ -5381,6 +5386,116 @@ mod tests {
     /// How many bytes a command wrote for a reader.
     fn size(output: &CommandOutput) -> usize {
         output.stdout.len() + output.stderr.len()
+    }
+
+    #[test]
+    fn a_value_as_long_as_a_report_is_said_back_in_part() {
+        let word = "a".repeat(MOST);
+        let place = format!("src/{word}.ts:1:1");
+        let locale = format!("en-x{}", "-abcdefgh".repeat(MOST / 9));
+        let locales: Vec<String> = (0..2_000).map(|n| format!("en-x-a{n}")).collect();
+        let locales = locales.join(",");
+        let twice = [&*word, &*word].join(",");
+        let values = [&*word, &*place, &*locale, &*locales, &*twice];
+        // Each way to give one to a command.
+        let ways = |command: &Command| -> Vec<Vec<String>> {
+            let options = command.options.iter().copied().chain(command.globals());
+            let names = options.map(|opt| opt.name).chain(["no-json", "bogus"]);
+            let named =
+                names.flat_map(|name| values.map(|value| vec![format!("--{name}={value}")]));
+            let words = ["", "-", "--"].map(|dashes| vec![format!("{dashes}{word}")]);
+            named.chain(words).collect()
+        };
+        let confirm: Vec<Vec<String>> = [
+            "--allocate=VALUE --allocate=VALUE",
+            "--allocate=VALUE --continue=VALUE --from=a",
+            "--continue=src/a.ts:1:1 --from=VALUE --continue=src/b.ts:1:1 --from=VALUE",
+            "--allocate=VALUE --from=a",
+            "--allocate=VALUE --reason=a --reason=b",
+            "--continue=VALUE --from=a --from=b",
+            "--restore=src/app.ts:4:25 --from=VALUE",
+        ]
+        .map(|line| args(&line.replace("VALUE", &place)))
+        .into();
+        let project = checked_project("");
+        let mut shown = 0;
+        for command in &table::COMMANDS {
+            let more = match command.path {
+                ["registry", "confirm"] => confirm.clone(),
+                ["init"] => vec![args(&format!("--project={word} --target-locale={locales}"))],
+                _ => Vec::new(),
+            };
+            for given in ways(command).into_iter().chain(more) {
+                // Only a directory without a project is one to start in.
+                let fresh = tempfile::tempdir().unwrap();
+                let is_init = command.path == ["init"];
+                let dir = if is_init { &fresh } else { &project }.path();
+                let words = command.path.iter().map(|word| (*word).to_owned());
+                let output = run(&words.chain(given.clone()).collect::<Vec<_>>(), dir).unwrap();
+                // A command to run is whole, and one that repeats what was given
+                // is as long.
+                let commands = output
+                    .stderr
+                    .lines()
+                    .filter(|line| line.starts_with("    "));
+                let commands: usize = commands.map(|line| line.len() + 1).sum();
+                let most = if output.exit_code == 0 { MOST } else { FAILED };
+                let what = || format!("{} {:.60}", command.name(), given.join(" "));
+                assert!(
+                    size(&output) - commands <= most,
+                    "{}: {}",
+                    what(),
+                    size(&output)
+                );
+                shown += usize::from(output.stderr.contains('…'));
+            }
+        }
+        assert!(shown > 300, "{shown}");
+    }
+
+    #[test]
+    fn what_is_told_of_a_new_configuration_has_a_part_of_each_long_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let word = "a".repeat(MOST);
+        let locale = |first: &str| format!("{first}-x{}", "-abcdefgh".repeat(MOST / 9));
+        let line = format!(
+            "init --no-agents --project={word} --source-locale={} --target-locale={}",
+            locale("en"),
+            locale("ja")
+        );
+        let output = ran(&line, dir.path());
+        assert_eq!(output.exit_code, 0, "{:.400}", output.stderr);
+        for member in [
+            "projectId",
+            "selectionScope",
+            "requestedLocales",
+            "defaultRequestedLocale",
+            "defaultSourceLocale",
+        ] {
+            let has_it = |line: &&str| line.trim_start().starts_with(member);
+            let line = output.stderr.lines().find(has_it).unwrap();
+            assert!(line.contains('…') && line.len() < 2 * LINE, "{line:.400}");
+        }
+    }
+
+    #[test]
+    fn a_document_has_the_whole_of_a_value_that_its_message_has_a_part_of() {
+        let word = "a".repeat(MOST);
+        let project = checked_project("");
+        for (line, member, whole) in [
+            ("sync --VALUE", "option", format!("--{word}")),
+            ("sync --revise=VALUE", "place", word.clone()),
+            ("sync --profile=VALUE", "profile", word.clone()),
+            ("release verify VALUE", "directory", word.clone()),
+        ] {
+            let output = ran(
+                &format!("{line} --json").replace("VALUE", &word),
+                project.path(),
+            );
+            let error = error_of(&output);
+            assert!(error["message"].as_str().unwrap().len() <= FAILED, "{line}");
+            assert_eq!(error["data"][member], whole, "{line}");
+        }
     }
 
     /// What an update that retired `count` IDs, each in a file of its own,

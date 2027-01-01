@@ -326,11 +326,13 @@ pub enum ChoiceFailure {
 impl fmt::Display for ChoiceFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoDeclaration(place) => write!(f, "no declaration is at {place}"),
-            Self::NoEntry(id) => write!(f, "the registry keeps no ID {id}"),
+            Self::NoDeclaration(place) => {
+                write!(f, "no declaration is at {}", text::echoed(place))
+            }
+            Self::NoEntry(id) => write!(f, "the registry keeps no ID {}", text::echoed(id)),
             Self::Retired(id) => write!(f, "{id} is retired; give it back with --restore"),
             Self::Active(id) => write!(f, "{id} is active; keep it with --continue"),
-            Self::Repeated(what) => write!(f, "{what} is named by two choices"),
+            Self::Repeated(what) => write!(f, "{} is named by two choices", text::echoed(what)),
             Self::TooMany(count) => write!(
                 f,
                 "{count} choices are named, more than the {CONFIRMATIONS} one update confirms"
@@ -2601,7 +2603,7 @@ mod tests {
     use crate::test_support::{copy_of, former, retired_at, CONFIG};
 
     use super::*;
-    use crate::fit::STOPPED;
+    use crate::fit::{LINE, STOPPED};
 
     /// What an update did, without the warnings it gave.
     fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
@@ -3559,6 +3561,20 @@ mod tests {
                 IdentityFailure::Choice(failure).to_string(),
                 format!("{text}, so nothing was updated")
             );
+        }
+    }
+
+    #[test]
+    fn what_a_choice_names_is_said_back_by_its_two_ends() {
+        let ends = ["a".repeat(LINE / 4), "b".repeat(LINE / 4)];
+        let given = ends.join(&"-".repeat(LINE));
+        for refused in [
+            ChoiceFailure::NoDeclaration(given.clone()),
+            ChoiceFailure::NoEntry(given.clone()),
+            ChoiceFailure::Repeated(given),
+        ] {
+            let said = refused.to_string();
+            assert!(said.contains(&ends.join("…")), "{said}");
         }
     }
 
