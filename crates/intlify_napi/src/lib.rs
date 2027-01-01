@@ -36,7 +36,8 @@ use std::path::{Path, PathBuf};
 
 use intlify_workflow::build::{self, Build, BuildFailure, Mode, Unbegun};
 use intlify_workflow::config::{read_config, ProjectConfig};
-use intlify_workflow::html::warnings_in_page;
+use intlify_workflow::deferred::Record;
+use intlify_workflow::html::told_of;
 use intlify_workflow::identity::{
     options_from, options_from_anywhere, update_in_development, About, UpdateReport, Warning,
 };
@@ -310,6 +311,17 @@ impl ProductionBuild {
         warning_kinds(self.build.passing())
     }
 
+    /// The warnings of each of `pages`, and of each of `modules`. The build
+    /// stops at each of them.
+    #[napi]
+    pub fn outside_warnings(
+        &self,
+        pages: Vec<ServedPage>,
+        modules: Vec<UnreadModule>,
+    ) -> Vec<WarningKind> {
+        outside(&pages, modules, self.build.deferral().record())
+    }
+
     /// The first pattern of the configuration that excludes `path`, a path
     /// below the project root, from the source units, as the build read it.
     #[napi]
@@ -512,6 +524,17 @@ impl DevelopmentBuild {
             stops_commands: warned.stops_commands,
         })
     }
+
+    /// The warnings of each of `pages`, and of each of `modules`. A production
+    /// build stops at each of them.
+    #[napi]
+    pub fn outside_warnings(
+        &self,
+        pages: Vec<ServedPage>,
+        modules: Vec<UnreadModule>,
+    ) -> Vec<WarningKind> {
+        outside(&pages, modules, &self.serving.record())
+    }
 }
 
 impl DevelopmentBuild {
@@ -565,18 +588,18 @@ pub struct UnreadModule {
     pub pattern: Option<String>,
 }
 
-/// The warnings of each of `pages`, and of each of `modules`. A production
-/// build stops at each of them.
-#[napi]
-pub fn outside_warnings(
-    pages: Vec<ServedPage>,
+/// The warnings of each of `pages`, but for what `record` has as put off, and
+/// of each of `modules`.
+fn outside(
+    pages: &[ServedPage],
     mut modules: Vec<UnreadModule>,
+    record: &Record,
 ) -> Vec<WarningKind> {
     // The build tool reads them in another order each time.
     modules.sort_by(|one, other| one.path.cmp(&other.path));
     let mut warnings = Vec::new();
-    for page in &pages {
-        warnings.extend(warnings_in_page(&page.path, &page.html));
+    for page in pages {
+        warnings.extend(told_of(&page.path, &page.html, record).warnings);
     }
     warnings.extend(modules.iter().map(|module| {
         module_unread(

@@ -409,6 +409,28 @@ pub(crate) const KIND: Opt = Opt {
     shared: false,
 };
 
+pub(crate) const ALL: Opt = Opt {
+    name: "all",
+    short: None,
+    takes: Takes::Switch,
+    hint: "",
+    default: None,
+    summary: "Put off every place that is not settled",
+    shared: false,
+};
+
+/// [`PATH`], of `intlify defer`.
+const DEFERRED_PATH: Opt = Opt {
+    summary: "Put off only what this file or directory holds",
+    ..PATH
+};
+
+/// [`KIND`], of `intlify defer`.
+const DEFERRED_KIND: Opt = Opt {
+    summary: "Put off only the diagnostics with this code",
+    ..KIND
+};
+
 pub(crate) const NEXT: Opt = Opt {
     name: "next",
     short: None,
@@ -427,7 +449,7 @@ pub(crate) const DIR: Operand = Operand {
 };
 
 /// Every command, each group before the commands below it.
-pub(crate) const COMMANDS: [Command; 10] = [
+pub(crate) const COMMANDS: [Command; 11] = [
     Command {
         path: &["init"],
         summary: "Create the configuration file, and give each message an ID",
@@ -587,6 +609,38 @@ pub(crate) const COMMANDS: [Command; 10] = [
         ],
     },
     Command {
+        path: &["defer"],
+        summary: "Put off what is not settled, and ship it as written until it is",
+        usage: "[options]",
+        operand: None,
+        options: &[&ALL, &DEFERRED_KIND, &DEFERRED_PATH],
+        without: &[],
+        examples: &[
+            "intlify defer --all",
+            "intlify defer --path src/legacy --kind text-undecided",
+        ],
+        notes: &[
+            "Whether to ship text that is not translated is for a person to decide. A coding \
+             agent runs this only when that person said that some of it may stay as it is for \
+             now, not to make a command, a check, or a build pass.",
+            "It records each place in .intlify/deferred/places.jsonl, a file to commit, by its \
+             file, the code of its diagnostic, and its text, and changes no source. From then \
+             on the place stops no command, no dev server, and no build. It is not settled \
+             yet, so its text may be shown as written in every locale.",
+            "A place written later stops as before. So does one whose text changes, but for \
+             blanks, commas, and parentheses, or whose file is moved or renamed, as it is \
+             another place then.",
+            "Give --all, or narrow it down with --path, once or more, and --kind. The pages a \
+             build serves besides index.html are left out, as the commands do not know them: \
+             name each once, as in --path about.html.",
+            "These cannot be put off: a mistake in an intent() or an annotation, a file that \
+             cannot be read, a statement that runs before there is a Localizer, and a missing \
+             translation.",
+            "To undo what was put off, put the record back as it was, such as from version \
+             control.",
+        ],
+    },
+    Command {
         path: &["release"],
         summary: "Check the Release a production build writes",
         usage: "<command> [options]",
@@ -717,7 +771,7 @@ mod tests {
         }
         assert_eq!(
             top().map(|command| command.path[0]).collect::<Vec<_>>(),
-            ["init", "registry", "sync", "import", "status", "release"]
+            ["init", "registry", "sync", "import", "status", "defer", "release"]
         );
         assert_eq!(
             find(&["registry"])

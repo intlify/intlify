@@ -31,19 +31,23 @@ use serde_json::json;
 
 use crate::args::{self, Asked, Given, Misuse};
 use crate::config::{read_config, ProjectConfig};
+use crate::defer::{self, Page};
+use crate::deferred::{is_deferrable, Record, DEFERRABLE, RECORD};
+use crate::diagnostics::codes;
 use crate::findings::{Findings, Onward};
 use crate::fit::{fitted, Form, MOST};
 use crate::help;
+use crate::html::is_page;
 use crate::identity::{
-    self, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
-    UpdateOutcome, UpdateReport, Warning,
+    self, intlify_line, option_words, shell_word, stops_a_check, Choice, ChoiceKind,
+    IdentityFailure, UpdateOutcome, UpdateReport, Warning,
 };
 use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::release::{self, Verification, MANIFEST_FILE};
 use crate::report::{self, next_json, Context, Failure, InitAgain, Next};
 use crate::scaffold::{self, Request, SectionChange, AGENTS_FILE, CLAUDE_FILE, CLAUDE_IMPORT};
-use crate::scope::{NoScope, Scope, WHOLE};
+use crate::scope::{self, NoScope, Scope, WHOLE};
 use crate::sources::SOURCE_DIR;
 use crate::status::{check_failed, listed_json, listed_text, Shows};
 use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
@@ -281,10 +285,16 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         ["registry", "confirm"] => Operation::Confirm,
         ["sync"] => Operation::Sync,
         ["import"] => Operation::Import,
-        _ => match status_asked(given, reporter) {
-            Ok(operation) => operation,
-            Err(message) => return misused(&Misuse::new(command, message), reporter),
-        },
+        path => {
+            let asked = match path {
+                ["defer"] => defer_asked(given),
+                _ => status_asked(given, reporter),
+            };
+            match asked {
+                Ok(operation) => operation,
+                Err(message) => return misused(&Misuse::new(command, message), reporter),
+            }
+        }
     };
     let revise = given.list(&table::REVISE);
     let choices = if operation == Operation::Confirm {
@@ -294,10 +304,6 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         }
     } else {
         Vec::new()
-    };
-    let named = Named {
-        choices: &choices,
-        revise: &revise,
     };
     let config = match read_config(&config_path, profile) {
         Ok(config) => config,
@@ -309,9 +315,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
             )
         }
     };
-    let (paths, kind) = (given.list(&table::PATH), given.value(&table::KIND));
-    let from = given.value(&table::NEXT);
-    let scope = match Scope::read(&paths, kind, from, &root, &config_path, &config) {
+    let (scope, pages) = match scope_of(given, operation, &root, &config_path, &config) {
         Ok(scope) => scope,
         Err(NoScope {
             message,
@@ -324,6 +328,11 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
             return misused(&misuse, reporter);
         }
     };
+    let named = Named {
+        choices: &choices,
+        revise: &revise,
+        pages: &pages,
+    };
     let context = Context {
         scope: &scope,
         ..context
@@ -331,6 +340,67 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
     match reporter {
         Reporter::Json => execute_json(operation, &config, &named, &context),
         Reporter::Text => execute(operation, &config, &named, &context, terminal),
+    }
+}
+
+/// The part of the project of `config`, read from the file `config_file`, that
+/// `given` names for `operation`, which runs in `dir`, and the pages it names
+/// for that to put off besides `index.html`. Another command knows those pages
+/// from the record.
+fn scope_of(
+    given: &Given,
+    operation: Operation,
+    dir: &Path,
+    config_file: &Path,
+    config: &ProjectConfig,
+) -> Result<(Scope, Vec<Page>), NoScope> {
+    let (paths, kind) = (given.list(&table::PATH), given.value(&table::KIND));
+    let from = given.value(&table::NEXT);
+    let pages = if operation == Operation::Defer {
+        scope::pages(&paths, &config.root, dir)?
+    } else {
+        Vec::new()
+    };
+    let known: Vec<String> = if paths.is_empty() && from.is_none() {
+        Vec::new()
+    } else {
+        let record = Record::read(&config.root).unwrap_or_default();
+        let named = pages.iter().map(|page| page.path.as_str());
+        let known = record.paths().filter(|path| is_page(path)).chain(named);
+        known.map(str::to_owned).collect()
+    };
+    let scope = Scope::read(&paths, kind, from, dir, config_file, config, &known)?;
+    Ok((scope, pages))
+}
+
+/// What `given` asks `intlify defer` to do. Nothing is put off unless a person
+/// said how much of the project to put off.
+fn defer_asked(given: &Given) -> Result<Operation, String> {
+    let all = given.switch(&table::ALL);
+    let part = [&table::PATH, &table::KIND];
+    let part = part
+        .into_iter()
+        .find(|option| given.value(option).is_some());
+    match (all, part) {
+        (false, None) => {
+            Err("Can't defer without a choice: give --all, a --path, or a --kind. Which text to ship as it is written is for a person to decide.".to_owned())
+        }
+        (true, Some(part)) => Err(format!(
+            "Can't use --all with --{}: --all puts off every place.",
+            part.name
+        )),
+        _ => match given.value(&table::KIND) {
+            Some(kind) if codes().contains(&kind) && !is_deferrable(kind) => {
+                let why = if stops_a_check(kind) {
+                    "it has to be fixed, and cannot be put off"
+                } else {
+                    "it stops nothing, so there is nothing to put off"
+                };
+                let can = DEFERRABLE.join(", ");
+                Err(format!("Can't use --kind {kind}: {why}. These can be put off: {can}."))
+            }
+            _ => Ok(Operation::Defer),
+        },
     }
 }
 
@@ -997,6 +1067,7 @@ enum Operation {
         check: bool,
         shows: Shows,
     },
+    Defer,
 }
 
 /// What the command line names for a command to work on.
@@ -1006,6 +1077,8 @@ struct Named<'a> {
     choices: &'a [Choice],
     /// The places of the messages whose translations a sync is to revise.
     revise: &'a [String],
+    /// The pages to put the text of off, besides `index.html`.
+    pages: &'a [Page],
 }
 
 /// One choice as the command line names it, before its parts are checked.
@@ -1136,6 +1209,14 @@ fn execute(
         Operation::Status { check, shows } => match sync::list(config) {
             Ok(listing) => listed_text(&listing, context, terminal, check, shows),
             Err(failure) => sync_failed(&failure),
+        },
+        Operation::Defer => match defer::defer(config, context.scope, named.pages) {
+            Ok(put_off) => receipted(
+                terminal,
+                (put_off.added().places > 0).then_some(RECORD),
+                put_off.text(context),
+            ),
+            Err(failure) => failed_text(&report::identity_failure(&failure, context, &[]), context),
         },
     }
 }
@@ -1377,6 +1458,10 @@ fn execute_json(
             },
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
+        Operation::Defer => match defer::defer(config, context.scope, named.pages) {
+            Ok(put_off) => succeeded(&put_off.json(context)),
+            Err(failure) => failed(&report::identity_failure(&failure, context, &[])),
+        },
     }
 }
 
@@ -1581,6 +1666,8 @@ fn reported(report: &UpdateReport, form: Form, options: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::fit::{FAILED, LINE};
     use crate::identity::About;
@@ -2094,6 +2181,7 @@ mod tests {
                 "Usage: intlify registry confirm",
             ),
             ("sync --help", "Usage: intlify sync"),
+            ("defer --help", "Usage: intlify defer"),
             ("import --help", "Usage: intlify import"),
             ("init --help --nonsense", "Usage: intlify init"),
             (
@@ -5910,6 +5998,225 @@ mod tests {
         assert_eq!(output("status --next src/app.ts:1:1").exit_code, 0);
     }
 
+    /// A project with text nothing decides about in two sources and in two
+    /// pages, with a value no one can translate, and with one message, whose
+    /// first update stops.
+    fn unsettled() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        for (path, text) in [
+            ("index.html", "<p>Welcome</p>"),
+            ("about.html", "<p>About us</p>"),
+            ("src/labels.ts", "export const SAVE = 'Save all'\nexport const OPEN = 'Open file'\n"),
+            (
+                "src/app.ts",
+                "export function render(name: () => string): void {\n  const heading = document.querySelector('h1')!\n  heading.textContent = 'Team inbox'\n  heading.title = name()\n}\n",
+            ),
+        ] {
+            std::fs::write(dir.path().join(path), text).unwrap();
+        }
+        let init = run(
+            &args("init --project mail --target-locale ja --no-agents"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(init.exit_code, 1, "{}", init.stderr);
+        dir
+    }
+
+    /// What `line` writes in the directory `dir`, which has to exit with `code`.
+    fn exits(dir: &Path, line: &str, code: i32) -> (String, String) {
+        let output = run(&args(line), dir).unwrap();
+        assert_eq!(
+            output.exit_code, code,
+            "{line}: {}{}",
+            output.stdout, output.stderr
+        );
+        (output.stdout, output.stderr)
+    }
+
+    #[test]
+    fn a_command_names_the_record_where_it_put_a_place_off() {
+        let dir = unsettled();
+        let record = format!("{RECORD}\n");
+        // One place, none that is not put off yet, and three.
+        for (line, path) in [
+            ("defer --path index.html", record.as_str()),
+            ("defer --path index.html", ""),
+            ("defer --path src", &record),
+            ("defer --all", ""),
+        ] {
+            assert_eq!(exits(dir.path(), line, 0).0, path, "{line}");
+        }
+    }
+
+    #[test]
+    fn one_more_place_of_a_text_than_is_put_off_has_each_named() {
+        let line = |name: &str| format!("export const {name} = 'Save all'\n");
+        let dir = unsettled();
+        let labels = dir.path().join("src/labels.ts");
+        for (names, said) in [
+            (
+                "A B",
+                "src/labels.ts:1:18  (2 places hold the same text, and 1 of them was deferred: settle any 1)  'Save all'",
+            ),
+            (
+                "A B C D",
+                "src/labels.ts:1:18  (4 places hold the same text, and 2 of them were deferred: settle any 2)  'Save all'",
+            ),
+        ] {
+            let names: Vec<&str> = names.split(' ').collect();
+            let (held, all) = (&names[..names.len() / 2], &names);
+            std::fs::write(&labels, held.iter().map(|name| line(name)).collect::<String>())
+                .unwrap();
+            exits(dir.path(), "defer --all", 0);
+            std::fs::write(&labels, all.iter().map(|name| line(name)).collect::<String>())
+                .unwrap();
+            let (_, told) = exits(dir.path(), "registry update", 0);
+            assert!(told.contains(&format!("\n    {said}\n")), "{told}");
+            // Nothing tells which of them is new.
+            assert_eq!(told.matches("\n    src/labels.ts:").count(), all.len());
+        }
+    }
+
+    #[test]
+    fn what_is_left_of_another_page_with_something_put_off_is_listed() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        exits(dir.path(), "defer --path about.html", 0);
+        exits(dir.path(), "registry update", 0);
+        std::fs::write(
+            dir.path().join("about.html"),
+            "<p>About us</p>\n<p>Jobs</p>\n",
+        )
+        .unwrap();
+        for line in ["status", "status --path about.html"] {
+            let (_, told) = exits(dir.path(), line, 0);
+            assert!(told.contains("\n    about.html:2:4  'Jobs'\n"), "{told}");
+        }
+    }
+
+    #[test]
+    fn a_message_is_the_same_whether_another_place_is_put_off_or_settled() {
+        /// The revision and the text of each message by its ID.
+        fn messages(dir: &Path) -> BTreeMap<String, (String, String)> {
+            let listed = json_of(&run(&args("status --json"), dir).unwrap());
+            let messages = listed["messages"].as_array().unwrap().iter();
+            let of = |message: &serde_json::Value, name: &str| {
+                message[name].as_str().unwrap().to_owned()
+            };
+            let messages = messages.map(|message| {
+                let place = message["place"]["text"].as_str().unwrap().to_owned();
+                (of(message, "id"), (of(message, "revision"), place))
+            });
+            messages.collect()
+        }
+        let settle = |dir: &Path| {
+            let unit = std::fs::read_to_string(dir.join("src/app.ts")).unwrap();
+            let unit = unit.replace("name()\n", "intent('By {$name}', { name: name() })\n");
+            for (path, text) in [
+                ("index.html", String::new()),
+                ("src/labels.ts", "import { intent } from 'intlify'\nexport const save = (): string => intent('Save all')\n".to_owned()),
+                ("src/app.ts", format!("import {{ intent }} from 'intlify'\n{unit}")),
+            ] {
+                std::fs::write(dir.join(path), text).unwrap();
+            }
+            exits(dir, "registry update", 0);
+        };
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        exits(dir.path(), "registry update", 0);
+        let before = messages(dir.path());
+        assert_eq!(before.len(), 1);
+        settle(dir.path());
+        let after = messages(dir.path());
+        assert_eq!(after.len(), 3);
+        for (id, message) in &before {
+            assert_eq!(after.get(id), Some(message));
+        }
+        // So are those of a project that never put anything off.
+        let other = unsettled();
+        settle(other.path());
+        let of = |messages: BTreeMap<String, (String, String)>| -> BTreeSet<(String, String)> {
+            messages.into_values().collect()
+        };
+        assert_eq!(of(messages(other.path())), of(after));
+    }
+
+    #[test]
+    fn what_to_put_off_is_said_in_one_way() {
+        let dir = unsettled();
+        for (line, why) in [
+            (
+                "defer",
+                "Can't defer without a choice: give --all, a --path, or a --kind. Which text to ship as it is written is for a person to decide.",
+            ),
+            (
+                "defer --all --path src",
+                "Can't use --all with --path: --all puts off every place.",
+            ),
+            (
+                "defer --all --kind text-undecided",
+                "Can't use --all with --kind: --all puts off every place.",
+            ),
+            (
+                "defer --kind text-undecide",
+                "Can't use --kind text-undecide: it is not the code of a diagnostic. Did you mean text-undecided?",
+            ),
+            (
+                "defer --path src/label.ts",
+                "Can't use --path src/label.ts: there is no such file or directory. Did you mean src/labels.ts?",
+            ),
+        ] {
+            let (_, told) = exits(dir.path(), line, 2);
+            let said = told.lines().next().unwrap_or_default();
+            assert_eq!(said, format!("Error: {why}"), "{line}");
+        }
+        for (kind, why) in [
+            (
+                "top-level-statement",
+                "it has to be fixed, and cannot be put off",
+            ),
+            (
+                "message-repeated",
+                "it stops nothing, so there is nothing to put off",
+            ),
+        ] {
+            let (_, told) = exits(dir.path(), &format!("defer --kind {kind}"), 2);
+            let said = format!("Error: Can't use --kind {kind}: {why}. These can be put off: ");
+            assert!(told.starts_with(&said), "{told}");
+        }
+        assert!(!dir.path().join(RECORD).exists());
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_stops_each_command() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        std::fs::write(dir.path().join(RECORD), "[]\n").unwrap();
+        for line in ["registry update", "status", "sync", "defer --all"] {
+            let stopped = run(&args(&format!("{line} --json")), dir.path()).unwrap();
+            assert_eq!(stopped.exit_code, 1, "{line}");
+            let stopped = error_of(&stopped);
+            assert_eq!(stopped["reason"], "deferred_unreadable", "{line}");
+            // What to do is said, and then the command is run again.
+            let again = format!("intlify {line}");
+            let argv: Vec<&str> = again.split(' ').collect();
+            assert_eq!(
+                stopped["next"],
+                json!([{ "command": again, "argv": argv, "when": "Once that is done" }])
+            );
+        }
+        // Nothing is said to do about a file that is none, so no command follows.
+        std::fs::remove_file(dir.path().join(RECORD)).unwrap();
+        std::fs::create_dir(dir.path().join(RECORD)).unwrap();
+        let (_, told) = exits(dir.path(), "registry update", 1);
+        assert_eq!(
+            told,
+            "Error: Couldn't read which places are deferred: .intlify/deferred/places.jsonl is not a regular file.\n"
+        );
+    }
+
     /// A project whose one unit shows `count` values no one can translate.
     fn values_of(count: usize) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -6069,7 +6376,7 @@ mod tests {
         let stopping = paths
             .iter()
             .map(|path| crate::test_support::blocking("sink-value-dynamic", path, 1));
-        let failure = IdentityFailure::Blocked(stopping.collect(), Vec::new());
+        let failure = IdentityFailure::Blocked(stopping.collect(), Vec::new(), Box::default());
         in_context(|context| {
             let context = Context {
                 words: "status",

@@ -433,7 +433,7 @@ export default function intlify(
         // Each module that needs the project shows why it cannot be read.
         return
       }
-      const outside = native().outsideWarnings(
+      const outside = served().outsideWarnings(
         [...pages.values()].map(({ page }) => page),
         [...unread.values()].map(({ module }) => module)
       )
@@ -623,7 +623,7 @@ export default function intlify(
         throw atEnd(this, changed)
       }
       const served = [...pages.values()].map(({ page }) => page)
-      const outside = served.length > 0 ? native().outsideWarnings(served, []) : []
+      const outside = served.length > 0 ? buildOf(this).outsideWarnings(served, []) : []
       stopAt(this, { project: stopping, outside }, [...stopping, ...passing])
     },
     // Vite calls this as a dev server closes, and only then. It calls
@@ -655,7 +655,7 @@ export default function intlify(
         }
       }
       if (held.length > 0) {
-        stopAt(this, { project: [], outside: native().outsideWarnings([], held) })
+        stopAt(this, { project: [], outside: buildOf(this).outsideWarnings([], held) })
       }
     },
     resolveId(id, importer, resolveOptions) {

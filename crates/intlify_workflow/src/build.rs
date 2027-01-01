@@ -41,12 +41,13 @@ use intlify_target_web::{
     lower_module_for_release, lower_module_recording, Admission, LocaleMessage, LoweringFailure,
 };
 
-use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
+use crate::analysis::{self, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
+use crate::deferred::{Deferral, Record};
 use crate::describe;
 use crate::exclude::{Exclude, Pattern};
 use crate::fit::{fitted_in, Form, ASIDE, STOPPED};
-use crate::html::{read_page, PageRead};
+use crate::html::{is_other_page, read_page, PageRead};
 use crate::identity::{intlify_line, IdentityFailure, Warning};
 use crate::kept::{self, Kept};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
@@ -55,10 +56,10 @@ use crate::names::composed;
 use crate::place::{place_in, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, fits, read_kept, refused as unmakeable, restored,
-    state_dir, warned, warned_and_noted,
+    state_dir, warned, warned_and_noted, Survey,
 };
 use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
-use crate::sources::{capture_sources, CapturedUnit};
+use crate::sources::capture_sources;
 use crate::sync::store_dir;
 use crate::text::{self, below};
 use crate::translations::{
@@ -104,6 +105,8 @@ pub struct Build {
     exclude: Exclude,
     /// The page, whose text `warnings` names.
     page: PageRead,
+    /// What the project's author put off, which is not among `warnings`.
+    deferral: Deferral,
     /// What a production build's outputs carry; a development build has
     /// none.
     release: Option<Release>,
@@ -258,7 +261,7 @@ impl BuildFailure {
         // A place at line 0 names only a unit.
         let in_unit = |place: &&Place| place.line > 0;
         match self {
-            Self::Identity(IdentityFailure::Blocked(items, _)) => {
+            Self::Identity(IdentityFailure::Blocked(items, ..)) => {
                 items.iter().map(|item| &item.place).find(in_unit)
             }
             Self::Unresolved(items) => items.iter().map(|item| &item.place).find(in_unit),
@@ -451,7 +454,7 @@ impl Unbegun {
     #[must_use]
     pub fn report(&self, options: &[String]) -> String {
         match &self.failure {
-            BuildFailure::Identity(IdentityFailure::Blocked(items, _)) => {
+            BuildFailure::Identity(IdentityFailure::Blocked(items, ..)) => {
                 log::blocked(Mode::Production, items, &self.warnings, options)
             }
             failure => log::stopped(
@@ -482,8 +485,7 @@ fn unresolved(places: &Places<'_>, diagnostic: &Diagnostic) -> Uncovered {
 pub(crate) struct Compiled {
     /// The digest of the kept registry.
     registry: IntegrityDigest,
-    units: Vec<CapturedUnit>,
-    analysis: Analysis,
+    survey: Survey,
     scope: Box<CompiledScope>,
 }
 
@@ -494,9 +496,9 @@ pub(crate) fn compile_project(config: &ProjectConfig) -> Result<Compiled, BuildF
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
     let generation = restored(&context, &kept).map_err(BuildFailure::Identity)?;
     fits(config, &generation).map_err(BuildFailure::Identity)?;
-    let (units, analysis) =
-        capture_and_analyze(config, &context).map_err(BuildFailure::Identity)?;
-    let (edits, retained) = edits_from_kept(&kept, &units).map_err(BuildFailure::Identity)?;
+    let survey = capture_and_analyze(config, &context).map_err(BuildFailure::Identity)?;
+    let units = &survey.units;
+    let (edits, retained) = edits_from_kept(&kept, units).map_err(BuildFailure::Identity)?;
     let retained = RetainedSources::new(retained)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::RetainedSources(failure)))?;
     let previous = generation
@@ -505,7 +507,7 @@ pub(crate) fn compile_project(config: &ProjectConfig) -> Result<Compiled, BuildF
         .map(|(update, inventory)| PreviousUpdate { update, inventory });
     let compilation = compile(
         &generation.registry,
-        &analysis.inventory,
+        &survey.analysis.inventory,
         &CompileEvidence {
             sources: &retained,
             edits: &edits,
@@ -518,7 +520,7 @@ pub(crate) fn compile_project(config: &ProjectConfig) -> Result<Compiled, BuildF
     let scope = match compilation {
         Compilation::Compiled(scope) => scope,
         Compilation::Unresolved(diagnostics) => {
-            let places = Places::new(&units);
+            let places = Places::new(units);
             return Err(BuildFailure::Unresolved(
                 diagnostics
                     .iter()
@@ -529,8 +531,7 @@ pub(crate) fn compile_project(config: &ProjectConfig) -> Result<Compiled, BuildF
     };
     Ok(Compiled {
         registry: kept.digest(),
-        units,
-        analysis,
+        survey,
         scope,
     })
 }
@@ -575,17 +576,16 @@ pub struct Listing<M> {
 /// is written.
 pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFailure> {
     let compiled = compile_project(config)?;
+    let Survey {
+        units, analysis, ..
+    } = &compiled.survey;
     let mut found = config.warnings.clone();
-    found.extend(warned_and_noted(
-        config,
-        &compiled.units,
-        &compiled.analysis,
-    ));
-    let mut kept = kept::of_units(&compiled.units, &compiled.analysis);
+    found.extend(warned_and_noted(config, &compiled.survey));
+    let mut kept = kept::of_units(units, analysis);
     kept.extend(crate::html::page_kept(&config.root));
     let unasked = config.text_check.then(|| {
-        let places = Places::new(&compiled.units);
-        let units = compiled.analysis.unasked.iter();
+        let places = Places::new(units);
+        let units = analysis.unasked.iter();
         let strings = units.flat_map(|unit| {
             let strings = unit.strings().iter();
             strings.map(|range| places.at(unit.source(), Some(*range)))
@@ -600,36 +600,32 @@ pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFai
     })
 }
 
-/// The project's warnings, as `intlify status` lists them but for its notes,
-/// whatever keeps a build of it from being made: a diagnostic that stops the
+/// The project's warnings, as `intlify status` lists them but for its notes and
+/// for those of a page besides `index.html`, which whoever serves that one tells
+/// of: whatever keeps a build of it from being made, a diagnostic that stops the
 /// analysis, a message without an ID, or one without a translation.
 pub fn project_warnings(config: &ProjectConfig) -> Result<Vec<Warning>, BuildFailure> {
     let context = analysis::context_for(config)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
     match capture_and_analyze(config, &context) {
-        Ok((units, analysis)) => Ok(warnings_of(
-            config,
-            &units,
-            &analysis,
-            unmakeable(&units, &analysis),
-        )),
-        Err(IdentityFailure::Blocked(_, found)) => {
+        Ok(survey) => {
+            let refused = unmakeable(&survey.units, &survey.analysis);
+            Ok(warnings_of(config, &survey, refused))
+        }
+        Err(IdentityFailure::Blocked(_, found, _)) => {
+            let found = found.into_iter();
+            let found = found.filter(|warning| !is_other_page(&warning.place.path));
             Ok(config.warnings.iter().cloned().chain(found).collect())
         }
         Err(failure) => Err(BuildFailure::Identity(failure)),
     }
 }
 
-/// The warnings of the configuration, of the analysis of `units`, of what no
-/// build can make in them, `refused`, and of the page.
-fn warnings_of(
-    config: &ProjectConfig,
-    units: &[CapturedUnit],
-    analysis: &Analysis,
-    refused: Vec<Warning>,
-) -> Vec<Warning> {
+/// The warnings of the configuration, of the analysis of the sources, of what
+/// no build can make in them, `refused`, and of the page.
+fn warnings_of(config: &ProjectConfig, survey: &Survey, refused: Vec<Warning>) -> Vec<Warning> {
     let mut found = config.warnings.clone();
-    found.extend(warned(config, units, analysis, refused));
+    found.extend(warned(survey, refused));
     found
 }
 
@@ -638,12 +634,10 @@ fn messages_of(
     config: &ProjectConfig,
     compiled: &Compiled,
 ) -> Result<Vec<SourceMessage>, BuildFailure> {
-    let Compiled {
-        units,
-        analysis,
-        scope,
-        ..
-    } = compiled;
+    let Compiled { survey, scope, .. } = compiled;
+    let Survey {
+        units, analysis, ..
+    } = survey;
     let places = Places::new(units);
     let inventory = analysis.inventory.inventory();
     let outputs = outputs_by_declaration(inventory);
@@ -765,11 +759,11 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
     let page = read_page(&config.root);
     let Compiled {
         registry,
-        units,
-        analysis,
+        survey,
         scope,
     } = compile_project(config)?;
-    let inventory = analysis.inventory.inventory();
+    let units = &survey.units;
+    let inventory = survey.analysis.inventory.inventory();
     // Handles in Intent ID order.
     let intents = intents_in_id_order(&scope, inventory)?;
     let handles: BTreeMap<&Occurrence, usize> = intents
@@ -777,8 +771,8 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
         .enumerate()
         .map(|(handle, (intent, _))| (intent.declaration(), handle))
         .collect();
-    let lowerable = to_lower(&units, inventory, &handles)?;
-    let mut warnings = warnings_of(config, &units, &analysis, all_refused(&lowerable));
+    let lowerable = to_lower(units, inventory, &handles)?;
+    let mut warnings = warnings_of(config, &survey, all_refused(&lowerable));
     // These are the warnings `intlify status` lists, but for its notes; the
     // build's own about the translations it links, added below, stop nothing.
     let listed = warnings.len();
@@ -803,9 +797,9 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
         .map_err(BuildFailure::Store)?;
     let store = Store::from_files(&config.owner, &files).map_err(BuildFailure::Store)?;
     let basis =
-        release::basis_of(config, &registry, &units, &files).map_err(BuildFailure::Release)?;
+        release::basis_of(config, &registry, units, &files).map_err(BuildFailure::Release)?;
     // Where each message is declared, to name it for a reader.
-    let located = Places::new(&units);
+    let located = Places::new(units);
     let places: BTreeMap<String, Place> = intents
         .iter()
         .map(|(intent, _)| {
@@ -866,6 +860,7 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
         basis,
         exclude: config.exclude.clone(),
         page,
+        deferral: survey.deferral,
         release,
     })
 }
@@ -1239,6 +1234,11 @@ impl Build {
             .chain(own)
     }
 
+    /// What the project's author put off, which is not among the warnings.
+    pub const fn deferral(&self) -> &Deferral {
+        &self.deferral
+    }
+
     /// Whether the file at `path`, below the project root, is a source unit,
     /// so that the analysis read it.
     pub fn read(&self, path: &str) -> bool {
@@ -1266,9 +1266,12 @@ impl Build {
     }
 
     /// Whether the project is still as the build read it, as
-    /// [`Self::unchanged`] checks, and so is the page.
+    /// [`Self::unchanged`] checks, and so are the page and the record of what
+    /// is put off, which change what the build says and nothing it makes.
     pub fn is_current(&self, config: &ProjectConfig) -> bool {
-        self.page == read_page(&config.root) && self.unchanged(config).is_ok()
+        self.page == read_page(&config.root)
+            && Record::read(&config.root).as_ref() == Ok(self.deferral.record())
+            && self.unchanged(config).is_ok()
     }
 
     /// Check that the project is still as the build read it, `config` being
@@ -1423,7 +1426,7 @@ impl Build {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::CONFIG;
+    use crate::test_support::{write_record, CONFIG};
     use std::fs;
 
     use intlify_execution::Kind;
@@ -1431,6 +1434,8 @@ mod tests {
 
     use super::*;
     use crate::config::read_config;
+    use crate::deferred::{Deferrable, Deferred, RECORD};
+    use crate::html::PAGE;
     use crate::identity::{init, update};
     use crate::kept::KeptBy;
 
@@ -2188,7 +2193,7 @@ mod tests {
         );
         std::fs::write(config.root.join("src/app.ts"), edited).unwrap();
         let failure = prepare(&config).unwrap_err();
-        let BuildFailure::Identity(IdentityFailure::Blocked(items, _)) = &failure else {
+        let BuildFailure::Identity(IdentityFailure::Blocked(items, ..)) = &failure else {
             panic!("a blocked analysis: {failure}");
         };
         assert_eq!(items.len(), 1);
@@ -3524,6 +3529,71 @@ mod tests {
         assert_eq!(reasons, [crate::reason::FALLBACK_UNUSED, "page-text"]);
     }
 
+    #[test]
+    fn a_build_knows_what_is_put_off_and_warns_of_the_rest() {
+        let markup = "  save.textContent = 'Save'\n  save.title = intent('Read {#b}it{/b}')\n";
+        let app = APP.replace("  save.textContent = 'Save'\n", markup);
+        let (dir, config) = project_with_a_page(&app);
+        update(&config).unwrap();
+        let is_page = |warning: &Warning| warning.reason == "page-text";
+        let mut record = Record::read(dir.path()).unwrap();
+        let there = [Deferrable::of_page("Inbox")];
+        record.add(PAGE, &there, |_| true);
+        write_record(&record, dir.path());
+        for mode in [Mode::Production, Mode::Development] {
+            let build = prepare_for(&config, mode).unwrap();
+            assert!(!build.warnings().is_empty());
+            assert!(!build.warnings().iter().any(is_page), "{mode:?}");
+            assert_eq!(build.deferral().count(), deferred(1, 1), "{mode:?}");
+        }
+        assert!(!project_warnings(&config).unwrap().iter().any(is_page));
+    }
+
+    #[test]
+    fn the_project_warnings_leave_another_page_to_whoever_serves_it() {
+        let (dir, config) = project_with_a_page(APP);
+        update(&config).unwrap();
+        // One text of the page is put off, and one is not.
+        fs::write(dir.path().join("about.html"), "<p>About</p><p>Help</p>").unwrap();
+        let mut record = Record::read(dir.path()).unwrap();
+        record.add("about.html", &[Deferrable::of_page("About")], |_| true);
+        write_record(&record, dir.path());
+        let of_pages = || {
+            let warnings = project_warnings(&config).unwrap();
+            let warnings = warnings.into_iter().map(|warning| warning.place);
+            let of_pages = warnings.filter(|place| crate::html::is_page(&place.path));
+            of_pages.map(|place| place.text).collect::<Vec<_>>()
+        };
+        assert_eq!(of_pages(), ["'Inbox'"]);
+        let stopped = APP.replace("intent('Welcome')", "String(1)");
+        fs::write(dir.path().join("src/app.ts"), stopped).unwrap();
+        assert!(matches!(update(&config), Err(IdentityFailure::Blocked(..))));
+        assert_eq!(of_pages(), ["'Inbox'"]);
+    }
+
+    #[test]
+    fn what_is_put_off_since_changes_what_a_build_says_and_nothing_it_makes() {
+        let (dir, config) = project_with_a_page(APP);
+        update(&config).unwrap();
+        let build = prepare(&config).unwrap();
+        assert!(build.is_current(&config));
+        let mut record = Record::read(dir.path()).unwrap();
+        record.add(PAGE, &[Deferrable::of_page("Inbox")], |_| true);
+        write_record(&record, dir.path());
+        assert!(!build.is_current(&config));
+        // A production build ships what it made all the same.
+        assert_eq!(build.unchanged(&config), Ok(()));
+        assert!(prepare(&config).unwrap().is_current(&config));
+        // A record that cannot be read is not as the build read it.
+        fs::write(dir.path().join(RECORD), "<<<<<<<\n").unwrap();
+        assert!(!prepare(&config).is_ok_and(|build| build.is_current(&config)));
+    }
+
+    /// So many places, in so many files.
+    const fn deferred(places: usize, files: usize) -> Deferred {
+        Deferred { places, files }
+    }
+
     /// Why no build of a project can begin, whose configuration, page and
     /// unit `app` are each warned of, once `before` changed its directory.
     fn unbegun_of(app: &str, before: impl FnOnce(&std::path::Path)) -> Unbegun {
@@ -4212,7 +4282,7 @@ mod tests {
     fn a_development_update_that_stops_leaves_the_warnings_to_the_session() {
         let (_dir, config) = project_with_a_page(&APP.replace("intent('Welcome')", "String(1)"));
         let stopped = update(&config).unwrap_err();
-        let IdentityFailure::Blocked(items, warnings) = &stopped else {
+        let IdentityFailure::Blocked(items, warnings, _) = &stopped else {
             panic!("a stop of the analysis: {stopped}");
         };
         assert_eq!((items.len(), warnings.len()), (1, 1));
@@ -4386,7 +4456,7 @@ mod tests {
         let edited = assembling.replace("{ link }, { name }", "{ anchor: link }, { name }");
         std::fs::write(config.root.join("src/app.ts"), edited).unwrap();
         let failure = prepare(&config).unwrap_err();
-        let BuildFailure::Identity(IdentityFailure::Blocked(items, _)) = &failure else {
+        let BuildFailure::Identity(IdentityFailure::Blocked(items, ..)) = &failure else {
             panic!("a blocked analysis: {failure}");
         };
         assert_eq!(items.len(), 1);

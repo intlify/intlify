@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use intlify_authoring::explanation;
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
-    Detail, Diagnostic, DiagnosticOrigin, Severity, SourceBytes, SourceSnapshot, UnitName,
+    Diagnostic, DiagnosticOrigin, Severity, SourceBytes, SourceSnapshot, UnitName,
 };
 use intlify_authoring_identity::{admit_registry, admit_update, SourceEdit};
 use intlify_local_host::host::{
@@ -24,8 +24,10 @@ use intlify_local_host::host::{
     StoredSource, StoredState,
 };
 
-use crate::analysis::{self, Analysis, AnalysisFailure};
+use crate::analysis::{self, code_of, Analysis, AnalysisFailure, Aside};
 use crate::config::ProjectConfig;
+use crate::deferred::{Deferral, Record};
+use crate::html::{told_of_others, told_of_page, Told};
 use crate::identity::{About, Blocking, Explained, IdentityFailure, Warning};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
 use crate::place::{Place, Places};
@@ -54,34 +56,88 @@ pub(crate) fn read_kept(dir: &Path) -> Result<StoredState, IdentityFailure> {
     }
 }
 
-/// Capture the project's sources and analyze them under `context`. What blocks
-/// the analysis comes with the warnings about the sources and the page, so
-/// that one run names every text to fix.
+/// A project as one reading of it finds it, where nothing stops that.
+pub(crate) struct Survey {
+    /// Its sources.
+    pub(crate) units: Vec<CapturedUnit>,
+    pub(crate) analysis: Analysis,
+    /// The warnings of its page, and then those of each other page that the
+    /// record of what is put off names.
+    pages: [Vec<Warning>; 2],
+    /// What its author put off.
+    pub(crate) deferral: Deferral,
+}
+
+/// Capture the project's sources and analyze them under `context`, as
+/// [`surveyed`] does with what its author put off.
 pub(crate) fn capture_and_analyze(
     config: &ProjectConfig,
     context: &TestContext,
-) -> Result<(Vec<CapturedUnit>, Analysis), IdentityFailure> {
-    let units = capture_sources(
-        &config.root,
-        &config.owner,
-        &CAPTURE_LIMITS,
-        &config.exclude,
-    )
-    .map_err(IdentityFailure::Capture)?;
-    let analysis = analysis::analyze(config, context, &units).map_err(|failure| match failure {
-        AnalysisFailure::Blocked(diagnostics) => {
-            let mut found = warnings(&units, &diagnostics);
-            found.extend(crate::html::page_warnings(&config.root));
-            IdentityFailure::Blocked(blocking(&units, &diagnostics), found)
-        }
-        other => IdentityFailure::Analysis(other),
-    })?;
-    Ok((units, analysis))
+) -> Result<Survey, IdentityFailure> {
+    let units = capture(config)?;
+    let record = Record::read(&config.root).map_err(IdentityFailure::Deferral)?;
+    surveyed(config, context, units, record)
 }
 
-/// Each blocking diagnostic, at the place in the captured units it is about.
-fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Blocking> {
-    located(units, diagnostics, Severity::Error)
+/// Analyze `units`, the project's sources, under `context`, but for what
+/// `record` has as put off. What blocks the analysis comes with the warnings
+/// about the sources and the page, so that one run names every text to fix.
+pub(crate) fn surveyed(
+    config: &ProjectConfig,
+    context: &TestContext,
+    units: Vec<CapturedUnit>,
+    record: Record,
+) -> Result<Survey, IdentityFailure> {
+    let (analyzed, aside) = match analysis::analyze(config, context, &units, &record) {
+        Ok(analysis) => {
+            let aside = analysis.aside.clone();
+            (Ok(analysis), aside)
+        }
+        Err(AnalysisFailure::Blocked(diagnostics, aside)) => (Err(diagnostics), *aside),
+        Err(other) => return Err(IdentityFailure::Analysis(other)),
+    };
+    let places = located(&units, &aside.diagnostics, &aside).map(warning);
+    let mut places: Vec<Warning> = places.collect();
+    let own = told_of_page(&config.root, &record).into_iter();
+    let others = told_of_others(&config.root, &record).into_iter();
+    let others = others.map(|(_, page)| page);
+    let pages = [own.collect(), others.collect()].map(|pages: Vec<Told>| {
+        let warnings = pages.into_iter().map(|page| {
+            places.extend(page.put_off);
+            page.warnings
+        });
+        warnings.flatten().collect::<Vec<Warning>>()
+    });
+    let deferral = Deferral::new(record, places);
+    match analyzed {
+        Ok(analysis) => Ok(Survey {
+            units,
+            analysis,
+            pages,
+            deferral,
+        }),
+        Err(diagnostics) => {
+            let mut found = warnings(&units, &diagnostics, &aside);
+            found.extend(pages.into_iter().flatten());
+            Err(IdentityFailure::Blocked(
+                blocking(&units, &diagnostics, &aside),
+                found,
+                Box::new(deferral),
+            ))
+        }
+    }
+}
+
+/// The project's sources as they are now.
+pub(crate) fn capture(config: &ProjectConfig) -> Result<Vec<CapturedUnit>, IdentityFailure> {
+    let (owner, exclude) = (&config.owner, &config.exclude);
+    capture_sources(&config.root, owner, &CAPTURE_LIMITS, exclude).map_err(IdentityFailure::Capture)
+}
+
+/// Each blocking diagnostic, at the place in the captured units it is about,
+/// where `aside` is what their author put off.
+fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic], aside: &Aside) -> Vec<Blocking> {
+    located(units, of(diagnostics, Severity::Error), aside)
         .map(|(place, reason, explained)| Blocking {
             place,
             reason,
@@ -91,29 +147,39 @@ fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Blocking>
 }
 
 /// Each warning, a diagnostic that does not stop the analysis, at the place
-/// in the captured units it is about.
-fn warnings(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Warning> {
-    located(units, diagnostics, Severity::Warning)
-        .map(|(place, reason, explained)| Warning {
-            place,
-            reason,
-            explained: Some(explained),
-        })
+/// in the captured units it is about, where `aside` is what their author put
+/// off.
+fn warnings(units: &[CapturedUnit], diagnostics: &[Diagnostic], aside: &Aside) -> Vec<Warning> {
+    located(units, of(diagnostics, Severity::Warning), aside)
+        .map(warning)
         .collect()
 }
 
-/// The warnings of a project that nothing stops: those of its sources,
-/// `units`, analyzed as `analysis`, then `refused`, what no build can make at
-/// their top levels, then those of its page.
-pub(crate) fn warned(
-    config: &ProjectConfig,
-    units: &[CapturedUnit],
-    analysis: &Analysis,
-    refused: Vec<Warning>,
-) -> Vec<Warning> {
-    let mut found = warnings(units, &analysis.diagnostics);
+/// Those of `diagnostics` that are of `severity`.
+fn of(diagnostics: &[Diagnostic], severity: Severity) -> impl Iterator<Item = &Diagnostic> {
+    let of = move |diagnostic: &&Diagnostic| diagnostic.severity() == severity;
+    diagnostics.iter().filter(of)
+}
+
+/// What a diagnostic is told of by: its place, its code, and what that means.
+type Said = (Place, String, Explained);
+
+fn warning((place, reason, explained): Said) -> Warning {
+    Warning {
+        place,
+        reason,
+        explained: Some(explained),
+    }
+}
+
+/// The warnings of a project that nothing stops: those of its sources, then
+/// `refused`, what no build can make at their top levels, then those of its
+/// page. A build and the dev server tell of each other page they serve.
+pub(crate) fn warned(survey: &Survey, refused: Vec<Warning>) -> Vec<Warning> {
+    let analysis = &survey.analysis;
+    let mut found = warnings(&survey.units, &analysis.diagnostics, &analysis.aside);
     found.extend(refused);
-    found.extend(crate::html::page_warnings(&config.root));
+    found.extend(survey.pages[0].iter().cloned());
     found
 }
 
@@ -124,15 +190,14 @@ pub(crate) fn refused(units: &[CapturedUnit], analysis: &Analysis) -> Vec<Warnin
     refused_in(units, analysis.inventory.inventory()).unwrap_or_default()
 }
 
-/// What a command lists of such a project: what [`warned`] gives, then the
-/// notes on what its places say of one text together. A build and the dev
+/// What a command lists of such a project: what [`warned`] gives, and the
+/// warnings of each other page that the record of what is put off names, then
+/// the notes on what its places say of one text together. A build and the dev
 /// server, whose logs hold what is left to settle, do not give those.
-pub(crate) fn warned_and_noted(
-    config: &ProjectConfig,
-    units: &[CapturedUnit],
-    analysis: &Analysis,
-) -> Vec<Warning> {
-    let mut found = warned(config, units, analysis, refused(units, analysis));
+pub(crate) fn warned_and_noted(config: &ProjectConfig, survey: &Survey) -> Vec<Warning> {
+    let (units, analysis) = (&survey.units, &survey.analysis);
+    let mut found = warned(survey, refused(units, analysis));
+    found.extend(survey.pages[1].iter().cloned());
     found.extend(crate::notes::of_project(
         units,
         analysis,
@@ -141,29 +206,26 @@ pub(crate) fn warned_and_noted(
     found
 }
 
-/// The place, the reason and its explanation of each diagnostic of
-/// `severity`: the reason is the diagnostic's detail when it has one and
-/// its code otherwise.
+/// What each of `diagnostics` is told of by, where `aside` is what their author
+/// put off.
 fn located<'a>(
     units: &'a [CapturedUnit],
-    diagnostics: &'a [Diagnostic],
-    severity: Severity,
-) -> impl Iterator<Item = (Place, String, Explained)> + 'a {
+    diagnostics: impl IntoIterator<Item = &'a Diagnostic> + 'a,
+    aside: &'a Aside,
+) -> impl Iterator<Item = Said> + 'a {
     let places = Places::new(units);
-    diagnostics
-        .iter()
-        .filter(move |diagnostic| diagnostic.severity() == severity)
-        .map(move |diagnostic| {
-            let location = diagnostic.location();
-            (
-                places.at(location.source(), location.range()),
-                diagnostic
-                    .detail()
-                    .map_or(diagnostic.origin().code(), Detail::as_str)
-                    .to_owned(),
-                explained(diagnostic),
-            )
-        })
+    diagnostics.into_iter().map(move |diagnostic| {
+        let location = diagnostic.location();
+        let mut explained = explained(diagnostic);
+        if explained.about.is_none() {
+            explained.about = aside.about(diagnostic);
+        }
+        (
+            places.at(location.source(), location.range()),
+            code_of(diagnostic).to_owned(),
+            explained,
+        )
+    })
 }
 
 /// What `diagnostic` means and how to fix it: the explanation of its detail
@@ -299,7 +361,7 @@ mod tests {
     use std::fs;
 
     use intlify_authoring::{
-        detail, ByteRange, DiagnosticOrigin, Location, ReasonFamily, Region, Stage,
+        detail, ByteRange, Detail, DiagnosticOrigin, Location, ReasonFamily, Region, Stage,
     };
 
     use super::*;
@@ -354,7 +416,7 @@ mod tests {
     fn only_a_blocking_diagnostic_is_listed_by_its_detail_or_its_code() {
         let (_dir, config) = project();
         let context = analysis::context_for(&config).unwrap();
-        let (units, _) = capture_and_analyze(&config, &context).unwrap();
+        let units = capture_and_analyze(&config, &context).unwrap().units;
         let at = |origin, severity| {
             Diagnostic::new(
                 Stage::MessageAnalysis,
@@ -378,7 +440,7 @@ mod tests {
                 Severity::Error,
             ),
         ];
-        let reasons = blocking(&units, &diagnostics)
+        let reasons = blocking(&units, &diagnostics, &Aside::default())
             .into_iter()
             .map(|item| item.reason)
             .collect::<Vec<_>>();
@@ -406,7 +468,8 @@ mod tests {
         )
         .unwrap();
         let context = analysis::context_for(&config).unwrap();
-        let Err(IdentityFailure::Blocked(items, warnings)) = capture_and_analyze(&config, &context)
+        let Err(IdentityFailure::Blocked(items, warnings, _)) =
+            capture_and_analyze(&config, &context)
         else {
             panic!("the value written to the heading blocks the analysis");
         };
@@ -431,7 +494,7 @@ mod tests {
     fn a_diagnostic_is_explained_by_whoever_defines_its_reason() {
         let (_dir, config) = project();
         let context = analysis::context_for(&config).unwrap();
-        let (units, _) = capture_and_analyze(&config, &context).unwrap();
+        let units = capture_and_analyze(&config, &context).unwrap().units;
         let at = |origin| {
             Diagnostic::new(
                 Stage::MessageAnalysis,
@@ -519,7 +582,7 @@ mod tests {
     fn only_a_warning_is_listed_as_one_at_its_place() {
         let (_dir, config) = project();
         let context = analysis::context_for(&config).unwrap();
-        let (units, _) = capture_and_analyze(&config, &context).unwrap();
+        let units = capture_and_analyze(&config, &context).unwrap().units;
         let source = units[0].snapshot.clone();
         let at = |severity, location| {
             Diagnostic::new(
@@ -537,7 +600,7 @@ mod tests {
             at(Severity::Information, Location::Unit(source.clone())),
             at(Severity::Warning, Location::Unit(source)).with_detail(detail::parameter_extra()),
         ];
-        let found = warnings(&units, &diagnostics)
+        let found = warnings(&units, &diagnostics, &Aside::default())
             .into_iter()
             .map(|item| (item.place.location(), item.reason))
             .collect::<Vec<_>>();
@@ -563,13 +626,13 @@ mod tests {
         let context = analysis::context_for(&config).unwrap();
         assert!(restored(&context, &kept).unwrap().step.is_some());
 
-        let (units, _) = capture_and_analyze(&config, &context).unwrap();
+        let units = capture_and_analyze(&config, &context).unwrap().units;
         let (edits, retained) = edits_from_kept(&kept, &units).unwrap();
         assert!(edits.is_empty());
         assert_eq!(retained.len(), 1);
 
         std::fs::write(config.root.join("src/app.ts"), EDITED).unwrap();
-        let (units, _) = capture_and_analyze(&config, &context).unwrap();
+        let units = capture_and_analyze(&config, &context).unwrap().units;
         let (edits, retained) = edits_from_kept(&kept, &units).unwrap();
         assert_eq!(edits.len(), 1);
         // The kept snapshot and the captured one, which the edit joins.

@@ -478,6 +478,7 @@ mod tests {
                 "  sync      Write the untranslated messages to a work set\n",
                 "  import    Import the filled work set into the Store\n",
                 "  status    Show each message and the state of its translations\n",
+                "  defer     Put off what is not settled, and ship it as written until it is\n",
                 "  release   Check the Release a production build writes\n",
                 "\n",
                 "Global Options:\n",

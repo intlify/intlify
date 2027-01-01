@@ -763,7 +763,7 @@ mod tests {
             "    intlify status --path src/a.ts --kind text-undecided --config web.json",
         )));
         // A failure says the same of them by itself.
-        let failure = IdentityFailure::Blocked(items, warnings);
+        let failure = IdentityFailure::Blocked(items, warnings, Box::default());
         assert_eq!(failure.report(&options()), many);
         assert_eq!(failure.to_string(), many.replace(" --config web.json", ""));
         let none = blocked(Mode::Production, &[], &[], &[]);
@@ -831,7 +831,7 @@ mod tests {
         let names = (0..100).map(|n| format!("src/{n}\\{}.ts", "a".repeat(40)));
         for (failure, listed_by) in [
             (
-                BuildFailure::Identity(IdentityFailure::Blocked(items, Vec::new())),
+                BuildFailure::Identity(IdentityFailure::Blocked(items, Vec::new(), Box::default())),
                 Some("intlify status --path src/a.ts --config web.json"),
             ),
             (not_covered(100), None),

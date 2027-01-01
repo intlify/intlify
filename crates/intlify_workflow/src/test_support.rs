@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::deferred::Record;
 use crate::identity::{Blocking, Explained, Retired, Warning};
 use crate::place::{Former, Place};
 use crate::project::state_dir;
@@ -77,6 +78,12 @@ pub(crate) fn warning(code: &str, path: &str, line: usize) -> Warning {
         reason,
         explained,
     }
+}
+
+/// Make `record` that of the project at `root`.
+pub(crate) fn write_record(record: &Record, root: &Path) {
+    let before = Record::read(root).unwrap();
+    assert_eq!(before.replaced_by(record, root), Ok(true));
 }
 
 /// Where the registry of the project at `root` keeps its copy of the source

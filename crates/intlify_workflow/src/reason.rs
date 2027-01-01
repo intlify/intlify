@@ -106,6 +106,7 @@ reasons! {
     SOURCES_NOT_CAPTURED = "sources_not_captured", Failed;
     ANALYSIS_FAILED = "analysis_failed", Failed;
     BLOCKING_DIAGNOSTICS = "blocking_diagnostics", Failed;
+    DEFERRED_UNREADABLE = "deferred_unreadable", Failed;
     EDIT_NOT_DERIVED = "edit_not_derived", Failed;
     HOST_REFUSED = "host_refused", Failed;
     CHOICE_NOT_TAKEN = "choice_not_taken", Failed;

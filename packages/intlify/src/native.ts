@@ -61,7 +61,7 @@ export interface WarnedPlace {
 export interface Telling {
   /** Those of the project, of which `intlify status` lists each that has a code. */
   readonly listed: readonly WarningKind[]
-  /** Those of {@link NativeBinding.outsideWarnings}, which no command lists. */
+  /** Those of {@link Build.outsideWarnings}, which no command lists. */
   readonly outside: readonly WarningKind[]
   /** All the project has in the files of those `listed`, or none where they are all. */
   readonly beside: readonly WarningKind[]
@@ -205,6 +205,16 @@ export interface Build {
    * @returns The module's code, the warnings, and what falls back.
    */
   catalogModule(): CatalogModule
+  /**
+   * Give as warnings what only the build tool finds: what each page it
+   * serves besides `index.html` holds, but for the places its author put
+   * off, and each module it bundles that no analysis reads.
+   *
+   * @param pages - The pages, by their path below the project root.
+   * @param modules - The modules.
+   * @returns The warnings, each of which stops a production build.
+   */
+  outsideWarnings(pages: readonly ServedPage[], modules: readonly UnreadModule[]): WarningKind[]
 }
 
 /**
@@ -320,16 +330,6 @@ export interface NativeBinding {
    * @returns What the dev server serves the modules from.
    */
   serverStart(config: string, profile: string | null): DevelopmentBuild
-  /**
-   * Give as warnings what only the build tool finds: what each page it
-   * serves besides `index.html` holds, and each module it bundles that no
-   * analysis reads.
-   *
-   * @param pages - The pages, by their path below the project root.
-   * @param modules - The modules.
-   * @returns The warnings, each of which stops a production build.
-   */
-  outsideWarnings(pages: readonly ServedPage[], modules: readonly UnreadModule[]): WarningKind[]
   /**
    * Word warnings for one log entry, or for the error of a build: how many
    * there are, then each kind, with what it means, how to fix it, and its

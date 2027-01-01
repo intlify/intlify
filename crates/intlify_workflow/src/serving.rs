@@ -18,6 +18,7 @@ use std::path::PathBuf;
 
 use crate::build::{prepare_for, project_warnings, Build, BuildFailure, Mode};
 use crate::config::{read_config, ConfigFailure, ProjectConfig};
+use crate::deferred::Record;
 use crate::identity::Warning;
 
 /// What a dev server serves the modules of one project from.
@@ -135,6 +136,21 @@ impl Serving {
         })
     }
 
+    /// What the project's author put off, as the build that serves the modules
+    /// read it, or as it is now where none does; nothing while that cannot be
+    /// read.
+    #[must_use]
+    pub fn record(&self) -> Record {
+        match &self.build {
+            Some(build) => build.deferral().record().clone(),
+            None => self
+                .read()
+                .ok()
+                .and_then(|config| Record::read(&config.root).ok())
+                .unwrap_or_default(),
+        }
+    }
+
     /// The configuration, as its file is now.
     fn read(&self) -> Result<ProjectConfig, Unserved> {
         read_config(&self.config, self.profile.as_deref()).map_err(Unserved::Configuration)
@@ -148,9 +164,10 @@ mod tests {
 
     use super::*;
     use crate::build::source_messages;
+    use crate::deferred::{Deferrable, RECORD};
     use crate::html::PAGE;
     use crate::identity::{init, update};
-    use crate::test_support::CONFIG;
+    use crate::test_support::{write_record, CONFIG};
 
     const APP: &str = "import { intent } from 'intlify'\nexport const save = intent('Save')\n";
     const MENU: &str = "import { intent } from 'intlify'\nexport const open = intent('Open')\n";
@@ -216,6 +233,37 @@ mod tests {
         fs::write(dir.join(PAGE), "<h1>Inbox</h1>\n").unwrap();
     }
 
+    /// Have the record hold `texts` of the page at `path`.
+    fn put_off(dir: &Path, path: &str, texts: &[&str]) {
+        let mut record = Record::read(dir).unwrap();
+        let there: Vec<_> = texts.iter().map(|text| Deferrable::of_page(text)).collect();
+        record.add(path, &there, |_| true);
+        write_record(&record, dir);
+    }
+
+    #[test]
+    fn the_record_is_that_of_the_build_that_serves_or_as_it_is_now() {
+        let (dir, mut serving) = served();
+        assert_eq!(serving.record(), Record::default());
+        put_off(dir.path(), "about.html", &["About"]);
+        let now = Record::read(dir.path()).unwrap();
+        assert_ne!(now, Record::default());
+        assert_eq!(serving.record(), now);
+        serving.build().unwrap();
+        put_off(dir.path(), "about.html", &["About", "Us"]);
+        assert_eq!(serving.record(), now);
+        serving.changed();
+        assert_eq!(serving.record(), Record::read(dir.path()).unwrap());
+        // One that cannot be read puts nothing off, nor does a project whose
+        // configuration cannot be.
+        fs::write(dir.path().join(RECORD), "<<<<<<<\n").unwrap();
+        assert_eq!(serving.record(), Record::default());
+        fs::remove_file(dir.path().join(RECORD)).unwrap();
+        put_off(dir.path(), "about.html", &["About"]);
+        fs::remove_file(dir.path().join("intlify.config.json")).unwrap();
+        assert_eq!(serving.record(), Record::default());
+    }
+
     #[test]
     fn one_build_serves_every_module() {
         let (dir, mut serving) = served();
@@ -260,7 +308,7 @@ mod tests {
     #[test]
     fn a_look_finds_a_change_to_each_file_the_build_read() {
         type Edit = fn(&Path);
-        let edits: [(&str, Edit); 7] = [
+        let edits: [(&str, Edit); 8] = [
             ("a unit", |dir| {
                 save(dir, "src/app.ts", &APP.replace("Save", "Store"));
             }),
@@ -277,6 +325,9 @@ mod tests {
                 fs::write(dir.join("intlify.config.json"), CONFIG).unwrap();
             }),
             ("the page", write_page),
+            ("the record of what is put off", |dir| {
+                put_off(dir, PAGE, &["Inbox"]);
+            }),
         ];
         for (what, edit) in edits {
             let (dir, mut serving) = served();

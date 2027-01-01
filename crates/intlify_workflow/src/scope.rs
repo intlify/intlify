@@ -10,7 +10,8 @@
 //! it, or in the case of letters the file system takes for the same. Each is
 //! read as the file it names. A path that names nothing Intlify reads, and a
 //! kind there is none of, are refused: an empty list would say that nothing is
-//! left to settle there.
+//! left to settle there. `intlify defer` names what to put off by the same two,
+//! and any page a build serves besides `index.html` too.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -22,9 +23,10 @@ use intlify_sync::place_key;
 
 use crate::args::closest;
 use crate::config::ProjectConfig;
+use crate::defer::Page;
 use crate::diagnostics::codes;
 use crate::fit::LINE;
-use crate::html::{has_page, PAGE};
+use crate::html::{has_page, is_page, read_page_at, PAGE, PAGE_TEXT};
 use crate::identity::{listing, option_words, shell_word};
 use crate::names::composed;
 use crate::sources::{unit_paths, MODULE_UNREAD};
@@ -83,8 +85,9 @@ impl NoScope {
 impl Scope {
     /// The part of the project of `config`, read from the file `config_file`,
     /// that `paths` and `kind` name as a command that runs in `dir` is given
-    /// them, with its list `from` a place. All of it, where the sources cannot
-    /// be read: the command then says that, and lists nothing.
+    /// them, with its list `from` a place. `pages` are those it may name
+    /// besides `index.html`. All of it, where the sources cannot be read: the
+    /// command then says that, and lists nothing.
     pub(crate) fn read(
         paths: &[String],
         kind: Option<&str>,
@@ -92,6 +95,7 @@ impl Scope {
         dir: &Path,
         config_file: &Path,
         config: &ProjectConfig,
+        pages: &[String],
     ) -> Result<Self, NoScope> {
         let mut scope = Self {
             paths: Vec::new(),
@@ -111,6 +115,7 @@ impl Scope {
         if has_page(&config.root) {
             read.push(PAGE.to_owned());
         }
+        read.extend_from_slice(pages);
         let bases = [config.root.as_path(), dir];
         if let Some(from) = &mut scope.from {
             // Its file may be gone since the list was made, which goes on from
@@ -178,6 +183,14 @@ impl Scope {
     /// Whether every file and every kind is in it.
     pub(crate) fn is_whole(&self) -> bool {
         self.paths.is_empty() && self.kind.is_none()
+    }
+
+    /// Whether it may have a page of the project at `root` that only a build
+    /// knows of, where it does not name that page itself.
+    pub(crate) fn may_hold_a_page(&self, root: &Path) -> bool {
+        let is_directory = |path: &String| root.join(path).is_dir();
+        self.has_kind(PAGE_TEXT.code)
+            && (self.paths.is_empty() || self.paths.iter().any(is_directory))
     }
 
     /// Whether a list is of each item in it, however many there are. One of a
@@ -256,6 +269,46 @@ fn is_in(path: &str, within: &str) -> bool {
     composed(path)
         .strip_prefix(composed(within).as_ref())
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Each page of the project at `root` that `paths` name besides `index.html`,
+/// for a command that runs in `dir`. Which of its pages a build serves is not
+/// known here, so one that is asked for is taken for one of them.
+pub(crate) fn pages(paths: &[String], root: &Path, dir: &Path) -> Result<Vec<Page>, NoScope> {
+    let mut pages: Vec<Page> = Vec::new();
+    for given in paths {
+        let Some(path) = page_at(given, [root, dir]) else {
+            continue;
+        };
+        if pages.iter().any(|page| page.path == path) {
+            continue;
+        }
+        match read_page_at(root, &path) {
+            Ok(None) => {}
+            Ok(Some(source)) => pages.push(Page { path, source }),
+            Err(why) => {
+                let option = format!("Can't use --path {}", shell_word(&echoed(given)));
+                return Err(NoScope::new(format!("{option}: {why}."), None));
+            }
+        }
+    }
+    Ok(pages)
+}
+
+/// The path of the page `given` names besides `index.html` below the first of
+/// `bases`, the project root, looked for from each of them: as it is written,
+/// or, where it differs from that in the case of its letters alone, as the file
+/// system has it. A link to a page is one too, by the name of the link.
+fn page_at(given: &str, bases: [&Path; 2]) -> Option<String> {
+    let [root, _] = bases;
+    let written = bases.map(|base| below(root, &base.join(given)));
+    let path = written
+        .into_iter()
+        .flatten()
+        .find(|path| is_page(path) && root.join(path).exists())?;
+    let is_same = |real: &String| real.to_lowercase() == path.to_lowercase();
+    let path = on_disk(given, bases).find(is_same).unwrap_or(path);
+    (path != PAGE).then_some(path)
 }
 
 /// The code `given` names a kind of diagnostic by.
@@ -412,10 +465,16 @@ fn unread(given: &str, bases: [&Path; 2], config: &ProjectConfig, read: &[String
             below(bases[0], &bases[0].join(given)).and_then(|path| near(&path, read)),
         );
     };
-    let excluded = below(bases[0], &base.join(given))
-        .into_iter()
-        .chain(on_disk(given, bases))
-        .find_map(|path| config.exclude.excluded_by(&path));
+    let named = below(bases[0], &base.join(given)).into_iter();
+    let named: Vec<String> = named.chain(on_disk(given, bases)).collect();
+    if named.is_empty() {
+        return NoScope::new(
+            format!("{option}: it is outside the project, which is the directory of the configuration file."),
+            None,
+        );
+    }
+    let mut named = named.iter();
+    let excluded = named.find_map(|path| config.exclude.excluded_by(path));
     NoScope::new(
         match excluded {
             Some(pattern) => format!(
@@ -423,7 +482,7 @@ fn unread(given: &str, bases: [&Path; 2], config: &ProjectConfig, read: &[String
                 pattern.as_str()
             ),
             None => format!(
-                "{option}: Intlify reads nothing there. It reads the .ts, .mts, .js, and .mjs files under src, and {PAGE}."
+                "{option}: Intlify reads nothing there. It reads the .ts, .mts, .js, and .mjs files under src, {PAGE}, and each other page whose own path `intlify defer` was given; a build reads each page it serves."
             ),
         },
         None,
@@ -478,7 +537,15 @@ mod tests {
         let file = dir.path().join("app/intlify.config.json");
         let config = read_config(&file, None).unwrap();
         let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
-        Scope::read(&paths, kind, None, &dir.path().join(cwd), &file, &config)
+        Scope::read(
+            &paths,
+            kind,
+            None,
+            &dir.path().join(cwd),
+            &file,
+            &config,
+            &[],
+        )
     }
 
     /// Why `path` is refused for a command that runs at the project root, and
@@ -626,7 +693,7 @@ mod tests {
         let there = dir.path().join("app/src/main.ts");
         let there = [there.to_str().unwrap().to_owned()];
         assert_eq!(
-            Scope::read(&there, None, None, dir.path(), &file, &config),
+            Scope::read(&there, None, None, dir.path(), &file, &config, &[]),
             Ok(Scope::of(&["src/main.ts"], None))
         );
     }
@@ -682,6 +749,154 @@ mod tests {
             read_from(&dir, "app", &["SRC/Main.ts"], None),
             Ok(Scope::of(&["src/main.ts"], None))
         );
+    }
+
+    /// The pages besides `index.html` that `paths` name for a command that runs
+    /// in the directory `cwd` of the project in `dir`.
+    fn pages_from(
+        dir: &tempfile::TempDir,
+        cwd: &str,
+        paths: &[&str],
+    ) -> Result<Vec<Page>, NoScope> {
+        let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
+        pages(&paths, &dir.path().join("app"), &dir.path().join(cwd))
+    }
+
+    /// The page at `path` with the text `source`.
+    fn page(path: &str, source: &str) -> Page {
+        Page {
+            path: path.to_owned(),
+            source: source.to_owned(),
+        }
+    }
+
+    /// The project of [`project`] with two more pages.
+    fn project_with_pages() -> tempfile::TempDir {
+        let dir = project();
+        let root = dir.path().join("app");
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("about.html"), "About").unwrap();
+        fs::write(root.join("docs/guide.html"), "Guide").unwrap();
+        dir
+    }
+
+    #[test]
+    fn another_page_is_named_by_its_path_however_that_is_written() {
+        let dir = project_with_pages();
+        let about = || page("about.html", "About");
+        let absolute = dir.path().join("app/about.html");
+        for (cwd, written, named) in [
+            ("app", "about.html", about()),
+            ("app", "./docs/../about.html", about()),
+            ("app", absolute.to_str().unwrap(), about()),
+            ("", "app/about.html", about()),
+            ("app/docs", "guide.html", page("docs/guide.html", "Guide")),
+            // From the configuration first.
+            ("app/docs", "about.html", about()),
+        ] {
+            assert_eq!(
+                pages_from(&dir, cwd, &[written]),
+                Ok(vec![named]),
+                "{written} in {cwd}"
+            );
+        }
+        // Each is one, however often it is named.
+        assert_eq!(
+            pages_from(
+                &dir,
+                "app",
+                &["about.html", "docs/guide.html", "./about.html"]
+            ),
+            Ok(vec![about(), page("docs/guide.html", "Guide")])
+        );
+    }
+
+    #[test]
+    fn what_is_no_other_page_is_left_to_be_read_as_a_part_of_the_project() {
+        let dir = project_with_pages();
+        for written in ["index.html", "src/main.ts", "docs", "gone.html", "."] {
+            assert_eq!(pages_from(&dir, "app", &[written]), Ok(vec![]), "{written}");
+        }
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_read_is_refused_with_why() {
+        let dir = project_with_pages();
+        let root = dir.path().join("app");
+        fs::write(root.join("bytes.html"), [0xff, 0xfe]).unwrap();
+        fs::create_dir_all(root.join("folder.html")).unwrap();
+        for (written, why) in [
+            ("bytes.html", "it is not UTF-8 text"),
+            ("folder.html", "it is not a regular file"),
+        ] {
+            assert_eq!(
+                pages_from(&dir, "app", &["about.html", written]),
+                Err(NoScope {
+                    message: format!("Can't use --path {written}: {why}."),
+                    suggestion: None,
+                })
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_that_is_a_link_is_named_as_the_link_is() {
+        let dir = project_with_pages();
+        let root = dir.path().join("app");
+        std::os::unix::fs::symlink("docs/guide.html", root.join("help.html")).unwrap();
+        assert_eq!(
+            pages_from(&dir, "app", &["help.html"]),
+            Ok(vec![page("help.html", "Guide")])
+        );
+        // One to the page of the project is another page than that.
+        std::os::unix::fs::symlink("index.html", root.join("home.html")).unwrap();
+        assert_eq!(
+            pages_from(&dir, "app", &["home.html"]),
+            Ok(vec![page("home.html", "")])
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_page_in_another_case_is_named_as_the_file_system_has_it() {
+        let dir = project_with_pages();
+        assert_eq!(
+            pages_from(&dir, "app", &["Docs/Guide.html"]),
+            Ok(vec![page("docs/guide.html", "Guide")])
+        );
+        // So the page of the project is no other page in any case.
+        assert_eq!(pages_from(&dir, "app", &["Index.html"]), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_page_a_command_knows_of_is_a_part_of_the_project() {
+        let dir = project_with_pages();
+        let file = dir.path().join("app/intlify.config.json");
+        let config = read_config(&file, None).unwrap();
+        let read = |path: &str, pages: &[&str]| {
+            let pages: Vec<String> = pages.iter().map(|page| (*page).to_owned()).collect();
+            let root = dir.path().join("app");
+            Scope::read(
+                &[path.to_owned()],
+                None,
+                None,
+                &root,
+                &file,
+                &config,
+                &pages,
+            )
+        };
+        assert_eq!(
+            read("about.html", &["about.html"]),
+            Ok(Scope::of(&["about.html"], None))
+        );
+        // Though it is there no more.
+        assert_eq!(
+            read("./gone.html", &["gone.html"]),
+            Ok(Scope::of(&["gone.html"], None))
+        );
+        assert!(read("about.html", &[]).is_err());
     }
 
     #[test]
@@ -750,14 +965,15 @@ mod tests {
         let file = dir.path().join("app/src/../intlify.config.json");
         let config = read_config(&file, None).unwrap();
         let written = ["src/mian.ts".to_owned()];
-        let refused = Scope::read(&written, None, None, dir.path(), &file, &config).unwrap_err();
+        let refused =
+            Scope::read(&written, None, None, dir.path(), &file, &config, &[]).unwrap_err();
         assert_eq!(refused.suggestion.as_deref(), Some("src/main.ts"));
     }
 
     #[test]
     fn a_path_intlify_does_not_read_is_refused_with_why() {
         let dir = project();
-        let nothing = "Intlify reads nothing there. It reads the .ts, .mts, .js, and .mjs files under src, and index.html.";
+        let nothing = "Intlify reads nothing there. It reads the .ts, .mts, .js, and .mjs files under src, index.html, and each other page whose own path `intlify defer` was given; a build reads each page it serves.";
         for (written, why) in [
             (
                 "src/main.test.ts",
@@ -770,7 +986,10 @@ mod tests {
             ("src/main.css", nothing),
             ("src/images", nothing),
             ("main.ts", nothing),
-            ("..", nothing),
+            (
+                "..",
+                "it is outside the project, which is the directory of the configuration file.",
+            ),
         ] {
             assert_eq!(
                 refused(&dir, written),
@@ -986,7 +1205,8 @@ mod tests {
         let dir = project();
         let file = dir.path().join("app/intlify.config.json");
         let config = read_config(&file, None).unwrap();
-        let from = |place: &str| Scope::read(&[], None, Some(place), dir.path(), &file, &config);
+        let from =
+            |place: &str| Scope::read(&[], None, Some(place), dir.path(), &file, &config, &[]);
         for place in [
             // Its file may be there no more.
             "src/app.ts:3:25",
@@ -1032,7 +1252,15 @@ mod tests {
     fn started(dir: &tempfile::TempDir, app: &str, cwd: &str, from: &str) -> String {
         let file = dir.path().join(app).join("intlify.config.json");
         let config = read_config(&file, None).unwrap();
-        let scope = Scope::read(&[], None, Some(from), &dir.path().join(cwd), &file, &config);
+        let scope = Scope::read(
+            &[],
+            None,
+            Some(from),
+            &dir.path().join(cwd),
+            &file,
+            &config,
+            &[],
+        );
         scope.unwrap().start().unwrap().to_owned()
     }
 

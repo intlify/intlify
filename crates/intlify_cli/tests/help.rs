@@ -29,6 +29,7 @@ fn each_command_shows_its_help_with_its_help_option() {
         &["registry"],
         &["registry", "confirm"],
         &["sync"],
+        &["defer"],
     ] {
         let mut flagged = path.to_vec();
         flagged.push("--help");
@@ -105,6 +106,7 @@ fn the_help_as_json_describes_the_command_and_its_options() {
             "intlify sync",
             "intlify import",
             "intlify status",
+            "intlify defer",
             "intlify release"
         ]
     );

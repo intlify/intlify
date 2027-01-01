@@ -9,6 +9,7 @@
 //! The inventory it seals is admitted back from its bytes, as a later reader
 //! would admit it, so what the host plans from is exactly what is kept.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -19,14 +20,16 @@ use intlify_authoring::{
     SurfaceVocabulary,
 };
 use intlify_authoring_js::{
-    analyze_linked_scope, detail, AssembledInventory, DomGlobal, Intrinsic, IntrinsicBinding,
-    JsAuthoringLimits, JsAuthoringProfile, KeptMarkup, KeptStrings, KeptText, ProducerFailure,
-    ScopeUnits, SourceUnit, UnaskedStrings, UnitMember,
+    analyze_linked_scope, detail, AssembledInventory, CoveredStrings, DomGlobal, Intrinsic,
+    IntrinsicBinding, JsAuthoringLimits, JsAuthoringProfile, KeptMarkup, KeptStrings, KeptText,
+    ProducerFailure, PutOff, Reported, ScopeUnits, SourceUnit, UnaskedStrings, UnitMember,
 };
 use intlify_execution::{source_kinds, Kind};
 
 use crate::config::ProjectConfig;
+use crate::deferred::{self, asks_about_a_string, Answer, Deferrable, Parts, Record, Span};
 use crate::describe;
+use crate::identity::About;
 use crate::imports::resolve_unit;
 use crate::limits::{analysis_limits, authoring_limits};
 use crate::sources::CapturedUnit;
@@ -58,6 +61,8 @@ pub struct Analysis {
     pub artifact: Vec<u8>,
     /// Diagnostics that did not block the analysis.
     pub diagnostics: Vec<Diagnostic>,
+    /// What the author of the units put off.
+    pub(crate) aside: Aside,
     /// What each annotation keeps as written.
     pub kept: Vec<KeptStrings>,
     /// The text of each string an annotation or `noIntent()` keeps.
@@ -67,6 +72,104 @@ pub struct Analysis {
     /// The strings nothing decides about that are not asked about; none where
     /// the configuration has none asked about.
     pub unasked: Vec<UnaskedStrings>,
+    /// The strings nothing decides about that are in a value that is told of.
+    pub(crate) covered: Vec<CoveredStrings>,
+}
+
+/// What the author of some units put off, as an analysis of them finds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Aside {
+    /// The diagnostics that are put off.
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    /// What is said of a place of a text that its unit has more of than are put
+    /// off.
+    pub(crate) too_many: BTreeMap<Named, About>,
+    /// Each string that is not put off and that is behind a place that is.
+    behind: BTreeSet<Named>,
+}
+
+/// What a diagnostic is told from another by: the name of its unit, where it is
+/// there, and its code.
+type Named = (String, ByteRange, String);
+
+/// What `diagnostic` is told from another by, if it is of a place.
+fn named(diagnostic: &Diagnostic) -> Option<Named> {
+    let at = diagnostic.location();
+    let unit = at.source().unit().as_str().to_owned();
+    Some((unit, at.range()?, code_of(diagnostic).to_owned()))
+}
+
+impl Aside {
+    /// What a reader is told of the place of `diagnostic` besides its text, where
+    /// its unit has more of that than are put off.
+    pub(crate) fn about(&self, diagnostic: &Diagnostic) -> Option<About> {
+        if self.too_many.is_empty() {
+            return None;
+        }
+        self.too_many.get(&named(diagnostic)?).cloned()
+    }
+
+    /// Whether nothing would tell of the place of `diagnostic` if that did not,
+    /// as the one it is behind is put off.
+    fn tells_alone(&self, diagnostic: &Diagnostic) -> bool {
+        named(diagnostic).is_some_and(|named| self.behind.contains(&named))
+    }
+
+    /// Which of the diagnostics `reported` of a unit, the one of `text`, the
+    /// author put off, as `record` has it.
+    fn judged(&mut self, record: &Record, reported: &Reported<'_>, text: &str) -> BTreeSet<usize> {
+        let unit = reported.source().unit().as_str();
+        let (places, found): (Vec<usize>, Vec<Deferrable>) =
+            deferrable(reported, text).into_iter().unzip();
+        let mut put_off = BTreeSet::new();
+        let answers = record.answers(unit, &found);
+        for ((at, place), answer) in places.into_iter().zip(&found).zip(&answers) {
+            if *answer == Answer::PutOff {
+                put_off.insert(at);
+                continue;
+            }
+            let Some(named) = named(&reported.diagnostics()[at]) else {
+                continue;
+            };
+            let is_put_off = |before: usize| answers[before] == Answer::PutOff;
+            if place.behind.is_some_and(is_put_off) {
+                self.behind.insert(named.clone());
+            }
+            if let Some(about) = answer.about() {
+                self.too_many.insert(named, about);
+            }
+        }
+        put_off
+    }
+}
+
+/// The code a reader is told of `diagnostic` by: its detail when it has one,
+/// and its origin's otherwise.
+pub(crate) fn code_of(diagnostic: &Diagnostic) -> &str {
+    let detail = diagnostic.detail().map(Detail::as_str);
+    detail.unwrap_or_else(|| diagnostic.origin().code())
+}
+
+/// The places of a unit whose author may put them off, among the diagnostics
+/// `reported` of it, by where each is there. `text` is that of the unit.
+fn deferrable(reported: &Reported<'_>, text: &str) -> Vec<(usize, Deferrable)> {
+    let span = |range: ByteRange| {
+        let at = |at: u64| usize::try_from(at).expect("a unit is in memory");
+        (at(range.start()), at(range.end()))
+    };
+    let told: Vec<(&str, Option<Span>)> = reported
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| (code_of(diagnostic), diagnostic.location().range().map(span)))
+        .collect();
+    let spans = |ranges: &[ByteRange]| ranges.iter().copied().map(span).collect();
+    let parts = Parts {
+        settled: spans(reported.settled()),
+        covered: spans(reported.covered()),
+        shown: spans(reported.shown()),
+        comments: spans(reported.comments()),
+    };
+    deferred::of_source(text, &told, &parts)
 }
 
 /// Why the units cannot be analyzed into an inventory.
@@ -76,8 +179,9 @@ pub enum AnalysisFailure {
     Context,
     /// The Producer stopped before establishing facts.
     Producer(ProducerFailure),
-    /// Some unit was not checked; the diagnostics say why.
-    Blocked(Vec<Diagnostic>),
+    /// Some unit was not checked; the diagnostics say why. What the author put
+    /// off comes with them.
+    Blocked(Vec<Diagnostic>, Box<Aside>),
     /// The sealed inventory was not admitted back.
     Admission(AdmissionFailure),
 }
@@ -91,7 +195,7 @@ impl fmt::Display for AnalysisFailure {
                 "the sources cannot be analyzed: {}",
                 describe::producer(failure)
             ),
-            Self::Blocked(diagnostics) => write!(
+            Self::Blocked(diagnostics, _) => write!(
                 f,
                 "the sources have {} blocking diagnostic(s)",
                 diagnostics.len()
@@ -134,14 +238,53 @@ pub fn profile() -> JsAuthoringProfile {
         .with_silent_modules([RUNTIME_MODULE])
 }
 
-/// Read every unit of the complete scope within `limits`.
+/// Which strings that nothing decides about are asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asks {
+    /// None.
+    None,
+    /// Each, but for the last of very many in one unit, which one warning is of
+    /// together.
+    Most,
+    /// Each, however many there are.
+    Every,
+}
+
+impl Asks {
+    /// What an analysis of the project of `config` asks about to find each
+    /// place that is, or may be, put off. Where the configuration has no string
+    /// asked about, nothing is to be said of one, nor to stop at how many there
+    /// are.
+    const fn each_place(config: &ProjectConfig) -> Self {
+        if config.text_check {
+            Self::Most
+        } else {
+            Self::Every
+        }
+    }
+
+    /// The limits of an analysis that asks about them.
+    fn limits(self) -> JsAuthoringLimits {
+        let mut limits = analysis_limits();
+        if self == Self::Every {
+            // Each takes a byte at least.
+            limits.undecided_strings = limits.total_bytes;
+            limits.authoring.diagnostics = limits.total_bytes;
+        }
+        limits
+    }
+}
+
+/// Read every unit of the complete scope. What `put_off` names of a unit blocks
+/// it no more.
 fn assemble(
     config: &ProjectConfig,
     context: &TestContext,
     units: &[CapturedUnit],
-    limits: &JsAuthoringLimits,
+    asks: Asks,
+    put_off: &PutOff<'_>,
 ) -> Result<AssembledInventory, AnalysisFailure> {
-    let profile = profile().with_text_check(config.text_check);
+    let profile = profile().with_text_check(asks != Asks::None);
     let membership: Vec<UnitMember> = units
         .iter()
         .map(|unit| {
@@ -172,30 +315,91 @@ fn assemble(
             membership: &membership,
             units: &supplied,
         },
-        limits,
+        &asks.limits(),
         &resolve,
-        &|_| BTreeSet::new(),
+        put_off,
     )
     .map_err(AnalysisFailure::Producer)
 }
 
-/// Analyze every unit of the complete scope into one admitted inventory.
+/// The text of each of `units` by its name.
+fn texts(units: &[CapturedUnit]) -> BTreeMap<&str, &str> {
+    let texts = units.iter().filter_map(|unit| {
+        let text = std::str::from_utf8(&unit.bytes).ok()?;
+        Some((unit.snapshot.unit().as_str(), text))
+    });
+    texts.collect()
+}
+
+/// The places of `units` whose author may put them off, whether they stop
+/// anything or not, and whether the configuration has them asked about or not,
+/// by the name of the unit. None of a unit that cannot be read.
+pub(crate) fn places_to_put_off(
+    config: &ProjectConfig,
+    context: &TestContext,
+    units: &[CapturedUnit],
+) -> Result<BTreeMap<String, Vec<Deferrable>>, AnalysisFailure> {
+    let texts = texts(units);
+    let found = RefCell::new(BTreeMap::new());
+    let look = |reported: &Reported<'_>| {
+        let unit = reported.source().unit().as_str();
+        if let Some(text) = texts.get(unit) {
+            let places = deferrable(reported, text).into_iter();
+            let places = places.map(|(_, place)| place).collect();
+            found.borrow_mut().insert(unit.to_owned(), places);
+        }
+        BTreeSet::new()
+    };
+    assemble(config, context, units, Asks::each_place(config), &look)?;
+    Ok(found.into_inner())
+}
+
+/// Analyze every unit of the complete scope into one admitted inventory, but
+/// for the places whose author put them off, as `record` has it. Whether the
+/// configuration has strings asked about changes nothing of those.
 pub fn analyze(
     config: &ProjectConfig,
     context: &TestContext,
     units: &[CapturedUnit],
+    record: &Record,
 ) -> Result<Analysis, AnalysisFailure> {
-    let assembled = assemble(config, context, units, &analysis_limits())?;
-    let diagnostics = without_dates(
+    let texts = texts(units);
+    let aside = RefCell::new(Aside::default());
+    let judge = |reported: &Reported<'_>| {
+        let unit = reported.source().unit().as_str();
+        match texts.get(unit) {
+            Some(text) if record.holds(unit) => aside.borrow_mut().judged(record, reported, text),
+            _ => BTreeSet::new(),
+        }
+    };
+    let asks = if config.text_check || *record != Record::default() {
+        Asks::each_place(config)
+    } else {
+        Asks::None
+    };
+    let assembled = assemble(config, context, units, asks, &judge)?;
+    let mut aside = aside.into_inner();
+    aside.diagnostics = assembled.put_off().to_vec();
+    let mut diagnostics = without_dates(
         assembled.diagnostics(),
         assembled.inspection_inventory().body(),
     );
+    if !config.text_check {
+        diagnostics.retain(|diagnostic| {
+            !asks_about_a_string(code_of(diagnostic)) || aside.tells_alone(diagnostic)
+        });
+    }
     let kept = assembled.kept().to_vec();
     let kept_texts = assembled.kept_texts().to_vec();
     let kept_markup = assembled.kept_markup().to_vec();
-    let unasked = assembled.unasked().to_vec();
+    let unasked = if config.text_check {
+        assembled.unasked().to_vec()
+    } else {
+        Vec::new()
+    };
+    let covered = assembled.covered().to_vec();
     let Some(checked) = assembled.checked_inventory() else {
-        return Err(AnalysisFailure::Blocked(diagnostics));
+        return Err(AnalysisFailure::Blocked(diagnostics, Box::new(aside)));
     };
     let artifact = serde_json::to_vec(checked.artifact()).expect("an inventory serializes");
     let sources: Vec<SourceBytes<'_>> = units
@@ -217,10 +421,12 @@ pub fn analyze(
         inventory,
         artifact,
         diagnostics,
+        aside,
         kept,
         kept_texts,
         kept_markup,
         unasked,
+        covered,
     })
 }
 
@@ -294,7 +500,8 @@ fn dates_given(inventory: &AuthoringInventory) -> BTreeSet<(&str, ByteRange)> {
 #[derive(Debug, Default)]
 pub(crate) struct Strings {
     /// Where each is that nothing decides about, whether it is asked about or
-    /// not, as it reads as a name, or is markup, each text in which is.
+    /// not, as it reads as a name, or is markup, each text in which is, or is in
+    /// a value that is told of.
     pub(crate) undecided: Vec<(SourceSnapshot, ByteRange)>,
     /// Those that each annotation keeps as written.
     pub(crate) kept: Vec<KeptStrings>,
@@ -307,17 +514,13 @@ impl Strings {
         context: &TestContext,
         units: &[CapturedUnit],
     ) -> Result<Self, AnalysisFailure> {
-        let asking = ProjectConfig {
-            text_check: true,
-            ..config.clone()
-        };
-        // Each takes a byte at least.
-        let mut limits = analysis_limits();
-        limits.undecided_strings = limits.total_bytes;
-        limits.authoring.diagnostics = limits.total_bytes;
-        let assembled = assemble(&asking, context, units, &limits)?;
+        let assembled = assemble(config, context, units, Asks::Every, &|_| BTreeSet::new())?;
         Ok(Self {
-            undecided: undecided_of(assembled.diagnostics(), assembled.unasked()),
+            undecided: undecided_of(
+                assembled.diagnostics().iter(),
+                assembled.unasked(),
+                assembled.covered(),
+            ),
             kept: assembled.kept().to_vec(),
         })
     }
@@ -333,11 +536,18 @@ impl Strings {
     ) -> Result<Self, AnalysisFailure> {
         let has_more =
             |diagnostic: &Diagnostic| diagnostic.detail() == Some(detail::text_undecided_rest());
-        if !config.text_check || analysis.diagnostics.iter().any(has_more) {
+        // A string that is put off is asked about no more, and not decided about.
+        let told = || {
+            analysis
+                .diagnostics
+                .iter()
+                .chain(&analysis.aside.diagnostics)
+        };
+        if !config.text_check || told().any(has_more) {
             return Self::of(config, context, units);
         }
         Ok(Self {
-            undecided: undecided_of(&analysis.diagnostics, &analysis.unasked),
+            undecided: undecided_of(told(), &analysis.unasked, &analysis.covered),
             kept: analysis.kept.clone(),
         })
     }
@@ -349,13 +559,13 @@ impl Strings {
 }
 
 /// Where each string is that nothing decides about: those `diagnostics` ask
-/// about, and those of `unasked`.
-fn undecided_of(
-    diagnostics: &[Diagnostic],
+/// about, those of `unasked`, and those that are `covered`.
+fn undecided_of<'a>(
+    diagnostics: impl Iterator<Item = &'a Diagnostic>,
     unasked: &[UnaskedStrings],
+    covered: &[CoveredStrings],
 ) -> Vec<(SourceSnapshot, ByteRange)> {
     let asked = diagnostics
-        .iter()
         .filter(|diagnostic| diagnostic.detail() == Some(detail::text_undecided()))
         .filter_map(|diagnostic| {
             let at = diagnostic.location();
@@ -365,7 +575,11 @@ fn undecided_of(
         let strings = unit.strings().iter().chain(unit.markup());
         strings.map(|range| (unit.source().clone(), *range))
     });
-    asked.chain(unasked).collect()
+    let covered = covered.iter().flat_map(|unit| {
+        let strings = unit.strings();
+        strings.map(|range| (unit.source().clone(), *range))
+    });
+    asked.chain(unasked).chain(covered).collect()
 }
 
 /// Admit an inventory kept earlier, against the bytes of its units.
@@ -431,7 +645,13 @@ mod tests {
             save.textContent = 'Save'\n\
             save.title = intent('Save the draft')\n\
             save.dataset.brand = noIntent('Intlify', 'Product name')\n";
-        let analysis = analyze(&config, &context, &[unit("src/app.ts", source)]).unwrap();
+        let analysis = analyze(
+            &config,
+            &context,
+            &[unit("src/app.ts", source)],
+            &Record::default(),
+        )
+        .unwrap();
         let declarations = analysis.inventory.inventory().declarations();
         assert_eq!(declarations.len(), 2);
         assert!(serde_json::from_slice::<serde_json::Value>(&analysis.artifact).is_ok());
@@ -442,7 +662,13 @@ mod tests {
         let config = config();
         let context = context_for(&config).unwrap();
         let source = "import { intent } from '@intlify/core'\nconst x = intent('Save')\n";
-        let analysis = analyze(&config, &context, &[unit("src/app.ts", source)]).unwrap();
+        let analysis = analyze(
+            &config,
+            &context,
+            &[unit("src/app.ts", source)],
+            &Record::default(),
+        )
+        .unwrap();
         assert!(analysis.inventory.inventory().declarations().is_empty());
     }
 
@@ -461,9 +687,9 @@ mod tests {
             .iter()
             .map(|(path, text)| unit(path, &format!("{IMPORTS}{text}\n")))
             .collect();
-        let diagnostics = match analyze(&config, &context, &captured) {
+        let diagnostics = match analyze(&config, &context, &captured, &Record::default()) {
             Ok(analysis) => analysis.diagnostics,
-            Err(AnalysisFailure::Blocked(diagnostics)) => diagnostics,
+            Err(AnalysisFailure::Blocked(diagnostics, _)) => diagnostics,
             Err(other) => panic!("{other}"),
         };
         diagnostics
@@ -580,7 +806,7 @@ mod tests {
                 ..config()
             };
             let context = context_for(&config).unwrap();
-            let analysis = analyze(&config, &context, &units).unwrap();
+            let analysis = analyze(&config, &context, &units, &Record::default()).unwrap();
             assert_eq!(analysis.diagnostics.len(), warnings);
             let found = Strings::of_analyzed(&config, &context, &units, &analysis).unwrap();
             let [(_, range)] = &found.undecided[..] else {
@@ -601,7 +827,7 @@ mod tests {
                 ..config()
             };
             let context = context_for(&config).unwrap();
-            let analysis = analyze(&config, &context, &units).unwrap();
+            let analysis = analyze(&config, &context, &units, &Record::default()).unwrap();
             assert_eq!(analysis.diagnostics.len(), warnings);
             let unasked_in = analysis
                 .unasked
@@ -634,7 +860,7 @@ mod tests {
                 ..config()
             };
             let context = context_for(&config).unwrap();
-            let analysis = analyze(&config, &context, &units).unwrap();
+            let analysis = analyze(&config, &context, &units, &Record::default()).unwrap();
             // Each is asked about, but for the last of the longer list.
             let asked = |code: &str| {
                 let details = analysis.diagnostics.iter().map(Diagnostic::detail);
@@ -655,12 +881,162 @@ mod tests {
     }
 
     #[test]
+    fn an_analysis_of_every_string_has_room_for_as_many_as_the_units_may_have_bytes() {
+        let limits = Asks::Every.limits();
+        let diagnostics = limits.authoring.diagnostics;
+        assert!(limits.undecided_strings.min(diagnostics) >= limits.total_bytes);
+    }
+
+    #[test]
+    fn what_is_put_off_has_no_string_listed_where_none_is_asked_about() {
+        let source = "export const LABELS = ['Save', 'open']\n";
+        let units = [unit("src/a.ts", source)];
+        for text_check in [true, false] {
+            let config = ProjectConfig {
+                text_check,
+                ..config()
+            };
+            let context = context_for(&config).unwrap();
+            let mut record = Record::default();
+            let places = places_to_put_off(&config, &context, &units).unwrap();
+            record.add("src/a.ts", &places["src/a.ts"], |_| true);
+            let analysis = analyze(&config, &context, &units, &record).unwrap();
+            assert_eq!(analysis.aside.diagnostics.len(), 1, "{text_check}");
+            assert_eq!(analysis.unasked.len(), usize::from(text_check));
+        }
+    }
+
+    /// The diagnostics of `after`, one source, where the author put off each
+    /// place of `before`, what it was, that `is_named` holds for, and the
+    /// configuration asks about the strings or does not: the code of each, and
+    /// what it is of.
+    fn told_after(
+        text_check: bool,
+        (before, after): (&str, &str),
+        is_named: impl Fn(&Deferrable) -> bool,
+    ) -> Vec<(String, String)> {
+        let config = ProjectConfig {
+            text_check,
+            ..config()
+        };
+        let context = context_for(&config).unwrap();
+        let places = places_to_put_off(&config, &context, &[unit("src/a.ts", before)]).unwrap();
+        let mut record = Record::default();
+        record.add("src/a.ts", &places["src/a.ts"], is_named);
+        let analysis = analyze(&config, &context, &[unit("src/a.ts", after)], &record);
+        let told = match analysis {
+            Ok(analysis) => analysis.diagnostics,
+            Err(AnalysisFailure::Blocked(diagnostics, _)) => diagnostics,
+            Err(other) => panic!("the sources are read: {other:?}"),
+        };
+        let told = told.iter().map(|diagnostic| {
+            let (_, at, code) = named(diagnostic).unwrap();
+            let [start, end] = [at.start(), at.end()].map(|at| usize::try_from(at).unwrap());
+            (code, after[start..end].to_owned())
+        });
+        told.collect()
+    }
+
+    #[test]
+    fn a_string_in_a_place_that_is_put_off_is_told_of_where_none_is_asked_about() {
+        let of = |shown: &str| {
+            format!(
+                "const box = document.querySelector('#box')!\n\
+                 box.innerHTML = {shown}\n\
+                 toast('Elsewhere')\n"
+            )
+        };
+        let before = of("wrap(name, 'Sent today')");
+        for (shown, new) in [
+            ("wrap(name, 'Sent today', 'Not sent')", "'Not sent'"),
+            ("wrap(name, 'Sent this week')", "'Sent this week'"),
+            ("wrap(name, 'Sent today', `Not ${sent}`)", "`Not ${sent}`"),
+        ] {
+            let change = (&*before, &*of(shown));
+            // Elsewhere, a string is asked about where the configuration has it.
+            let [asked, unasked] =
+                [true, false].map(|text_check| told_after(text_check, change, |_| true));
+            let texts = |told: &[(String, String)]| {
+                let texts = told.iter().map(|(_, text)| text.clone());
+                texts.collect::<Vec<String>>()
+            };
+            assert!(
+                texts(&asked).contains(&new.to_owned()),
+                "{shown}: {asked:?}"
+            );
+            assert_eq!(texts(&unasked), texts(&asked), "{shown}");
+        }
+        // Where the place is not put off, that is told of, and nothing in it.
+        let told = told_after(false, (&before, &before), |_| false);
+        assert_eq!(
+            told,
+            [(
+                "text-unfollowed".to_owned(),
+                "wrap(name, 'Sent today')".to_owned()
+            )]
+        );
+        // So it is where only what is in it is put off.
+        let strings = |place: &Deferrable| asks_about_a_string(&place.kind);
+        assert_eq!(told_after(false, (&before, &before), strings), told);
+        // And what no place is around is not told of.
+        let change = (&*before, &*before.replace("'Elsewhere'", "'Anywhere'"));
+        assert_eq!(told_after(false, change, |_| true), []);
+    }
+
+    #[test]
+    fn a_string_beside_a_place_that_is_put_off_is_told_of_where_none_is_asked_about() {
+        let of = |sink: &str, value: &str| {
+            format!(
+                "const box = document.querySelector('#box')!\n\
+                 box.{sink} = {value}\n\
+                 toast(ok ? 'Elsewhere' : name)\n"
+            )
+        };
+        for (sink, before, after, new) in [
+            // Of the branches of a value, the first that is no string is told of.
+            (
+                "textContent",
+                "ok ? 'Sent today' : name",
+                "ok ? 'Sent today' : name ?? 'Nobody'",
+                "'Nobody'",
+            ),
+            (
+                "title",
+                "ok ? 'Sent' : name",
+                "ok ? 'Not sent' : name",
+                "'Not sent'",
+            ),
+            // So is the first value of those in markup.
+            (
+                "innerHTML",
+                "`<p>${name}</p><p>${row(1)}</p>`",
+                "`<p>${name}</p><p>${row(1, 'Sent today')}</p>`",
+                "'Sent today'",
+            ),
+        ] {
+            let change = (&*of(sink, before), &*of(sink, after));
+            for text_check in [true, false] {
+                let told = told_after(text_check, change, |_| true);
+                let code = "text-undecided".to_owned();
+                assert_eq!(told, [(code, new.to_owned())], "{sink}, {text_check}");
+            }
+            // Where the place is not put off, that is told of, and nothing else.
+            let told = told_after(false, change, |_| false);
+            let [(code, _)] = &told[..] else {
+                panic!("one place is told of: {told:?}");
+            };
+            assert!(!asks_about_a_string(code), "{sink}: {told:?}");
+        }
+    }
+
+    #[test]
     fn a_unit_that_does_not_parse_blocks_the_inventory() {
         let config = config();
         let context = context_for(&config).unwrap();
-        let result = analyze(&config, &context, &[unit("src/app.ts", "const = ;\n")]);
+        let units = [unit("src/app.ts", "const = ;\n")];
+        let result = analyze(&config, &context, &units, &Record::default());
         assert!(
-            matches!(result, Err(AnalysisFailure::Blocked(diagnostics)) if !diagnostics.is_empty())
+            matches!(result, Err(AnalysisFailure::Blocked(diagnostics, _)) if !diagnostics.is_empty())
         );
     }
 }
