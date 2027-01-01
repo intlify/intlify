@@ -18,7 +18,7 @@
 //! [`Build::unchanged`] reads the files again, to say whether the project is
 //! still as the build read it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
 use intlify_authoring::{
@@ -29,6 +29,7 @@ use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, ContinuityFailure,
     IdentityWorkspace, MessageIntentBody, PreviousUpdate, RetainedSources,
 };
+use intlify_authoring_js::literal::spelled_in;
 use intlify_execution::{
     compare_translation, prepare as prepare_message, source_kinds, Kind, Unsupported,
 };
@@ -41,7 +42,7 @@ use intlify_target_web::{
     lower_module_for_release, lower_module_recording, Admission, LocaleMessage, LoweringFailure,
 };
 
-use crate::analysis::{self, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
+use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::deferred::{Deferral, Deferred, Record};
 use crate::describe;
@@ -65,7 +66,7 @@ use crate::text::{self, below};
 use crate::translations::{
     fallback_line, translation_mends, tried_clause, usable, Judged, TranslationProblem,
 };
-use crate::units::{all_refused, to_lower, UnitBuild};
+use crate::units::{all_refused, source_of, to_lower, UnitBuild};
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
@@ -107,9 +108,45 @@ pub struct Build {
     page: PageRead,
     /// What the project's author put off, which is not among `warnings`.
     deferral: Deferral,
+    /// Where that is in each unit that has any.
+    put_off: BTreeMap<String, PutOff>,
     /// What a production build's outputs carry; a development build has
     /// none.
     release: Option<Release>,
+}
+
+/// Where the diagnostics of a unit are, some of which are put off.
+#[derive(Debug, Clone, Default)]
+struct PutOff {
+    places: Vec<ByteRange>,
+    /// Where each of the others is, and each text that is Intlify's to show,
+    /// such as a message, which a page knows by itself. One may be in one of
+    /// those.
+    others: Vec<ByteRange>,
+}
+
+impl PutOff {
+    /// Of each unit of `analysis` of which something is put off, by its name.
+    fn of(analysis: &Analysis) -> BTreeMap<String, Self> {
+        let mut units: BTreeMap<String, Self> = BTreeMap::new();
+        for diagnostic in &analysis.aside.diagnostics {
+            let at = diagnostic.location();
+            let unit = at.source().unit().as_str().to_owned();
+            units.entry(unit).or_default().places.extend(at.range());
+        }
+        for diagnostic in &analysis.diagnostics {
+            let at = diagnostic.location();
+            if let Some(unit) = units.get_mut(at.source().unit().as_str()) {
+                unit.others.extend(at.range());
+            }
+        }
+        for (unit, forms) in &analysis.aside.forms {
+            if let Some(unit) = units.get_mut(unit) {
+                unit.others.extend(forms);
+            }
+        }
+        units
+    }
 }
 
 /// Why a build cannot be prepared.
@@ -878,6 +915,7 @@ pub fn prepare_for(config: &ProjectConfig, mode: Mode) -> Result<Build, BuildFai
         exclude: config.exclude.clone(),
         page,
         deferral: survey.deferral,
+        put_off: PutOff::of(&survey.analysis),
         release,
     })
 }
@@ -1256,6 +1294,20 @@ impl Build {
         &self.deferral
     }
 
+    /// The texts of what the project's author put off in the units, as far as
+    /// those spell them, each with a U+0000 for what they do not, such as a
+    /// value.
+    #[must_use]
+    pub fn deferred_texts(&self) -> BTreeSet<String> {
+        let units = self.put_off.iter().flat_map(|(name, put_off)| {
+            let unit = &self.units[name];
+            let text = source_of(unit).unwrap_or_default();
+            let PutOff { places, others } = put_off;
+            spelled_in(text, unit.kind.grammar(), places, others)
+        });
+        units.collect()
+    }
+
     /// Whether the file at `path`, below the project root, is a source unit,
     /// so that the analysis read it.
     pub fn read(&self, path: &str) -> bool {
@@ -1451,10 +1503,12 @@ mod tests {
 
     use super::*;
     use crate::config::read_config;
+    use crate::defer::defer;
     use crate::deferred::{places_of, Deferrable, RECORD};
     use crate::html::PAGE;
     use crate::identity::{init, update};
     use crate::kept::KeptBy;
+    use crate::scope::WHOLE;
 
     const APP: &str = concat!(
         "import { intent, mf2, noIntent } from 'intlify'\n",
@@ -3587,6 +3641,107 @@ mod tests {
         fs::write(dir.path().join("src/app.ts"), stopped).unwrap();
         assert!(matches!(update(&config), Err(IdentityFailure::Blocked(..))));
         assert_eq!(of_pages(), ["'Inbox'"]);
+    }
+
+    #[test]
+    fn what_is_put_off_is_known_by_the_texts_the_files_of_the_project_spell() {
+        let put_off = concat!(
+            "const names = ['Team inbox', `Open ${names.length} items`]\n",
+            "document.title = 'It\\'s ' + names[0]\n",
+            "document.body.innerHTML = '<b>Rename</b> <i title=\"Q&amp;A\">it</i>'\n",
+        );
+        let (dir, config) = project_with_a_page(APP);
+        fs::write(dir.path().join("src/names.ts"), put_off).unwrap();
+        fs::write(dir.path().join("about.html"), "<p>About &amp; more</p>").unwrap();
+        defer(&config, &WHOLE, &[]).unwrap();
+        let mut record = Record::read(dir.path()).unwrap();
+        record.add(
+            "about.html",
+            &[Deferrable::of_page("About &amp; more")],
+            |_| true,
+        );
+        write_record(&record, dir.path());
+        // One that is written since is not put off.
+        fs::write(
+            dir.path().join("src/names.ts"),
+            format!("{put_off}show('Sent')\n"),
+        )
+        .unwrap();
+        update(&config).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
+        assert_eq!(
+            Vec::from_iter(build.deferred_texts()),
+            [
+                "\0Rename\0Q&amp;A\0it\0",
+                "It's \0",
+                "Open \0 items",
+                "Team inbox",
+            ]
+        );
+        // The pages are read as they are now.
+        let record = build.deferral().record();
+        let of_pages = || record.page_texts(dir.path());
+        assert_eq!(of_pages(), ["Inbox", "About & more"]);
+        fs::write(dir.path().join(PAGE), "<title>Sent</title>\n").unwrap();
+        fs::remove_file(dir.path().join("about.html")).unwrap();
+        assert!(of_pages().is_empty());
+    }
+
+    #[test]
+    fn what_intlify_shows_in_a_place_that_is_put_off_is_no_text_of_it() {
+        let title = concat!(
+            "import { intent, noIntent } from 'intlify'\n",
+            "const parts = [intent('Sent today'), noIntent('Ada', 'a name'), 'Team inbox']\n",
+            "const name = () => parts[0]\n",
+            "document.title = [name(), intent('Inbox of {$name}', { name: 'Bea' }), 'Draft'].join(' ')\n",
+        );
+        let (dir, config) = project_with_a_page(APP);
+        fs::write(dir.path().join("src/title.ts"), title).unwrap();
+        defer(&config, &WHOLE, &[]).unwrap();
+        update(&config).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
+        let texts = Vec::from_iter(build.deferred_texts());
+        assert_eq!(texts, ["Draft", "Team inbox"]);
+    }
+
+    #[test]
+    fn what_is_written_since_in_a_place_that_is_put_off_is_no_text_of_it() {
+        let rows = "document.body.innerHTML = rows.map((row) => `<li title=\"A draft\">${row ? 'Sent today' : 'Not sent'} <b>Draft</b></li>`).join(' Next ')\n";
+        let (dir, config) = project_with_a_page(APP);
+        let path = dir.path().join("src/rows.ts");
+        let declared = "const rows = [1, 2]\n";
+        fs::write(&path, format!("{declared}{rows}")).unwrap();
+        defer(&config, &WHOLE, &[]).unwrap();
+        let more = rows
+            .replace("A draft", "A new hint")
+            .replace("Sent today", "Left on Monday")
+            .replace("<b>", "Almost <b>");
+        fs::write(&path, format!("{declared}{more}")).unwrap();
+        update(&config).unwrap();
+        let build = prepare_for(&config, Mode::Development).unwrap();
+        let texts = build.deferred_texts();
+        for (text, is_put_off) in [
+            (" Next ", true),
+            ("A new hint", false),
+            // A text in markup is told of with each value in it.
+            ("Left on Monday", false),
+            ("Not sent", false),
+            ("Almost", false),
+        ] {
+            let has = texts.iter().any(|spelled| spelled.contains(text));
+            assert_eq!(has, is_put_off, "{text} in {texts:?}");
+        }
+        let told: Vec<&str> = build
+            .warnings()
+            .iter()
+            .map(|one| one.place.text.as_str())
+            .collect();
+        for text in ["A new hint", "Left on Monday", "Almost"] {
+            assert!(
+                told.iter().any(|one| one.contains(text)),
+                "{text} in {told:?}"
+            );
+        }
     }
 
     #[test]

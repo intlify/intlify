@@ -18,7 +18,10 @@
  * and not at each word. A text is reported once until the page loads again,
  * whatever numbers are in it. Of texts in places that are alike, such as the
  * rows of a table, only the first ones are. Of a long text whose lines
- * passed, such as a log, only the lines added to them are read again.
+ * passed, such as a log, only the lines added to them are read again. What
+ * the project's author put off is not reported, where the page shows it as
+ * the project's files spell it; a test that asks what the page shows is told
+ * of it.
  *
  * It finds what is on the page while it runs, so a text is found once the
  * page has shown it. A text the application writes that is the same, letter
@@ -32,12 +35,13 @@
 import { mayHoldTag } from './markup.ts'
 import { isConnected, isElement, prototypeWith } from './nodes.ts'
 import { delayed, paced } from './pace.ts'
-import { hasPassed, kept, recordOf } from './passed.ts'
+import { besides, hasPassed, kept, recordOf } from './passed.ts'
 import { inReports, isReport, keyOf, lineOf, PAGE_REPORT, said } from './report.ts'
 import { DECIDING_ATTRIBUTES, shownIn, shownNow, TOLD_ATTRIBUTES, toldBy } from './shown.ts'
 import { LONG } from './texts.ts'
 import { kindOf, locator } from './unlocalized.ts'
 
+import type { Besides } from './passed.ts'
 import type { NamedText, PageReport } from './report.ts'
 import type { Shown } from './shown.ts'
 
@@ -89,16 +93,21 @@ const checked = new WeakSet<Document>()
  * runs too.
  *
  * @param own - Whether the page's file is the project's. What another page holds when it starts {@link passPage | passed}.
+ * @param deferred - The texts of what the project's author put off, which the dev server says the number of.
  * @param server - The connection to the dev server, which logs what is found; none where the server has none.
  * @returns What ends the check.
  */
-export function checkPage(own: boolean, server?: Connection): () => void {
+export function checkPage(
+  own: boolean,
+  deferred: readonly string[] = [],
+  server?: Connection
+): () => void {
   if (checked.has(document)) {
     return () => {}
   }
   checked.add(document)
   recordOf()
-  const texts = finding()
+  const texts = finding(besides(deferred))
   const report = (at: number): void => {
     for (const some of inReports(texts.settled(at - SETTLED))) {
       const found = { page: location.pathname, lang: document.documentElement.lang, texts: some }
@@ -176,9 +185,10 @@ export function passPage(onRoot?: (root: ShadowRoot) => void): void {
  * What finds, of the texts a page shows, those that did not pass through
  * Intlify, each once it has been there for long enough.
  *
+ * @param deferred - The texts that are not told of either.
  * @returns What finds them.
  */
-function finding(): Finding {
+function finding(deferred: Besides): Finding {
   // What the texts told are known by, and the lines that tell them, which a
   // page that shows its console shows.
   const told = new Set<string>()
@@ -188,7 +198,7 @@ function finding(): Finding {
   // which no more is.
   const counts = new Map<string, number>()
   const full = new Set<string>()
-  const isOther = passing()
+  const isOther = passing(deferred)
   return {
     see(shown, at) {
       for (const one of shown) {
@@ -256,16 +266,17 @@ function firstOf(shown: readonly Shown[], isIt: (now: Shown) => boolean): Shown 
  * long as all of it each time. A short one is read whole, which takes less
  * than to look for it in the long one its element held.
  *
+ * @param deferred - The texts that count as if they had.
  * @returns The function that tells it.
  */
-function passing(): (shown: Shown) => boolean {
+function passing(deferred: Besides): (shown: Shown) => boolean {
   // Of the long text each element held last, the lines that had passed.
   const lines = new WeakMap<Element, string>()
   return shown => {
     const { text, element } = shown
     const isLong = text.length >= LONG
     const read = isLong ? addedTo(lines.get(element) ?? '', text) : text
-    if (!hasPassed(read, undefined, mayHoldTag(shown))) {
+    if (!hasPassed(read, undefined, mayHoldTag(shown), deferred)) {
       return !isReport(text)
     }
     if (isLong) {

@@ -155,6 +155,26 @@ describe('checkPage', () => {
     expect(await warned()).toEqual([])
   })
 
+  test('what is put off is not reported, where the page shows it as it is written', async () => {
+    main.innerHTML = '<h1>Inbox</h1>'
+    stop = checkPage(true, ['Inbox', 'Open ', ' items', 'Rename', 'Q&amp;A', 'Loading'])
+    expect(warn).not.toHaveBeenCalled()
+    // Around a number, in markup, and as a part of a text that Intlify wrote.
+    main.innerHTML = `<p>Open 3 items</p><b title="Q&amp;A">Rename</b><i>${kept('Ada')} Loading</i>`
+    expect(await warned()).toEqual([])
+  })
+
+  test('what is not put off is reported beside what is, as is a text that shows a value', async () => {
+    stop = checkPage(true, ['Inbox', 'Dear '])
+    main.innerHTML = '<h1>Inbox</h1><p>Dear Ada</p><p>Inbox zero</p>'
+    expect(await warned()).toEqual([
+      about(
+        { text: 'Dear Ada', element: 'body > main > p:nth-of-type(1)', attribute: null },
+        { text: 'Inbox zero', element: 'body > main > p:nth-of-type(2)', attribute: null }
+      )
+    ])
+  })
+
   test('the text of an element added later is reported', async () => {
     stop = checkPage(true)
     main.innerHTML = '<ul><li>One</li><li aria-label="Second">Two</li></ul>'
@@ -970,7 +990,7 @@ describe('checkPage', () => {
   test('what is reported is sent to the dev server too, in as many parts', async () => {
     const send = vi.fn<(event: string, data: unknown) => void>()
     document.documentElement.lang = 'ja'
-    stop = checkPage(true, { send })
+    stop = checkPage(true, [], { send })
     main.innerHTML = '<h1 title="Hint">Inbox</h1>'
     const page = { page: location.pathname, lang: 'ja' }
     expect(await warned()).toHaveLength(1)

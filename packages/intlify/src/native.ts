@@ -315,6 +315,13 @@ export interface DevelopmentBuild extends Build {
    */
   untranslated(): string
   /**
+   * List the texts of what the project's author put off, for the check of a
+   * page not to tell of them again.
+   *
+   * @returns The texts, as far as the project's files spell them, each with a U+0000 for what they do not, such as a value. While it cannot be built, those of its source units are of the last build.
+   */
+  deferredTexts(): string[]
+  /**
    * List what the dev server warns of, which stops at none of it.
    *
    * @returns The warnings of the build, and those of the project alone while something keeps one from being made.

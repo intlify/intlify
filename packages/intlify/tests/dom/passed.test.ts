@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { givenLocales, hasPassed, isRecording, kept, recorded, recordOf } from '../../src/passed.ts'
+import { mayHoldTag } from '../../src/markup.ts'
+import {
+  besides,
+  givenLocales,
+  hasPassed,
+  isRecording,
+  kept,
+  recorded,
+  recordOf
+} from '../../src/passed.ts'
+import { shownIn } from '../../src/shown.ts'
 import { noTexts, RECENT } from '../../src/texts.ts'
 
 import type * as Record from '../../src/passed.ts'
+import type { Besides } from '../../src/passed.ts'
 import type { LocaleModule } from 'virtual:intlify/locales'
 
 /** What a call of a generated function records its failures through. */
@@ -333,6 +344,17 @@ describe('kept', () => {
       expect(hasPassed('Bea left', 'ja')).toBe(false)
     })
 
+    test.each([
+      { what: 'a line break', value: 'Ada\nBea' },
+      { what: 'a U+0000', value: 'Ada\0Bea' }
+    ])('what it says after a value with $what does not stay as written', ({ value }) => {
+      const text = (name: string): string => `${name} left`
+      give(text, value)
+      kept(text(value))
+      expect(hasPassed('Ada', 'ja')).toBe(true)
+      expect(hasPassed('Bea left', 'ja')).toBe(false)
+    })
+
     test('one that is a value of another message too is still of its locale', () => {
       const text = recorded(en).messages[0]?.([], context) ?? ''
       recorded(en).parts?.[2]?.([text], context)
@@ -516,6 +538,111 @@ describe('hasPassed', () => {
     return [...(locale === undefined ? written : given.get(locale)!).unread.keys()]
   }
 
+  test('a text given besides has for the one who asks with it, and for no other', () => {
+    kept('Ada')
+    recorded(moduleOf('en', ['You', ''])).messages[0]?.([], context)
+    const beside = besides(['Inbox', 'Q&amp;A', ' has left'])
+    const shown = ['Inbox', 'Q&A', 'Ada has left', 'You has left', 'Bea has left']
+    const passed = (given?: Besides): string[] =>
+      shown.filter(text => hasPassed(text, undefined, false, given))
+    for (let time = 0; time < 2; time++) {
+      expect(passed(beside)).toEqual(['Inbox', 'Q&A', 'Ada has left', 'You has left'])
+      expect(passed()).toEqual([])
+    }
+  })
+
+  test('each text given besides has, however many they are', () => {
+    const beside = besides(Array.from({ length: 2 * RECENT + 1 }, (_, n) => `Row ${n}`))
+    for (const text of ['Row 0', `Row ${RECENT}`, `Row ${2 * RECENT}`]) {
+      expect(hasPassed(text, undefined, false, beside)).toBe(true)
+    }
+  })
+
+  describe('each text of a template given besides has', () => {
+    /**
+     * The texts of a page that are not as they should be: each passes with
+     * what the source spells of it, and none does without.
+     *
+     * @param template - The HTML of the page, with a `${}` for each value.
+     * @param value - Each value of it.
+     * @param spelled - What the source spells of it, where each value is a U+0000.
+     * @returns How many texts the page has, and the ones that are not so.
+     */
+    function mistaken(
+      template: string,
+      value: string,
+      spelled: readonly string[] = [template.replaceAll('${}', '\0')]
+    ): { count: number; texts: string[] } {
+      const page = new DOMParser().parseFromString(template.replaceAll('${}', value), 'text/html')
+      const shown = shownIn(page)
+      const beside = besides(spelled)
+      const texts = shown
+        .filter(one => {
+          const mayHold = mayHoldTag(one)
+          const isPassed = hasPassed(one.text, undefined, mayHold, beside)
+          return !isPassed || hasPassed(one.text, undefined, mayHold)
+        })
+        .map(({ text }) => text)
+      return { count: shown.length, texts }
+    }
+
+    test.each([
+      { where: 'before a text', template: '<li class="row-${}">Open</li>', count: 1 },
+      { where: 'in a text', template: '<li>${} items</li>', count: 1 },
+      { where: 'in a value a reader is told', template: "<b title='${} items'>Open</b>", count: 2 },
+      { where: 'before such a value', template: '<i id="${}" title="Later">Open</i>', count: 2 },
+      { where: 'with no quotes', template: '<i id=${} title="Later">Open</i>', count: 2 },
+      { where: 'for attributes', template: '<input ${} placeholder="Search">', count: 1 },
+      {
+        where: 'in several tags',
+        template: '<p lang="${}">Read <a id="${}">the guide</a> first',
+        count: 3
+      }
+    ])('with a value $where', ({ template, count }) => {
+      expect(mistaken(template, '3')).toEqual({ count, texts: [] })
+    })
+
+    test('with a value for the name of a tag', () => {
+      const template = '<${} title="Later">Open</${}>'
+      expect(mistaken(template, 'b')).toEqual({ count: 2, texts: [] })
+    })
+
+    test('with what the code adds of it from within a tag on', () => {
+      const template = '<li class="${}">Open</li>'
+      const spelled = ['<li class="', '">Open</li>']
+      expect(mistaken(template, '3', spelled)).toEqual({ count: 1, texts: [] })
+    })
+  })
+
+  test('a part of a text given besides has not where a sign alone is the end of a tag', () => {
+    const beside = besides(['Settings > Privacy'])
+    const shown = ['Settings > Privacy', 'Settings', 'Privacy']
+    expect(shown.map(text => hasPassed(text, undefined, false, beside))).toEqual([
+      true,
+      false,
+      false
+    ])
+  })
+
+  test('a letter given besides is a part of no word', () => {
+    const beside = besides(['S', 'A', 'V', 'E', '年'])
+    const shown = ['A', 'A: 3', 'S/A', 'SAVE', 'SA', '年年']
+    expect(shown.map(text => hasPassed(text, undefined, false, beside))).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ])
+  })
+
+  test('a letter the page was given is a part of a word, as an initial is', () => {
+    kept('J')
+    kept('D')
+    expect(hasPassed('JD', undefined, false, besides(['Inbox']))).toBe(true)
+  })
+
   test('with a locale, a text of another locale has not', () => {
     recorded(moduleOf('en', ['Save', 'Hello '])).messages[0]?.([], context)
     recorded(moduleOf('ja', ['保存', 'こんにちは '])).messages[0]?.([], context)
@@ -615,6 +742,12 @@ describe('hasPassed', () => {
       const others = ['Open the', 'Open < the', 'Q&A']
       expect(others.filter(text => !hasPassed(text, undefined, true))).toEqual(others)
     })
+  })
+
+  test('a text with a tag in it has not once HTML given besides stopped in one', () => {
+    const beside = besides(['<title>Bea'])
+    const shown = ['Bea', 'Open the<b class=']
+    expect(shown.map(text => hasPassed(text, undefined, true, beside))).toEqual([true, false])
   })
 
   test('with a locale, a text with a tag in it has not where HTML of another stopped in one', () => {

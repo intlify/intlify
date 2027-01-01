@@ -29,7 +29,7 @@ use intlify_shared_json::decode;
 use intlify_shared_json::encoding::digest_bytes;
 use serde_json::{json, Value};
 
-use crate::html::{is_other_page, told_of_others};
+use crate::html::{is_other_page, told_of_others, told_of_page};
 use crate::identity::{About, Warning};
 use crate::names::composed;
 use crate::scaffold::Beside;
@@ -732,6 +732,15 @@ impl Record {
         let permissions = fs::metadata(&place).ok().map(|kept| kept.permissions());
         let beside = Beside::write(&place, &self.to_string(), permissions)?;
         beside.place()
+    }
+
+    /// The text of each of its places in a page of the project at `root`, as the
+    /// pages are now.
+    pub(crate) fn page_texts(&self, root: &Path) -> Vec<String> {
+        let others = told_of_others(root, self).into_iter();
+        let pages = told_of_page(root, self).into_iter();
+        let pages = pages.chain(others.map(|(_, page)| page));
+        pages.flat_map(|page| page.texts).collect()
     }
 
     /// Whether it has a place of the file at `path`.

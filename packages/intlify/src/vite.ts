@@ -471,13 +471,17 @@ export default function intlify(
       }
     }
   }
-  // Once a file of the project changed, have each module made of it made
-  // again, and what there is to say of it said again.
-  const renew = () => {
-    serving?.changed()
+  // Once a page changed, have each module made again, as the check of the page
+  // is given what is put off of it, and say again what there is to say.
+  const retell = () => {
     invalidate()
     unlocalized.clear()
     logSoon()
+  }
+  // Once a file of the project changed, have it read again too.
+  const renew = () => {
+    serving?.changed()
+    retell()
   }
   // Have each open page loaded again, as it holds modules of the project as
   // it was, which one made now may not fit. A test runner's page is its own,
@@ -736,8 +740,12 @@ export default function intlify(
       }
       if (id === RESOLVED + OWN_PAGE || id === RESOLVED + OTHER_PAGE) {
         const own = id === RESOLVED + OWN_PAGE
-        const checked = `checkPage(${isConnected(serverOf(this)) ? `${own}, import.meta.hot` : own})`
-        return `import { checkPage, passPage } from ${JSON.stringify(PAGE_CHECK)}\n${devCheck ? checked : 'passPage()'}\n`
+        const check = (): string => {
+          // The files are looked at once the page asks for the catalog.
+          const given = [own, JSON.stringify(served().deferredTexts())]
+          return `checkPage(${[...given, ...(isConnected(serverOf(this)) ? ['import.meta.hot'] : [])].join(', ')})`
+        }
+        return `import { checkPage, passPage } from ${JSON.stringify(PAGE_CHECK)}\n${devCheck ? check() : 'passPage()'}\n`
       }
       if (id === RESOLVED + SERVICES) {
         // The same for every project, so nothing about the build can fail it.
@@ -850,10 +858,8 @@ export default function intlify(
         return undefined
       }
       if (file.endsWith('.html')) {
-        // What the page still shows as written once it loads is said again,
-        // and how much of it is put off.
-        unlocalized.clear()
-        logSoon()
+        // What it still shows as written once it loads is said again.
+        retell()
       }
       if (!isChange(this, file)) {
         return undefined

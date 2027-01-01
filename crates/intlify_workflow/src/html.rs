@@ -71,6 +71,8 @@ pub struct Told {
     /// The places whose author may put them off, those that did among them;
     /// `None` of a page that could not be read.
     pub(crate) found: Option<Vec<Deferrable>>,
+    /// The text of each place that is put off, as the page holds it.
+    pub(crate) texts: Vec<String>,
 }
 
 /// What is told of the page of the project at `root`, as [`told_at`] gives it.
@@ -125,11 +127,14 @@ pub fn told_of(path: &str, source: &str, record: &Record) -> Told {
         .map(|run| Deferrable::of_page(&run.text))
         .collect();
     let mut warnings: Vec<(usize, Warning)> = Vec::new();
-    let mut put_off = Vec::new();
+    let (mut put_off, mut texts) = (Vec::new(), Vec::new());
     for (run, answer) in runs.into_iter().zip(record.answers(path, &found)) {
         let (at, warning) = warned(run.at, &quoted(&run.text), &PAGE_TEXT, answer.about());
         match answer {
-            Answer::PutOff => put_off.push(warning),
+            Answer::PutOff => {
+                put_off.push(warning);
+                texts.push(run.read);
+            }
             Answer::Told | Answer::TooMany { .. } => warnings.push((at, warning)),
         }
     }
@@ -142,6 +147,7 @@ pub fn told_of(path: &str, source: &str, record: &Record) -> Told {
         warnings: warnings.into_iter().map(|(_, warning)| warning).collect(),
         put_off,
         found: Some(found),
+        texts,
     }
 }
 

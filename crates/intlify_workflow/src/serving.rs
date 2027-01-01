@@ -14,6 +14,7 @@
 //! holds, and where the code of a unit is not what the build read. Whenever
 //! that finds a change, all it made of the project before is out of date.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::build::{prepare_for, project_warnings, Build, BuildFailure, Mode};
@@ -27,6 +28,10 @@ pub struct Serving {
     config: PathBuf,
     profile: Option<String>,
     build: Option<Build>,
+    /// The texts of what the author put off in the sources, as the last build
+    /// that could be prepared has them. They say no more once the sources change,
+    /// but a page that is open shows them until it loads what they became.
+    texts: BTreeSet<String>,
 }
 
 /// Why a dev server has nothing to serve a module from.
@@ -63,6 +68,7 @@ impl Serving {
             config,
             profile,
             build: None,
+            texts: BTreeSet::new(),
         }
     }
 
@@ -143,6 +149,25 @@ impl Serving {
             },
             deferral,
         })
+    }
+
+    /// The texts of what the project's author put off, as
+    /// [`Build::deferred_texts`] gives those of the sources, and as the pages
+    /// have theirs now. While no build can be prepared, those of the sources are
+    /// as the last one had them.
+    #[must_use]
+    pub fn deferred_texts(&mut self) -> Vec<String> {
+        // A project that cannot be built is read again to find that out.
+        if self.record() == Record::default() {
+            return Vec::new();
+        }
+        if let Ok(build) = self.build() {
+            self.texts = build.deferred_texts();
+        }
+        let (record, root) = (self.record(), self.config.parent());
+        let pages = root.map(|root| record.page_texts(root)).unwrap_or_default();
+        let texts: BTreeSet<String> = self.texts.iter().cloned().chain(pages).collect();
+        texts.into_iter().collect()
     }
 
     /// What the project's author put off, as the build that serves the modules
@@ -301,6 +326,49 @@ mod tests {
         // What the sources have stays as the build read it.
         fs::remove_file(&about).unwrap();
         assert_eq!(counted(&mut serving), (1, 2));
+    }
+
+    #[test]
+    fn the_texts_that_are_put_off_are_those_of_the_last_build_and_of_the_pages() {
+        let (dir, mut serving) = served();
+        assert!(serving.deferred_texts().is_empty());
+        write_page(dir.path());
+        put_names_off(dir.path());
+        put_off(dir.path(), PAGE, &["Inbox", "Sent"]);
+        serving.changed();
+        assert_eq!(serving.deferred_texts(), ["Inbox", "Team inbox"]);
+        // A page that is open shows them while no build can be made, and each
+        // page is read as it is now.
+        fs::write(
+            dir.path().join("src/app.ts"),
+            "document.body.textContent = String(1)\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join(PAGE), "<h1>Sent</h1>\n").unwrap();
+        serving.changed();
+        assert!(serving.build().is_err());
+        assert_eq!(serving.deferred_texts(), ["Sent", "Team inbox"]);
+        // Once one can, those of the sources are its own.
+        save(dir.path(), "src/app.ts", APP);
+        fs::remove_file(dir.path().join("src/names.ts")).unwrap();
+        serving.changed();
+        assert_eq!(serving.deferred_texts(), ["Sent"]);
+        // And a project that puts nothing off any more has none, not even
+        // while no build can be made.
+        write_record(&Record::default(), dir.path());
+        serving.changed();
+        assert!(serving.deferred_texts().is_empty());
+        put_names_off(dir.path());
+        serving.changed();
+        assert_eq!(serving.deferred_texts(), ["Team inbox"]);
+        write_record(&Record::default(), dir.path());
+        fs::write(
+            dir.path().join("src/app.ts"),
+            "document.body.textContent = String(1)\n",
+        )
+        .unwrap();
+        serving.changed();
+        assert!(serving.deferred_texts().is_empty());
     }
 
     #[test]

@@ -112,6 +112,7 @@ function plugin(
       code: `script:${code}`
     })),
     untranslated: vi.fn<DevelopmentBuild['untranslated']>(() => '1 message:\n  a in ja'),
+    deferredTexts: vi.fn<DevelopmentBuild['deferredTexts']>(() => []),
     warnings: vi.fn<DevelopmentBuild['warnings']>(() => whole())
   }
   const native = {
@@ -1850,40 +1851,53 @@ describe('transformIndexHtml', () => {
     const { hook } = plugin({}, 'serve')
     // Each time one is served, whether its HTML was read before or not.
     expect([...own, ...own].map(page => scriptOf(hook, page))).toEqual(
-      Array.from({ length: 4 }, () => doing('checkPage(true, import.meta.hot)'))
+      Array.from({ length: 4 }, () => doing('checkPage(true, [], import.meta.hot)'))
     )
   })
 
   test('the dev server has a page of another program checked as such', () => {
     const { hook } = plugin({}, 'serve')
     expect(other.map(page => scriptOf(hook, page))).toEqual([
-      doing('checkPage(false, import.meta.hot)'),
-      doing('checkPage(false, import.meta.hot)')
+      doing('checkPage(false, [], import.meta.hot)'),
+      doing('checkPage(false, [], import.meta.hot)')
     ])
   })
 
   test('a page is given no connection to a dev server that has none', () => {
     const { hook } = plugin({}, 'serve', root, { server: { ws: false, fs: { allow: [] } } })
-    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true)'))
-    expect(scriptOf(hook, other[0])).toBe(doing('checkPage(false)'))
+    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, [])'))
+    expect(scriptOf(hook, other[0])).toBe(doing('checkPage(false, [])'))
   })
 
   test('a page is given the connection of its own dev server, whatever another has', () => {
     const { hook } = plugin({}, 'serve')
     const { server } = devServer({ ws: false })
     hook('configureServer')(server)
-    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, import.meta.hot)'))
+    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, [], import.meta.hot)'))
     const page = context({ environment: server.environments.client })
-    expect(hook('load').call(page, '\0virtual:intlify/page/own')).toBe(doing('checkPage(true)'))
+    expect(hook('load').call(page, '\0virtual:intlify/page/own')).toBe(doing('checkPage(true, [])'))
+  })
+
+  test('the check of a page is given what is put off, as it is when the page asks', () => {
+    const { development, hook } = plugin({}, 'serve')
+    development.deferredTexts.mockReturnValue(['Inbox', `It's "new"`])
+    const given = `["Inbox","It's \\"new\\""]`
+    expect([own[0], other[0]].map(page => scriptOf(hook, page))).toEqual([
+      doing(`checkPage(true, ${given}, import.meta.hot)`),
+      doing(`checkPage(false, ${given}, import.meta.hot)`)
+    ])
+    development.deferredTexts.mockReturnValue([])
+    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, [], import.meta.hot)'))
   })
 
   test('with devCheck off, only what a page of another program holds is told apart', () => {
-    const { hook } = plugin({ devCheck: false }, 'serve')
+    const { development, hook } = plugin({ devCheck: false }, 'serve')
     expect(own.map(page => scriptOf(hook, page))).toEqual([undefined, undefined])
     expect(other.map(page => scriptOf(hook, page))).toEqual([
       doing('passPage()'),
       doing('passPage()')
     ])
+    expect(development.deferredTexts).not.toHaveBeenCalled()
   })
 
   test.each([true, false, undefined])('a build adds nothing with devCheck: %s', devCheck => {
@@ -3017,9 +3031,17 @@ describe('hotUpdate', () => {
     expect(sent).toEqual([])
   })
 
-  test('another file is left alone', () => {
+  test('a changed page is left to Vite, and its check is given what is put off of it now', () => {
     const { update, invalidated, sent } = plugin()
     expect(update(resolve(root, 'about.html'))).toBeUndefined()
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([])
+  })
+
+  test('another file is left alone', () => {
+    const { update, invalidated, sent } = plugin()
+    expect(update(resolve(root, 'README.md'))).toBeUndefined()
     expect(invalidated).toEqual([])
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([])

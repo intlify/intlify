@@ -88,6 +88,8 @@ pub struct Aside {
     pub(crate) too_many: BTreeMap<Named, About>,
     /// Each string that is not put off and that is behind a place that is.
     behind: BTreeSet<Named>,
+    /// Where each message and each `noIntent()` is in each of those units.
+    pub(crate) forms: BTreeMap<String, Vec<ByteRange>>,
 }
 
 /// What a diagnostic is told from another by: the name of its unit, where it is
@@ -142,6 +144,8 @@ impl Aside {
             }
         }
         self.found.insert(unit.to_owned(), found);
+        self.forms
+            .insert(unit.to_owned(), reported.forms().to_vec());
         put_off
     }
 }

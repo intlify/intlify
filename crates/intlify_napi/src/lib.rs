@@ -535,6 +535,15 @@ impl DevelopmentBuild {
         })
     }
 
+    /// The texts of what the project's author put off, as far as its files
+    /// spell them, each with a U+0000 for what they do not, such as a value, for
+    /// the check of a page not to tell of them again. While no build can be
+    /// prepared, those of the source units are of the last one.
+    #[napi]
+    pub fn deferred_texts(&mut self) -> Vec<String> {
+        self.serving.deferred_texts()
+    }
+
     /// The warnings of each of `pages`, and of each of `modules`. A production
     /// build stops at each of them.
     #[napi]

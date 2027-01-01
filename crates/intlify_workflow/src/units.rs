@@ -134,7 +134,7 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
 }
 
 /// The source of `unit`, as text.
-fn source_of(unit: &UnitBuild) -> Result<&str, BuildFailure> {
+pub(crate) fn source_of(unit: &UnitBuild) -> Result<&str, BuildFailure> {
     std::str::from_utf8(&unit.bytes)
         .map_err(|_| BuildFailure::Compile(format!("{} is not UTF-8", unit.path)))
 }
