@@ -27,6 +27,7 @@ use crate::analysis::AnalysisFailure;
 use crate::args::Misuse;
 use crate::build::{BuildFailure, Uncovered};
 use crate::config::ConfigFailure;
+use crate::deferral;
 use crate::deferred::RECORD;
 use crate::describe;
 use crate::findings::Findings;
@@ -253,6 +254,9 @@ pub(crate) struct Failure {
     pub(crate) found: Findings,
     /// A sentence the error ends with, for a reader.
     pub(crate) note: Option<String>,
+    /// How much its author put off besides what stopped it, as a line for a
+    /// reader; empty where nothing is.
+    pub(crate) aside: String,
 }
 
 impl Failure {
@@ -270,6 +274,7 @@ impl Failure {
             brief: Vec::new(),
             found: Findings::default(),
             note: None,
+            aside: String::new(),
         }
     }
 
@@ -410,6 +415,12 @@ fn by_kind(kinds: &[Kind], unexplained: &str) -> Vec<Value> {
 /// Each kind of `warnings`, which the analysis or the build gave.
 pub(crate) fn warnings(warnings: &[Warning]) -> Vec<Value> {
     warned(&kinds(warnings))
+}
+
+/// Each kind of what is told of at `places`, which stop nothing as they are
+/// put off.
+pub(crate) fn places_by_kind(places: &[Warning]) -> Vec<Value> {
+    by_kind(&kinds(places), reason::BUILD_WARNING)
 }
 
 /// Each of `kinds`, which are of warnings, and whether it stops a production
@@ -1019,7 +1030,7 @@ pub(crate) fn identity_failure(
         )
         .with("path", context.path(record.place().0))
         .then(context.again(context.options, "Once that file can be written")),
-        IdentityFailure::Blocked(items, warnings, _) => {
+        IdentityFailure::Blocked(items, warnings, deferral) => {
             let found = Findings::new(items, warnings, context.scope);
             let mut failure = Failure::new(
                 &reason::BLOCKING_DIAGNOSTICS,
@@ -1034,12 +1045,18 @@ pub(crate) fn identity_failure(
             let (issues, warnings) = found.totals();
             failure.data.extend(part(
                 context.scope,
-                json!({ "issues": issues, "warnings": warnings }),
+                json!({
+                    "issues": issues,
+                    "warnings": warnings,
+                    "deferred": deferral.count().places,
+                }),
             ));
             failure.issues = by_kind(&found.here().stopping, reason::BUILD_ERROR);
             failure.warnings = warned(&found.here().warned);
             failure.found = found;
-            failure
+            failure.aside = deferral::besides(items.len(), deferral, context.options);
+            let part = deferral.within(context.scope).count();
+            failure.with("deferred", deferral::json(part))
         }
         IdentityFailure::TooMuchChanged(most) => {
             let part = most

@@ -22,7 +22,7 @@ use crate::deferred::{
     RECORD,
 };
 use crate::html::{told_of, told_of_others, told_of_page, PAGE};
-use crate::identity::{stops_a_check, IdentityFailure};
+use crate::identity::{option_words, stops_a_check, IdentityFailure};
 use crate::project::{capture, surveyed, warned_and_noted};
 use crate::report::{next_json, Context, Next};
 use crate::scope::Scope;
@@ -200,6 +200,29 @@ impl PutOff {
         most_first(counts)
     }
 
+    /// The options that list what is put off now of the part `scope`: of the
+    /// file that has the most of it, where it is in more than one.
+    fn listed(&self, scope: &Scope) -> (Vec<String>, &'static str) {
+        let part = self.deferral.within(scope);
+        let mut files: BTreeMap<&str, usize> = BTreeMap::new();
+        for warning in &part.places {
+            *files.entry(&warning.place.path).or_default() += 1;
+        }
+        let deferred = vec!["--deferred".to_owned()];
+        let (file, when) = match most_first(files).as_slice() {
+            [(most, _), _, ..] => (
+                option_words("--path", most),
+                "To list what is deferred in the file that has the most",
+            ),
+            [(only, _)] if self.deferral.count().files > 1 => (
+                option_words("--path", only),
+                "To list what is deferred there",
+            ),
+            _ => return (deferred, "To list what is deferred"),
+        };
+        ([deferred, file].concat(), when)
+    }
+
     /// What it did, for a reader: how much it put off, of which kinds, and what
     /// that means, what is left that nobody can, and what to do next.
     pub(crate) fn text(&self, context: &Context<'_>) -> String {
@@ -308,6 +331,11 @@ impl PutOff {
                 "To give each message an ID"
             };
             next.push(Next::of("registry update", context.options, when));
+        }
+        if !self.added.is_empty() {
+            let (words, when) = self.listed(context.scope);
+            let options = [&words[..], context.options].concat();
+            next.push(Next::of("status", &options, when));
         }
         next
     }
@@ -427,6 +455,8 @@ mod tests {
                 "Next steps:\n",
                 "  To give each message an ID, run:\n",
                 "    intlify registry update --cwd app\n",
+                "  To list what is deferred in the file that has the most, run:\n",
+                "    intlify status --deferred --path src/menu.ts --cwd app\n",
                 "  Commit .intlify/deferred with the sources\n",
             )
         );
@@ -449,6 +479,11 @@ mod tests {
                         "command": "intlify registry update --cwd app",
                         "argv": ["intlify", "registry", "update", "--cwd", "app"],
                         "when": "To give each message an ID",
+                    },
+                    {
+                        "command": "intlify status --deferred --path src/menu.ts --cwd app",
+                        "argv": ["intlify", "status", "--deferred", "--path", "src/menu.ts", "--cwd", "app"],
+                        "when": "To list what is deferred in the file that has the most",
                     },
                 ],
             })
@@ -478,6 +513,8 @@ mod tests {
                 "Next steps:\n",
                 "  To give each message an ID, run:\n",
                 "    intlify registry update --cwd app\n",
+                "  To list what is deferred, run:\n",
+                "    intlify status --deferred --cwd app\n",
                 "  Commit .intlify/deferred with the sources\n",
             )
         );
@@ -507,6 +544,8 @@ mod tests {
                 "Next steps:\n",
                 "  To see what is left, and how to fix it, run:\n",
                 "    intlify registry update --cwd app\n",
+                "  To list what is deferred, run:\n",
+                "    intlify status --deferred --cwd app\n",
                 "  Commit .intlify/deferred with the sources\n",
             )),
             "{text}"
@@ -517,7 +556,7 @@ mod tests {
         );
         assert_eq!(document["deferrable"], 3);
         assert_eq!(document["remaining"], json!([]));
-        assert_eq!(document["next"].as_array().unwrap().len(), 1);
+        assert_eq!(document["next"].as_array().unwrap().len(), 2);
         assert_eq!(recorded(dir.path()).len(), 2);
 
         let app = Scope::of(&["src/app.ts"], None);
@@ -528,6 +567,10 @@ mod tests {
                 "Deferred 1 more place in 1 file, in .intlify/deferred/places.jsonl; 3 places in 2 files are deferred now\n",
                 "  text-undecided  1\n",
             )),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  To list what is deferred there, run:\n    intlify status --deferred --path src/app.ts --cwd app\n"),
             "{text}"
         );
         assert_eq!(document["added"]["count"], 1);
@@ -580,6 +623,8 @@ mod tests {
                 "Next steps:\n",
                 "  To see what is left, and how to fix it, run:\n",
                 "    intlify registry update --cwd app\n",
+                "  To list what is deferred, run:\n",
+                "    intlify status --deferred --cwd app\n",
                 "  Commit .intlify/deferred with the sources\n",
             )),
             "{text}"
@@ -592,7 +637,7 @@ mod tests {
             ])
         );
         let next: Vec<&Value> = document["next"].as_array().unwrap().iter().collect();
-        assert_eq!(next.len(), 1);
+        assert_eq!(next.len(), 2);
         assert_eq!(next[0]["command"], "intlify registry update --cwd app");
         // What could be put off is.
         assert_eq!(document["outcome"], "deferred");
@@ -813,12 +858,12 @@ mod tests {
         let value = "text-unfollowed";
         let title = "sink-value-dynamic";
         let string = "text-undecided";
-        for (kind, kinds) in [
-            (None, vec![value, string, title]),
-            (Some(value), vec![value, string]),
-            (Some(title), vec![title]),
+        for (kind, kinds, left) in [
+            (None, vec![value, string, title], vec![]),
+            (Some(value), vec![value, string], vec![title]),
+            (Some(title), vec![title], vec![value]),
             // By its own kind, it is put off ahead of the place.
-            (Some(string), vec![string]),
+            (Some(string), vec![string], vec![value, title]),
         ] {
             let (dir, config) = project(&files);
             let scope = Scope::of(&[], kind);
@@ -833,6 +878,9 @@ mod tests {
                 .map(|line| line["kind"].as_str().unwrap())
                 .collect();
             assert_eq!(recorded, kinds, "{kind:?}");
+            // What is left stops a command, and that is all of it.
+            let (_, stopping) = crate::project::deferral(&config).unwrap();
+            assert_eq!(stopping, left.len(), "{kind:?}");
         }
         // So is what is beside a place, in the value that is shown.
         let beside = [
@@ -846,6 +894,7 @@ mod tests {
         let put_off = defer(&config, &WHOLE, &[]).unwrap();
         let kinds = [(title.to_owned(), 1), (string.to_owned(), 1)];
         assert_eq!(put_off.kinds(), kinds);
+        assert_eq!(crate::project::deferral(&config).unwrap().1, 0);
         assert_eq!(recorded(dir.path()).len(), 2);
         // A string written there since is put off by its own kind too.
         let (dir, config) = project(&files);

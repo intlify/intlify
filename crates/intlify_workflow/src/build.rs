@@ -43,7 +43,7 @@ use intlify_target_web::{
 
 use crate::analysis::{self, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
-use crate::deferred::{Deferral, Record};
+use crate::deferred::{Deferral, Deferred, Record};
 use crate::describe;
 use crate::exclude::{Exclude, Pattern};
 use crate::fit::{fitted_in, Form, ASIDE, STOPPED};
@@ -552,7 +552,17 @@ fn uncompiled(failure: CompileFailure) -> BuildFailure {
 
 /// What synchronization needs of each compiled message, in Intent ID order.
 pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, BuildFailure> {
-    messages_of(config, &compile_project(config)?)
+    Ok(declared(config)?.0)
+}
+
+/// The same, and how much of the project its author put off, which declares no
+/// message.
+pub(crate) fn declared(
+    config: &ProjectConfig,
+) -> Result<(Vec<SourceMessage>, Deferred), BuildFailure> {
+    let compiled = compile_project(config)?;
+    let messages = messages_of(config, &compiled)?;
+    Ok((messages, compiled.survey.deferral.count()))
 }
 
 /// What `intlify status` shows of a project.
@@ -568,6 +578,8 @@ pub struct Listing<M> {
     /// asked about, as it reads as a name; `None` where the configuration has
     /// no string asked about.
     pub unasked: Option<Vec<Place>>,
+    /// What the author put off, which is not among the warnings.
+    pub deferral: Deferral,
 }
 
 /// Every message the sources declare, as [`source_messages`] gives them,
@@ -597,6 +609,7 @@ pub fn listed(config: &ProjectConfig) -> Result<Listing<SourceMessage>, BuildFai
         warnings: found,
         kept,
         unasked,
+        deferral: compiled.survey.deferral,
     })
 }
 
@@ -1434,7 +1447,7 @@ mod tests {
 
     use super::*;
     use crate::config::read_config;
-    use crate::deferred::{Deferrable, Deferred, RECORD};
+    use crate::deferred::{Deferrable, RECORD};
     use crate::html::PAGE;
     use crate::identity::{init, update};
     use crate::kept::KeptBy;

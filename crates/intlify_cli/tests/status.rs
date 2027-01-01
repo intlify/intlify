@@ -262,7 +262,10 @@ fn the_status_of_a_part_lists_what_its_files_hold() {
         document["filter"],
         json!({ "path": ["src/ui"], "kind": null })
     );
-    assert_eq!(document["totals"], json!({ "messages": 2, "warnings": 3 }));
+    assert_eq!(
+        document["totals"],
+        json!({ "messages": 2, "warnings": 3, "deferred": 0 })
+    );
     assert_eq!(document["messages"].as_array().unwrap().len(), 1);
     assert_eq!(document["messages"][0]["source"], "Menu");
     assert_eq!(document["summary"]["messages"], 1);
@@ -374,7 +377,8 @@ fn the_status_of_a_part_stops_at_what_is_outside_it() {
         error["data"],
         json!({
             "filter": { "path": ["src/ui/menu.ts"], "kind": null },
-            "totals": { "issues": 1, "warnings": 3 },
+            "totals": { "issues": 1, "warnings": 3, "deferred": 0 },
+            "deferred": { "count": 0, "files": 0 },
         })
     );
     // Of a part where nothing is left, what is left elsewhere is next.
@@ -392,7 +396,10 @@ fn the_status_of_a_part_stops_at_what_is_outside_it() {
     );
     // The whole of it is as before.
     let error = error_of(&intlify(dir.path(), &["status", "--json"]));
-    assert_eq!(error["data"], json!({}));
+    assert_eq!(
+        error["data"],
+        json!({ "deferred": { "count": 0, "files": 0 } })
+    );
     assert_eq!(error["issues"][0]["reason"], "sink-value-dynamic");
 }
 

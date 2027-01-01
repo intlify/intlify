@@ -128,6 +128,17 @@ pub(crate) fn surveyed(
     }
 }
 
+/// What the author of the project put off, and how many diagnostics stop a
+/// command besides.
+pub(crate) fn deferral(config: &ProjectConfig) -> Result<(Deferral, usize), IdentityFailure> {
+    let context = analysis::context_for(config).map_err(IdentityFailure::Analysis)?;
+    match capture_and_analyze(config, &context) {
+        Ok(survey) => Ok((survey.deferral, 0)),
+        Err(IdentityFailure::Blocked(stopping, _, deferral)) => Ok((*deferral, stopping.len())),
+        Err(other) => Err(other),
+    }
+}
+
 /// The project's sources as they are now.
 pub(crate) fn capture(config: &ProjectConfig) -> Result<Vec<CapturedUnit>, IdentityFailure> {
     let (owner, exclude) = (&config.owner, &config.exclude);

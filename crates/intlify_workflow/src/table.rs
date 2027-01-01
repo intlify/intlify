@@ -369,6 +369,16 @@ pub(crate) const CHECK: Opt = Opt {
     shared: false,
 };
 
+pub(crate) const DEFERRED: Opt = Opt {
+    name: "deferred",
+    short: None,
+    takes: Takes::Switch,
+    hint: "",
+    default: None,
+    summary: "List the places put off, in place of the messages",
+    shared: false,
+};
+
 pub(crate) const KEPT: Opt = Opt {
     name: "kept",
     short: None,
@@ -571,7 +581,7 @@ pub(crate) const COMMANDS: [Command; 11] = [
         summary: "Show each message and the state of its translations",
         usage: "[options]",
         operand: None,
-        options: &[&CHECK, &KEPT, &KIND, &NEXT, &PATH, &UNASKED],
+        options: &[&CHECK, &DEFERRED, &KEPT, &KIND, &NEXT, &PATH, &UNASKED],
         without: &[],
         examples: &[
             "intlify status",
@@ -581,6 +591,7 @@ pub(crate) const COMMANDS: [Command; 11] = [
             "intlify status --kind text-undecided",
             "intlify status --kept",
             "intlify status --unasked",
+            "intlify status --deferred",
         ],
         notes: &[
             "A translation is source, translated, fallback (another locale's is shown in \
@@ -606,6 +617,9 @@ pub(crate) const COMMANDS: [Command; 11] = [
             "It counts the strings nothing decides about that no warning asks about, as each \
              reads as a name, such as done: it is in ASCII, with no space, and no capital \
              begins it. --unasked lists them with their places, and with --json too.",
+            "It counts the places that intlify defer put off, which stop nothing and are not \
+             settled yet; --deferred lists them as it does diagnostics, and takes --path, \
+             --kind, and --next.",
         ],
     },
     Command {
@@ -636,8 +650,8 @@ pub(crate) const COMMANDS: [Command; 11] = [
             "These cannot be put off: a mistake in an intent() or an annotation, a file that \
              cannot be read, a statement that runs before there is a Localizer, and a missing \
              translation.",
-            "To undo what was put off, put the record back as it was, such as from version \
-             control.",
+            "intlify status --deferred lists the places. To undo what was put off, put the \
+             record back as it was, such as from version control.",
         ],
     },
     Command {

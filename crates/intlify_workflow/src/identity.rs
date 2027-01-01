@@ -57,7 +57,7 @@ use crate::analysis::{self, AnalysisFailure, Strings};
 use crate::build::Mode;
 use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
-use crate::deferred::{Deferral, RecordFailure};
+use crate::deferred::{Deferral, Deferred, RecordFailure};
 use crate::describe;
 use crate::fit::{fitted_in, Form, ASIDE, FAILED};
 use crate::limits::{host_limits, identity_limits, CAPTURE_LIMITS, CONFIRMATIONS, STATE_LIMITS};
@@ -88,6 +88,8 @@ pub struct UpdateOutcome {
     pub report: UpdateReport,
     /// The diagnostics that stopped nothing, in reporting order.
     pub warnings: Vec<Warning>,
+    /// How much the author still puts off.
+    pub deferred: Deferred,
 }
 
 /// What one update did.
@@ -1566,6 +1568,7 @@ pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateOutcome, Id
             Ok(UpdateOutcome {
                 report: UpdateReport::Unchanged,
                 warnings: Vec::new(),
+                deferred: Deferred::default(),
             })
         }
         updated => updated,
@@ -1637,8 +1640,12 @@ fn update_within(
     let survey = capture_and_analyze(config, &context)?;
     let warnings = warned_and_noted(config, &survey);
     let Survey {
-        units, analysis, ..
+        units,
+        analysis,
+        deferral,
+        ..
     } = survey;
+    let deferred = deferral.count();
 
     let (edits, retained) = edits_from_kept(&kept, &units)?;
     let retained = RetainedSources::new(retained).map_err(IdentityFailure::RetainedSources)?;
@@ -1752,6 +1759,7 @@ fn update_within(
             return Ok(UpdateOutcome {
                 report: UpdateReport::Unchanged,
                 warnings,
+                deferred,
             });
         }
         Preparation::Unresolved(report) => {
@@ -1851,6 +1859,7 @@ fn update_within(
     Ok(UpdateOutcome {
         report: UpdateReport::Updated(changes),
         warnings,
+        deferred,
     })
 }
 
@@ -4195,6 +4204,7 @@ mod tests {
             UpdateOutcome {
                 report: UpdateReport::Unchanged,
                 warnings: outcome.warnings,
+                deferred: Deferred::default(),
             }
         );
     }

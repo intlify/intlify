@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::deferred::Record;
+use crate::deferred::{Deferral, Record};
 use crate::identity::{Blocking, Explained, Retired, Warning};
 use crate::place::{Former, Place};
 use crate::project::state_dir;
@@ -78,6 +78,11 @@ pub(crate) fn warning(code: &str, path: &str, line: usize) -> Warning {
         reason,
         explained,
     }
+}
+
+/// What the author of a project put off: each of `places`.
+pub(crate) fn put_off(places: Vec<Warning>) -> Deferral {
+    Deferral::new(Record::default(), places)
 }
 
 /// Make `record` that of the project at `root`.

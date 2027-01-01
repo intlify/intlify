@@ -7,8 +7,9 @@
 //! A project that begins to use Intlify has many places to settle, and each
 //! stops a command or a build. The record, [`RECORD`], holds those its author
 //! puts off: by the file, the code of the diagnostic about each, and the text
-//! there. Such a place stops nothing and is shown as it is written, while one
-//! written since is told of as any other.
+//! there. Such a place stops nothing, is shown as it is written, and is
+//! counted in what a command says, while one written since is told of as any
+//! other.
 //!
 //! A place is known by its text wherever it moves in its file, whatever a
 //! formatter makes of it, and whatever is settled in it. Where a file has more

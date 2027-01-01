@@ -187,10 +187,10 @@ pub(crate) fn steps(next: &[Next], limit: usize, form: Form) -> String {
 
 /// `failure` as an error for a reader, in `form`: its headline, the
 /// diagnostics that stopped it, its details with the command `all` that shows
-/// them all, the commands that recover, the sentence it ends with, and the
-/// warnings it gave. Where that leaves some out, what to run comes last, and
-/// the command that lists what is left out, which `onward` names, is the first
-/// of it.
+/// them all, how much is put off besides, the commands that recover, the
+/// sentence it ends with, and the warnings it gave. Where that leaves some out,
+/// what to run comes last, and the command that lists what is left out, which
+/// `onward` names, is the first of it.
 pub(crate) fn error(
     failure: &Failure,
     form: Form,
@@ -212,12 +212,13 @@ pub(crate) fn error(
     if let Some(note) = &failure.note {
         let _ = writeln!(commands, "{note}");
     }
+    let aside = failure.aside.clone();
     let warnings = found.warnings_text(form);
     let files = onward.files_text(form);
     let parts = if form.is_whole() {
-        [commands, warnings, files]
+        [aside, commands, warnings, files]
     } else {
-        [warnings, files, commands]
+        [warnings, files, aside, commands]
     };
     let mut out = format!("Error: {}\n", failure.headline(places_named(form)));
     out.push_str(&found.stopping_text(form));

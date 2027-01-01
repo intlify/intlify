@@ -9,7 +9,8 @@
 //! kind and says how many there are, then how much is left in each of the
 //! files to settle first, and the command that lists all there is in the first
 //! of those. A list of one kind of diagnostic goes on from place to place
-//! instead.
+//! instead. What an author put off is listed the same way, by a command of its
+//! own.
 
 use std::cell::OnceCell;
 use std::cmp::Reverse;
@@ -18,6 +19,8 @@ use std::fmt::{self, Write as _};
 
 use intlify_sync::place_key;
 
+use crate::deferral::not_settled;
+use crate::deferred::{Deferral, Deferred};
 use crate::fit::{room_of, Form, Lists, LINE};
 use crate::html::{PAGE, PAGE_TEXT};
 use crate::identity::{option_words, stops_a_check, Blocking, Warning};
@@ -25,6 +28,7 @@ use crate::kinds::{kinds, Kind, Told};
 use crate::place::Place;
 use crate::report::Next;
 use crate::scope::{Scope, WHOLE};
+use crate::table;
 use crate::text::{count, indented, SHOWN};
 
 /// The most files a command that lists what is left in them is given.
@@ -67,6 +71,15 @@ impl Left {
     /// How many warnings there are.
     fn warnings(self) -> usize {
         self.stopping_a_build + self.others
+    }
+
+    /// What is left, as places that are put off where they `are_deferred`.
+    fn said(self, are_deferred: bool) -> String {
+        if are_deferred {
+            count(self.warnings(), "place", "places")
+        } else {
+            self.to_string()
+        }
     }
 
     /// What is left in this and in `other`.
@@ -213,6 +226,11 @@ pub(crate) struct Findings {
     /// Those of the part it was asked for.
     here: Found,
     scope: Scope,
+    /// Whether they are the ones the author of the project put off, each as a
+    /// warning.
+    are_deferred: bool,
+    /// How many others are put off in that part, where they are not.
+    others_deferred: usize,
 }
 
 impl Findings {
@@ -227,6 +245,25 @@ impl Findings {
             here: all.within(scope),
             all,
             scope: scope.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// Those that the author of the project put off, as `deferral` has them, of
+    /// which `scope` is the part the command was asked for.
+    pub(crate) fn deferred(deferral: &Deferral, scope: &Scope) -> Self {
+        Self {
+            are_deferred: true,
+            ..Self::new(&[], &deferral.places, scope)
+        }
+    }
+
+    /// The same, where so many `others` are put off in the part of the project
+    /// the command was asked for.
+    pub(crate) fn beside_deferred(self, others: usize) -> Self {
+        Self {
+            others_deferred: others,
+            ..self
         }
     }
 
@@ -238,6 +275,7 @@ impl Findings {
             here: all.clone(),
             all,
             scope: WHOLE.clone(),
+            ..Self::default()
         }
     }
 
@@ -304,6 +342,25 @@ impl Findings {
     /// production build, then each kind of them. Empty without one.
     pub(crate) fn warnings_text(&self, form: Form) -> String {
         self.warnings_counted() + &self.warned_text(form)
+    }
+
+    /// The places that are put off, for a reader, in `form`: how many there
+    /// are, and in how many files, then each kind of them. Empty without one.
+    pub(crate) fn deferred_text(&self, form: Form) -> String {
+        let here = places_of(&self.here.warned);
+        if here == 0 {
+            return String::new();
+        }
+        let headline = if self.scope.is_whole() {
+            let files = self.here.by_file().len();
+            not_settled(Deferred {
+                places: here,
+                files,
+            })
+        } else {
+            self.which("deferred place", "deferred places")
+        };
+        format!("{headline}\n{}", self.warned_text(form))
     }
 
     /// Each kind the command warns of, for a reader, in `form`.
@@ -439,34 +496,50 @@ impl Findings {
                 if stopping == 1 { "s" } else { "" }
             )
         };
+        format!("{}; {consequence}", self.which("warning", "warnings"))
+    }
+
+    /// How many of the project's warnings, each `one` of `many`, are in the
+    /// part the command was asked for, which has some, as a clause.
+    fn which(&self, one: &str, many: &str) -> String {
+        let here = places_of(&self.here.warned);
         let which = match places_of(&self.all.warned) {
-            1 => "The project's one warning is".to_owned(),
-            all if all == here => format!("All of the project's {all} warnings are"),
-            all if here == 1 => format!("1 of the project's {all} warnings is"),
-            all => format!("{here} of the project's {all} warnings are"),
+            1 => format!("The project's one {one} is"),
+            all if all == here => format!("All of the project's {all} {many} are"),
+            all if here == 1 => format!("1 of the project's {all} {many} is"),
+            all => format!("{here} of the project's {all} {many} are"),
         };
         let kind = self.scope.kind();
-        format!(
-            "{which}{}{}; {consequence}",
-            kind.map_or_else(String::new, |code| format!(" {code}")),
-            self.scope.within()
-        )
+        let kind = kind.map_or_else(String::new, |code| format!(" {code}"));
+        format!("{which}{kind}{}", self.scope.within())
     }
 
     /// That nothing is left to settle in the part of the project the command
-    /// was asked for, as a sentence; `None` where something is, or where it was
-    /// asked for all of it.
+    /// was asked for, as a sentence, and how much is put off there; `None` where
+    /// something is, or where it was asked for all of it.
     pub(crate) fn nothing_left(&self) -> Option<String> {
         if self.scope.is_whole() || !self.here.is_empty() {
             return None;
         }
-        let what = self.scope.kind().unwrap_or("diagnostic");
+        let kind = self.scope.kind();
+        if self.are_deferred {
+            let what = kind.unwrap_or("place");
+            return Some(format!("No {what} is deferred{}.", self.scope.within()));
+        }
+        let what = kind.unwrap_or("diagnostic");
+        let deferred = match (self.others_deferred, kind) {
+            (0, _) => String::new(),
+            (1, None) => ", but 1 place is deferred; --deferred lists it".to_owned(),
+            (1, Some(_)) => ", but 1 is deferred; --deferred lists it".to_owned(),
+            (many, None) => format!(", but {many} places are deferred; --deferred lists them"),
+            (many, Some(_)) => format!(", but {many} are deferred; --deferred lists them"),
+        };
         let nothing = match self.scope.within() {
             // The other pages are known to a build only.
             within if within.is_empty() && what == PAGE_TEXT.code => {
-                format!("No {what} is left in {PAGE}. A build reads each other page it serves too.")
+                format!("No {what} is left in {PAGE}{deferred}. A build reads each other page it serves too.")
             }
-            within => format!("No {what} is left{within}."),
+            within => format!("No {what} is left{within}{deferred}."),
         };
         // What reads the whole of the sources, such as the notes, waits for
         // what stops the analysis.
@@ -533,7 +606,7 @@ impl Findings {
         let Some(next) = paths.first() else {
             return status(&["--check".to_owned()], "To check the whole project");
         };
-        let files = together(&paths, &self.all, (&self.scope, self.room()), options);
+        let files = together(&paths, &self.all, (&self.scope, self.room()), &[], options);
         let there = self.all.within(&Scope::files(&[next]));
         // However few those are that stop the command, nothing is settled for
         // good before them. So the kind is never the one it was asked for.
@@ -564,11 +637,13 @@ impl Findings {
 /// The first of `files`, as many as one report of `room` bytes lists all that
 /// is left in, which `all` has; none where it does not even for the very first.
 /// They are never just those a command was `asked` for, as its report had no
-/// room for them. The command that lists them is given `options`.
+/// room for them. The command that lists them is given the words `of` what it
+/// lists, and `options`.
 fn together<'a>(
     files: &[&'a str],
     all: &Found,
     (asked, room): (&Scope, usize),
+    of: &[String],
     options: &[String],
 ) -> Vec<&'a str> {
     let paths = &files[..files.len().min(TOGETHER)];
@@ -583,7 +658,7 @@ fn together<'a>(
         let part = part.within(&files);
         let kinds = [&part.stopping, &part.warned].into_iter().flatten();
         let listed: usize = kinds.map(|kind| by_kind([kind], true).len()).sum();
-        let command = Next::of("status", &[&naming(paths), options].concat(), "");
+        let command = Next::of("status", &[of, &naming(paths), options].concat(), "");
         let named = NAMING * files.within().len();
         listed + named + command.line().len() + BESIDE <= room
     };
@@ -611,6 +686,8 @@ pub(crate) struct Onward<'a> {
     first: OnceCell<Vec<&'a str>>,
     /// What is left in the very first file: what the report has, and all.
     there: OnceCell<[Found; 2]>,
+    /// The words that ask a command for what the report is of.
+    of: Vec<String>,
 }
 
 impl<'a> Onward<'a> {
@@ -625,6 +702,11 @@ impl<'a> Onward<'a> {
             files: OnceCell::new(),
             first: OnceCell::new(),
             there: OnceCell::new(),
+            of: if found.are_deferred {
+                vec![format!("--{}", table::DEFERRED.name)]
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -673,10 +755,12 @@ impl<'a> Onward<'a> {
         }
         let (first, others) = files.split_at(form.files.min(files.len()));
         // Those that stop the command come first, whatever the others have.
+        let are_deferred = self.found.are_deferred;
         let whose = match first[0].1.stopping {
-            0 if self.again => "these",
-            0 => "their",
-            _ => "their diagnostics, then their",
+            _ if are_deferred => "how much is deferred",
+            0 if self.again => "these warnings",
+            0 => "their warnings",
+            _ => "their diagnostics, then their warnings",
         };
         // So do the warnings that stop a build, which is said where a reader
         // sees less in one file than in the next.
@@ -686,9 +770,9 @@ impl<'a> Onward<'a> {
         } else {
             " that stop a production build, then the others"
         };
-        let mut out = format!("Files to settle first, by {whose} warnings{that}:\n");
+        let mut out = format!("Files to settle first, by {whose}{that}:\n");
         for (path, left) in first {
-            let _ = writeln!(out, "  {path}  {left}");
+            let _ = writeln!(out, "  {path}  {}", left.said(are_deferred));
         }
         if !others.is_empty() {
             let left = others.iter().map(|(_, left)| *left);
@@ -696,7 +780,7 @@ impl<'a> Onward<'a> {
                 out,
                 "  and {}: {}",
                 count(others.len(), "more file", "more files"),
-                left.fold(Left::default(), Left::and)
+                left.fold(Left::default(), Left::and).said(are_deferred)
             );
         }
         out
@@ -710,7 +794,7 @@ impl<'a> Onward<'a> {
     pub(crate) fn more(&self, form: Form) -> Option<Next> {
         let scope = &self.found.scope;
         let status = |words: &[String], when: &str| {
-            let next = Next::of("status", &[words, self.options].concat(), when);
+            let next = Next::of("status", &[&self.of, words, self.options].concat(), when);
             Some(match self.once {
                 Some(settled) => next.once(settled),
                 None => next,
@@ -738,6 +822,11 @@ impl<'a> Onward<'a> {
         } else {
             (", with how to fix it", ", with how to fix each")
         };
+        let left = if self.found.are_deferred {
+            "deferred"
+        } else {
+            "left"
+        };
         let first = self.first();
         let files = self.files();
         if let [(only, _)] = files {
@@ -745,7 +834,7 @@ impl<'a> Onward<'a> {
                 let when = format!("To list each {kind} there{fix_it}");
                 status(&of_kind(only, kind), &when)
             } else {
-                let when = format!("To list what is left there{fix_each}");
+                let when = format!("To list what is {left} there{fix_each}");
                 status(&naming(first), &when)
             };
         }
@@ -757,16 +846,16 @@ impl<'a> Onward<'a> {
             ),
             ([], None) => status(
                 &naming(&[of_first]),
-                &format!("To list what is left {in_first}"),
+                &format!("To list what is {left} {in_first}"),
             ),
             ([_], _) => status(
                 &naming(first),
-                &format!("To list what is left {in_first}{fix_each}"),
+                &format!("To list what is {left} {in_first}{fix_each}"),
             ),
             (many, _) => status(
                 &naming(many),
                 &format!(
-                    "To list what is left in the first {} files to settle{fix_each}",
+                    "To list what is {left} in the first {} files to settle{fix_each}",
                     many.len()
                 ),
             ),
@@ -796,7 +885,7 @@ impl<'a> Onward<'a> {
             let files = self.files().iter().take(TOGETHER);
             let paths: Vec<&str> = files.map(|(path, _)| *path).collect();
             let asked = (&self.found.scope, self.found.room());
-            together(&paths, self.all, asked, self.options)
+            together(&paths, self.all, asked, &self.of, self.options)
         })
     }
 }
@@ -1564,6 +1653,46 @@ mod tests {
     /// The files to settle first of `found`, below a report in `form`.
     fn files_text(found: &Findings, form: Form) -> String {
         Onward::from(found, &[]).files_text(form)
+    }
+
+    #[test]
+    fn a_part_where_all_is_put_off_says_how_much() {
+        let of = |scope: &Scope, others: usize| {
+            let found = Findings::new(&[], &[], scope).beside_deferred(others);
+            found.nothing_left().unwrap()
+        };
+        let file = Scope::of(&[A], None);
+        let kind = Scope::of(&[A], Some("text-undecided"));
+        for (scope, others, said) in [
+            (&file, 0, "No diagnostic is left in src/a.ts."),
+            (
+                &file,
+                1,
+                "No diagnostic is left in src/a.ts, but 1 place is deferred; --deferred lists it.",
+            ),
+            (
+                &file,
+                2,
+                "No diagnostic is left in src/a.ts, but 2 places are deferred; --deferred lists them.",
+            ),
+            (
+                &kind,
+                1,
+                "No text-undecided is left in src/a.ts, but 1 is deferred; --deferred lists it.",
+            ),
+            (
+                &kind,
+                2,
+                "No text-undecided is left in src/a.ts, but 2 are deferred; --deferred lists them.",
+            ),
+            (
+                &Scope::of(&[], Some("page-text")),
+                2,
+                "No page-text is left in index.html, but 2 are deferred; --deferred lists them. A build reads each other page it serves too.",
+            ),
+        ] {
+            assert_eq!(of(scope, others), said);
+        }
     }
 
     #[test]
