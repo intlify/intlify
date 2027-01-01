@@ -18,7 +18,7 @@ use std::fmt::{self, Write as _};
 
 use intlify_sync::place_key;
 
-use crate::fit::{Form, Lists, LINE, MOST};
+use crate::fit::{room_of, Form, Lists, LINE};
 use crate::html::{PAGE, PAGE_TEXT};
 use crate::identity::{option_words, stops_a_check, Blocking, Warning};
 use crate::kinds::{kinds, Kind, Told};
@@ -244,6 +244,12 @@ impl Findings {
     /// Those of the part of the project the command was asked for.
     pub(crate) fn here(&self) -> &Found {
         &self.here
+    }
+
+    /// The most bytes of a report that lists what is left in a part of the
+    /// project: its command fails while something in the project stops it.
+    fn room(&self) -> usize {
+        room_of(!self.all.stopping.is_empty())
     }
 
     /// How many places stop the command, and how many are warned of, in the
@@ -527,7 +533,7 @@ impl Findings {
         let Some(next) = paths.first() else {
             return status(&["--check".to_owned()], "To check the whole project");
         };
-        let files = together(&paths, &self.all, &self.scope, options);
+        let files = together(&paths, &self.all, (&self.scope, self.room()), options);
         let there = self.all.within(&Scope::files(&[next]));
         // However few those are that stop the command, nothing is settled for
         // good before them. So the kind is never the one it was asked for.
@@ -555,11 +561,16 @@ impl Findings {
     }
 }
 
-/// The first of `files`, as many as one report lists all that is left in, which
-/// `all` has; none where it does not even for the very first. They are never
-/// just those a command was `asked` for, as its report had no room for them.
-/// The command that lists them is given `options`.
-fn together<'a>(files: &[&'a str], all: &Found, asked: &Scope, options: &[String]) -> Vec<&'a str> {
+/// The first of `files`, as many as one report of `room` bytes lists all that
+/// is left in, which `all` has; none where it does not even for the very first.
+/// They are never just those a command was `asked` for, as its report had no
+/// room for them. The command that lists them is given `options`.
+fn together<'a>(
+    files: &[&'a str],
+    all: &Found,
+    (asked, room): (&Scope, usize),
+    options: &[String],
+) -> Vec<&'a str> {
     let paths = &files[..files.len().min(TOGETHER)];
     // Those of the first few files alone are looked at each time.
     let part = all.within(&Scope::files(paths));
@@ -574,7 +585,7 @@ fn together<'a>(files: &[&'a str], all: &Found, asked: &Scope, options: &[String
         let listed: usize = kinds.map(|kind| by_kind([kind], true).len()).sum();
         let command = Next::of("status", &[&naming(paths), options].concat(), "");
         let named = NAMING * files.within().len();
-        listed + named + command.line().len() + BESIDE <= MOST
+        listed + named + command.line().len() + BESIDE <= room
     };
     let many = (1..=paths.len()).take_while(fits).last();
     paths[..many.unwrap_or(0)].to_vec()
@@ -784,7 +795,8 @@ impl<'a> Onward<'a> {
         self.first.get_or_init(|| {
             let files = self.files().iter().take(TOGETHER);
             let paths: Vec<&str> = files.map(|(path, _)| *path).collect();
-            together(&paths, self.all, &self.found.scope, self.options)
+            let asked = (&self.found.scope, self.found.room());
+            together(&paths, self.all, asked, self.options)
         })
     }
 }
@@ -1005,7 +1017,7 @@ fn of_kind(path: &str, kind: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fit::Lists;
+    use crate::fit::{Lists, FAILED, MOST};
     use crate::reason::FALLBACK_UNUSED;
     use crate::test_support::{blocking, warning};
 
@@ -2151,22 +2163,27 @@ mod tests {
 
     #[test]
     fn files_are_listed_together_up_to_the_last_byte_there_is_for_them() {
-        let stopping: Vec<_> = (1..=250)
-            .map(|line| blocking("text-assembled", A, line))
-            .collect();
-        let found = Findings::new(&stopping, &warned("page-text", &lines(B, 250)), &WHOLE);
-        let listed = found.stopping_text(Form::WHOLE).len() + found.warned_text(Form::WHOLE).len();
-        let named = NAMING * Scope::files(&[A, B]).within().len();
-        // The command takes a byte more for each letter of its option.
-        let next = |letters: usize| {
-            let options = ["x".repeat(letters)];
-            let onward = Onward::from(&found, &options);
-            onward.more(form(Lists::First(1), 0)).unwrap()
-        };
-        let letters = MOST - BESIDE - named - listed - (next(1).line().len() - 1);
-        let files = |next: Next| next.argv.iter().filter(|word| *word == "--path").count();
-        assert_eq!(files(next(letters)), 2);
-        assert_eq!(files(next(letters + 1)), 1);
+        let warned = warned("page-text", &[lines(A, 120), lines(B, 120)].concat());
+        // While something stops it, the command that lists them fails.
+        for (stopping, room) in [
+            (vec![blocking("text-assembled", A, 1)], FAILED),
+            (Vec::new(), MOST),
+        ] {
+            let found = Findings::new(&stopping, &warned, &WHOLE);
+            let listed = [&found.here.stopping, &found.here.warned];
+            let listed: usize = listed.map(|kinds| by_kind(kinds, true).len()).iter().sum();
+            let named = NAMING * Scope::files(&[A, B]).within().len();
+            // The command takes a byte more for each letter of its option.
+            let next = |letters: usize| {
+                let options = ["x".repeat(letters)];
+                let onward = Onward::from(&found, &options);
+                onward.more(form(Lists::First(1), 0)).unwrap()
+            };
+            let letters = room - BESIDE - named - listed - (next(1).line().len() - 1);
+            let files = |next: Next| next.argv.iter().filter(|word| *word == "--path").count();
+            assert_eq!(files(next(letters)), 2, "{room}");
+            assert_eq!(files(next(letters + 1)), 1, "{room}");
+        }
     }
 
     #[test]

@@ -16,7 +16,7 @@ use serde_json::json;
 use crate::build::Listing;
 use crate::command::{CommandOutput, Terminal};
 use crate::findings::{Findings, Onward};
-use crate::fit::{fitted, Form, ASIDE, MOST};
+use crate::fit::{fitted, room_of, Form, ASIDE};
 use crate::identity::{intlify_line, option_words, Warning};
 use crate::kept::{self, Kept};
 use crate::place::{excerpt, on_one_line, Place, SHORTENED};
@@ -577,7 +577,8 @@ impl Status<'_> {
     /// It as one report, if that has room for each row of the table.
     fn with_each_row(&self) -> Option<CommandOutput> {
         // Where the table alone is too long, nothing else is written.
-        if self.table.text(usize::MAX, self.terminal.stdout).len() > MOST {
+        let table = self.table.text(usize::MAX, self.terminal.stdout);
+        if table.len() > room_of(self.failure.is_some()) {
             return None;
         }
         let (output, form) = self.fitted();
@@ -932,7 +933,7 @@ mod tests {
     use super::*;
     use crate::args;
     use crate::command::DEFAULT_CONFIG;
-    use crate::fit::Lists;
+    use crate::fit::{Lists, FAILED, MOST};
     use crate::kept::KeptBy;
     use crate::scope::WHOLE;
 
@@ -1961,6 +1962,36 @@ mod tests {
                 .starts_with("Listed: 2 of 100 messages, after 98 before them\n"),
             "{}",
             on.stderr
+        );
+    }
+
+    #[test]
+    fn a_check_that_fails_has_less_room_for_its_table_than_one_that_passes() {
+        // Of so many messages, one after the other lacks a translation.
+        let checked = |lacking: bool| {
+            let mut messages = translated(150);
+            if lacking {
+                messages[149] = listed_at("src/a.ts:150:1", "0a");
+            }
+            let all = listing(&messages, &[]);
+            in_context(|context| {
+                listed_text(&all, context, Terminal::default(), true, Shows::Messages)
+            })
+        };
+        let passes = checked(false);
+        assert_eq!(passes.exit_code, 0);
+        assert_eq!(passes.stdout.lines().count() - 1, 150);
+        let size = passes.stdout.len() + passes.stderr.len();
+        assert!((FAILED + 1..=MOST).contains(&size), "{size}");
+        let fails = checked(true);
+        assert_eq!(fails.exit_code, 1);
+        assert_eq!(fails.stdout.lines().count() - 1, 1);
+        assert!(
+            fails.stderr.starts_with(
+                "Listed: only the 1 message that lacks a current translation, of 150 in all; "
+            ),
+            "{}",
+            fails.stderr
         );
     }
 

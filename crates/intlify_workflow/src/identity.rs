@@ -58,7 +58,7 @@ use crate::build::Mode;
 use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
 use crate::describe;
-use crate::fit::{fitted, fitted_in, Form, ASIDE};
+use crate::fit::{fitted_in, Form, ASIDE, FAILED};
 use crate::limits::{host_limits, identity_limits, CAPTURE_LIMITS, CONFIRMATIONS, STATE_LIMITS};
 use crate::log;
 use crate::names::composed;
@@ -917,7 +917,7 @@ impl IdentityFailure {
     pub fn report_with(&self, options: &[String], choices: &[Choice]) -> String {
         match self {
             Self::Blocked(..) => self.text(Form::WHOLE, options, choices),
-            other => fitted(0, 0, |form| other.text(form, options, choices)),
+            other => fitted_in(FAILED, 0, 0, |form| other.text(form, options, choices)),
         }
     }
 
@@ -2601,7 +2601,7 @@ mod tests {
     use crate::test_support::{copy_of, former, retired_at, CONFIG};
 
     use super::*;
-    use crate::fit::MOST;
+    use crate::fit::STOPPED;
 
     /// What an update did, without the warnings it gave.
     fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
@@ -6279,23 +6279,34 @@ mod tests {
 
     #[test]
     fn what_needs_an_id_chosen_is_said_in_brief_past_the_bound_of_a_command() {
-        for (length, shown, named) in [
-            (16, 5, CANDIDATES_SHOWN),
-            (160, 5, CANDIDATES_IN_BRIEF),
-            (600, 2, CANDIDATES_IN_BRIEF),
-            (900, 1, CANDIDATES_IN_BRIEF),
+        for (letters, length, shown, named) in [
+            (20, 16, 5, CANDIDATES_SHOWN),
+            (60, 16, 5, CANDIDATES_IN_BRIEF),
+            (60, 120, 5, CANDIDATES_IN_BRIEF),
+            (60, 300, 2, CANDIDATES_IN_BRIEF),
+            (60, 500, 1, CANDIDATES_IN_BRIEF),
         ] {
-            let failure = IdentityFailure::Unresolved(crowded(5, 60, length), Vec::new());
+            let failure = IdentityFailure::Unresolved(crowded(5, letters, length), Vec::new());
             let said = failure.report(&[]);
-            let case = format!("{length}: {}", said.len());
-            assert!((ASIDE..=MOST).contains(&said.len()), "{case}");
+            let case = format!("{letters} {length}: {}", said.len());
+            assert!((ASIDE..=FAILED).contains(&said.len()), "{case}");
             assert_eq!(said.matches("\n  src/").count(), shown, "{case}");
             assert_eq!(
                 said.matches("\n    the update removed ").count(),
                 shown * named,
                 "{case}"
             );
-            assert_eq!(failure.report_in(Mode::Production, &[]), said, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_production_build_names_fewer_that_need_an_id_chosen_than_a_command() {
+        for (length, shown) in [(16, 5), (60, 4), (160, 2), (300, 1), (400, 0)] {
+            let failure = IdentityFailure::Unresolved(crowded(5, 60, length), Vec::new());
+            let said = failure.report_in(Mode::Production, &[]);
+            let case = format!("{length}: {}", said.len());
+            assert!((ASIDE..=STOPPED).contains(&said.len()), "{case}");
+            assert_eq!(said.matches("\n  src/").count(), shown, "{case}");
         }
     }
 

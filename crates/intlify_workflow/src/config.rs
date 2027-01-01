@@ -30,7 +30,7 @@ use serde_json::{Map, Value};
 use crate::build::Mode;
 use crate::coverage::{self, Unused};
 use crate::exclude::{Exclude, Pattern};
-use crate::fit::{fitted_in, MOST};
+use crate::fit::{fitted_in, FAILED};
 use crate::identity::{options_from, Warning};
 use crate::place::Place;
 use crate::reason;
@@ -124,7 +124,7 @@ impl fmt::Display for ConfigFailure {
             Self::NotAFile(path) => write!(f, "{} is not a regular file", path.display()),
             Self::TooLarge(path) => write!(f, "{} is larger than 1 MiB", path.display()),
             Self::NotJson(path) => write!(f, "{} is not JSON", path.display()),
-            Self::Shape(problems) => f.write_str(&misshapen(problems, MOST)),
+            Self::Shape(problems) => f.write_str(&misshapen(problems, FAILED)),
             Self::ProfileRequired(ids) => write!(
                 f,
                 "the configuration declares several profiles ({}); select one with --profile",
@@ -1366,8 +1366,8 @@ mod tests {
             lines.collect()
         };
         assert_eq!(
-            said(200),
-            format!("the configuration has 200 problems:{}", lines(200))
+            said(100),
+            format!("the configuration has 100 problems:{}", lines(100))
         );
         assert_eq!(
             said(2_000),
@@ -1376,6 +1376,20 @@ mod tests {
                 lines(5)
             )
         );
+    }
+
+    #[test]
+    fn a_command_says_as_many_problems_as_a_failure_has_room_for() {
+        let problem = |n: usize| Problem {
+            field: format!("m{n}"),
+            message: format!("the configuration root has an unknown member `m{n}`"),
+        };
+        let said =
+            |count: usize| ConfigFailure::Shape((0..count).map(problem).collect()).to_string();
+        let whole = |count: &usize| !said(*count).ends_with(" more");
+        let most = (2..1_000).take_while(whole).last().unwrap();
+        let len = said(most).len();
+        assert!((FAILED - 100..=FAILED).contains(&len), "{len}");
     }
 
     #[test]
@@ -1508,13 +1522,13 @@ mod tests {
             field: format!("m{n}"),
             message: format!("the configuration root has an unknown member `m{n}`"),
         };
-        let failure = ConfigFailure::Shape((0..200).map(problem).collect());
+        let failure = ConfigFailure::Shape((0..100).map(problem).collect());
         let said = |mode| failure.in_a_build(mode, Path::new(""));
-        let headline = "the configuration has 200 problems:\n";
-        assert_eq!(said(Mode::Production).lines().count(), 201);
+        let headline = "the configuration has 100 problems:\n";
+        assert_eq!(said(Mode::Production).lines().count(), 101);
         let served = said(Mode::Development);
         assert!(served.starts_with(headline), "{served}");
-        assert!(served.ends_with("`m4`\n  and 195 more"), "{served}");
+        assert!(served.ends_with("`m4`\n  and 95 more"), "{served}");
         // Those that fit in what it says at once are all there.
         let few = ConfigFailure::Shape((0..30).map(problem).collect());
         assert_eq!(

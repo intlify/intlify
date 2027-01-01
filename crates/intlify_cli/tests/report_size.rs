@@ -13,8 +13,10 @@ use serde_json::Value;
 
 mod common;
 
-/// How many bytes a command writes for a reader at most.
+/// How many bytes a command writes for a reader at most, and how many one that
+/// fails does.
 const MOST: usize = 16_000;
+const FAILED: usize = 9_500;
 
 /// How many diagnostics of each kind there are, by its code.
 type Counts = BTreeMap<String, usize>;
@@ -23,7 +25,8 @@ type Counts = BTreeMap<String, usize>;
 fn told(dir: &Path, line: &str) -> String {
     let result = intlify_cli::run(line.split(' '), dir);
     let text = result.stdout + &result.stderr;
-    assert!(text.len() <= MOST, "{line}: {} bytes", text.len());
+    let most = if result.exit_code == 0 { MOST } else { FAILED };
+    assert!(text.len() <= most, "{line}: {} bytes", text.len());
     text
 }
 

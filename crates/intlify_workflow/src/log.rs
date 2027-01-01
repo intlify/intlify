@@ -16,7 +16,7 @@ use crate::build::{Build, Mode};
 use crate::findings::{
     by_kind, first_of_each, leaves_out, others_of_each, places_of, Findings, Found, Onward,
 };
-use crate::fit::{fitted, fitted_in, Form, ASIDE, MODULE, MOST};
+use crate::fit::{fitted_in, share_of, Form, ASIDE, STOPPED};
 use crate::identity::{intlify_line, Blocking, Warning};
 use crate::kinds::{kinds, merged, Kind};
 use crate::place::Place;
@@ -47,11 +47,18 @@ pub(crate) fn blocked(
 }
 
 /// That the module to build holds what no build can make at its top level, at
-/// each of `refused`. The command that lists the rest is given `options`.
-pub(crate) fn refused(refused: &[Warning], options: &[String]) -> String {
+/// each of `refused`, for the reader of a build of `mode`. It is one of so many
+/// `modules` of the project. The command that lists the rest is given `options`.
+pub(crate) fn refused(
+    mode: Mode,
+    refused: &[Warning],
+    modules: usize,
+    options: &[String],
+) -> String {
     let found = Findings::of_a_build(kinds(refused), Vec::new());
     let onward = Onward::from(&found, options).beside_others();
-    fitted_in(MODULE, 0, 0, |form| {
+    let room = mode.room().min(share_of(modules));
+    fitted_in(room, 0, 0, |form| {
         let stopping = found.stopping_text(form);
         below("a module cannot be built:", &stopping) + &rest(&onward, form)
     })
@@ -72,7 +79,7 @@ pub(crate) fn stopped(
     if stops_commands {
         onward = onward.once(UNSTUCK);
     }
-    fitted(0, 0, |form| {
+    fitted_in(STOPPED, 0, 0, |form| {
         stopped(form) + &also_warned(&found, form) + &rest(&onward, form)
     })
 }
@@ -152,7 +159,7 @@ pub fn warnings(telling: Telling, options: &[String]) -> Worded {
         Some(news) if news < count => format!("{count} warning(s), {news} of them new:"),
         Some(_) => format!("{count} more warning(s):"),
     };
-    let room = if telling.stops { MOST } else { ASIDE };
+    let room = if telling.stops { STOPPED } else { ASIDE };
     let has_code = |kind: &Kind| kind.means.is_some();
     let (listed, sentences): (Vec<Kind>, Vec<Kind>) =
         telling.listed.into_iter().partition(has_code);
@@ -284,6 +291,15 @@ mod tests {
         BuildFailure::Unresolved((1..=count).map(item).collect())
     }
 
+    /// That `src/a.ts`, one of so many `modules`, holds what no build can make
+    /// at `count` places.
+    fn refused_at(count: usize, modules: usize) -> BuildFailure {
+        BuildFailure::TopLevel {
+            places: warned("top-level-use", &["src/a.ts"], count),
+            modules,
+        }
+    }
+
     /// The options a build gives each command.
     fn options() -> Vec<String> {
         ["--config", "web.json"].map(str::to_owned).to_vec()
@@ -363,18 +379,18 @@ mod tests {
     #[test]
     fn what_stops_nothing_is_said_in_less_room() {
         // Each place takes 22 bytes or so.
-        let some = warned("text-undecided", &["src/a.ts"], 300);
+        let some = warned("text-undecided", &["src/a.ts"], 250);
         let stops = said(&some, &[], true);
         assert!(stops.len() > ASIDE, "{}", stops.len());
-        assert_eq!(stops.matches("\n    src/a.ts:").count(), 300);
+        assert_eq!(stops.matches("\n    src/a.ts:").count(), 250);
         assert!(commands(&stops).is_empty(), "{stops}");
         let goes_on = said(&some, &[], false);
         assert_eq!(
             goes_on,
             concat!(
-                "300 warning(s):\n",
+                "250 warning(s):\n",
                 "  text-undecided: It is text-undecided.\n  fix: Fix it.\n",
-                "  300 places in src/a.ts; the first 5:\n",
+                "  250 places in src/a.ts; the first 5:\n",
                 "    src/a.ts:1:1  'a'\n    src/a.ts:2:1  'a'\n    src/a.ts:3:1  'a'\n",
                 "    src/a.ts:4:1  'a'\n    src/a.ts:5:1  'a'\n",
                 "\n",
@@ -398,7 +414,7 @@ mod tests {
             stops.split_once('\n').unwrap().1,
             format!(
                 "{}\n\n{}",
-                listed.replace("300", "3000"),
+                listed.replace("250", "3000"),
                 next.replace("what is left", "each text-undecided")
                     .replace("src/a.ts", "src/a.ts --kind text-undecided")
             )
@@ -511,7 +527,7 @@ mod tests {
         let listed = warned("text-undecided", &["src/a.ts", "src/b.ts", "src/c.ts"], 900);
         let outside = warned("page-text", &["about.html"], 950);
         let stops = said(&listed, &outside, true);
-        assert!(stops.len() <= MOST, "{}", stops.len());
+        assert!(stops.len() <= STOPPED, "{}", stops.len());
         assert_eq!(
             commands(&stops),
             ["intlify status --path src/a.ts --kind text-undecided --config web.json"]
@@ -525,7 +541,7 @@ mod tests {
         // Of what no command lists, there is as much as there is room for, and
         // then how to see the rest.
         let shown = stops.matches("\n    about.html:").count();
-        assert!((400..950).contains(&shown), "{shown}");
+        assert!((200..950).contains(&shown), "{shown}");
         let counted = format!("  950 places in about.html; the first {shown}:\n");
         assert!(stops.contains(&counted), "{stops}");
         let last = format!("\n    about.html:{shown}:1  'a'{ON}\nFiles to settle first");
@@ -562,7 +578,7 @@ mod tests {
             (&[][..], &modules[..]),
             (&sentences[..], &modules[..]),
         ] {
-            for (stops, room) in [(true, MOST), (false, ASIDE)] {
+            for (stops, room) in [(true, STOPPED), (false, ASIDE)] {
                 let said = said(listed, outside, stops);
                 // There is room for no other place.
                 assert!(said.len() <= room, "{}", said.len());
@@ -710,7 +726,7 @@ mod tests {
 
     #[test]
     fn what_stops_the_analysis_is_said_with_the_warnings_and_what_to_run() {
-        let items: Vec<Blocking> = (1..=400)
+        let items: Vec<Blocking> = (1..=200)
             .map(|line| blocking("sink-value-dynamic", "src/a.ts", line))
             .collect();
         let few = blocked(
@@ -733,15 +749,15 @@ mod tests {
         // What stops it is said whole while that fits, and the warnings are not.
         let warnings = warned("text-undecided", &["src/a.ts", "src/b.ts"], 600);
         let many = blocked(Mode::Production, &items, &warnings, &options());
-        assert!(many.len() <= MOST, "{}", many.len());
+        assert!(many.len() <= STOPPED, "{}", many.len());
         let (stopping, others) = many
             .split_once("\nwarning: the project also has 1200 warning(s):\n")
             .unwrap();
-        assert_eq!(stopping.matches("\n    src/a.ts:").count(), 400);
+        assert_eq!(stopping.matches("\n    src/a.ts:").count(), 200);
         assert!(others.contains("  1200 places in 2 files; the first 5:\n"));
         assert!(others.ends_with(concat!(
             "\nFiles to settle first, by their diagnostics, then their warnings:\n",
-            "  src/a.ts  400 diagnostics, 600 warnings\n",
+            "  src/a.ts  200 diagnostics, 600 warnings\n",
             "  src/b.ts  600 warnings\n",
             "\nTo list each text-undecided in the first file to settle, run:\n",
             "    intlify status --path src/a.ts --kind text-undecided --config web.json",
@@ -756,44 +772,55 @@ mod tests {
 
     #[test]
     fn what_no_build_can_make_of_a_module_is_said_with_the_list_of_the_rest() {
-        let refused_at =
-            |count| BuildFailure::TopLevel(warned("top-level-use", &["src/a.ts"], count));
         assert_eq!(
-            refused_at(2).report(Mode::Production, &options()),
+            refused_at(2, 1).report(Mode::Production, &options()),
             concat!(
                 "a module cannot be built:\n",
                 "  top-level-use: It is top-level-use.\n  fix: Fix it.\n",
                 "    src/a.ts:1:1  'a'\n    src/a.ts:2:1  'a'",
             )
         );
-        let many = refused_at(1_000).report(Mode::Production, &options());
+        let many = refused_at(1_000, 1).report(Mode::Production, &options());
         assert!(many.contains("\n  1000 places in src/a.ts; the first 5:\n"));
+        // The module may hold more than what no build can make.
+        assert!(
+            many.contains("\n\nTo list each top-level-use there, run:\n"),
+            "{many}"
+        );
+        assert_eq!(
+            commands(&many),
+            ["intlify status --path src/a.ts --kind top-level-use --config web.json"]
+        );
         // A dev server says the same of it.
         assert_eq!(
-            refused_at(1_000).report(Mode::Development, &options()),
+            refused_at(1_000, 1).report(Mode::Development, &options()),
             many
         );
-        // It may be one of five that a build tool reports together.
-        let some = refused_at(120).report(Mode::Production, &options());
-        assert!(some.len() * 5 <= MOST, "{}", some.len());
-        assert!(!some.contains("the first"), "{some}");
-        let more = refused_at(150).report(Mode::Production, &options());
-        assert!(more.contains("\n  150 places in src/a.ts; the first 5:\n"));
-        // The module may hold more than what no build can make.
-        for said in [&more, &many] {
-            assert!(
-                said.contains("\n\nTo list each top-level-use there, run:\n"),
-                "{said}"
-            );
-            assert_eq!(
-                commands(said),
-                ["intlify status --path src/a.ts --kind top-level-use --config web.json"]
-            );
-        }
         assert_eq!(
-            refused_at(1_000).to_string(),
+            refused_at(1_000, 1).to_string(),
             many.replace(" --config web.json", "")
         );
+    }
+
+    #[test]
+    fn a_module_that_is_one_of_several_no_build_can_make_has_a_share_of_the_room() {
+        for (mode, modules, room) in [
+            (Mode::Production, 1, STOPPED),
+            (Mode::Production, 2, STOPPED / 2),
+            (Mode::Production, 5, STOPPED / 5),
+            // The build tool names five of them.
+            (Mode::Production, 30, STOPPED / 5),
+            // A dev server has no more for one than for anything else.
+            (Mode::Development, 1, ASIDE),
+            (Mode::Development, 2, STOPPED / 2),
+            (Mode::Development, 30, STOPPED / 5),
+        ] {
+            let said = |count| refused_at(count, modules).report(mode, &options());
+            let is_whole = |count: &usize| !said(*count).contains("; the first ");
+            let most = (1..1_000).take_while(is_whole).last().unwrap();
+            let len = said(most).len();
+            assert!(len <= room && len > room - 30, "{len} of {room}");
+        }
     }
 
     #[test]
@@ -816,7 +843,7 @@ mod tests {
             ),
         ] {
             let build = failure.report(Mode::Production, &options());
-            assert!((ASIDE + 1..=MOST).contains(&build.len()), "{build}");
+            assert!((ASIDE + 1..=STOPPED).contains(&build.len()), "{build}");
             assert!(commands(&build).is_empty(), "{build}");
             let served = failure.report(Mode::Development, &options());
             assert!(served.len() <= ASIDE, "{served}");
@@ -833,12 +860,12 @@ mod tests {
         let paths = ["src/a.ts", "src/b.ts"];
         let items: Vec<Blocking> = paths
             .iter()
-            .flat_map(|path| (1..=150).map(|line| blocking("sink-value-dynamic", path, line)))
+            .flat_map(|path| (1..=100).map(|line| blocking("sink-value-dynamic", path, line)))
             .collect();
-        let warnings = warned("text-undecided", &paths, 300);
+        let warnings = warned("text-undecided", &paths, 150);
         let build = blocked(Mode::Production, &items, &warnings, &options());
         let served = blocked(Mode::Development, &items, &warnings, &options());
-        assert!(build.contains("\nwarning: the project also has 600 warning(s):\n"));
+        assert!(build.contains("\nwarning: the project also has 300 warning(s):\n"));
         assert!(!served.contains("warning:"), "{served}");
         assert!(served.len() <= ASIDE, "{}", served.len());
         // No report has room for the warnings of both files.
@@ -847,7 +874,7 @@ mod tests {
                 commands(said),
                 ["intlify status --path src/a.ts --config web.json"]
             );
-            assert!(said.contains("\n  src/a.ts  150 diagnostics, 300 warnings\n"));
+            assert!(said.contains("\n  src/a.ts  100 diagnostics, 150 warnings\n"));
         }
         // Without the warnings, it would have.
         let alone = blocked(Mode::Development, &items, &[], &options());
@@ -877,7 +904,7 @@ mod tests {
         for (declarations, warnings) in [(2_000, 1), (2_000, 2_000)] {
             let warnings = warned("text-undecided", &["src/a.ts", "src/b.ts"], warnings);
             let said = cannot_begin(not_covered(declarations), warnings.clone());
-            assert!(said.len() <= MOST, "{}", said.len());
+            assert!(said.len() <= STOPPED, "{}", said.len());
             let headline = format!("the identity registry does not cover 2000 declaration(s); {update}\n  src/a.ts:1:1  'a'\n");
             assert!(said.starts_with(&headline), "{said}");
             assert!(said.contains("  src/a.ts:5:1  'a'\n    the registry holds no identity for it yet\n  and 1995 more\nwarning: the project also has "), "{said}");
@@ -908,24 +935,27 @@ mod tests {
             let names = (0..count).map(|n| format!("src/{n:03}\\{}.ts", "a".repeat(20)));
             CaptureFailure::UnitNames(names.collect())
         };
-        let most = (1..).take_while(|count| !named(*count).to_string().ends_with(" more"));
-        let unread = named(most.last().unwrap());
-        assert!(unread.to_string().len() > MOST - 100);
-        let said = cannot_begin(
-            BuildFailure::Identity(IdentityFailure::Capture(unread)),
-            vec![warning("page-text", "index.html", 1)],
-        );
-        assert!(said.len() <= MOST, "{}", said.len());
+        let said = |count: usize, warnings: Vec<Warning>| {
+            let unread = IdentityFailure::Capture(named(count));
+            cannot_begin(BuildFailure::Identity(unread), warnings)
+        };
+        let whole = |count: &usize| !said(*count, Vec::new()).ends_with(" more");
+        let most = (1..1_000).take_while(whole).last().unwrap();
+        let alone = said(most, Vec::new()).len();
+        assert!((STOPPED - 100..=STOPPED).contains(&alone), "{alone}");
+        let beside = said(most, vec![warning("page-text", "index.html", 1)]);
+        assert!(beside.len() <= STOPPED, "{}", beside.len());
         assert!(
-            said.contains(" more\nwarning: the project also has 1 warning(s):\n"),
-            "{said}"
+            beside.contains(" more\nwarning: the project also has 1 warning(s):\n"),
+            "{beside}"
         );
     }
 
     #[test]
     fn why_a_build_cannot_begin_has_the_room_of_what_stops_a_build() {
         let said = cannot_begin(not_covered(100), Vec::new());
-        assert!((ASIDE + 1..=MOST).contains(&said.len()), "{}", said.len());
+        let room = ASIDE + 1..=STOPPED;
+        assert!(room.contains(&said.len()), "{}", said.len());
         assert_eq!(said.matches("\n  src/a.ts:").count(), 100, "{said}");
     }
 

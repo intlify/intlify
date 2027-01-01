@@ -1577,6 +1577,7 @@ fn reported(report: &UpdateReport, form: Form, options: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fit::FAILED;
     use crate::identity::About;
     use crate::limits::CAPTURE_LIMITS;
     use crate::project::LAST_UPDATE;
@@ -5299,7 +5300,7 @@ mod tests {
         let mut manifest = release_output(&dir);
         manifest.outputs = (0..7)
             .map(|n| release::Output {
-                file: format!("assets/{n:05000}.js"),
+                file: format!("assets/{n:02500}.js"),
                 roles: vec!["unit".to_owned()],
                 locales: Vec::new(),
                 integrity: release::digest(b"gone"),
@@ -5309,7 +5310,7 @@ mod tests {
         std::fs::write(dir.join(MANIFEST_FILE), release::manifest_text(&manifest)).unwrap();
         let output = ran("release verify", root.path());
         assert_eq!(output.exit_code, 1);
-        assert!(size(&output) <= MOST, "{}", size(&output));
+        assert!(size(&output) <= FAILED, "{}", size(&output));
         assert_eq!(output.stderr.matches("\n  assets/").count(), 3);
         assert!(output.stderr.contains(
             "\n  and 4 more; to see them all, run:\n    intlify release verify --json\n"
@@ -5500,7 +5501,7 @@ mod tests {
 
     #[test]
     fn an_update_names_fewer_messages_commented_out_where_their_paths_are_long() {
-        for (letters, shown) in [(16, 3), (3_000, 3), (3_500, 2), (3_900, 1), (5_000, 1)] {
+        for (letters, shown) in [(16, 3), (1_800, 3), (2_000, 2), (2_500, 1), (3_500, 1)] {
             let far = |n: usize| Place {
                 path: format!("src/{}{n}.ts", "a".repeat(letters)),
                 line: 1,
@@ -5513,7 +5514,7 @@ mod tests {
             let output =
                 in_context(|context| updated(Err(stop), context, &[], Terminal::default()));
             let headline = output.stderr.lines().next().unwrap();
-            assert!(size(&output) <= MOST, "{letters}: {}", size(&output));
+            assert!(size(&output) <= FAILED, "{letters}: {}", size(&output));
             assert_eq!(headline.matches(".ts:1:9").count(), shown, "{letters}");
             let more = 4 - shown;
             let more = text::count(more, "more place", "more places");
@@ -5806,7 +5807,7 @@ mod tests {
         std::fs::write(dir.path().join("src/app.ts"), unit).unwrap();
         let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
         assert_eq!(init.exit_code, 1, "{}", init.stderr);
-        assert!(size(&init) <= MOST);
+        assert!(size(&init) <= FAILED);
         dir
     }
 
@@ -5851,7 +5852,7 @@ mod tests {
         let output = |line: &str| {
             let output = run(&args(line), dir.path()).unwrap();
             assert_eq!(output.exit_code, 1);
-            assert!(size(&output) <= MOST);
+            assert!(size(&output) <= FAILED);
             output
         };
         for command in ["registry update", "status", "sync", "status --kept"] {
@@ -5912,16 +5913,16 @@ mod tests {
     #[test]
     fn a_stopped_update_fits_however_long_its_paths_and_its_texts_are() {
         for (length, shown, named) in [
-            (16, 5, 8),
-            (400, 5, 3),
-            (500, 4, 3),
-            (800, 2, 3),
-            (1_000, 1, 3),
-            (1_500, 0, 0),
+            (16, 5, 3),
+            (160, 5, 3),
+            (200, 4, 3),
+            (400, 2, 3),
+            (700, 1, 3),
+            (1_200, 0, 0),
         ] {
             let stopped = unresolved(6, length);
             let said = &stopped.stderr;
-            assert!(size(&stopped) <= MOST, "{length}: {}", size(&stopped));
+            assert!(size(&stopped) <= FAILED, "{length}: {}", size(&stopped));
             assert!(said.starts_with(
                 "Error: Couldn't update the identity registry. 6 declarations need an ID chosen.\n"
             ));
@@ -5968,7 +5969,7 @@ mod tests {
     #[test]
     fn a_stopped_command_names_what_lists_more_with_the_options_it_was_given() {
         let stopped = stopped_at(&["src/app.ts"; 900], &WHOLE);
-        assert!(size(&stopped) <= MOST);
+        assert!(size(&stopped) <= FAILED);
         assert!(
             stopped.stderr.contains(
                 "\nTo list each sink-value-dynamic there, run:\n    intlify status --path src/app.ts --kind sink-value-dynamic --profile web\n"
@@ -6034,7 +6035,7 @@ mod tests {
         );
         let (_dir, init) = initialized_with(&source, "--no-agents");
         assert_eq!(init.exit_code, 1, "{}", init.stderr);
-        assert!(size(&init) <= MOST);
+        assert!(size(&init) <= FAILED);
         // Nothing warns, so what comes first of what is left to do is not to
         // settle a warning.
         assert!(

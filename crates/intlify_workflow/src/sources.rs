@@ -36,7 +36,7 @@ use intlify_shared_json::encoding::digest_bytes;
 
 use crate::describe;
 use crate::exclude::Exclude;
-use crate::fit::{fitted, Form};
+use crate::fit::{fitted_in, Form, FAILED};
 use crate::identity::{About, Warning};
 use crate::limits::Bytes;
 use crate::names::{composed, spelled_out};
@@ -168,7 +168,7 @@ impl fmt::Display for CaptureFailure {
             Self::Io(path, kind) => write!(f, "cannot read {}: {kind}", path.display()),
             Self::Link(path) => write!(f, "{} is a link, which is not followed", path.display()),
             Self::NotFile(path) => write!(f, "{} is not a regular file", path.display()),
-            _ => f.write_str(&fitted(0, 0, |form| self.text(form))),
+            _ => f.write_str(&fitted_in(FAILED, 0, 0, |form| self.text(form))),
         }
     }
 }
@@ -1034,6 +1034,16 @@ mod tests {
         let first: Vec<String> = (0..5).map(|n| format!("  {}", name(n))).collect();
         assert_eq!(lines[..5], first);
         assert_eq!(lines[5..], ["  and 295 more"]);
+    }
+
+    #[test]
+    fn as_many_names_that_cannot_be_kept_are_told_as_a_failure_has_room_for() {
+        let name = |n: usize| format!("src/{n}\\{}.ts", "a".repeat(20));
+        let said = |count| CaptureFailure::UnitNames((0..count).map(name).collect()).to_string();
+        let whole = |count: &usize| !said(*count).ends_with(" more");
+        let most = (1..1_000).take_while(whole).last().unwrap();
+        let len = said(most).len();
+        assert!((FAILED - 100..=FAILED).contains(&len), "{len}");
     }
 
     /// What capturing `files` under `src` gives, each of so many bytes.

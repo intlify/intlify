@@ -45,7 +45,7 @@ use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::describe;
 use crate::exclude::{Exclude, Pattern};
-use crate::fit::{fitted_in, Form, ASIDE, MOST};
+use crate::fit::{fitted_in, Form, ASIDE, STOPPED};
 use crate::html::{read_page, PageRead};
 use crate::identity::{intlify_line, IdentityFailure, Warning};
 use crate::kept::{self, Kept};
@@ -135,9 +135,13 @@ pub enum BuildFailure {
     /// A use chooses among messages that take one of its parameters as
     /// different kinds, so a value one of them takes may fail in another.
     MixedKinds(Box<MixedKinds>),
-    /// The module to lower holds what no build can make at its top level:
-    /// each place, as the project's warnings name it.
-    TopLevel(Vec<Warning>),
+    /// The module to lower holds what no build can make at its top level.
+    TopLevel {
+        /// Each place that does, as the project's warnings name it.
+        places: Vec<Warning>,
+        /// How many modules of the project hold such a place.
+        modules: usize,
+    },
     /// A module could not be lowered.
     Lowering(Box<Refused>),
     /// The code to transform is not the code the build was prepared from.
@@ -265,7 +269,7 @@ impl BuildFailure {
             Self::Locale(message) => message.place.as_ref().filter(in_unit),
             Self::Unsupported(message) => message.place.as_ref().filter(in_unit),
             Self::MixedKinds(mixed) => Some(&mixed.place).filter(in_unit),
-            Self::TopLevel(refused) => refused.iter().map(|item| &item.place).find(in_unit),
+            Self::TopLevel { places, .. } => places.iter().map(|item| &item.place).find(in_unit),
             Self::Lowering(refused) => Some(&refused.place).filter(in_unit),
             _ => None,
         }
@@ -276,7 +280,7 @@ impl fmt::Display for BuildFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Identity(failure) => write!(f, "{failure}"),
-            Self::Unresolved(_) | Self::Translations(_) | Self::TopLevel(_) => {
+            Self::Unresolved(_) | Self::Translations(_) | Self::TopLevel { .. } => {
                 f.write_str(&self.report(Mode::Production, &[]))
             }
             Self::Compilation(failure) => write!(
@@ -377,7 +381,7 @@ impl BuildFailure {
     pub fn report(&self, mode: Mode, options: &[String]) -> String {
         match self {
             Self::Identity(failure) => failure.report_in(mode, options),
-            Self::TopLevel(places) => log::refused(places, options),
+            Self::TopLevel { places, modules } => log::refused(mode, places, *modules, options),
             other => fitted_in(mode.room(), 0, 0, |form| other.text(form, options)),
         }
     }
@@ -406,7 +410,7 @@ impl BuildFailure {
             Self::Translations(_)
             | Self::Locale(_)
             | Self::MixedKinds(_)
-            | Self::TopLevel(_)
+            | Self::TopLevel { .. }
             | Self::Lowering(_)
             | Self::Stale(_)
             | Self::Release(_)
@@ -731,7 +735,7 @@ impl Mode {
     /// The most bytes a build of this kind says at once of what stops it.
     pub(crate) const fn room(self) -> usize {
         match self {
-            Self::Production => MOST,
+            Self::Production => STOPPED,
             Self::Development => ASIDE,
         }
     }
@@ -1346,7 +1350,11 @@ impl Build {
             return Ok(None);
         }
         if !unit.refused.is_empty() {
-            return Err(BuildFailure::TopLevel(unit.refused.clone()));
+            let refused = self.units.values().filter(|unit| !unit.refused.is_empty());
+            return Err(BuildFailure::TopLevel {
+                places: unit.refused.clone(),
+                modules: refused.count(),
+            });
         }
         match (&self.release, record) {
             (Some(release), _) => lower_module_for_release(
@@ -2292,6 +2300,11 @@ mod tests {
             // Each of them stops a production build.
             assert!(build.stopping().eq(build.warnings()));
             let failure = build.transform("src/page.ts", page).unwrap_err();
+            // The build tool may name both of the modules at once.
+            assert!(
+                matches!(&failure, BuildFailure::TopLevel { places, modules: 2 } if places.len() == 3),
+                "{failure:?}"
+            );
             // What shows the failure points at the first.
             assert_eq!(failure.place().map(|place| place.line), Some(2));
             let said = failure.to_string();
@@ -2869,13 +2882,13 @@ mod tests {
         };
         assert!(unbegun.report(&[]).starts_with(first), "{unbegun}");
         // Each is named where all of them fit.
-        let said = lacking(300).report(Mode::Production, &[]);
-        assert_eq!(said.matches("  in ja: missing\n").count(), 300, "{said}");
+        let said = lacking(150).report(Mode::Production, &[]);
+        assert_eq!(said.matches("  in ja: missing\n").count(), 150, "{said}");
     }
 
     #[test]
     fn what_a_build_cannot_use_reads_as_a_production_build_says_it() {
-        let failure = lacking(300);
+        let failure = lacking(150);
         let said = failure.report(Mode::Production, &[]);
         assert_ne!(said, failure.report(Mode::Development, &[]));
         assert_eq!(failure.to_string(), said);

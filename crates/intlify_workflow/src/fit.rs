@@ -5,23 +5,34 @@
 //!
 //! A project may hold thousands of places to settle and thousands of
 //! messages. No person reads such a list, and what runs a command for a coding
-//! agent cuts it, often in the middle and without a word. So a command writes
-//! at most [`MOST`] bytes for a reader: all there is where that fits, and
+//! agent cuts it, often in the middle and without a word, and sooner where the
+//! command failed. So a command writes at most [`MOST`] bytes for a reader, and
+//! [`FAILED`] where its exit code is not 0: all there is where that fits, and
 //! otherwise less of each list, with how much there is in all and the command
 //! that lists the rest. Only a command to run is never cut, as it runs only
 //! whole, nor is the first item of what a report is about, such as a row of a
-//! table, that is longer by itself. A build writes as
-//! much of what stops it, [`MODULE`] of one module that it cannot make, and
-//! [`ASIDE`] of what stops nothing; a dev server writes [`ASIDE`] of anything
-//! but such a module. What a log puts before an entry, such as who writes it,
-//! is not counted.
+//! table, that is longer by itself. A build writes [`STOPPED`] of what stops
+//! it, which the modules that it cannot make [share](share_of), and [`ASIDE`]
+//! of what stops nothing; a dev server writes [`ASIDE`] of anything. What a log
+//! puts before an entry, such as who writes it, is not counted.
 
 use crate::command::CommandOutput;
 use crate::text::SHOWN;
 
-/// The most bytes a command writes for a reader, on both streams together, and
-/// a build of what stops it. A document of `--json` has no bound.
+/// The most bytes a command writes for a reader, on both streams together. A
+/// document of `--json` has no bound.
 pub(crate) const MOST: usize = 16_000;
+
+/// The most bytes a command writes for a reader where its exit code is not 0.
+/// Of such a one, a tool that runs it for a coding agent may show no more than
+/// 10,000 characters, the first half and the last, with its own words and those
+/// of a script around the command in them.
+pub(crate) const FAILED: usize = 9_500;
+
+/// The most bytes a production build says of what stops it. It fails as a
+/// command does, and the build tool writes more around this than a script does:
+/// it may indent each line, and say where in its own code the failure passed.
+pub(crate) const STOPPED: usize = 7_000;
 
 /// The most bytes a build writes at once of what stops nothing, which is not
 /// what the reader started it for, and a dev server of anything: its log has
@@ -30,9 +41,16 @@ pub(crate) const MOST: usize = 16_000;
 /// longer.
 pub(crate) const ASIDE: usize = MOST / 4;
 
-/// The most bytes a build says of one module it cannot make. A build tool may
-/// go on to the others, and report five of them at once.
-pub(crate) const MODULE: usize = MOST / 5;
+/// How many modules that a build cannot make the build tool names at once, at
+/// most: Vite 8 goes on to the others, and names the first five.
+const AT_ONCE: usize = 5;
+
+/// The most bytes a build says of a module that it cannot make, one of so many
+/// `modules`: a share of [`STOPPED`], as the build tool may name several at
+/// once.
+pub(crate) fn share_of(modules: usize) -> usize {
+    STOPPED / modules.clamp(1, AT_ONCE)
+}
 
 /// The most bytes that a report without room writes of something on one line
 /// where it can say how many there are instead: the only place of a kind of
@@ -160,14 +178,44 @@ impl Written for CommandOutput {
     }
 }
 
-/// What `write` writes in the form that shows the most of what fits in
-/// [`MOST`] bytes. The one list the command is run for has `rows` items, the
-/// first `least` of which come before all else: what room there is goes to
-/// the diagnostics first, then to the files, and then to the rest of that
-/// list. Only a report too long with no diagnostic at all has fewer of its
-/// other items, and of those first ones.
-pub(crate) fn fitted<T: Written>(rows: usize, least: usize, write: impl Fn(Form) -> T) -> T {
-    fitted_in(MOST, rows, least, write)
+/// Something a command writes for a reader, which says by itself how many bytes
+/// it may take: as many in any form.
+pub(crate) trait Bounded: Written {
+    /// The most bytes it may take.
+    fn room(&self) -> usize;
+}
+
+impl Bounded for CommandOutput {
+    fn room(&self) -> usize {
+        room_of(self.exit_code != 0)
+    }
+}
+
+impl<T: Bounded> Bounded for (T, Form) {
+    fn room(&self) -> usize {
+        self.0.room()
+    }
+}
+
+/// The most bytes a command writes for a reader, where it `fails` or not.
+pub(crate) const fn room_of(fails: bool) -> usize {
+    if fails {
+        FAILED
+    } else {
+        MOST
+    }
+}
+
+/// What `write` writes in the form that shows the most of what fits in the
+/// bytes that a command has for it. The one list the command is run for has
+/// `rows` items, the first `least` of which come before all else: what room
+/// there is goes to the diagnostics first, then to the files, and then to the
+/// rest of that list. Only a report too long with no diagnostic at all has
+/// fewer of its other items, and of those first ones.
+pub(crate) fn fitted<T: Bounded>(rows: usize, least: usize, write: impl Fn(Form) -> T) -> T {
+    let whole = write(Form::WHOLE);
+    let room = whole.room();
+    or_shorter(whole, room, rows, least, write)
 }
 
 /// As [`fitted`], in `room` bytes.
@@ -177,7 +225,18 @@ pub(crate) fn fitted_in<T: Written>(
     least: usize,
     write: impl Fn(Form) -> T,
 ) -> T {
-    let whole = write(Form::WHOLE);
+    or_shorter(write(Form::WHOLE), room, rows, least, write)
+}
+
+/// `whole`, which `write` wrote with all there is, or, where it does not fit in
+/// `room` bytes, what it writes in the form that [`fitted`] is to find.
+fn or_shorter<T: Written>(
+    whole: T,
+    room: usize,
+    rows: usize,
+    least: usize,
+    write: impl Fn(Form) -> T,
+) -> T {
     if whole.bytes() <= room {
         return whole;
     }
@@ -254,6 +313,12 @@ mod tests {
         always: usize,
     }
 
+    impl Bounded for String {
+        fn room(&self) -> usize {
+            MOST
+        }
+    }
+
     impl Sizes {
         /// What the report is in `form`.
         fn of(&self, form: Form) -> usize {
@@ -299,14 +364,27 @@ mod tests {
                 "{path}"
             );
         }
+        let fails = format!("at most {} where it fails", bytes(FAILED));
+        for path in ["docs/commands.md", "AGENTS.md"] {
+            assert!(document(path).contains(&fails), "{path}");
+        }
         let diagnostics = document("docs/diagnostics.md");
         for said in [
-            format!("a quarter of that, {},", bytes(ASIDE)),
-            format!("either has {} for one module", bytes(MODULE)),
+            format!(
+                "A production build has {} for what stops it",
+                bytes(STOPPED)
+            ),
+            format!("{} for what it only warns of", bytes(ASIDE)),
+            format!("down to {}", bytes(share_of(usize::MAX))),
         ] {
             assert!(diagnostics.contains(&said), "{said}");
         }
-        assert_eq!(ASIDE * 4, MOST);
+    }
+
+    #[test]
+    fn the_modules_that_a_build_tool_names_at_once_share_the_room() {
+        let shares = [0, 1, 2, 4, 5, 6, 1_000].map(share_of);
+        assert_eq!(shares, [7_000, 7_000, 3_500, 1_750, 1_400, 1_400, 1_400]);
     }
 
     #[test]
@@ -520,5 +598,34 @@ mod tests {
             stderr_first: false,
         };
         assert_eq!(output.bytes(), 5);
+    }
+
+    #[test]
+    fn a_command_that_fails_has_less_room() {
+        // As many bytes as its form has rows, on either stream.
+        let shown = |exit_code: i32, all: usize| {
+            let output = fitted(all, 0, |form| {
+                let bytes = " ".repeat(form.rows.min(all));
+                let (stdout, stderr) = match exit_code {
+                    0 => (bytes, String::new()),
+                    _ => (String::new(), bytes),
+                };
+                (
+                    CommandOutput {
+                        exit_code,
+                        stdout,
+                        stderr,
+                        stderr_first: false,
+                    },
+                    form,
+                )
+            });
+            output.bytes()
+        };
+        for (exit_code, room) in [(0, MOST), (1, FAILED), (2, FAILED)] {
+            for all in [room - 1, room, room + 1, room * 2] {
+                assert_eq!(shown(exit_code, all), all.min(room), "{exit_code} {all}");
+            }
+        }
     }
 }

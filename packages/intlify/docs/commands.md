@@ -12,25 +12,25 @@ Without `--json`, a command writes what it did, its warnings and errors, and wha
 
 ### How much it writes
 
-A command writes at most 16,000 bytes for a reader, on both streams together. No one reads the thousands of places that a large application has to settle, and the tool through which a coding agent runs a command cuts a longer text, often in the middle and without a word. Where there is room for each place, each is listed. Otherwise the report is a part: it says how much there is, and names the command that lists more. One of `intlify registry update` then reads like this, with more in place of each `…`:
+A command writes at most 16,000 bytes for a reader, on both streams together, and at most 9,500 bytes where it fails, with an exit code other than 0. No one reads the thousands of places that a large application has to settle, and the tool through which a coding agent runs a command cuts a longer text, often in the middle and without a word, and that of a command that fails sooner. Where there is room for each place, each is listed. Otherwise the report is a part: it says how much there is, and names the command that lists more. One of `intlify registry update` then reads like this, with more in place of each `…`:
 
 ```text
-Error: Couldn't read the sources. 412 diagnostics stop the command.
+Error: Couldn't read the sources. 394 diagnostics stop the command.
   sink-value-dynamic: A value computed at run time is written to `textContent` or `innerText`, so …
   fix: Write the whole text as one message with placeholders, such as …
-  412 places in 8 files; the first 5:
+  394 places in 8 files; the first 5:
     src/billing.ts:5:21  `Moved ${time}`
     …
 
-Warning: The project has 898 warnings that stop a production build
+Warning: The project has 888 warnings that stop a production build
   text-undecided: Nothing says whether a reader sees this string, so it would be shown as …
   fix: If a reader sees it, write it with `intent()` from `intlify`, where the whole …
-  898 places in 36 files; the first 5:
+  888 places in 36 files; the first 5:
     src/archive.ts:4:3  'Read more'
     …
 
 Files to settle first, by their diagnostics, then their warnings:
-  src/inbox.ts  131 diagnostics, 72 warnings
+  src/inbox.ts  113 diagnostics, 62 warnings
   src/compose.ts  97 diagnostics, 140 warnings
   …
   and 16 more files: 256 warnings
