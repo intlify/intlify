@@ -57,7 +57,7 @@ use crate::analysis::{self, AnalysisFailure, Strings};
 use crate::build::Mode;
 use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
-use crate::deferred::{Deferral, Deferred, RecordFailure};
+use crate::deferred::{Deferral, Deferred, RecordFailure, Unfound};
 use crate::describe;
 use crate::fit::{fitted_in, Form, ASIDE, FAILED};
 use crate::limits::{host_limits, identity_limits, CAPTURE_LIMITS, CONFIRMATIONS, STATE_LIMITS};
@@ -90,6 +90,9 @@ pub struct UpdateOutcome {
     pub warnings: Vec<Warning>,
     /// How much the author still puts off.
     pub deferred: Deferred,
+    /// What the update took out of the record of that, as the sources hold it no
+    /// more; `None` where it left the record as it was.
+    pub removed: Option<Vec<Unfound>>,
 }
 
 /// What one update did.
@@ -580,6 +583,9 @@ pub enum IdentityFailure {
     /// The record of what the author put off cannot be written, so nothing was
     /// put off.
     Undeferred(RecordFailure),
+    /// The registry was updated, but the places that are there no more could not
+    /// be taken out of that record.
+    Unsettled(RecordFailure),
     /// An edit cannot be derived for a unit.
     Derive(String, DeriveFailure),
     /// The edits since the last update are more than one update may record,
@@ -835,6 +841,11 @@ impl fmt::Display for IdentityFailure {
             Self::Undeferred(failure) => {
                 write!(f, "nothing was deferred: {}", failure.said(slashed))
             }
+            Self::Unsettled(failure) => write!(
+                f,
+                "the identity registry was updated, but the deferred places that are gone could not be taken out of their record: {}",
+                failure.said(slashed)
+            ),
             Self::Derive(unit, failure) => write!(
                 f,
                 "no edit can be derived for {unit}: {}",
@@ -1569,6 +1580,7 @@ pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateOutcome, Id
                 report: UpdateReport::Unchanged,
                 warnings: Vec::new(),
                 deferred: Deferred::default(),
+                removed: None,
             })
         }
         updated => updated,
@@ -1760,6 +1772,7 @@ fn update_within(
                 report: UpdateReport::Unchanged,
                 warnings,
                 deferred,
+                removed: settle_record(config, mode, deferral)?,
             });
         }
         Preparation::Unresolved(report) => {
@@ -1860,7 +1873,29 @@ fn update_within(
         report: UpdateReport::Updated(changes),
         warnings,
         deferred,
+        removed: settle_record(config, mode, deferral)?,
     })
+}
+
+/// Write the record of what the author put off as `deferral` says it is now,
+/// once an update made it into the registry, and give what that takes out;
+/// `None` where it leaves the record as it is. An update that a dev server makes
+/// does: a place may be back at the next save, as one that is commented out is.
+/// So does one of a record that another command wrote meanwhile, which may have
+/// places of files that this update did not look for them in.
+fn settle_record(
+    config: &ProjectConfig,
+    mode: UpdateMode,
+    deferral: Deferral,
+) -> Result<Option<Vec<Unfound>>, IdentityFailure> {
+    let (record, renewed) = (deferral.record(), deferral.renewed());
+    if mode == UpdateMode::Development || renewed == record {
+        return Ok(None);
+    }
+    let is_settled = record
+        .replaced_by(renewed, &config.root)
+        .map_err(IdentityFailure::Unsettled)?;
+    Ok(is_settled.then_some(deferral.gone))
 }
 
 /// One choice checked against the sources and the registry: the current
@@ -4205,6 +4240,7 @@ mod tests {
                 report: UpdateReport::Unchanged,
                 warnings: outcome.warnings,
                 deferred: Deferred::default(),
+                removed: None,
             }
         );
     }
@@ -5560,6 +5596,48 @@ mod tests {
     }
 
     #[test]
+    fn a_development_session_takes_nothing_out_of_the_record_of_what_is_put_off() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        let record = deferred_in(dir.path());
+        edit(dir.path(), "export const label = 'Save all'\n", "");
+        let outcome = update_in_development(&config).unwrap();
+        assert_eq!(outcome.removed, None);
+        assert_eq!(deferred_in(dir.path()), record);
+        // An update its author runs does.
+        let outcome = super::update(&config).unwrap();
+        assert_eq!(
+            outcome.removed,
+            Some(vec![Unfound {
+                path: "src/app.ts".to_owned(),
+                kind: "text-undecided".to_owned(),
+                text: "'Save all'".to_owned(),
+                count: 1,
+            }])
+        );
+        assert_eq!(outcome.deferred.places, 1);
+        assert_ne!(deferred_in(dir.path()), record);
+    }
+
+    #[test]
+    fn an_update_leaves_the_record_that_another_command_wrote_meanwhile() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        edit(dir.path(), "export const label = 'Save all'\n", "");
+        let read = || crate::project::deferral(&config).unwrap().0;
+        let deferral = read();
+        assert_eq!(deferral.gone.len(), 1);
+        let settle = |deferral: Deferral| settle_record(&config, UpdateMode::Manual, deferral);
+        // As `intlify defer` may, once the update read the record.
+        std::fs::write(dir.path().join("index.html"), "<h1>Inbox</h1>\n").unwrap();
+        put_all_off(&config);
+        let record = deferred_in(dir.path());
+        assert_eq!(settle(deferral), Ok(None));
+        assert_eq!(deferred_in(dir.path()), record);
+        // The next one takes it out.
+        assert_eq!(settle(read()).unwrap().unwrap().len(), 1);
+        assert!(!deferred_in(dir.path()).contains("Save all"));
+    }
+
+    #[test]
     fn a_record_that_cannot_be_read_is_told_of_with_what_to_do() {
         let (dir, config, _) = deferring(IN_A_VALUE);
         let record = dir.path().join(crate::deferred::RECORD);
@@ -5582,6 +5660,42 @@ mod tests {
                 slashed(&record)
             )
         );
+    }
+
+    #[test]
+    fn what_is_put_off_stays_so_though_its_project_is_asked_about_no_string_now() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        let record = deferred_in(dir.path());
+        let silent = ProjectConfig {
+            text_check: false,
+            ..config.clone()
+        };
+        edit(dir.path(), "'A line'", "'One line'");
+        for config in [&silent, &config] {
+            let outcome = super::update(config).unwrap();
+            assert_eq!((outcome.removed, outcome.deferred.places), (None, 2));
+            assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
+            assert_eq!(deferred_in(dir.path()), record);
+        }
+        // What is gone is taken out all the same.
+        edit(dir.path(), "export const label = 'Save all'\n", "");
+        let outcome = super::update(&silent).unwrap();
+        assert_eq!(outcome.removed.map(|removed| removed.len()), Some(1));
+    }
+
+    #[test]
+    fn an_update_that_stops_leaves_the_record_of_what_is_put_off_as_it_is() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        let record = deferred_in(dir.path());
+        edit(
+            dir.path(),
+            "export const label = 'Save all'\n",
+            "export const label = 'Save it'\nexport const broken = intent('{$x')\n",
+        );
+        for run in [update, develop] {
+            assert!(matches!(run(&config), Err(IdentityFailure::Blocked(..))));
+            assert_eq!(deferred_in(dir.path()), record);
+        }
     }
 
     const IMPORTS: &str = "import { intent, noIntent } from 'intlify'\n";

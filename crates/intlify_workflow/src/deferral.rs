@@ -2,17 +2,22 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! What a command says of the places whose author put them off: how many there
-//! are, and the command that lists them.
+//! are, which of them the sources hold no more, and the command that lists
+//! them.
 //!
 //! Nothing stops at such a place, so nothing but this keeps a reader from
 //! taking a command that ends well for one that found nothing to settle.
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
 use serde_json::{json, Value};
 
-use crate::deferred::{Deferral, Deferred};
+use crate::deferred::{places_of, Deferral, Deferred, Unfound, RECORD};
 use crate::findings::{Findings, Onward};
-use crate::fit::{fitted_in, MOST};
-use crate::identity::intlify_line;
+use crate::fit::{fitted_in, Form, MOST};
+use crate::identity::{intlify_line, UpdateOutcome};
+use crate::place::on_one_line;
 use crate::report::{self, next_json, Context, Next};
 use crate::scope::Scope;
 use crate::table;
@@ -33,6 +38,14 @@ pub(crate) fn not_settled(deferred: Deferred) -> String {
     format!("Deferred: {} {are} not settled yet", places(deferred))
 }
 
+/// That `many` places that are put off are in the sources no more, `within` a
+/// part of the project, as a clause.
+pub(crate) fn no_more(many: usize, within: &str) -> String {
+    let are = if many == 1 { "is" } else { "are" };
+    let places = count(many, "deferred place", "deferred places");
+    format!("{places}{within} {are} gone from the sources")
+}
+
 /// The command that lists `many` places that are put off, given `options`, as
 /// a clause that says so.
 fn listed_by(many: usize, options: &[String]) -> String {
@@ -51,23 +64,51 @@ pub(crate) fn after(deferred: Deferred, options: &[String]) -> String {
     format!("{}; {listed}\n", not_settled(deferred))
 }
 
-/// How much is put off besides the diagnostics that stop a command, which are
-/// so many, as a line for a reader; empty where nothing is. The command it
-/// names is given `options`.
-pub(crate) fn besides(stopping: usize, deferral: &Deferral, options: &[String]) -> String {
-    let deferred = deferral.count();
-    if deferred.places == 0 {
-        return String::new();
+/// The same after an update, and how much that took out of the record.
+pub(crate) fn after_update(outcome: &UpdateOutcome, options: &[String]) -> String {
+    let removed = places_of(outcome.removed.as_deref().unwrap_or_default());
+    let mut out = after(outcome.deferred, options);
+    if removed > 0 {
+        if out.is_empty() {
+            out.push_str("No place is deferred any more\n");
+        }
+        let they = if removed == 1 { "it is" } else { "they are" };
+        let places = count(removed, "deferred place", "deferred places");
+        let _ = writeln!(
+            out,
+            "Removed {places} from {RECORD}, as {they} gone from the sources"
+        );
     }
+    out
+}
+
+/// What is put off besides the diagnostics that stop a command, which are so
+/// many, as a line for a reader: how much there is, and how much of it is gone
+/// from the sources, as it is where a file was renamed. Empty where nothing is.
+/// The command it names is given `options`.
+pub(crate) fn besides(stopping: usize, deferral: &Deferral, options: &[String]) -> String {
+    let (deferred, gone) = (deferral.count(), places_of(&deferral.gone));
+    let are = if gone == 1 { "is" } else { "are" };
+    let what = match (deferred.places, gone) {
+        (0, 0) => return String::new(),
+        (_, 0) => places(deferred),
+        (0, _) => format!(
+            "{} that {are} gone from the sources",
+            count(gone, "place", "places")
+        ),
+        _ => format!(
+            "{}, and {gone} that {are} gone from the sources",
+            places(deferred)
+        ),
+    };
     let these = if stopping == 1 {
         "this one"
     } else {
         "among these"
     };
     format!(
-        "Already deferred, and not {these}: {}; {}\n",
-        places(deferred),
-        listed_by(deferred.places, options)
+        "Already deferred, and not {these}: {what}; {}\n",
+        listed_by(deferred.places + gone, options)
     )
 }
 
@@ -106,6 +147,45 @@ pub(crate) fn counted(deferred: Deferred, scope: &Scope) -> String {
     )
 }
 
+/// How many of `left`, the places that are put off and that the sources in the
+/// part `scope` of the project hold no more, there are, as a sentence for a
+/// reader, with the command that takes them out of the record, given `options`.
+/// `None` without one.
+pub(crate) fn gone_counted(left: &[Unfound], scope: &Scope, options: &[String]) -> Option<String> {
+    let many = places_of(left);
+    let them = if many == 1 { "it" } else { "them" };
+    let update = intlify_line("registry update", options);
+    (many > 0).then(|| {
+        let gone = no_more(many, &scope.within());
+        format!("{gone}; `{update}` takes {them} out of the record")
+    })
+}
+
+/// The same, for a reader, in `form`, with each of them below, or the first
+/// few and how many places the others are. Empty without one.
+pub(crate) fn gone(left: &[Unfound], scope: &Scope, options: &[String], form: Form) -> String {
+    let Some(headline) = gone_counted(left, scope, options) else {
+        return String::new();
+    };
+    let (first, others) = left.split_at(left.len().min(form.items));
+    let first = first.iter().map(|left| {
+        // As the record has them, which is a file that others write too.
+        let what = format!("{}  {}", on_one_line(&left.path), on_one_line(&left.text));
+        match left.count {
+            1 => what,
+            many => format!("{what}  ({many} places)"),
+        }
+    });
+    let all = every(scope, options, "to see them all");
+    let list = text::first_of(
+        &first.collect::<Vec<_>>(),
+        places_of(others),
+        Some(&all),
+        form,
+    );
+    text::headed(&headline, &list)
+}
+
 /// The command that gives each place that is put off in the part `scope` of
 /// the project, given `options`, with `when` to run it.
 fn every(scope: &Scope, options: &[String], when: &str) -> Next {
@@ -114,6 +194,25 @@ fn every(scope: &Scope, options: &[String], when: &str) -> Next {
     words.push(format!("--{}", table::JSON.name));
     words.extend_from_slice(options);
     Next::of("status", &words, when)
+}
+
+/// The places that are put off in files that were not read, which no list has,
+/// as a line for a reader, in `form`, below a list of so many others. Empty
+/// without one.
+fn unread(left: &[Unfound], others: usize, form: Form) -> String {
+    let many = places_of(left);
+    if many == 0 {
+        return String::new();
+    }
+    let more = if others > 0 { " more" } else { "" };
+    let places = if many == 1 { "place is" } else { "places are" };
+    let paths = left
+        .iter()
+        .flat_map(|left| std::iter::repeat_n(left.path.as_str(), left.count));
+    format!(
+        "{many}{more} {places} deferred{}, which this command did not read\n",
+        text::files(paths, form.items)
+    )
 }
 
 /// Each place that is put off in the part of the project `context` says, for a
@@ -144,10 +243,15 @@ pub(crate) fn listed_text(deferral: &Deferral, stopping: usize, context: &Contex
             next.push(every(scope, options, "To list each of them"));
         }
         next.extend(settled.clone());
+        let others = part.places.len();
         let parts = [
             found.deferred_text(form),
             onward.files_text(form),
-            format!("{nothing}{stop}"),
+            format!(
+                "{nothing}{}{}{stop}",
+                unread(&part.unread, others, form),
+                gone(&part.gone, scope, options, form)
+            ),
             text::steps(&next, next.len(), form),
         ];
         let parts = parts.into_iter().filter(|part| !part.is_empty());
@@ -173,7 +277,7 @@ fn stopping_besides(stopping: usize, options: &[String]) -> String {
 /// places, and what to run once some are settled.
 pub(crate) fn listed_json(deferral: &Deferral, context: &Context<'_>) -> Value {
     let part = deferral.within(context.scope);
-    let mut deferred = json(part.count());
+    let mut deferred = json_of_each(&part);
     deferred["kinds"] = report::places_by_kind(&part.places).into();
     let next = (!part.places.is_empty()).then(|| {
         Next::of(
@@ -195,9 +299,44 @@ pub(crate) fn listed_json(deferral: &Deferral, context: &Context<'_>) -> Value {
     document.into()
 }
 
+/// How much is put off, as JSON: with the files it is in that were not read, and
+/// each of the places that is gone from the sources.
+pub(crate) fn json_of_each(deferral: &Deferral) -> Value {
+    let mut unread: BTreeMap<&str, usize> = BTreeMap::new();
+    for left in &deferral.unread {
+        *unread.entry(&left.path).or_default() += left.count;
+    }
+    let unread = unread.into_iter();
+    let unread = unread.map(|(path, count)| json!({ "path": path, "count": count }));
+    let mut said = json(deferral.count());
+    said["unread"] = unread.collect();
+    said["gone"] = left_json(&deferral.gone);
+    said
+}
+
+/// Places of a record as JSON, each of a text with at how many places that was.
+fn left_json(left: &[Unfound]) -> Value {
+    let left = left.iter().map(|left| {
+        json!({
+            "reason": left.kind,
+            "path": left.path,
+            "text": left.text,
+            "count": left.count,
+        })
+    });
+    left.collect()
+}
+
 /// How much is put off, as JSON.
 pub(crate) fn json(deferred: Deferred) -> Value {
     json!({ "count": deferred.places, "files": deferred.files })
+}
+
+/// The same after an update, with what that took out of the record.
+pub(crate) fn updated_json(outcome: &UpdateOutcome) -> Value {
+    let mut said = json(outcome.deferred);
+    said["removed"] = left_json(outcome.removed.as_deref().unwrap_or_default());
+    said
 }
 
 #[cfg(test)]
@@ -206,9 +345,9 @@ mod tests {
 
     use super::*;
     use crate::command::DEFAULT_CONFIG;
-    use crate::identity::Warning;
+    use crate::identity::{UpdateReport, Warning};
     use crate::scope::WHOLE;
-    use crate::test_support::{put_off, warning};
+    use crate::test_support::{put_off, put_off_with, warning};
 
     fn options() -> Vec<String> {
         vec!["--cwd".to_owned(), "my app".to_owned()]
@@ -237,21 +376,106 @@ mod tests {
         }
     }
 
+    /// An update after which so much is put off, and which took `removed` out of
+    /// the record, if it wrote that.
+    fn updated(deferred: Deferred, removed: Option<Vec<Unfound>>) -> UpdateOutcome {
+        UpdateOutcome {
+            report: UpdateReport::Unchanged,
+            warnings: Vec::new(),
+            deferred,
+            removed,
+        }
+    }
+
+    /// So many places of one text of `src/a.ts`.
+    fn unfound(text: &str, count: usize) -> Unfound {
+        Unfound {
+            path: "src/a.ts".to_owned(),
+            kind: "text-undecided".to_owned(),
+            text: text.to_owned(),
+            count,
+        }
+    }
+
+    #[test]
+    fn an_update_says_how_much_it_took_out_of_the_record_and_which_file_that_is() {
+        let left = after(deferred(2, 1), &options());
+        let removed = "Removed";
+        let record = "from .intlify/deferred/places.jsonl, as";
+        for (deferred, of, said) in [
+            (deferred(2, 1), None, left.clone()),
+            // It wrote the record, and only named a place by another code.
+            (deferred(2, 1), Some(Vec::new()), left.clone()),
+            (deferred(0, 0), None, String::new()),
+            (
+                deferred(2, 1),
+                Some(vec![unfound("'A'", 1)]),
+                format!("{left}{removed} 1 deferred place {record} it is gone from the sources\n"),
+            ),
+            (
+                deferred(0, 0),
+                Some(vec![unfound("'A'", 2), unfound("'B'", 1)]),
+                format!("No place is deferred any more\n{removed} 3 deferred places {record} they are gone from the sources\n"),
+            ),
+        ] {
+            assert_eq!(after_update(&updated(deferred, of), &options()), said);
+        }
+    }
+
+    #[test]
+    fn an_update_gives_each_place_it_took_out_as_json() {
+        let of = |removed| updated_json(&updated(deferred(2, 1), removed));
+        let none = json!({ "count": 2, "files": 1, "removed": [] });
+        assert_eq!(of(None), none);
+        assert_eq!(of(Some(Vec::new())), none);
+        let place = |text: &str, count: usize| json!({ "reason": "text-undecided", "path": "src/a.ts", "text": text, "count": count });
+        assert_eq!(
+            of(Some(vec![unfound("'A'", 2), unfound("'B'", 1)])),
+            json!({ "count": 2, "files": 1, "removed": [place("'A'", 2), place("'B'", 1)] })
+        );
+    }
+
     #[test]
     fn a_command_that_stops_says_how_much_is_put_off_besides() {
         let list = "`intlify status --deferred --cwd \"my app\"` lists";
         let one = || vec![warning("page-text", "src/a.ts", 4)];
         for (stopping, deferral, said) in [
-            (2, put_off(Vec::new()), String::new()),
+            (2, put_off(Vec::new(), &[]), String::new()),
             (
                 2,
-                put_off(one()),
+                put_off(one(), &[]),
                 format!("Already deferred, and not among these: 1 place in 1 file; {list} it\n"),
             ),
             (
                 1,
-                put_off(three()),
+                put_off(three(), &[]),
                 format!("Already deferred, and not this one: 3 places in 2 files; {list} them\n"),
+            ),
+            // A file that was renamed has what was put off there stop a command.
+            (
+                2,
+                put_off(three(), &[("src/c.ts", 1)]),
+                format!("Already deferred, and not among these: 3 places in 2 files, and 1 that is gone from the sources; {list} them\n"),
+            ),
+            (
+                2,
+                put_off(three(), &[("src/c.ts", 4)]),
+                format!("Already deferred, and not among these: 3 places in 2 files, and 4 that are gone from the sources; {list} them\n"),
+            ),
+            (
+                2,
+                put_off(Vec::new(), &[("src/c.ts", 4)]),
+                format!("Already deferred, and not among these: 4 places that are gone from the sources; {list} them\n"),
+            ),
+            (
+                2,
+                put_off(Vec::new(), &[("src/c.ts", 1)]),
+                format!("Already deferred, and not among these: 1 place that is gone from the sources; {list} it\n"),
+            ),
+            (
+                2,
+                put_off_with(one(), &[], &[("src/c.ts", 4)]),
+                format!("Already deferred, and not among these: 5 places in 2 files; {list} them\n"),
             ),
         ] {
             assert_eq!(besides(stopping, &deferral, &options()), said);
@@ -300,6 +524,137 @@ mod tests {
         }
     }
 
+    #[test]
+    fn what_is_gone_is_listed_with_the_command_that_takes_it_out() {
+        let update = "`intlify registry update --cwd \"my app\"` takes";
+        let whole = |left: &[Unfound], scope: &Scope| gone(left, scope, &options(), Form::WHOLE);
+        assert_eq!(whole(&[], &WHOLE), "");
+        let part = Scope::of(&["src/a.ts"], None);
+        assert_eq!(
+            whole(&[unfound("'A'", 1)], &part),
+            format!("1 deferred place in src/a.ts is gone from the sources; {update} it out of the record:\n  src/a.ts  'A'\n")
+        );
+        assert_eq!(
+            whole(&[unfound("'A'", 1), unfound("'B'", 2)], &WHOLE),
+            format!("3 deferred places are gone from the sources; {update} them out of the record:\n  src/a.ts  'A'\n  src/a.ts  'B'  (2 places)\n")
+        );
+    }
+
+    #[test]
+    fn a_long_list_of_what_is_gone_names_the_command_that_gives_each() {
+        let left: Vec<Unfound> = (1..=7).map(|at| unfound(&format!("'{at}'"), 1)).collect();
+        let part = Scope::of(&["src/a.ts"], Some("text-undecided"));
+        let said = |items: usize| {
+            let form = Form {
+                items,
+                ..Form::WHOLE
+            };
+            gone(&left, &part, &options(), form)
+        };
+        let all = "run:\n    intlify status --deferred --path src/a.ts --kind text-undecided --json --cwd \"my app\"\n";
+        let (headline, list) = said(5)
+            .split_once(":\n")
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+            .unwrap();
+        assert!(headline.starts_with("7 deferred places in src/a.ts are gone from the sources; "));
+        assert_eq!(
+            list,
+            format!("  src/a.ts  '1'\n  src/a.ts  '2'\n  src/a.ts  '3'\n  src/a.ts  '4'\n  src/a.ts  '5'\n  and 2 more; to see them all, {all}")
+        );
+        // Where a report has no room for one, it names the command alone.
+        assert_eq!(said(0), format!("{headline}:\n  To see them all, {all}"));
+    }
+
+    #[test]
+    fn what_a_list_of_what_is_gone_leaves_out_is_counted_as_its_headline_is() {
+        let left = [("'A'", 2), ("'B'", 1), ("'C'", 10), ("'D'", 1)];
+        let left = left.map(|(text, count)| unfound(text, count));
+        let form = Form {
+            items: 2,
+            ..Form::WHOLE
+        };
+        let said = gone(&left, &WHOLE, &[], form);
+        assert!(said.starts_with("14 deferred places are gone "), "{said}");
+        let list = "\n  src/a.ts  'A'  (2 places)\n  src/a.ts  'B'\n  and 11 more; to see";
+        assert!(said.contains(list), "{said}");
+    }
+
+    #[test]
+    fn what_a_record_holds_writes_no_control_character_to_a_terminal() {
+        let left = Unfound {
+            path: "a\u{1b}[2K.html".to_owned(),
+            ..unfound("'A\u{1b}[31m\nB'", 1)
+        };
+        let said = gone(&[left], &WHOLE, &[], Form::WHOLE);
+        assert!(
+            said.ends_with("\n  a\\x1b[2K.html  'A\\x1b[31m\\nB'\n"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn what_a_file_that_cannot_be_read_has_put_off_is_counted_by_its_name() {
+        let (text, document) = listed(
+            &put_off_with(three(), &[], &[("src/c.ts", 4), ("src/d.ts", 1)]),
+            0,
+            &WHOLE,
+        );
+        assert!(
+            text.contains("\n5 more places are deferred, in src/c.ts and src/d.ts, which this command did not read\n"),
+            "{text}"
+        );
+        assert_eq!(document["deferred"]["count"], 8);
+        assert_eq!(document["deferred"]["files"], 4);
+        assert_eq!(
+            document["deferred"]["unread"],
+            json!([{ "path": "src/c.ts", "count": 4 }, { "path": "src/d.ts", "count": 1 }])
+        );
+        let (text, _) = listed(
+            &put_off_with(vec![three().remove(0)], &[], &[("src/c.ts", 1)]),
+            0,
+            &WHOLE,
+        );
+        assert!(
+            text.contains(
+                "\n1 more place is deferred, in src/c.ts, which this command did not read\n"
+            ),
+            "{text}"
+        );
+        // Where those are all there is, no list is above.
+        let (text, document) = listed(
+            &put_off_with(Vec::new(), &[], &[("src/c.ts", 1)]),
+            0,
+            &WHOLE,
+        );
+        assert_eq!(
+            text,
+            "1 place is deferred, in src/c.ts, which this command did not read\n"
+        );
+        assert_eq!(document["deferred"]["kinds"], json!([]));
+        assert_eq!(document["next"], json!([]));
+        // Of a part, those that are in it, and of how many in the project.
+        let deferral = put_off_with(three(), &[], &[("src/c.ts", 4), ("src/d.ts", 1)]);
+        for (scope, said) in [
+            (
+                Scope::of(&["src/a.ts"], None),
+                "2 of the project's 8 deferred places are in src/a.ts\n",
+            ),
+            (
+                Scope::of(&["src"], None),
+                "3 of the project's 8 deferred places are in src\n",
+            ),
+        ] {
+            let (text, document) = listed(&deferral, 0, &scope);
+            assert!(text.starts_with(said), "{text}");
+            assert_eq!(document["totals"]["deferred"], 8);
+        }
+        let (text, _) = listed(&deferral, 0, &Scope::of(&["src/c.ts"], None));
+        assert_eq!(
+            text,
+            "4 places are deferred, in src/c.ts, which this command did not read\n"
+        );
+    }
+
     /// What `intlify status --deferred --cwd "my app"` writes of the part
     /// `scope` of a project whose author put off `deferral`, where so many
     /// diagnostics stop a command: for a reader, and as a document.
@@ -330,7 +685,7 @@ mod tests {
 
     #[test]
     fn a_list_has_each_place_by_its_kind_as_a_report_does() {
-        let (text, document) = listed(&put_off(three()), 0, &WHOLE);
+        let (text, document) = listed(&put_off(three(), &[("src/b.ts", 1)]), 0, &WHOLE);
         assert_eq!(
             text,
             concat!(
@@ -343,6 +698,9 @@ mod tests {
                 "  fix: Fix it.\n",
                 "    src/a.ts:4:1  'a'\n",
                 "\n",
+                "1 deferred place is gone from the sources; `intlify registry update --cwd \"my app\"` takes it out of the record:\n",
+                "  src/b.ts  Gone\n",
+                "\n",
                 "After settling any of these, run:\n",
                 "    intlify registry update --cwd \"my app\"\n",
             )
@@ -354,6 +712,8 @@ mod tests {
                 "deferred": {
                     "count": 3,
                     "files": 2,
+                    "unread": [],
+                    "gone": [{ "reason": "page-text", "path": "src/b.ts", "text": "Gone", "count": 1 }],
                     "kinds": [
                         {
                             "reason": "text-undecided",
@@ -383,7 +743,7 @@ mod tests {
 
     #[test]
     fn a_list_of_a_part_has_what_is_there_and_how_much_the_project_has() {
-        let deferral = put_off(three());
+        let deferral = put_off(three(), &[("src/a.ts", 1), ("src/b.ts", 2)]);
         let part = Scope::of(&["src/a.ts"], Some("page-text"));
         let (text, document) = listed(&deferral, 0, &part);
         assert_eq!(
@@ -391,26 +751,37 @@ mod tests {
             Some("1 of the project's 3 deferred places is page-text in src/a.ts")
         );
         assert_eq!(text.matches("  'a'\n").count(), 1, "{text}");
+        assert!(
+            text.contains("\n1 deferred place in src/a.ts is gone "),
+            "{text}"
+        );
         assert_eq!(
             document["filter"],
             json!({ "path": ["src/a.ts"], "kind": "page-text" })
         );
         assert_eq!(document["totals"], json!({ "deferred": 3 }));
         assert_eq!(document["deferred"]["count"], 1);
+        let gone = document["deferred"]["gone"].as_array().unwrap();
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0]["path"], "src/a.ts");
         assert_eq!(document["deferred"]["kinds"][0]["reason"], "page-text");
     }
 
     #[test]
     fn a_list_without_a_place_says_so_and_names_no_command_to_settle_with() {
         for (deferral, scope, said) in [
-            (put_off(Vec::new()), WHOLE.clone(), "No place is deferred."),
             (
-                put_off(three()),
+                put_off(Vec::new(), &[]),
+                WHOLE.clone(),
+                "No place is deferred.",
+            ),
+            (
+                put_off(three(), &[]),
                 Scope::of(&["src/c.ts"], None),
                 "No place is deferred in src/c.ts.",
             ),
             (
-                put_off(three()),
+                put_off(three(), &[]),
                 Scope::of(&["src/b.ts"], Some("page-text")),
                 "No page-text is deferred in src/b.ts.",
             ),
@@ -420,6 +791,12 @@ mod tests {
             assert_eq!(document["deferred"]["kinds"], json!([]));
             assert_eq!(document["next"], json!([]));
         }
+        // What is gone is said of it all the same.
+        let (text, _) = listed(&put_off(Vec::new(), &[("src/a.ts", 2)]), 0, &WHOLE);
+        assert_eq!(
+            text,
+            "No place is deferred.\n2 deferred places are gone from the sources; `intlify registry update --cwd \"my app\"` takes them out of the record:\n  src/a.ts  Gone  (2 places)\n"
+        );
     }
 
     #[test]
@@ -428,7 +805,7 @@ mod tests {
             (1, "\n1 diagnostic that is not deferred stops a command; `intlify status --cwd \"my app\"` lists it\n"),
             (4, "\n4 diagnostics that are not deferred stop a command; `intlify status --cwd \"my app\"` lists them\n"),
         ] {
-            let (text, _) = listed(&put_off(three()), stopping, &WHOLE);
+            let (text, _) = listed(&put_off(three(), &[]), stopping, &WHOLE);
             assert!(text.contains(said), "{text}");
         }
     }
@@ -439,7 +816,7 @@ mod tests {
             let path = format!("src/{file}.ts");
             (1..=600).map(move |line| warning("text-undecided", &path, line))
         };
-        let deferral = put_off(many("a").chain(many("b")).collect());
+        let deferral = put_off(many("a").chain(many("b")).collect(), &[]);
         let (text, document) = listed(&deferral, 0, &WHOLE);
         assert!(text.len() <= MOST);
         assert!(
@@ -468,7 +845,7 @@ mod tests {
     #[test]
     fn a_list_of_one_kind_goes_on_page_by_page_to_its_end() {
         let many = (1..=900).map(|line| warning("text-undecided", "src/a.ts", line));
-        let deferral = put_off(many.collect());
+        let deferral = put_off(many.collect(), &[]);
         let mut scope = Scope::of(&["src/a.ts"], Some("text-undecided"));
         let mut lines = Vec::new();
         loop {

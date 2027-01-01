@@ -227,14 +227,18 @@ fn messages_at<'a>(
 
 /// The output of a command that succeeded, for a reader: `receipt` on
 /// standard error, and after it on standard output, when that is not a
-/// terminal, `identifier`, the file or directory the command wrote, if any.
-fn receipted(terminal: Terminal, identifier: Option<&str>, receipt: String) -> CommandOutput {
+/// terminal, each file or directory the command `wrote`, on a line of its own.
+fn receipted(terminal: Terminal, wrote: &[&str], receipt: String) -> CommandOutput {
+    let mut stdout = String::new();
+    if !terminal.stdout {
+        for path in wrote {
+            stdout.push_str(path);
+            stdout.push('\n');
+        }
+    }
     CommandOutput {
         exit_code: 0,
-        stdout: match identifier {
-            Some(identifier) if !terminal.stdout => format!("{identifier}\n"),
-            _ => String::new(),
-        },
+        stdout,
         stderr: receipt,
         stderr_first: true,
     }
@@ -480,7 +484,7 @@ fn verify_release(
                 Reporter::Json => succeeded(&verified_json(directory, &verification)),
                 Reporter::Text => receipted(
                     terminal,
-                    Some(&verification.manifest.identity),
+                    &[verification.manifest.identity.as_str()],
                     verified_text(directory, &verification),
                 ),
             };
@@ -603,7 +607,7 @@ fn init(
             fitted(0, 0, |form| {
                 receipted(
                     terminal,
-                    Some(&config.display().to_string()),
+                    &[config.display().to_string().as_str()],
                     initialized(
                         dir,
                         config,
@@ -631,7 +635,7 @@ fn init(
                     exit_code: stopped.exit_code(),
                     ..receipted(
                         terminal,
-                        Some(&config.display().to_string()),
+                        &[config.display().to_string().as_str()],
                         uninitialized(dir, config, &written, (&why, settles), update.options),
                     )
                 }
@@ -697,7 +701,7 @@ fn initialized_json(
 ) -> serde_json::Value {
     let warnings = outcome.map_or(&[][..], |outcome| &outcome.warnings);
     let mut document = written_json(config, written, outcome.map(|outcome| &outcome.report));
-    let deferred = outcome.map(|outcome| deferral::json(outcome.deferred));
+    let deferred = outcome.map(deferral::updated_json);
     document.insert("deferred".to_owned(), json!(deferred));
     document.insert("outcome".to_owned(), json!("created"));
     document.insert("warnings".to_owned(), json!(report::warnings(warnings)));
@@ -845,7 +849,7 @@ fn initialized(
         }
     }
     let deferred = outcome.map_or_else(String::new, |outcome| {
-        deferral::after(outcome.deferred, options)
+        deferral::after_update(outcome, options)
     });
     for part in [found.warnings_text(form), onward.files_text(form), deferred] {
         if !part.is_empty() {
@@ -1201,7 +1205,7 @@ fn execute(
         Operation::Init => match identity::init(config) {
             Ok(_) => receipted(
                 terminal,
-                Some(STATE_DIR),
+                &[STATE_DIR],
                 format!(
                     "Created an empty identity registry in {STATE_DIR}\n{}",
                     text::next_steps(&[(
@@ -1242,7 +1246,7 @@ fn execute(
         Operation::Defer => match defer::defer(config, context.scope, named.pages) {
             Ok(put_off) => receipted(
                 terminal,
-                (put_off.added().places > 0).then_some(RECORD),
+                (put_off.added().places > 0).then_some(RECORD).as_slice(),
                 put_off.text(context),
             ),
             Err(failure) => failed_text(&report::identity_failure(&failure, context, &[]), context),
@@ -1259,7 +1263,11 @@ fn imported_output(
 ) -> CommandOutput {
     let written = (imported.count > 0).then_some(STORE_DIR);
     fitted(imported.warnings.len(), 0, |form| {
-        receipted(terminal, written, imported_text(imported, options, form))
+        receipted(
+            terminal,
+            written.as_slice(),
+            imported_text(imported, options, form),
+        )
     })
 }
 
@@ -1344,7 +1352,11 @@ fn imported_text(imported: &sync::Imported, options: &[String], form: Form) -> S
 fn synced_output(synced: &sync::Synced, options: &[String], terminal: Terminal) -> CommandOutput {
     let written = (synced.items() > 0).then_some(WORK_SET);
     fitted(0, 0, |form| {
-        receipted(terminal, written, synced_text(synced, options, form))
+        receipted(
+            terminal,
+            written.as_slice(),
+            synced_text(synced, options, form),
+        )
     })
 }
 
@@ -1550,10 +1562,11 @@ fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
 fn updated_json(outcome: &UpdateOutcome) -> serde_json::Value {
     json!({
         "registry": registry_json(&outcome.report),
-        "deferred": deferral::json(outcome.deferred),
-        "outcome": match &outcome.report {
-            UpdateReport::Unchanged => "unchanged",
-            UpdateReport::Updated(_) => "updated",
+        "deferred": deferral::updated_json(outcome),
+        // The record of what is put off is a file it writes too.
+        "outcome": match (&outcome.report, &outcome.removed) {
+            (UpdateReport::Unchanged, None) => "unchanged",
+            _ => "updated",
         },
         "warnings": report::warnings(&outcome.warnings),
         "next": [],
@@ -1607,8 +1620,9 @@ fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
 
 /// What an update or a confirmation of `choices` printed: what it did and
 /// the warnings its analysis gave on standard error, and the registry on
-/// standard output when that is not a terminal. A command the report of a
-/// stopped one suggests is given the context's options first.
+/// standard output when that is not a terminal, with the record of what is put
+/// off where it took something out of that. A command the report of a stopped
+/// one suggests is given the context's options first.
 fn updated(
     result: Result<UpdateOutcome, IdentityFailure>,
     context: &Context<'_>,
@@ -1628,14 +1642,16 @@ fn updated(
                 for part in [
                     found.warnings_text(form),
                     onward.files_text(form),
-                    deferral::after(outcome.deferred, context.options),
+                    deferral::after_update(&outcome, context.options),
                     text::steps(onward.more(form).as_slice(), 1, form),
                 ] {
                     if !part.is_empty() {
                         let _ = write!(receipt, "\n{part}");
                     }
                 }
-                receipted(terminal, Some(STATE_DIR), receipt)
+                let record = outcome.removed.as_ref().map(|_| RECORD);
+                let wrote = [STATE_DIR].into_iter().chain(record);
+                receipted(terminal, &wrote.collect::<Vec<_>>(), receipt)
             })
         }
         Err(failure) => failed_text(
@@ -1862,6 +1878,7 @@ mod tests {
                         warning(12, "the ja translation formats $count differently", None),
                     ],
                     deferred: Deferred::default(),
+                    removed: None,
                 }),
                 context,
                 &[],
@@ -1899,6 +1916,7 @@ mod tests {
                 report: UpdateReport::Unchanged,
                 warnings: vec![],
                 deferred: Deferred::default(),
+                removed: None,
             })
         };
         let output = in_context(|context| updated(outcome(), context, &[], Terminal::default()));
@@ -3228,6 +3246,7 @@ mod tests {
             report: report.clone(),
             warnings: vec![],
             deferred: Deferred::default(),
+            removed: None,
         };
         assert_eq!(
             updated_json(&outcome(&report))["registry"]["counts"],
@@ -5668,6 +5687,7 @@ mod tests {
             report: UpdateReport::Updated(changes),
             warnings,
             deferred: Deferred::default(),
+            removed: None,
         };
         in_context(|context| updated(Ok(outcome), context, &[], Terminal::default()))
     }
@@ -6153,6 +6173,42 @@ mod tests {
     }
 
     #[test]
+    fn a_confirmation_takes_out_what_is_settled_and_says_how_much_is_put_off() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        exits(dir.path(), "registry update", 0);
+        // One place is settled, and a message moves to another file, which
+        // stops an update until its ID is chosen.
+        let message = "  heading.textContent = 'Team inbox'\n";
+        let unit = std::fs::read_to_string(dir.path().join("src/app.ts")).unwrap();
+        assert!(unit.contains(message), "{unit}");
+        let other = format!(
+            "export function head(): void {{\n  const heading = document.querySelector('h1')!\n{message}}}\n"
+        );
+        for (path, text) in [
+            ("src/app.ts", unit.replace(message, "")),
+            ("src/head.ts", other),
+            ("index.html", String::new()),
+        ] {
+            std::fs::write(dir.path().join(path), text).unwrap();
+        }
+        let record = || std::fs::read_to_string(dir.path().join(RECORD)).unwrap();
+        let (_, told) = exits(dir.path(), "registry update", 2);
+        assert!(told.contains("1 declaration needs an ID chosen."), "{told}");
+        assert!(record().contains("index.html"), "{}", record());
+        let confirm = "registry confirm --allocate src/head.ts:3:25";
+        let (_, told) = exits(dir.path(), confirm, 0);
+        assert!(
+            told.contains(concat!(
+                "\nDeferred: 3 places in 2 files are not settled yet; `intlify status --deferred` lists them\n",
+                "Removed 1 deferred place from .intlify/deferred/places.jsonl, as it is gone from the sources\n",
+            )),
+            "{told}"
+        );
+        assert!(!record().contains("index.html"), "{}", record());
+    }
+
+    #[test]
     fn each_document_of_a_command_has_how_much_is_put_off() {
         let dir = unsettled();
         let document = |line: &str| json_of(&run(&args(line), dir.path()).unwrap());
@@ -6164,16 +6220,25 @@ mod tests {
         );
         assert_eq!(deferred["outcome"], "deferred");
         let updated = document("registry update --json");
-        assert_eq!(updated["deferred"], put_off);
+        assert_eq!(
+            updated["deferred"],
+            json!({ "count": 4, "files": 3, "removed": [] })
+        );
         assert_eq!(document("sync --json")["deferred"], put_off);
         translate_all(dir.path());
-        assert_eq!(document("status --json")["deferred"], put_off);
+        assert_eq!(
+            document("status --json")["deferred"],
+            json!({ "count": 4, "files": 3, "unread": [], "gone": [] })
+        );
         assert_eq!(document("sync --json")["deferred"], put_off);
         let listed = document("status --deferred --json");
         assert_eq!(listed["deferred"]["count"], 4);
         assert_eq!(listed["deferred"]["kinds"].as_array().unwrap().len(), 3);
         // A project that is set up anew goes on with what it put off.
-        for (option, put_off) in [(" --no-register", json!(null)), ("", put_off)] {
+        for (option, put_off) in [
+            (" --no-register", json!(null)),
+            ("", json!({ "count": 4, "files": 3, "removed": [] })),
+        ] {
             std::fs::remove_file(dir.path().join("intlify.config.json")).unwrap();
             std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
             let init = format!("init --project mail --target-locale ja --no-agents{option} --json");
@@ -6226,6 +6291,111 @@ mod tests {
             ),
             "{told}"
         );
+    }
+
+    #[test]
+    fn what_was_put_off_and_is_settled_is_taken_out_by_the_next_update() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        let (wrote, _) = exits(dir.path(), "registry update", 0);
+        assert_eq!(wrote, ".intlify/registry\n");
+        translate_all(dir.path());
+        // One is a message now, and the file of another is no more.
+        std::fs::write(
+            dir.path().join("src/labels.ts"),
+            "import { intent } from 'intlify'\nexport const save = (): string => intent('Save all')\n",
+        )
+        .unwrap();
+        let (wrote, told) = exits(dir.path(), "registry update", 0);
+        // A script commits each file it names.
+        assert_eq!(wrote, ".intlify/registry\n.intlify/deferred/places.jsonl\n");
+        assert!(
+            told.contains(concat!(
+                "\nDeferred: 2 places in 2 files are not settled yet; `intlify status --deferred` lists them\n",
+                "Removed 2 deferred places from .intlify/deferred/places.jsonl, as they are gone from the sources\n",
+            )),
+            "{told}"
+        );
+        let record = std::fs::read_to_string(dir.path().join(RECORD)).unwrap();
+        assert!(!record.contains("src/labels.ts"), "{record}");
+        // The last of them is said to be gone by a check, until an update.
+        std::fs::write(dir.path().join("index.html"), "").unwrap();
+        let (_, told) = exits(dir.path(), "status --check", 1);
+        assert!(
+            told.contains(concat!(
+                "1 deferred place is gone from the sources; `intlify registry update` takes it out of the record:\n",
+                "  index.html  Welcome\n",
+            )),
+            "{told}"
+        );
+        assert!(
+            told.ends_with(" and 1 deferred place is gone from the sources.\n"),
+            "{told}"
+        );
+        // An update that changes the record alone says what it wrote.
+        let updated = json_of(&run(&args("registry update --json"), dir.path()).unwrap());
+        assert_eq!(updated["outcome"], "updated");
+        assert_eq!(updated["registry"]["changes"], json!([]));
+        assert_eq!(
+            updated["deferred"]["removed"],
+            json!([{ "reason": "page-text", "path": "index.html", "text": "Welcome", "count": 1 }])
+        );
+        let updated = json_of(&run(&args("registry update --json"), dir.path()).unwrap());
+        assert_eq!(updated["outcome"], "unchanged");
+        assert_eq!(updated["deferred"]["removed"], json!([]));
+    }
+
+    #[test]
+    fn what_is_put_off_in_a_file_that_only_another_profile_reads_is_kept() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        exits(dir.path(), "registry update", 0);
+        translate_all(dir.path());
+        let path = dir.path().join("intlify.config.json");
+        let written = std::fs::read_to_string(&path).unwrap();
+        let record = || std::fs::read_to_string(dir.path().join(RECORD)).unwrap();
+        let before = record();
+        // The project as it is, and as a smaller one that shares what is kept.
+        let mut config: serde_json::Value = serde_json::from_str(&written).unwrap();
+        let profiles = config["profiles"].as_object().unwrap();
+        let whole = profiles.values().next().unwrap().clone();
+        let mut small = whole.clone();
+        small["sources"] = json!({ "exclude": ["src/labels.ts"] });
+        config["profiles"] = json!({ "small": small, "whole": whole });
+        std::fs::write(&path, config.to_string()).unwrap();
+        for profile in ["whole", "small"] {
+            let ran = |line: &str| exits(dir.path(), &format!("{line} --profile {profile}"), 0);
+            ran("status --check");
+            let listed = json_of(
+                &run(
+                    &args(&format!("status --deferred --json --profile {profile}")),
+                    dir.path(),
+                )
+                .unwrap(),
+            );
+            assert_eq!(listed["deferred"]["count"], 4, "{profile}");
+            assert_eq!(listed["deferred"]["gone"], json!([]));
+            let unread = match profile {
+                "small" => json!([{ "path": "src/labels.ts", "count": 2 }]),
+                _ => json!([]),
+            };
+            assert_eq!(listed["deferred"]["unread"], unread);
+            // What the other reads is no part of what is left to put off.
+            ran("defer --all");
+            ran("registry update");
+            assert_eq!(record(), before, "{profile}");
+        }
+        // Where none reads the file, its places are gone from the sources.
+        std::fs::remove_file(dir.path().join("src/labels.ts")).unwrap();
+        let (_, told) = exits(dir.path(), "status --check --profile small", 1);
+        assert!(told.contains("2 deferred places are gone"), "{told}");
+        std::fs::write(dir.path().join("src/labels.ts"), "").unwrap();
+        config["profiles"] = json!({ "small": small });
+        std::fs::write(&path, config.to_string()).unwrap();
+        let (_, told) = exits(dir.path(), "status --check", 1);
+        assert!(told.contains("2 deferred places are gone"), "{told}");
+        exits(dir.path(), "registry update", 0);
+        assert!(!record().contains("src/labels.ts"), "{}", record());
     }
 
     #[test]
@@ -6335,7 +6505,7 @@ mod tests {
         let stopped = error_of(&run(&args("registry update --json"), dir.path()).unwrap());
         assert_eq!(
             stopped["data"]["deferred"],
-            json!({ "count": 2, "files": 1 })
+            json!({ "count": 2, "files": 1, "unread": [], "gone": [] })
         );
         // What is put off is listed all the same.
         let (listed, told) = exits(dir.path(), "status --deferred", 0);

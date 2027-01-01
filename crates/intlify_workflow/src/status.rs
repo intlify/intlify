@@ -16,10 +16,10 @@ use serde_json::json;
 use crate::build::Listing;
 use crate::command::{CommandOutput, Terminal};
 use crate::deferral;
-use crate::deferred::Deferred;
+use crate::deferred::{places_of, Deferred};
 use crate::findings::{Findings, Onward};
 use crate::fit::{fitted, room_of, Form, ASIDE};
-use crate::identity::{intlify_line, option_words, Warning};
+use crate::identity::{self, intlify_line, option_words, Warning};
 use crate::kept::{self, Kept};
 use crate::place::{excerpt, on_one_line, Place, SHORTENED};
 use crate::report::{self, next_json, Context, Failure, Next};
@@ -523,7 +523,12 @@ pub(crate) fn listed_text(
     // The columns are those of the whole project.
     let locales = locales_of(&listing.messages);
     let first = context.scope.without_start();
-    let failure = checked(check, &listing.messages, &listing.warnings);
+    let failure = checked(
+        check,
+        &listing.messages,
+        &listing.warnings,
+        places_of(&listing.deferral.gone),
+    );
     let mut listed = Status {
         found: Findings::new(&[], &listing.warnings, context.scope)
             .beside_deferred(deferred.places),
@@ -732,7 +737,7 @@ impl Status<'_> {
             deferral::counted(self.deferred, self.context.scope)
         };
         if self.shows == Shows::Kind {
-            return out + &deferred;
+            return out + &deferred + &self.gone(form);
         }
         let within = self.context.scope.within();
         let messages = &self.part.messages;
@@ -755,7 +760,21 @@ impl Status<'_> {
         out + &kept_line(&self.part.kept, is_listed(Shows::Kept), &within)
             + &unasked_line(unasked, is_listed(Shows::Unasked), &within)
             + &deferred
+            + &self.gone(form)
             + &translations_said(messages, &self.locales, &look, &within, form)
+    }
+
+    /// The places that were put off and that the sources hold no more, for a
+    /// reader of a report in `form`. Where a table goes on, they were named
+    /// before, and are counted.
+    fn gone(&self, form: Form) -> String {
+        let gone = &self.part.deferral.gone;
+        let (scope, options) = (self.context.scope, self.context.options);
+        if self.goes_on() {
+            let counted = deferral::gone_counted(gone, scope, options);
+            return counted.map_or_else(String::new, |counted| counted + "\n");
+        }
+        deferral::gone(gone, scope, options, form)
     }
 }
 
@@ -780,10 +799,15 @@ fn fallbacks_of<'a>(
 }
 
 /// What fails `intlify status --check`, as one sentence: the messages that
-/// lack a current translation and the warnings that remain, of the sources
-/// or of the page; `None` without `check`, or when nothing fails it. A
-/// warning of the configuration does not.
-fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Option<String> {
+/// lack a current translation, the warnings that remain, of the sources or of
+/// the page, and how many places that were put off are `gone`; `None` without
+/// `check`, or when nothing fails it. A warning of the configuration does not.
+fn checked(
+    check: bool,
+    messages: &[sync::Listed],
+    warnings: &[Warning],
+    gone: usize,
+) -> Option<String> {
     if !check {
         return None;
     }
@@ -807,7 +831,10 @@ fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Opti
             format!("{warned} warnings remain")
         });
     }
-    (!parts.is_empty()).then(|| format!("The check failed: {}.", parts.join(" and ")))
+    if gone > 0 {
+        parts.push(deferral::no_more(gone, ""));
+    }
+    (!parts.is_empty()).then(|| format!("The check failed: {}.", identity::listing(&parts)))
 }
 
 /// Why the `check` of what `listing` holds fails, which names each string that
@@ -822,21 +849,30 @@ pub(crate) fn check_failed(
     let Listing {
         messages, warnings, ..
     } = listing;
-    let headline = checked(check, messages, warnings)?;
-    let failure = report::check_failure(
+    let gone = places_of(&listing.deferral.gone);
+    let headline = checked(check, messages, warnings, gone)?;
+    let mut failure = report::check_failure(
         messages,
         warnings,
         listed_summary(messages),
         &headline,
         options,
     );
+    failure.next.extend(update_of(gone, options));
     let unasked = unasked_json(listing.unasked.as_deref(), shows == Shows::Unasked);
     Some(
         failure
             .with("kept", kept_json(&listing.kept))
             .with("unasked", unasked)
-            .with("deferred", deferral::json(listing.deferral.count())),
+            .with("deferred", deferral::json_of_each(&listing.deferral)),
     )
+}
+
+/// The command that takes the places that are `gone` out of the record of what
+/// is put off, given `options`; `None` where none is.
+fn update_of(gone: usize, options: &[String]) -> Option<Next> {
+    let when = "To take the deferred places that are gone out of their record";
+    (gone > 0).then(|| Next::of("registry update", options, when))
 }
 
 /// How many messages there are, and how many of their translations are in
@@ -899,6 +935,12 @@ pub(crate) fn listed_json(
             )
         })
     });
+    let deferred = deferral::json_of_each(&part.deferral);
+    // One update does both that follows what is settled, and that takes out
+    // what is gone.
+    let update = update_of(places_of(&part.deferral.gone), context.options);
+    let update = update.filter(|update| next.as_ref().is_none_or(|next| next.argv != update.argv));
+    let next: Vec<Next> = next.into_iter().chain(update).collect();
     let totals = json!({
         "messages": listing.messages.len(),
         "warnings": listing.warnings.len(),
@@ -914,9 +956,9 @@ pub(crate) fn listed_json(
             "unasked",
             unasked_json(part.unasked.as_deref(), shows == Shows::Unasked),
         ),
-        ("deferred", deferral::json(part.deferral.count())),
+        ("deferred", deferred),
         ("warnings", report::warned(&found.here().warned).into()),
-        ("next", next_json(next.as_slice()).into()),
+        ("next", next_json(&next).into()),
     ] {
         document.insert(name.to_owned(), value);
     }
@@ -1419,11 +1461,14 @@ mod tests {
             warnings: vec![note],
             kept: vec![here, there],
             unasked: Some(unasked.to_vec()),
-            deferral: put_off(vec![
-                warning("text-undecided", "src/app.ts", 11),
-                warning("page-text", "src/b.ts", 12),
-                warning("page-text", "src/b.ts", 13),
-            ]),
+            deferral: put_off(
+                vec![
+                    warning("text-undecided", "src/app.ts", 11),
+                    warning("page-text", "src/b.ts", 12),
+                    warning("page-text", "src/b.ts", 13),
+                ],
+                &[("src/app.ts", 2), ("src/b.ts", 3)],
+            ),
         };
         let options = ["--profile", "web"].map(str::to_owned);
         let scope = Scope::of(&["src/app.ts"], None);
@@ -1460,13 +1505,25 @@ mod tests {
                 },
                 "kept": [{ "by": "noIntent", "places": [acme], "reason": "a brand" }],
                 "unasked": { "count": 1, "places": [acme] },
-                "deferred": { "count": 1, "files": 1 },
+                "deferred": {
+                    "count": 1,
+                    "files": 1,
+                    "unread": [],
+                    "gone": [{ "reason": "page-text", "path": "src/app.ts", "text": "Gone", "count": 2 }],
+                },
                 "warnings": [],
-                "next": [{
-                    "command": "intlify sync --profile web",
-                    "argv": ["intlify", "sync", "--profile", "web"],
-                    "when": "To translate each message that lacks a current translation",
-                }],
+                "next": [
+                    {
+                        "command": "intlify sync --profile web",
+                        "argv": ["intlify", "sync", "--profile", "web"],
+                        "when": "To translate each message that lacks a current translation",
+                    },
+                    {
+                        "command": "intlify registry update --profile web",
+                        "argv": ["intlify", "registry", "update", "--profile", "web"],
+                        "when": "To take the deferred places that are gone out of their record",
+                    },
+                ],
             })
         );
         assert_eq!(document(Shows::Messages)["unasked"], json!({ "count": 1 }));
@@ -1514,7 +1571,7 @@ mod tests {
                 "summary": { "messages": 0, "translated": 0, "fallback": 0, "missing": 0, "stale": 0, "invalid": 0 },
                 "kept": [],
                 "unasked": null,
-                "deferred": { "count": 0, "files": 0 },
+                "deferred": { "count": 0, "files": 0, "unread": [], "gone": [] },
                 "warnings": [],
                 "next": [],
             })
@@ -1574,13 +1631,14 @@ mod tests {
             listed
         };
         let check =
-            |messages: &[sync::Listed], warnings: &[Warning]| checked(true, messages, warnings);
+            |messages: &[sync::Listed], warnings: &[Warning]| checked(true, messages, warnings, 0);
         // Without --check, nothing fails.
         assert_eq!(
             checked(
                 false,
                 &[with(lacks(TranslationProblem::Missing))],
-                &[warning("page-text")]
+                &[warning("page-text")],
+                1
             ),
             None
         );
@@ -1616,6 +1674,16 @@ mod tests {
             )
             .as_deref(),
             Some("The check failed: 1 warning remains.")
+        );
+        // So does what was put off, and is no more.
+        let lacking = [with(lacks(TranslationProblem::Missing))];
+        assert_eq!(
+            checked(true, &lacking, &[warning("page-text")], 1).as_deref(),
+            Some("The check failed: 1 message lacks a current translation, 1 warning remains, and 1 deferred place is gone from the sources.")
+        );
+        assert_eq!(
+            checked(true, &[], &[], 2).as_deref(),
+            Some("The check failed: 2 deferred places are gone from the sources.")
         );
     }
 
@@ -1883,7 +1951,7 @@ mod tests {
                 )
             })
         };
-        let deferral = put_off(vec![warning("text-undecided", "src/a.ts", 3)]);
+        let deferral = put_off(vec![warning("text-undecided", "src/a.ts", 3)], &[]);
         let output = checked(&deferral, true);
         assert_eq!(output.exit_code, 0);
         assert!(output.stderr.ends_with(passes), "{}", output.stderr);
@@ -1894,19 +1962,33 @@ mod tests {
             assert_eq!(output.exit_code, 0);
             assert!(!output.stderr.contains("passes"), "{}", output.stderr);
         }
+        // One that fails says why instead.
+        let gone = put_off(
+            vec![warning("text-undecided", "src/a.ts", 3)],
+            &[("src/a.ts", 1)],
+        );
+        let output = checked(&gone, true);
+        assert_eq!(output.exit_code, 1);
+        assert!(!output.stderr.contains("passes"), "{}", output.stderr);
     }
 
     #[test]
-    fn a_status_counts_what_is_put_off() {
-        let deferral = put_off(vec![
-            warning("text-undecided", "src/a.ts", 3),
-            warning("page-text", "src/b.ts", 4),
-            warning("text-undecided", "src/b.ts", 5),
-        ]);
+    fn a_status_counts_what_is_put_off_and_what_of_it_is_gone() {
+        let deferral = put_off(
+            vec![
+                warning("text-undecided", "src/a.ts", 3),
+                warning("page-text", "src/b.ts", 4),
+                warning("text-undecided", "src/b.ts", 5),
+            ],
+            &[("src/a.ts", 1), ("src/c.ts", 2)],
+        );
         assert_eq!(
             beside(&deferral, &WHOLE, &[]),
             concat!(
                 "Deferred: 3 places in 2 files are not settled yet; --deferred lists them\n",
+                "3 deferred places are gone from the sources; `intlify registry update --profile web` takes them out of the record:\n",
+                "  src/a.ts  Gone\n",
+                "  src/c.ts  Gone  (2 places)\n",
                 "Every message has a current translation in each requested locale; what is deferred has none\n",
             )
         );
@@ -1916,21 +1998,55 @@ mod tests {
             beside(&deferral, &Scope::of(&["src/a.ts"], None), &[]),
             concat!(
                 "No diagnostic is left in src/a.ts, but 1 place is deferred; --deferred lists it.\n",
+                "1 deferred place in src/a.ts is gone from the sources; `intlify registry update --profile web` takes it out of the record:\n",
+                "  src/a.ts  Gone\n",
                 "Every message in src/a.ts has a current translation in each requested locale; what is deferred has none\n",
                 "\n",
                 "To check the whole project, run:\n",
                 "    intlify status --check --profile web\n",
             )
         );
+        // Of what is gone alone, that.
+        assert_eq!(
+            beside(&put_off(Vec::new(), &[("src/a.ts", 1)]), &WHOLE, &[]),
+            concat!(
+                "1 deferred place is gone from the sources; `intlify registry update --profile web` takes it out of the record:\n",
+                "  src/a.ts  Gone\n",
+                "Every message has a current translation in each requested locale\n",
+            )
+        );
     }
 
     #[test]
-    fn a_list_of_one_kind_says_what_of_that_is_put_off_and_nothing_else() {
-        let deferral = put_off(vec![
-            warning("text-undecided", "src/a.ts", 3),
-            warning("page-text", "src/b.ts", 4),
-            warning("text-undecided", "src/b.ts", 5),
-        ]);
+    fn a_page_of_a_table_that_goes_on_counts_what_is_gone_which_the_first_one_named() {
+        let all = Listing {
+            deferral: put_off(Vec::new(), &[("src/b.ts", 2)]),
+            ..listing(&translated(700), &[])
+        };
+        let first = told(&all, &WHOLE, Shows::Messages);
+        let last = told(&all, &WHOLE.from("src/a.ts:699:1"), Shows::Messages);
+        let counted = "2 deferred places are gone from the sources; `intlify registry update --profile web` takes them out of the record";
+        for (page, said) in [
+            (
+                &first,
+                format!("{counted}:\n  src/b.ts  Gone  (2 places)\n"),
+            ),
+            (&last, format!("{counted}\nEvery message")),
+        ] {
+            assert!(page.stderr.contains(&said), "{}", page.stderr);
+        }
+    }
+
+    #[test]
+    fn a_list_of_one_kind_says_what_of_that_is_put_off_or_gone_and_nothing_else() {
+        let deferral = put_off(
+            vec![
+                warning("text-undecided", "src/a.ts", 3),
+                warning("page-text", "src/b.ts", 4),
+                warning("text-undecided", "src/b.ts", 5),
+            ],
+            &[("src/a.ts", 1)],
+        );
         let of = |kind: &str| Scope::of(&[], Some(kind));
         assert_eq!(
             beside(&deferral, &of("text-undecided"), &[]).lines().next(),
@@ -1942,6 +2058,18 @@ mod tests {
             told.contains("\nDeferred: 2 text-undecided in 2 files are not settled yet; --deferred lists them\n"),
             "{told}"
         );
+        assert!(!told.contains("gone from the sources"), "{told}");
+        // What is gone was of another kind, whose list names it.
+        let told = beside(&deferral, &of("page-text"), &[]);
+        assert!(
+            told.starts_with(concat!(
+                "No page-text is left in index.html, but 1 is deferred; --deferred lists it. A build reads each other page it serves too.\n",
+                "1 deferred place is gone from the sources; `intlify registry update --profile web` takes it out of the record:\n",
+                "  src/a.ts  Gone\n",
+                "\n",
+            )),
+            "{told}"
+        );
         // Another kind has none.
         let told = beside(&deferral, &of("markup-text"), &left);
         assert!(!told.contains("eferred"), "{told}");
@@ -1949,7 +2077,7 @@ mod tests {
 
     #[test]
     fn what_is_put_off_is_no_message_that_lacks_a_translation() {
-        let deferral = put_off(vec![warning("text-undecided", "src/a.ts", 3)]);
+        let deferral = put_off(vec![warning("text-undecided", "src/a.ts", 3)], &[]);
         let lacking = Listing {
             deferral,
             ..listing(&[listed_at("src/a.ts:1:1", "0a")], &[])
@@ -1962,6 +2090,80 @@ mod tests {
             )),
             "{told}"
         );
+    }
+
+    #[test]
+    fn a_check_fails_for_what_is_gone_and_not_for_what_is_put_off() {
+        let checked_with = |deferral: Deferral| {
+            let found = Listing {
+                deferral,
+                ..listing(&translated(1), &[])
+            };
+            let failure = check_failed(&found, &[], true, Shows::Messages);
+            let text = in_context(|context| {
+                listed_text(&found, context, Terminal::default(), true, Shows::Messages)
+            });
+            (text, failure)
+        };
+        let left = vec![warning("text-undecided", "src/a.ts", 3)];
+        let (text, failure) = checked_with(put_off(left.clone(), &[]));
+        assert_eq!(text.exit_code, 0, "{}", text.stderr);
+        assert!(failure.is_none());
+        let (text, failure) = checked_with(put_off(left, &[("src/a.ts", 1), ("src/b.ts", 2)]));
+        assert_eq!(text.exit_code, 1);
+        assert!(
+            text.stderr.ends_with(
+                "\nError: The check failed: 3 deferred places are gone from the sources.\n"
+            ),
+            "{}",
+            text.stderr
+        );
+        let failure = failure.unwrap();
+        assert_eq!(
+            failure.data["deferred"],
+            json!({
+                "count": 1,
+                "files": 1,
+                "unread": [],
+                "gone": [
+                    { "reason": "page-text", "path": "src/a.ts", "text": "Gone", "count": 1 },
+                    { "reason": "page-text", "path": "src/b.ts", "text": "Gone", "count": 2 },
+                ],
+            })
+        );
+        let commands =
+            |failure: &Failure| -> Vec<String> { failure.next.iter().map(Next::line).collect() };
+        assert_eq!(commands(&failure), ["intlify registry update"]);
+        let (_, failure) = checked_with(put_off(Vec::new(), &[("src/a.ts", 1)]));
+        assert_eq!(commands(&failure.unwrap()), ["intlify registry update"]);
+    }
+
+    #[test]
+    fn one_update_follows_what_is_settled_and_takes_out_what_is_gone() {
+        let warned = [warning("text-undecided", "src/a.ts", 3)];
+        for (gone, warnings) in [
+            (&[][..], &warned[..]),
+            (&[("src/a.ts", 1)][..], &[][..]),
+            (&[("src/a.ts", 1)][..], &warned[..]),
+        ] {
+            let found = Listing {
+                deferral: put_off(Vec::new(), gone),
+                ..listing(&translated(1), warnings)
+            };
+            let document = in_context(|context| {
+                let scope = Scope::of(&["src/a.ts"], None);
+                let context = Context {
+                    scope: &scope,
+                    ..*context
+                };
+                listed_json(&found, &context, Shows::Messages)
+            });
+            let next = document["next"].as_array().unwrap();
+            let updates = next
+                .iter()
+                .filter(|next| next["argv"] == json!(["intlify", "registry", "update"]));
+            assert_eq!(updates.count(), 1, "{document}");
+        }
     }
 
     /// The command that a report goes on with, as its words.

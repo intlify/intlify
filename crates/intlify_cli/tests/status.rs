@@ -378,7 +378,7 @@ fn the_status_of_a_part_stops_at_what_is_outside_it() {
         json!({
             "filter": { "path": ["src/ui/menu.ts"], "kind": null },
             "totals": { "issues": 1, "warnings": 3, "deferred": 0 },
-            "deferred": { "count": 0, "files": 0 },
+            "deferred": { "count": 0, "files": 0, "unread": [], "gone": [] },
         })
     );
     // Of a part where nothing is left, what is left elsewhere is next.
@@ -398,7 +398,7 @@ fn the_status_of_a_part_stops_at_what_is_outside_it() {
     let error = error_of(&intlify(dir.path(), &["status", "--json"]));
     assert_eq!(
         error["data"],
-        json!({ "deferred": { "count": 0, "files": 0 } })
+        json!({ "deferred": { "count": 0, "files": 0, "unread": [], "gone": [] } })
     );
     assert_eq!(error["issues"][0]["reason"], "sink-value-dynamic");
 }

@@ -38,8 +38,10 @@ use crate::scope::Scope;
 pub const RECORD: &str = ".intlify/deferred/places.jsonl";
 
 /// What the record is to Git: as each line of it is a place, the lines of both
-/// sides of a merge stay. No filter that the repository has for such files, as
-/// for large ones, stands between: a merge would be of what that leaves of them.
+/// sides of a merge stay. A place that one side settled is in it once more,
+/// and the next update removes it. No filter that the repository has for such
+/// files, as for large ones, stands between: a merge would be of what that
+/// leaves of them.
 const ATTRIBUTES: &str = "places.jsonl text eol=lf merge=union -filter\n";
 
 /// The format the first line of the record names, and its revision.
@@ -298,6 +300,10 @@ impl Deferrable {
     }
 }
 
+/// The places of each file whose author may put them off, by its path, and
+/// `None` of one that is there and was not read.
+pub(crate) type Found = BTreeMap<String, Option<Vec<Deferrable>>>;
+
 /// The places of one source whose author may put them off, in their order: of
 /// `told`, the code and the range of each diagnostic, those of a code that
 /// [`is_deferrable`], each with where it is in `told`. Each has the text at its
@@ -452,7 +458,11 @@ fn counts(found: &[Deferrable]) -> Counts<'_> {
 /// How many of the places of `found` are put off by `held`: as many as it has
 /// of the text and the code, and then of those it has more of than there are
 /// for another code, as the same place may be told of by another one since.
-fn put_off<'a>(held: impl Iterator<Item = &'a Item>, found: &Counts<'a>) -> Counts<'a> {
+/// And how many places of each text it has more of than `found` has.
+fn put_off<'a>(
+    held: impl Iterator<Item = &'a Item>,
+    found: &Counts<'a>,
+) -> (Counts<'a>, BTreeMap<&'a Key, usize>) {
     let mut given = Counts::new();
     let mut spare: BTreeMap<&Key, usize> = BTreeMap::new();
     for item in held {
@@ -469,7 +479,7 @@ fn put_off<'a>(held: impl Iterator<Item = &'a Item>, found: &Counts<'a>) -> Coun
         *spare -= more;
     }
     given.retain(|_, given| *given > 0);
-    given
+    (given, spare)
 }
 
 /// How a place that its author may put off is told of.
@@ -497,7 +507,8 @@ impl Answer {
 /// The places whose author put them off, as their project keeps them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Record {
-    /// The texts of each file, by its path.
+    /// The texts of each file, by its path. An update leaves them in their
+    /// order, so that it changes no line but those of what is settled.
     files: BTreeMap<String, Vec<Item>>,
 }
 
@@ -740,7 +751,7 @@ impl Record {
     /// How each of `found`, the places of the file at `path`, is told of.
     pub(crate) fn answers(&self, path: &str, found: &[Deferrable]) -> Vec<Answer> {
         let there = counts(found);
-        let given = put_off(self.at(&composed(path)).iter(), &there);
+        let (given, _) = put_off(self.at(&composed(path)).iter(), &there);
         let mut said = BTreeSet::new();
         let answers = found.iter().map(|place| {
             let of = place.of();
@@ -769,7 +780,7 @@ impl Record {
         let path = composed(path);
         let held = self.files.remove(path.as_ref()).unwrap_or_default();
         let there = counts(found);
-        let given = put_off(held.iter(), &there);
+        let (given, _) = put_off(held.iter(), &there);
         let mut added = BTreeMap::new();
         let mut more: Counts<'_> = Counts::new();
         for place in found.iter().filter(|place| is_named(place)) {
@@ -811,6 +822,102 @@ impl Record {
         }
         added
     }
+
+    /// What the record comes to where `found` has the places of each file as
+    /// they are now.
+    fn renewed(&self, found: &Found) -> Renewed {
+        let mut out = Renewed::default();
+        for (path, held) in &self.files {
+            let of = |items: Vec<Item>| {
+                let of = move |item: Item| Unfound {
+                    path: path.clone(),
+                    kind: item.kind,
+                    text: item.text.shown,
+                    count: item.count,
+                };
+                items.into_iter().map(of)
+            };
+            let items = match found.get(path) {
+                Some(None) => {
+                    out.unread.extend(of(held.clone()));
+                    held.clone()
+                }
+                there => {
+                    let there = there.and_then(Option::as_deref).unwrap_or_default();
+                    let (items, gone) = renewed(held, &counts(there));
+                    out.gone.extend(of(gone));
+                    items
+                }
+            };
+            if !items.is_empty() {
+                out.record.files.insert(path.clone(), items);
+            }
+        }
+        out
+    }
+}
+
+/// What a record comes to once the files it names are read again.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Renewed {
+    /// Without the places that are gone, each named by the code that tells of it
+    /// now.
+    record: Record,
+    /// The places in a file that was not read, which stay.
+    unread: Vec<Unfound>,
+    /// Those that their files hold no more.
+    gone: Vec<Unfound>,
+}
+
+/// So many places of one text that a record has and that no diagnostic of the
+/// project tells of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unfound {
+    /// The path of their file.
+    pub path: String,
+    /// The code of the diagnostic that told of them.
+    pub kind: String,
+    /// The text, as the record shows it.
+    pub text: String,
+    /// How many there are.
+    pub count: usize,
+}
+
+/// What `held`, the texts of a file, comes to where it has as many places of
+/// each as `there` says, and what of it is gone.
+fn renewed(held: &[Item], there: &Counts<'_>) -> (Vec<Item>, Vec<Item>) {
+    // Those the file has none for are gone.
+    let (mut given, mut spare) = put_off(held.iter(), there);
+    // The last line of each text, below which one of another code goes.
+    let lines = held.iter().enumerate();
+    let last: BTreeMap<&Key, usize> = lines.map(|(at, item)| (&item.text.key, at)).collect();
+    let (mut out, mut gone) = (Vec::with_capacity(held.len()), Vec::new());
+    for (at, item) in held.iter().enumerate() {
+        let key = &item.text.key;
+        let of = |kind: &str, count: usize| Item {
+            kind: kind.to_owned(),
+            text: item.text.clone(),
+            count,
+        };
+        let missing = item
+            .count
+            .saturating_sub(there.get(&item.of()).copied().unwrap_or_default());
+        let spare = spare.entry(key).or_default();
+        let missing = missing.min(*spare);
+        *spare -= missing;
+        if missing > 0 {
+            gone.push(of(&item.kind, missing));
+        }
+        if let Some(count) = given.remove(&item.of()) {
+            out.push(of(&item.kind, count));
+        }
+        if last[key] == at {
+            let others = given.range((key, "")..);
+            let others = others.take_while(|((of, _), _)| *of == key);
+            out.extend(others.map(|((_, kind), count)| of(kind, *count)));
+        }
+    }
+    (out, gone)
 }
 
 /// How many places are put off, and in how many files.
@@ -826,15 +933,35 @@ pub struct Deferred {
 pub struct Deferral {
     /// Each place that is put off, as a warning tells of it.
     pub places: Vec<Warning>,
+    /// Those in a file that is there and was not read, as one that cannot be or
+    /// that only another profile reads, so that none tells of them. They are
+    /// put off still.
+    pub(crate) unread: Vec<Unfound>,
+    /// Those that the sources hold no more, which the next update takes out of
+    /// the record.
+    pub(crate) gone: Vec<Unfound>,
     /// The record the project was read by.
     record: Record,
+    /// What the next update makes of it.
+    renewed: Record,
 }
 
 impl Deferral {
     /// What a reading of the project finds of `record`, where each of `places`
-    /// is put off.
-    pub(crate) fn new(record: Record, places: Vec<Warning>) -> Self {
-        Self { places, record }
+    /// is put off, and `found` has the places of each file.
+    pub(crate) fn new(record: Record, places: Vec<Warning>, found: &Found) -> Self {
+        let Renewed {
+            record: renewed,
+            unread,
+            gone,
+        } = record.renewed(found);
+        Self {
+            places,
+            unread,
+            gone,
+            record,
+            renewed,
+        }
     }
 
     /// What the author put off, as the project was read by it.
@@ -843,13 +970,19 @@ impl Deferral {
         &self.record
     }
 
+    /// The same, as the next update leaves it: without what is gone.
+    pub(crate) const fn renewed(&self) -> &Record {
+        &self.renewed
+    }
+
     /// How many places are put off, and in how many files.
     #[must_use]
     pub fn count(&self) -> Deferred {
-        let files = self.places.iter().map(|warning| &warning.place.path);
+        let found = self.places.iter().map(|warning| &warning.place.path);
+        let unread = self.unread.iter().map(|left| &left.path);
         Deferred {
-            places: self.places.len(),
-            files: files.collect::<BTreeSet<_>>().len(),
+            places: self.places.len() + places_of(&self.unread),
+            files: found.chain(unread).collect::<BTreeSet<_>>().len(),
         }
     }
 
@@ -860,11 +993,24 @@ impl Deferral {
             .places
             .iter()
             .filter(|warning| scope.holds(&warning.place.path) && scope.has_kind(&warning.reason));
+        let part = |left: &[Unfound]| -> Vec<Unfound> {
+            let left = left.iter();
+            left.filter(|left| scope.holds(&left.path) && scope.has_kind(&left.kind))
+                .cloned()
+                .collect()
+        };
         Self {
             places: places.cloned().collect(),
+            unread: part(&self.unread),
+            gone: part(&self.gone),
             ..Self::default()
         }
     }
+}
+
+/// How many places `left` are.
+pub(crate) fn places_of(left: &[Unfound]) -> usize {
+    left.iter().map(|left| left.count).sum()
 }
 
 /// The path and the text that a line of the record holds, if it does.
@@ -984,6 +1130,26 @@ mod tests {
     /// How each of `of`, the places of `src/a.ts` now, is told of by `record`.
     fn answers(record: &Record, of: &[(&str, &str)]) -> Vec<Answer> {
         record.answers("src/a.ts", &places(of))
+    }
+
+    /// The lines of the record after an update that found `of` in `src/a.ts`,
+    /// and what that took out.
+    fn renewed_to(record: &Record, of: &[(&str, &str)]) -> (Vec<String>, Vec<Unfound>) {
+        let found = Found::from([("src/a.ts".to_owned(), Some(places(of)))]);
+        let renewed = record.renewed(&found);
+        assert!(renewed.unread.is_empty());
+        (lines(&renewed.record), renewed.gone)
+    }
+
+    /// So many places of `src/a.ts` that are gone.
+    fn gone(of: &[(&str, &str, usize)]) -> Vec<Unfound> {
+        let of = of.iter().map(|&(kind, text, count)| Unfound {
+            path: "src/a.ts".to_owned(),
+            kind: kind.to_owned(),
+            text: text.to_owned(),
+            count,
+        });
+        of.collect()
     }
 
     const DYNAMIC: &str = "sink-value-dynamic";
@@ -1638,6 +1804,151 @@ mod tests {
     }
 
     #[test]
+    fn an_update_takes_out_what_is_gone_and_no_other_line_moves() {
+        let record = holding(&[
+            (UNDECIDED, "'C'"),
+            (UNDECIDED, "'A'"),
+            (UNDECIDED, "'A'"),
+            (UNDECIDED, "'A'"),
+            (DYNAMIC, "b()"),
+        ]);
+        let now = [(DYNAMIC, "b()"), (UNDECIDED, "'A'"), (UNDECIDED, "'A'")];
+        assert_eq!(
+            renewed_to(&record, &now),
+            (
+                vec![
+                    r#"{"path":"src/a.ts","kind":"text-undecided","text":"'A'","count":2}"#
+                        .to_owned(),
+                    r#"{"path":"src/a.ts","kind":"sink-value-dynamic","text":"b()"}"#.to_owned(),
+                ],
+                gone(&[(UNDECIDED, "'C'", 1), (UNDECIDED, "'A'", 1)])
+            )
+        );
+    }
+
+    #[test]
+    fn an_update_adds_nothing_that_is_new() {
+        let record = holding(&[(UNDECIDED, "'A'")]);
+        let now = [(UNDECIDED, "'A'"), (UNDECIDED, "'A'"), (DYNAMIC, "b()")];
+        assert_eq!(renewed_to(&record, &now), (lines(&record), Vec::new()));
+    }
+
+    #[test]
+    fn an_update_takes_out_a_file_that_is_gone() {
+        let mut record = holding(&[(UNDECIDED, "'A'"), (UNDECIDED, "'A'")]);
+        record.add("src/b.ts", &places(&[(UNDECIDED, "'A'")]), |_| true);
+        let there = Some(places(&[(UNDECIDED, "'A'")]));
+        let found = Found::from([("src/b.ts".to_owned(), there)]);
+        let renewed = record.renewed(&found);
+        assert_eq!(renewed.gone, gone(&[(UNDECIDED, "'A'", 2)]));
+        assert_eq!(renewed.record.paths().collect::<Vec<_>>(), ["src/b.ts"]);
+        let renewed = record.renewed(&Found::new());
+        assert_eq!(places_of(&renewed.gone), 3);
+        assert_eq!(renewed.record, Record::default());
+    }
+
+    #[test]
+    fn an_update_keeps_the_places_of_a_file_that_cannot_be_read() {
+        let mut record = holding(&[(UNDECIDED, "'A'"), (UNDECIDED, "'A'"), (DYNAMIC, "a()")]);
+        record.add("src/b.ts", &places(&[(UNDECIDED, "'B'")]), |_| true);
+        let found = Found::from([
+            ("src/a.ts".to_owned(), None),
+            ("src/b.ts".to_owned(), Some(Vec::new())),
+        ]);
+        let Renewed {
+            record: renewed,
+            unread,
+            gone: lost,
+        } = record.renewed(&found);
+        assert_eq!(unread, gone(&[(UNDECIDED, "'A'", 2), (DYNAMIC, "a()", 1)]));
+        assert_eq!(renewed.paths().collect::<Vec<_>>(), ["src/a.ts"]);
+        assert_eq!(renewed.at("src/a.ts"), record.at("src/a.ts"));
+        // One that can be read and has none of them is another thing.
+        assert_eq!(places_of(&lost), 1);
+        assert_eq!(lost[0].path, "src/b.ts");
+    }
+
+    #[test]
+    fn an_update_names_a_place_by_the_code_that_tells_of_it_now() {
+        let record = holding(&[
+            (UNDECIDED, "'A'"),
+            (UNDECIDED, "'A'"),
+            (UNDECIDED, "'A'"),
+            (DYNAMIC, "b()"),
+        ]);
+        let now = [(UNFOLLOWED, "'A'"), (UNDECIDED, "'A'"), (DYNAMIC, "b()")];
+        let (lines, lost) = renewed_to(&record, &now);
+        assert_eq!(
+            lines,
+            [
+                r#"{"path":"src/a.ts","kind":"text-undecided","text":"'A'"}"#,
+                r#"{"path":"src/a.ts","kind":"text-unfollowed","text":"'A'"}"#,
+                r#"{"path":"src/a.ts","kind":"sink-value-dynamic","text":"b()"}"#,
+            ]
+        );
+        assert_eq!(lost, gone(&[(UNDECIDED, "'A'", 1)]));
+        // Where each is told of by another code, none is gone.
+        let record = holding(&[(UNDECIDED, "'A'"), (DYNAMIC, "b()")]);
+        let (lines, lost) = renewed_to(&record, &[(UNFOLLOWED, "'A'"), (DYNAMIC, "b()")]);
+        assert_eq!(
+            lines[0],
+            r#"{"path":"src/a.ts","kind":"text-unfollowed","text":"'A'"}"#
+        );
+        assert!(lost.is_empty());
+    }
+
+    #[test]
+    fn a_text_that_two_codes_tell_of_has_one_line_of_each_after_an_update() {
+        let record = holding(&[(UNDECIDED, "'A'"), (DYNAMIC, "b()"), (UNFOLLOWED, "'A'")]);
+        let now = [(UNDECIDED, "'A'"), (DYNAMIC, "b()"), (UNFOLLOWED, "'A'")];
+        assert_eq!(renewed_to(&record, &now), (lines(&record), Vec::new()));
+        // One that a third code tells of by now is below the last of them.
+        let now = [(DYNAMIC, "'A'"), (DYNAMIC, "b()"), (UNFOLLOWED, "'A'")];
+        let (lines, lost) = renewed_to(&record, &now);
+        assert_eq!(
+            lines,
+            [
+                r#"{"path":"src/a.ts","kind":"sink-value-dynamic","text":"b()"}"#,
+                r#"{"path":"src/a.ts","kind":"text-unfollowed","text":"'A'"}"#,
+                r#"{"path":"src/a.ts","kind":"sink-value-dynamic","text":"'A'"}"#,
+            ]
+        );
+        assert!(lost.is_empty());
+    }
+
+    #[test]
+    fn what_is_gone_of_a_text_is_of_the_codes_there_are_fewer_places_of() {
+        let record = holding(&[
+            (UNDECIDED, "'A'"),
+            (UNFOLLOWED, "'A'"),
+            (UNFOLLOWED, "'A'"),
+            (DYNAMIC, "'A'"),
+        ]);
+        for (now, lost) in [
+            (
+                &[(UNDECIDED, "'A'"), (DYNAMIC, "'A'")][..],
+                &[(UNFOLLOWED, "'A'", 2)][..],
+            ),
+            (
+                &[(UNFOLLOWED, "'A'"); 2],
+                &[(UNDECIDED, "'A'", 1), (DYNAMIC, "'A'", 1)],
+            ),
+            // As many as before of another one leave fewer of the rest.
+            (&[(DYNAMIC, "'A'"); 3], &[(UNDECIDED, "'A'", 1)]),
+            (
+                &[],
+                &[
+                    (UNDECIDED, "'A'", 1),
+                    (UNFOLLOWED, "'A'", 2),
+                    (DYNAMIC, "'A'", 1),
+                ],
+            ),
+        ] {
+            assert_eq!(renewed_to(&record, now).1, gone(lost), "{now:?}");
+        }
+    }
+
+    #[test]
     fn a_record_is_read_as_it_was_written() {
         let long = format!("'{}'", "long ".repeat(100));
         let mut record = holding(&[
@@ -1738,6 +2049,19 @@ mod tests {
                 "{line}"
             );
         }
+    }
+
+    #[test]
+    fn a_text_of_a_code_that_is_not_known_stays_until_it_is_gone() {
+        let head = r#"{"format":"intlify-deferred","revision":"0"}"#;
+        let line = r#"{"path":"src/a.ts","kind":"a-code-of-later","text":"'A'"}"#;
+        let record = Record::of(&format!("{head}\n{line}\n")).unwrap();
+        assert_eq!(lines(&record), [line]);
+        assert_eq!(answers(&record, &[(UNDECIDED, "'A'")]), [Answer::PutOff]);
+        assert_eq!(
+            renewed_to(&record, &[]),
+            (Vec::new(), gone(&[("a-code-of-later", "'A'", 1)]))
+        );
     }
 
     #[test]

@@ -118,11 +118,17 @@ pub(crate) fn indented(items: &[String]) -> String {
 /// it shows none, what it is about says how many there are.
 pub(crate) fn shown(items: &[String], all: Option<&Next>, form: Form) -> String {
     let (first, others) = items.split_at(items.len().min(form.items));
+    first_of(first, others.len(), all, form)
+}
+
+/// The `first` items of a list, indented, with so many `others` after them, and
+/// `all`, as [`shown`] has them.
+pub(crate) fn first_of(first: &[String], others: usize, all: Option<&Next>, form: Form) -> String {
     let mut out = indented(first);
-    if others.is_empty() {
+    if others == 0 {
         return out;
     }
-    let more = (!first.is_empty()).then(|| format!("and {} more", others.len()));
+    let more = (!first.is_empty()).then(|| format!("and {others} more"));
     let all = all.map(|all| match all.in_words(form) {
         Some(words) => format!("{}, {words}", all.when),
         None => format!("{}, run:\n    {}", all.when, all.line()),
@@ -139,9 +145,15 @@ pub(crate) fn shown(items: &[String], all: Option<&Next>, form: Form) -> String 
 /// `headline` with `items` below it, as many as a report in `form` shows, and
 /// `all`, the command that shows them all, if one does.
 pub(crate) fn above(headline: &str, items: &[String], all: Option<&Next>, form: Form) -> String {
-    match shown(items, all, form) {
-        none if none.is_empty() => format!("{headline}.\n"),
-        list => format!("{headline}:\n{list}"),
+    headed(headline, &shown(items, all, form))
+}
+
+/// `headline` with `list` below it; a sentence of its own where that is empty.
+pub(crate) fn headed(headline: &str, list: &str) -> String {
+    if list.is_empty() {
+        format!("{headline}.\n")
+    } else {
+        format!("{headline}:\n{list}")
     }
 }
 

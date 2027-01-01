@@ -81,6 +81,8 @@ pub struct Analysis {
 pub struct Aside {
     /// The diagnostics that are put off.
     pub(crate) diagnostics: Vec<Diagnostic>,
+    /// The places of each unit that the record names and that could be read.
+    pub(crate) found: BTreeMap<String, Vec<Deferrable>>,
     /// What is said of a place of a text that its unit has more of than are put
     /// off.
     pub(crate) too_many: BTreeMap<Named, About>,
@@ -139,6 +141,7 @@ impl Aside {
                 self.too_many.insert(named, about);
             }
         }
+        self.found.insert(unit.to_owned(), found);
         put_off
     }
 }
@@ -616,6 +619,7 @@ mod tests {
             default_source_locale: "en".to_owned(),
             coverage: vec![intlify_planning::Coverage::DirectRequired],
             exclude: crate::exclude::Exclude::default(),
+            others_exclude: Vec::new(),
             text_check: true,
             warnings: Vec::new(),
         }

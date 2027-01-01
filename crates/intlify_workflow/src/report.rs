@@ -1030,6 +1030,19 @@ pub(crate) fn identity_failure(
         )
         .with("path", context.path(record.place().0))
         .then(context.again(context.options, "Once that file can be written")),
+        IdentityFailure::Unsettled(record) => Failure::new(
+            &reason::IO_FAILED,
+            &format!(
+                "Updated the identity registry, but couldn't take the deferred places that are gone out of their record: {}.",
+                clause(&record.said(|path| context.path(path)))
+            ),
+        )
+        .with("path", context.path(record.place().0))
+        .then(Next::of(
+            "registry update",
+            context.options,
+            "Once that file can be written",
+        )),
         IdentityFailure::Blocked(items, warnings, deferral) => {
             let found = Findings::new(items, warnings, context.scope);
             let mut failure = Failure::new(
@@ -1055,8 +1068,8 @@ pub(crate) fn identity_failure(
             failure.warnings = warned(&found.here().warned);
             failure.found = found;
             failure.aside = deferral::besides(items.len(), deferral, context.options);
-            let part = deferral.within(context.scope).count();
-            failure.with("deferred", deferral::json(part))
+            let part = deferral.within(context.scope);
+            failure.with("deferred", deferral::json_of_each(&part))
         }
         IdentityFailure::TooMuchChanged(most) => {
             let part = most

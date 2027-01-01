@@ -20,7 +20,7 @@ use std::fmt::{self, Write as _};
 use intlify_sync::place_key;
 
 use crate::deferral::not_settled;
-use crate::deferred::{Deferral, Deferred};
+use crate::deferred::{self, Deferral, Deferred};
 use crate::fit::{room_of, Form, Lists, LINE};
 use crate::html::{PAGE, PAGE_TEXT};
 use crate::identity::{option_words, stops_a_check, Blocking, Warning};
@@ -231,6 +231,8 @@ pub(crate) struct Findings {
     are_deferred: bool,
     /// How many others are put off in that part, where they are not.
     others_deferred: usize,
+    /// How many more are put off in files that were not read, where they are.
+    unread: usize,
 }
 
 impl Findings {
@@ -254,6 +256,7 @@ impl Findings {
     pub(crate) fn deferred(deferral: &Deferral, scope: &Scope) -> Self {
         Self {
             are_deferred: true,
+            unread: deferred::places_of(&deferral.unread),
             ..Self::new(&[], &deferral.places, scope)
         }
     }
@@ -503,7 +506,7 @@ impl Findings {
     /// part the command was asked for, which has some, as a clause.
     fn which(&self, one: &str, many: &str) -> String {
         let here = places_of(&self.here.warned);
-        let which = match places_of(&self.all.warned) {
+        let which = match places_of(&self.all.warned) + self.unread {
             1 => format!("The project's one {one} is"),
             all if all == here => format!("All of the project's {all} {many} are"),
             all if here == 1 => format!("1 of the project's {all} {many} is"),

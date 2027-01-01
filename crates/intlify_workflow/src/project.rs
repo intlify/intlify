@@ -26,8 +26,8 @@ use intlify_local_host::host::{
 
 use crate::analysis::{self, code_of, Analysis, AnalysisFailure, Aside};
 use crate::config::ProjectConfig;
-use crate::deferred::{Deferral, Record};
-use crate::html::{told_of_others, told_of_page, Told};
+use crate::deferred::{Deferral, Found, Record};
+use crate::html::{told_of_others, told_of_page, Told, PAGE};
 use crate::identity::{About, Blocking, Explained, IdentityFailure, Warning};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
 use crate::place::{Place, Places};
@@ -98,17 +98,29 @@ pub(crate) fn surveyed(
     };
     let places = located(&units, &aside.diagnostics, &aside).map(warning);
     let mut places: Vec<Warning> = places.collect();
-    let own = told_of_page(&config.root, &record).into_iter();
-    let others = told_of_others(&config.root, &record).into_iter();
-    let others = others.map(|(_, page)| page);
-    let pages = [own.collect(), others.collect()].map(|pages: Vec<Told>| {
-        let warnings = pages.into_iter().map(|page| {
+    // Each unit there is, and then each page, whether it could be read or not.
+    let named = units.iter().map(|unit| unit.snapshot.unit().as_str());
+    let named = named.filter(|unit| record.holds(unit));
+    let named = named.map(|unit| (unit.to_owned(), aside.found.get(unit).cloned()));
+    let mut found: Found = named.collect();
+    // One that another profile reads is there, whatever it holds now.
+    for path in record.paths().filter(|path| config.only_others_read(path)) {
+        if config.root.join(path).is_file() {
+            found.insert(path.to_owned(), None);
+        }
+    }
+    let own = told_of_page(&config.root, &record);
+    let own = own.into_iter().map(|page| (PAGE.to_owned(), page));
+    let others = told_of_others(&config.root, &record);
+    let pages = [own.collect(), others].map(|pages: Vec<(String, Told)>| {
+        let warnings = pages.into_iter().map(|(path, page)| {
             places.extend(page.put_off);
+            found.insert(path, page.found);
             page.warnings
         });
         warnings.flatten().collect::<Vec<Warning>>()
     });
-    let deferral = Deferral::new(record, places);
+    let deferral = Deferral::new(record, places, &found);
     match analyzed {
         Ok(analysis) => Ok(Survey {
             units,

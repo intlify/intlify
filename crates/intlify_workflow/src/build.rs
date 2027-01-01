@@ -1447,7 +1447,7 @@ mod tests {
 
     use super::*;
     use crate::config::read_config;
-    use crate::deferred::{Deferrable, RECORD};
+    use crate::deferred::{places_of, Deferrable, RECORD};
     use crate::html::PAGE;
     use crate::identity::{init, update};
     use crate::kept::KeptBy;
@@ -3550,7 +3550,7 @@ mod tests {
         update(&config).unwrap();
         let is_page = |warning: &Warning| warning.reason == "page-text";
         let mut record = Record::read(dir.path()).unwrap();
-        let there = [Deferrable::of_page("Inbox")];
+        let there = [Deferrable::of_page("Inbox"), Deferrable::of_page("Gone")];
         record.add(PAGE, &there, |_| true);
         write_record(&record, dir.path());
         for mode in [Mode::Production, Mode::Development] {
@@ -3558,6 +3558,7 @@ mod tests {
             assert!(!build.warnings().is_empty());
             assert!(!build.warnings().iter().any(is_page), "{mode:?}");
             assert_eq!(build.deferral().count(), deferred(1, 1), "{mode:?}");
+            assert_eq!(places_of(&build.deferral().gone), 1, "{mode:?}");
         }
         assert!(!project_warnings(&config).unwrap().iter().any(is_page));
     }

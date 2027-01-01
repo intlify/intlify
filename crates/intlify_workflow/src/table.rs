@@ -365,7 +365,7 @@ pub(crate) const CHECK: Opt = Opt {
     takes: Takes::Switch,
     hint: "",
     default: None,
-    summary: "Exit 1 when a build would stop, for a translation or a warning",
+    summary: "Exit 1 when a build would stop, or a deferred place is gone",
     shared: false,
 };
 
@@ -521,6 +521,8 @@ pub(crate) const COMMANDS: [Command; 11] = [
              message that is declared no more while its text is still there, and where an \
              edit may have moved a message, for which it prints the intlify registry confirm \
              commands to choose with. Warnings go to standard error.",
+            "Of the places that intlify defer put off, it takes those out of their record \
+             that are settled, or gone from the sources.",
         ],
     },
     Command {
@@ -619,7 +621,8 @@ pub(crate) const COMMANDS: [Command; 11] = [
              begins it. --unasked lists them with their places, and with --json too.",
             "It counts the places that intlify defer put off, which stop nothing and are not \
              settled yet; --deferred lists them as it does diagnostics, and takes --path, \
-             --kind, and --next.",
+             --kind, and --next. With --check, one that is gone from the sources fails it, \
+             until intlify registry update takes it out of the record.",
         ],
     },
     Command {
@@ -650,8 +653,9 @@ pub(crate) const COMMANDS: [Command; 11] = [
             "These cannot be put off: a mistake in an intent() or an annotation, a file that \
              cannot be read, a statement that runs before there is a Localizer, and a missing \
              translation.",
-            "intlify status --deferred lists the places. To undo what was put off, put the \
-             record back as it was, such as from version control.",
+            "intlify status --deferred lists the places. intlify registry update takes those \
+             out of the record that are settled, or gone from the sources. To undo what was \
+             put off, put the record back as it was, such as from version control.",
         ],
     },
     Command {
