@@ -926,6 +926,8 @@ mod tests {
             )),
             "{text}"
         );
+        // How to put off the rest is no news to its reader.
+        assert!(!text.contains("Putting off"), "{text}");
         let places = document["deferred"]["kinds"][0]["places"].as_array();
         assert_eq!(places.unwrap().len(), 1_200);
     }

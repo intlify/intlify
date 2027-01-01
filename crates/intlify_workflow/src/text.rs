@@ -226,7 +226,7 @@ pub(crate) fn error(
     }
     let aside = failure.aside.clone();
     let warnings = found.warnings_text(form);
-    let files = onward.files_text(form);
+    let files = onward.below(form);
     let parts = if form.is_whole() {
         [aside, commands, warnings, files]
     } else {
@@ -612,6 +612,8 @@ mod tests {
                 "Files to settle first, by their diagnostics, then their warnings:",
                 "  src/a.ts  9 diagnostics",
                 "  src/b.ts  8 warnings",
+                "",
+                "Whether to settle only a part of this now is for a person to decide: \"Putting off what is not settled\" in node_modules/intlify/README.md shows how",
                 "",
                 "To list what is left in the first 2 files to settle, run:",
                 "    intlify status --path src/a.ts --path src/b.ts",

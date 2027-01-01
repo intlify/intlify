@@ -20,7 +20,7 @@ use std::fmt::{self, Write as _};
 use intlify_sync::place_key;
 
 use crate::deferral::not_settled;
-use crate::deferred::{self, Deferral, Deferred};
+use crate::deferred::{self, is_deferrable, Deferral, Deferred};
 use crate::fit::{room_of, Form, Lists, LINE};
 use crate::html::{PAGE, PAGE_TEXT};
 use crate::identity::{option_words, stops_a_check, Blocking, Warning};
@@ -566,6 +566,13 @@ impl Findings {
         kinds.any(|kind| stops_a_check(&kind.reason))
     }
 
+    /// Whether the part of the project the command was asked for has something
+    /// its author may put off.
+    pub(crate) fn may_be_put_off(&self) -> bool {
+        let mut kinds = self.here.stopping.iter().chain(&self.here.warned);
+        !self.are_deferred && kinds.any(|kind| is_deferrable(&kind.reason))
+    }
+
     /// Whether something in the project stops the command, or a production
     /// build, until it is settled.
     pub(crate) fn stops_anywhere(&self) -> bool {
@@ -691,6 +698,8 @@ pub(crate) struct Onward<'a> {
     there: OnceCell<[Found; 2]>,
     /// The words that ask a command for what the report is of.
     of: Vec<String>,
+    /// Whether steps follow the report, which say how to settle only a part.
+    before_steps: bool,
 }
 
 impl<'a> Onward<'a> {
@@ -710,6 +719,16 @@ impl<'a> Onward<'a> {
             } else {
                 Vec::new()
             },
+            before_steps: false,
+        }
+    }
+
+    /// The same, from a report that steps follow, which say how to settle only a
+    /// part of what is left.
+    pub(crate) fn before_steps(self) -> Self {
+        Self {
+            before_steps: true,
+            ..self
         }
     }
 
@@ -785,6 +804,25 @@ impl<'a> Onward<'a> {
                 count(others.len(), "more file", "more files"),
                 left.fold(Left::default(), Left::and).said(are_deferred)
             );
+        }
+        out
+    }
+
+    /// What a command says below the lists of a report in `form`, for a reader:
+    /// the files to settle first, and, where it leaves out some of what a whole
+    /// project has, what tells how to settle only a part of that now. Whether to
+    /// do so is for a person to decide, so no command that does it is named.
+    pub(crate) fn below(&self, form: Form) -> String {
+        const PART: &str = "Whether to settle only a part of this now is for a person to decide: \"Putting off what is not settled\" in node_modules/intlify/README.md shows how\n";
+        let mut out = self.files_text(form);
+        let found = self.found;
+        let is_all = found.scope.is_whole() && !found.scope.lists_each();
+        if is_all && !self.before_steps && found.left_out(form).is_some() && found.may_be_put_off()
+        {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(PART);
         }
         out
     }
@@ -1111,7 +1149,7 @@ mod tests {
     use super::*;
     use crate::fit::{Lists, FAILED, MOST};
     use crate::reason::FALLBACK_UNUSED;
-    use crate::test_support::{blocking, warning};
+    use crate::test_support::{blocking, put_off, warning};
 
     const A: &str = "src/a.ts";
     const B: &str = "src/ui/b.ts";
@@ -1656,6 +1694,53 @@ mod tests {
     /// The files to settle first of `found`, below a report in `form`.
     fn files_text(found: &Findings, form: Form) -> String {
         Onward::from(found, &[]).files_text(form)
+    }
+
+    #[test]
+    fn a_short_report_of_the_project_says_what_tells_how_to_settle_only_a_part() {
+        const PART: &str = "Whether to settle only a part of this now is for a person to decide: \"Putting off what is not settled\" in node_modules/intlify/README.md shows how\n";
+        let short = form(Lists::First(1), 20);
+        let asked = |code: &str| warned(code, &[lines(A, 2), lines(B, 1)].concat());
+        let below = |warned: &[Warning], scope: &Scope, form: Form| {
+            Onward::from(&Findings::new(&[], warned, scope), &[]).below(form)
+        };
+        let undecided = asked("text-undecided");
+        assert_eq!(
+            below(&undecided, &WHOLE, short),
+            format!(
+                "Files to settle first, by their warnings:\n  {A}  2 warnings\n  {B}  1 warning\n\n{PART}"
+            )
+        );
+        // Of one file, which the report names, that alone.
+        assert_eq!(
+            below(&warned("text-undecided", &lines(A, 3)), &WHOLE, short),
+            PART
+        );
+        // Not where all is listed, nor of a part, nor of the whole project where
+        // each is listed by turns.
+        for (scope, form) in [
+            (WHOLE.clone(), Form::WHOLE),
+            (Scope::of(&["src"], None), short),
+            (Scope::of(&[], Some("text-undecided")), short),
+            (Scope::files(&[]), short),
+        ] {
+            let said = below(&undecided, &scope, form);
+            assert!(!said.contains("Putting off"), "{scope:?}: {said}");
+        }
+        // Not where nobody can put it off, where steps follow, or of what is put
+        // off.
+        assert!(!below(&asked("top-level-statement"), &WHOLE, short).contains(PART));
+        let found = Findings::new(&[], &undecided, &WHOLE);
+        let before = Onward::from(&found, &[]).before_steps();
+        assert_eq!(before.below(short), files_text(&found, short));
+        let deferred = Findings::deferred(&put_off(undecided, &[]), &WHOLE);
+        assert!(!Onward::from(&deferred, &[]).below(short).contains(PART));
+        // A diagnostic that stops the command may be put off as well.
+        let stopping = lines(A, 3)
+            .into_iter()
+            .map(|(path, line)| blocking("markup-text", path, line));
+        let found = Findings::new(&stopping.collect::<Vec<_>>(), &[], &WHOLE);
+        assert_eq!(Onward::from(&found, &[]).below(short), PART);
     }
 
     #[test]

@@ -644,7 +644,7 @@ impl Status<'_> {
         } else {
             self.found.warnings_text(form)
         };
-        for part in [self.rows_said(form), warnings, onward.files_text(form)] {
+        for part in [self.rows_said(form), warnings, onward.below(form)] {
             if !part.is_empty() {
                 stderr.push_str(&part);
                 stderr.push('\n');
@@ -2779,6 +2779,8 @@ mod tests {
                     "Files to settle first, by their warnings:\n",
                     "  src/a.ts  667 warnings\n",
                     "  src/b.ts  333 warnings\n",
+                    "\n",
+                    "Whether to settle only a part of this now is for a person to decide: \"Putting off what is not settled\" in node_modules/intlify/README.md shows how\n",
                     "\n",
                     "Every message has a current translation in each requested locale; 1000 warnings need a look\n",
                     "\n",

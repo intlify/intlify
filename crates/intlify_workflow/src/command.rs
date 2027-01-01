@@ -603,7 +603,7 @@ fn init(
         (Ok(outcome), Reporter::Text) => {
             let warnings = outcome.as_ref().map(|outcome| &outcome.warnings[..]);
             let found = Findings::new(&[], warnings.unwrap_or_default(), &WHOLE);
-            let onward = Onward::from(&found, context.located);
+            let onward = Onward::from(&found, context.located).before_steps();
             fitted(0, 0, |form| {
                 receipted(
                     terminal,
@@ -627,16 +627,16 @@ fn init(
         )),
         (Err(failure), Reporter::Text) => {
             let stopped = report::unregistered(&failure, &update);
-            let onward = Onward::from(&stopped.found, update.options);
+            let found = &stopped.found;
+            let onward = Onward::from(found, update.options).before_steps();
             fitted(0, 0, |form| {
                 let why = text::error(&stopped, form, Some(&update.as_json()), &onward);
-                let settles = stopped.found.warns_of_a_stop();
                 CommandOutput {
                     exit_code: stopped.exit_code(),
                     ..receipted(
                         terminal,
                         &[config.display().to_string().as_str()],
-                        uninitialized(dir, config, &written, (&why, settles), update.options),
+                        uninitialized(dir, config, &written, (&why, found), update.options),
                     )
                 }
             })
@@ -851,18 +851,17 @@ fn initialized(
     let deferred = outcome.map_or_else(String::new, |outcome| {
         deferral::after_update(outcome, options)
     });
-    for part in [found.warnings_text(form), onward.files_text(form), deferred] {
+    for part in [found.warnings_text(form), onward.below(form), deferred] {
         if !part.is_empty() {
             let _ = write!(out, "\n{part}");
         }
     }
     let more = onward.more(form);
-    let settles = found.warns_of_a_stop();
     out.push_str(&steps_after_init(
         dir,
         config,
         more.as_ref(),
-        settles,
+        found,
         options,
     ));
     out
@@ -870,13 +869,12 @@ fn initialized(
 
 /// What `intlify init`, run in `dir`, wrote before the update that followed it
 /// stopped, which stays, `why` that stopped, and what to do next, with how to
-/// settle its warnings when it `settles` some. Each command it suggests is given
-/// `options`.
+/// settle what it `found`. Each command it suggests is given `options`.
 fn uninitialized(
     dir: &Path,
     config: &Path,
     written: &scaffold::Report,
-    (why, settles): (&str, bool),
+    (why, found): (&str, &Findings),
     options: &[String],
 ) -> String {
     let mut out = created(config, written);
@@ -885,7 +883,7 @@ fn uninitialized(
         "Created an empty identity registry in {STATE_DIR}\nAll of this stays, so do not run intlify init again\n"
     );
     out.push_str(why);
-    out.push_str(&steps_after_init(dir, config, None, settles, options));
+    out.push_str(&steps_after_init(dir, config, None, found, options));
     out
 }
 
@@ -983,14 +981,14 @@ fn vite_config(dir: &Path) -> &'static str {
 }
 
 /// What to do after `intlify init`, which wrote `config` as named from `dir`,
-/// where it runs, and whose update gave a warning that stops a build when
-/// `settles`; `more` lists those it left out, and each command is given
-/// `options`.
+/// where it runs, and whose update told of what it `found`; `more` lists what
+/// that left out, and each command is given `options`. Whether to settle only a
+/// part now is for a person to decide, so no command that does it is named.
 fn steps_after_init(
     dir: &Path,
     config: &Path,
     more: Option<&Next>,
-    settles: bool,
+    found: &Findings,
     options: &[String],
 ) -> String {
     let command = |words: &str| intlify_line(words, options);
@@ -1004,7 +1002,7 @@ fn steps_after_init(
     if let Some(more) = more {
         steps.push((more.when.clone(), vec![more.line()]));
     }
-    if settles {
+    if found.warns_of_a_stop() {
         steps.push((
             "Settle each warning as its fix says; this file helps decide about each string"
                 .to_owned(),
@@ -1037,6 +1035,13 @@ fn steps_after_init(
             vec![],
         ),
     ]);
+    if found.may_be_put_off() {
+        steps.push((
+            "Whether to settle only a part of the text now is for a person to decide; \"Putting off what is not settled\" in this file shows how"
+                .to_owned(),
+            vec!["node_modules/intlify/README.md".to_owned()],
+        ));
+    }
     text::next_steps(&steps)
 }
 
@@ -1641,7 +1646,7 @@ fn updated(
                 let mut receipt = reported(&outcome.report, form, context.options);
                 for part in [
                     found.warnings_text(form),
-                    onward.files_text(form),
+                    onward.below(form),
                     deferral::after_update(&outcome, context.options),
                     text::steps(onward.more(form).as_slice(), 1, form),
                 ] {
@@ -6969,13 +6974,27 @@ mod tests {
             )),
             "{init}"
         );
+        // That of settling only a part is said once, last here, and before the command
+        // that goes on in a report without steps.
+        let shows = "\"Putting off what is not settled\" in";
+        assert!(
+            init.ends_with(&format!(
+                "\n  Whether to settle only a part of the text now is for a person to decide; {shows} this file shows how:\n    node_modules/intlify/README.md\n"
+            )),
+            "{init}"
+        );
+        assert_eq!(init.matches(shows).count(), 1, "{init}");
         let update = output("registry update --cwd app");
         assert!(
             update.contains(&format!(
-                "{listed}To list what is left in the first file to settle, run:\n    intlify status --path src/b.ts --cwd app\n"
+                "{listed}Whether to settle only a part of this now is for a person to decide: {shows} node_modules/intlify/README.md shows how\n\nTo list what is left in the first file to settle, run:\n    intlify status --path src/b.ts --cwd app\n"
             )),
             "{update}"
         );
+        assert_eq!(update.matches(shows).count(), 1, "{update}");
+        // One who is shown all there is in a part has no such choice to make.
+        let part = output("status --cwd app --path src/b.ts");
+        assert!(!part.contains(shows), "{part}");
     }
 
     #[test]
