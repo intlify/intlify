@@ -2296,6 +2296,26 @@ mod tests {
     }
 
     #[test]
+    fn the_document_names_each_code_that_can_be_put_off() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/intlify/docs/commands.md");
+        let document = fs::read_to_string(path).unwrap();
+        let (_, part) = document
+            .split_once("\n## Places that are put off\n")
+            .unwrap();
+        let (_, table) = part.split_once("| What they are about | Codes |").unwrap();
+        let rows = table
+            .lines()
+            .skip(2)
+            .take_while(|line| line.starts_with('|'));
+        let codes = rows.flat_map(|row| row.split('`').skip(1).step_by(2));
+        assert_eq!(
+            codes.collect::<BTreeSet<_>>(),
+            DEFERRABLE.into_iter().collect()
+        );
+    }
+
+    #[test]
     fn a_failure_says_which_file_and_what_of_it() {
         let path = || PathBuf::from("a/places.jsonl");
         for (failure, said) in [

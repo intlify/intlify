@@ -278,7 +278,31 @@ fn what_a_branch_wrote_in_an_empty_source_is_applied_where_another_moved_it() {
     );
 }
 
-/// The way back from a conflict in the registry, with the command the README
+/// Settle a merge that stopped at the registry with the commands that the README
+/// gives, once the conflicts of the sources are settled.
+fn settle_the_merge(dir: &Path) {
+    let readme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/intlify/README.md");
+    let readme = read(&readme);
+    let commands = readme
+        .split("```sh\n")
+        .find(|block| block.starts_with("git restore "))
+        .and_then(|block| block.split("```").next())
+        .expect("the README gives the commands");
+    for command in commands.lines() {
+        // A quoted word of them has no space in it.
+        let words = command.split(' ').map(|word| word.trim_matches('"'));
+        let words: Vec<&str> = words.collect();
+        if words[0] == "git" {
+            git(dir, &words[1..]);
+        } else {
+            assert_eq!(words[0], "intlify", "{command}");
+            let done = intlify_cli::run(words[1..].iter().copied(), dir);
+            assert_eq!(done.exit_code, 0, "{command}: {}", done.stderr);
+        }
+    }
+}
+
+/// The way back from a conflict in the registry, with the commands the README
 /// gives.
 #[test]
 fn the_registry_is_restored_where_one_side_has_no_copy_of_a_source() {
@@ -300,15 +324,8 @@ fn the_registry_is_restored_where_one_side_has_no_copy_of_a_source() {
     assert!(!run_git(dir, &["merge", "--no-edit", "changed"])
         .status
         .success());
-    let readme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/intlify/README.md");
-    let readme = read(&readme);
-    let restore = readme
-        .lines()
-        .find_map(|line| line.strip_prefix("git restore "))
-        .expect("the README gives the command");
-    let args: Vec<&str> = ["restore"].into_iter().chain(restore.split(' ')).collect();
-    git(dir, &args);
     // The conflict of the source is settled as this side has it.
     git(dir, &["rm", "--quiet", "src/help.ts"]);
+    settle_the_merge(dir);
     assert_kept(dir, &before);
 }
