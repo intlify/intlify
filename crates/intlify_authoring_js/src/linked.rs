@@ -11,9 +11,10 @@
 //! what its own bindings hold, given what the names it imports hold, and an
 //! export it passes on from another unit, by name or with `export *`, holds
 //! what that unit's does. Since a unit's exports can depend on another
-//! unit's, and imports can form a cycle, this is repeated over the units
-//! until nothing changes. A unit that cannot be read passes nothing on; its
-//! own analysis reports why.
+//! unit's, and imports can form a cycle, what is traced is settled from what
+//! all units say of their values at one time, and the rest is repeated over
+//! the units until nothing changes. A unit that cannot be read passes nothing
+//! on; its own analysis reports why.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,7 +29,7 @@ use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::{Scoping, SymbolFlags, SymbolId};
 
 use crate::binding::{self, Intrinsic, IntrinsicSymbols};
-use crate::dom::{Traced, Traces};
+use crate::follow::{self, Facts, Import, Traces};
 use crate::formatted::{self, Held, Others, Use, Uses, UNNAMED};
 use crate::limits::JsAuthoringLimits;
 use crate::mapping::Survey;
@@ -50,11 +51,13 @@ const MOST_READ: usize = 16;
 /// identity of the unit the caller resolves it to, if it resolves it to one.
 pub type Resolve<'r> = dyn Fn(&str, &str) -> Option<String> + 'r;
 
-/// What the names a unit imports from other units hold, by local name.
+/// What a unit is told once it was read with others. But for what is traced,
+/// that is of the names it imports from them, by local name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Linked {
-    /// The names a value at a sink is traced through to explicit authoring.
-    pub(crate) traces: BTreeMap<String, Traced>,
+    /// What is traced to explicit authoring in the unit, by where each name
+    /// and each value of it is, if it was read with others.
+    pub(crate) traces: Option<Traces>,
     /// The names a value given to a message is followed through to a string
     /// the code formats, and what else the other units say of the unit's own.
     pub(crate) held: BTreeMap<String, Held>,
@@ -138,11 +141,13 @@ struct Names {
 /// there, or none for all that the module exports.
 type Origin = (usize, Option<String>);
 
-/// What the top level of one unit declares that another may import, apart
-/// from what is traced, by binding name, the objects its assembling uses
-/// name as their mappings, and what it does with the names it may share.
+/// What the top level of one unit declares that another may import, by
+/// binding name, the objects its assembling uses name as their mappings, and
+/// what it does with the names it may share.
 #[derive(Debug, Default)]
 struct Shared {
+    /// What the unit says of its values, which may be read through others.
+    facts: Facts,
     declarations: BTreeMap<String, Occurrence>,
     mappings: BTreeMap<String, SharedMapping>,
     /// The `const` bindings that only rename an import, by binding name,
@@ -168,8 +173,8 @@ enum MappingUse {
     Import(String),
 }
 
-/// What the names each unit imports from other units hold, by the unit's
-/// identity. A unit is read alone when it is the only one.
+/// What each of `units` is told of the others, by its identity. A unit is read
+/// alone when it is the only one.
 pub(crate) fn linked(
     profile: &JsAuthoringProfile,
     units: &[AdmittedUnit<'_>],
@@ -191,10 +196,9 @@ pub(crate) fn linked(
         shared.insert(module.identity(), own);
     }
     let names = names(&modules, resolve);
-    let none = |_: BTreeMap<String, Traced>| None;
-    let traces = settle(&modules, &names, none, |module, imported| {
-        local_traces(profile, module.unit, imported, limits)
-    })?;
+    let facts = modules.iter();
+    let facts = facts.map(|module| &shared[module.identity()].facts);
+    let traces = follow::traces(&facts.collect::<Vec<_>>(), imports(&names));
     // What a unit declares does not depend on what it imports, so a unit is
     // asked for it twice at most, and only where units import from each other.
     let none = |_: BTreeMap<String, Occurrence>| None;
@@ -247,7 +251,7 @@ pub(crate) fn linked(
         .map(
             |(module, (((traces, held), others), (declarations, mappings)))| {
                 let linked = Linked {
-                    traces,
+                    traces: Some(traces),
                     held,
                     others,
                     declarations,
@@ -332,6 +336,22 @@ fn names(modules: &[Module<'_>], resolve: &Resolve<'_>) -> Vec<Names> {
         }
     });
     names.collect()
+}
+
+/// What those of `names` are that one unit imports and another declares.
+fn imports(names: &[Names]) -> impl Iterator<Item = Import<'_>> {
+    names.iter().enumerate().flat_map(|(by, names)| {
+        let imports = names.imports.iter();
+        imports.filter_map(move |(local, (from, name))| {
+            let (from, name) = (*from, name.as_deref()?);
+            Some(Import {
+                by,
+                local,
+                from,
+                name,
+            })
+        })
+    })
 }
 
 /// What each of `modules` has to know of the others beside what the names it
@@ -607,37 +627,6 @@ fn reading<T: Default>(
     read().map_err(|failure: ProducerFailure| failure.in_unit(name))
 }
 
-/// What each top-level binding of `unit` is traced as, by name, given what
-/// its imported names are traced as.
-fn local_traces(
-    profile: &JsAuthoringProfile,
-    unit: &AdmittedUnit<'_>,
-    imported: &BTreeMap<String, Traced>,
-    limits: &JsAuthoringLimits,
-) -> Result<BTreeMap<String, Traced>, ProducerFailure> {
-    reading(profile, unit, limits, |parsed, intrinsics, _, _| {
-        let scoping = parsed.semantic.scoping();
-        let root = scoping.root_scope_id();
-        let imported = imported
-            .iter()
-            .filter_map(|(name, held)| {
-                scoping
-                    .get_binding(root, name.as_str().into())
-                    .map(|symbol| (symbol, held.clone()))
-            })
-            .collect();
-        let traces = Traces::of(parsed.program, scoping, intrinsics, &imported);
-        Ok(scoping
-            .iter_bindings_in(root)
-            .filter_map(|symbol| {
-                traces
-                    .get(symbol)
-                    .map(|held| (scoping.symbol_name(symbol).to_owned(), held.clone()))
-            })
-            .collect())
-    })
-}
-
 /// The `mf2` declarations and the `const` object literals at the top level
 /// of `unit`, by binding name.
 ///
@@ -648,7 +637,8 @@ fn local_traces(
 /// recognizer reads a mapping. A `const` binding that only renames an
 /// import holds what the import holds, which the caller knows.
 ///
-/// What the unit does with its names is noted here too.
+/// What the unit says of its values, and what it does with its names, is noted
+/// here too.
 fn local_shared(
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
@@ -662,6 +652,7 @@ fn local_shared(
             let scoping = parsed.semantic.scoping();
             let uses = Uses::of(parsed.program, scoping);
             let mut shared = Shared {
+                facts: follow::facts(parsed, intrinsics),
                 used: uses.top_level(scoping),
                 methods: uses.methods,
                 loaded: uses.loaded,
@@ -946,12 +937,16 @@ fn declared_names(declaration: &Declaration<'_>) -> Vec<String> {
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::follow::Traced;
     use crate::formatted::tests::{unsettled, warned_with};
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
-    use crate::test_support::{admit, nodes_profile, profile};
+    use crate::test_support::{admit, nodes_profile, parse, profile};
 
     const SHARED: &str = "import { intent } from 'fixture-authoring'\n\
                           export function label() { return intent('Hi') }\n\
@@ -982,12 +977,30 @@ mod tests {
         linked_under(&profile(), units)
     }
 
+    /// What the names that each of `units` imports are traced as, by the unit,
+    /// for those that are.
     fn traced(units: &[(&str, &str)]) -> BTreeMap<String, BTreeMap<String, Traced>> {
-        linked_units(units)
-            .into_iter()
-            .filter(|(_, linked)| !linked.traces.is_empty())
-            .map(|(unit, linked)| (unit, linked.traces))
-            .collect()
+        let mut found = BTreeMap::new();
+        let linked = linked_units(units);
+        for (unit, text) in units {
+            let allocator = Allocator::default();
+            let parsed = parse(&allocator, text, Grammar::TsModule);
+            let scoping = parsed.semantic.scoping();
+            let traces = linked[*unit].traces.as_ref().unwrap();
+            let imported = scoping
+                .iter_bindings_in(scoping.root_scope_id())
+                .filter(|symbol| scoping.symbol_flags(*symbol).contains(SymbolFlags::Import));
+            let imported: BTreeMap<String, Traced> = imported
+                .filter_map(|symbol| {
+                    let held = traces.at(scoping.symbol_span(symbol).start)?;
+                    Some((scoping.symbol_name(symbol).to_owned(), held.clone()))
+                })
+                .collect();
+            if !imported.is_empty() {
+                found.insert((*unit).to_owned(), imported);
+            }
+        }
+        found
     }
 
     #[test]
@@ -1551,12 +1564,12 @@ mod tests {
             "import { label, price } from './shared'",
             &["label()", "price(1)"],
         );
-        let found = linked_units(&[("shared", shared), ("app", &app)]);
+        let units = [("shared", shared), ("app", app.as_str())];
         assert_eq!(
-            found["app"].traces,
+            traced(&units)["app"],
             BTreeMap::from([("label".to_owned(), Traced::Function)])
         );
-        assert_eq!(warned_in(&found["app"], &app).len(), 1);
+        assert_eq!(warned_in(&linked_units(&units)["app"], &app).len(), 1);
     }
 
     const MESSAGES: &str = "import { mf2 } from 'fixture-authoring'\n\
@@ -1775,6 +1788,52 @@ mod tests {
             ("app", "import shown from './shared'\n"),
         ]);
         assert_eq!(found["app"]["shown"], Traced::Function);
+    }
+
+    #[test]
+    fn a_default_without_a_name_is_not_traced() {
+        for default in [
+            "intent('Hi')",
+            "() => intent('Hi')",
+            "function () { return intent('Hi') }",
+            "{ save: intent('Save') }",
+        ] {
+            let shared =
+                format!("import {{ intent }} from 'fixture-authoring'\nexport default {default}\n");
+            let found = traced(&[
+                ("shared", &shared),
+                ("app", "import shown from './shared'\n"),
+            ]);
+            assert!(found.is_empty(), "{default}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn all_that_a_unit_exports_is_not_traced() {
+        let found = traced(&[
+            ("shared", SHARED),
+            ("app", "import * as all from './shared'\n"),
+        ]);
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_name_is_traced_through_any_number_of_units() {
+        let mut units: Vec<(String, String)> = (0..60)
+            .map(|place| {
+                let next = place + 1;
+                let text = format!(
+                    "import {{ label as next }} from './u{next}'\nexport function label() {{ return next() }}\n"
+                );
+                (format!("u{place}"), text)
+            })
+            .collect();
+        units.push(("u60".to_owned(), SHARED.to_owned()));
+        let units: Vec<(&str, &str)> = units
+            .iter()
+            .map(|(unit, text)| (unit.as_str(), text.as_str()))
+            .collect();
+        assert_eq!(traced(&units)["u0"]["next"], Traced::Function);
     }
 
     #[test]

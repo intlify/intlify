@@ -35,7 +35,7 @@ use oxc_semantic::{IsGlobalReference, Scoping};
 use oxc_span::{GetSpan, Span};
 
 use super::survey::{key, Key};
-use super::traced::{Traced, Traces};
+use crate::follow::{Traced, Traces};
 use crate::syntax::{sets_prototype, static_string, transparent};
 
 /// What a unit does with a table that holds text that may change the text.
@@ -744,7 +744,7 @@ mod tests {
         let mut reporter = reporter(&text);
         let intrinsics = binding::scan(parsed.program, &bindings(), &mut reporter).unwrap();
         let scoping = parsed.semantic.scoping();
-        let traces = Traces::of(parsed.program, scoping, &intrinsics, &BTreeMap::new());
+        let traces = Traces::alone(&parsed, &intrinsics);
         table_uses(parsed.program, scoping, &traces, &BTreeSet::new())
             .into_iter()
             .map(|(span, table_use)| {
@@ -762,7 +762,7 @@ mod tests {
         let mut reporter = reporter(&text);
         let intrinsics = binding::scan(parsed.program, &bindings(), &mut reporter).unwrap();
         let scoping = parsed.semantic.scoping();
-        let traces = Traces::of(parsed.program, scoping, &intrinsics, &BTreeMap::new());
+        let traces = Traces::alone(&parsed, &intrinsics);
         let Some(Statement::ExpressionStatement(statement)) = parsed.program.body.last() else {
             panic!("{value} is an expression");
         };

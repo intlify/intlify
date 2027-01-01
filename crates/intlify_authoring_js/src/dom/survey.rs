@@ -39,6 +39,7 @@ use oxc_span::{GetSpan, Span};
 use crate::binding::{Intrinsic, IntrinsicSymbols};
 use crate::cooked::{cook_static, CookFailure, Cooked};
 use crate::detail;
+use crate::follow::Traces;
 use crate::limits::JsAuthoringLimits;
 use crate::markup::written::{Reading, WrittenMarkup};
 use crate::profile::{
@@ -47,8 +48,6 @@ use crate::profile::{
 };
 use crate::syntax::{is_imported, shows_no_text, static_literal, static_string, transparent};
 use crate::undecided::{quiet_attribute, COMPOSITIONS};
-
-use super::traced::Traces;
 
 /// A function-like scope, or the program, by its span.
 pub(super) type Key = (u32, u32);
@@ -1228,8 +1227,7 @@ impl Surveyor<'_> {
     /// Whether `expression` gives a value traced to explicit authoring,
     /// which was localized, or excluded, where it was authored.
     fn is_traced(&self, expression: &Expression<'_>) -> bool {
-        self.traces
-            .traced(expression, self.scoping, self.intrinsics)
+        self.traces.traced(expression)
     }
 
     /// Record one write of `value` to a sink of `object`, unless the value

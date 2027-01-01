@@ -12,6 +12,7 @@
 //! carries one diagnostic saying why, and it establishes nothing: a unit that
 //! could not be read is not evidence that it contains no declarations.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::{
@@ -24,6 +25,7 @@ use crate::binding::IntrinsicSymbols;
 use crate::detail;
 use crate::dom;
 use crate::explicit;
+use crate::follow::Traces;
 use crate::formatted;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::linked::Linked;
@@ -245,9 +247,9 @@ where
     Ok(analysis)
 }
 
-/// Analyze one admitted unit whose imports from other units hold what
-/// `linked` says. Its markup that no use assembles and its strings nothing
-/// decides about are not warned of yet: they wait for the other units.
+/// Analyze one admitted unit, which is told `linked` of the units it was read
+/// with. Its markup that no use assembles and its strings nothing decides
+/// about are not warned of yet: they wait for the other units.
 pub(crate) fn analyze_linked_unit<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
@@ -373,7 +375,7 @@ where
     )
 }
 
-/// Classify a unit whose imports from other units hold what `linked` says.
+/// Classify a unit, which is told `linked` of the units it was read with.
 pub(crate) fn classify_linked<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
@@ -461,13 +463,17 @@ where
     let mut outside_profile = 0;
     let mut places = dom::Places::default();
     if profile.admits_document() {
+        let traces = linked.traces.as_ref().map_or_else(
+            || Cow::Owned(Traces::alone(&parsed, &intrinsics)),
+            Cow::Borrowed,
+        );
         let found = dom::recognize(
             &parsed,
             text,
             unit.grammar().is_script(),
             &dom::Known {
                 intrinsics: &intrinsics,
-                imported: &linked.traces,
+                traces: &traces,
                 declaration_reads: &declaration_reads,
             },
             limits,
