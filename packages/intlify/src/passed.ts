@@ -205,8 +205,8 @@ export function recorded(module: LocaleModule): LocaleModule {
  * may have taken it in. HTML that only counts besides has not, as the source
  * spells all of it.
  *
- * Of the texts that count besides, a letter alone is a part of no word: with
- * some of them, most words in capitals would be made of them.
+ * Of the texts that count besides, a letter alone that has a case only ends a
+ * word: with some of them, most words in capitals would be made of them.
  *
  * @param text - The text.
  * @param locale - The locale whose texts count, besides those that stay as written; the texts of every locale without it.

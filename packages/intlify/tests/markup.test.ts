@@ -72,7 +72,16 @@ describe('withTag', () => {
     { from: 'in a value', text: ' items" alt="Later">Open', texts: [' items', 'Later', 'Open'] },
     { from: 'in one between other quotes', text: " items'>Open", texts: [' items', 'Open'] },
     { from: 'before another value', text: '" title="Later" class="', texts: ['Later'] },
-    { from: 'before one between other quotes', text: "' title='Later' id='", texts: ['Later'] }
+    { from: 'before one between other quotes', text: "' title='Later' id='", texts: ['Later'] },
+    { from: 'after a value without quotes', text: '>Open</b>', texts: ['Open'] },
+    { from: 'after such a value, as the source spells it', text: '>Open\0', texts: ['Open\0'] },
+    { from: 'after one with what it is made of', text: '\0>Open', texts: ['Open'] },
+    { from: 'after one with a space', text: ' >Open', texts: ['Open'] },
+    { from: 'that a slash ends', text: '/>Open', texts: ['Open'] },
+    { from: 'that a slash ends after a space', text: '" />Open', texts: ['Open'] },
+    { from: 'that a slash ends after another value', text: 'a" />Open', texts: ['Open'] },
+    { from: 'that a name ends', text: '" checked>Open', texts: ['Open'] },
+    { from: 'that a value without quotes ends', text: "' value=\0>Open", texts: ['Open'] }
   ])('a text from a tag $from is given with its start', ({ text, texts }) => {
     expect(withTag(text).flatMap(textsOf)).toEqual(expect.arrayContaining(texts))
   })
@@ -82,6 +91,9 @@ describe('withTag', () => {
     'R & D = 3',
     'Settings > Privacy',
     'a "b" > c',
+    '"Inbox" > Sent',
+    "'Tis late > wait",
+    '" or "stop" > wait',
     'all</b> of "it"',
     '</li><li title="Open">',
     ''

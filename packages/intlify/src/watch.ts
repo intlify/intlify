@@ -538,3 +538,18 @@ export function invalidateGenerated(server: DevServer, config: string): void {
     }
   }
 }
+
+/**
+ * Invalidate one module, where the server has served it.
+ *
+ * @param server - The dev server.
+ * @param id - The ID of the module.
+ */
+export function invalidateModule(server: DevServer, id: string): void {
+  for (const { moduleGraph } of Object.values(server.environments)) {
+    const module = moduleGraph.idToModuleMap.get(id)
+    if (module !== undefined) {
+      moduleGraph.invalidateModule(module as never)
+    }
+  }
+}

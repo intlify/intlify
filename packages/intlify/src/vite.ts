@@ -96,6 +96,7 @@ import {
   forwardsWarnings,
   GENERATED,
   invalidateGenerated,
+  invalidateModule,
   isConnected,
   isFile,
   isOutside,
@@ -619,12 +620,19 @@ export default function intlify(
         if (!development || (own && !devCheck)) {
           return undefined
         }
+        const check = own ? OWN_PAGE : OTHER_PAGE
+        // It is made for each page that loads. What is put off may have changed
+        // though nothing else did: a look compares the files with what a build
+        // read, and there is none while none can be made of the sources.
+        for (const server of servers) {
+          invalidateModule(server, RESOLVED + check)
+        }
         return [
           {
             tag: 'script',
             // By its address, since the one Vite gives a script written in a
             // page is not found again where the page's own has a space in it.
-            attrs: { type: 'module', src: ADDRESS + (own ? OWN_PAGE : OTHER_PAGE) },
+            attrs: { type: 'module', src: ADDRESS + check },
             injectTo: 'head-prepend'
           }
         ]

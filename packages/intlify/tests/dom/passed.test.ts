@@ -607,9 +607,11 @@ describe('hasPassed', () => {
       expect(mistaken(template, 'b')).toEqual({ count: 2, texts: [] })
     })
 
-    test('with what the code adds of it from within a tag on', () => {
-      const template = '<li class="${}">Open</li>'
-      const spelled = ['<li class="', '">Open</li>']
+    test.each([
+      { from: 'after a value', template: '<li class="${}">Open</li>' },
+      { from: 'after a value without quotes', template: '<li class=${}>Open</li>' }
+    ])('with what the code adds of it from within a tag on, $from', ({ template }) => {
+      const spelled = template.split('${}')
       expect(mistaken(template, '3', spelled)).toEqual({ count: 1, texts: [] })
     })
   })
@@ -634,6 +636,16 @@ describe('hasPassed', () => {
       false,
       false,
       true
+    ])
+  })
+
+  test('a letter given besides may end a word, as that of a plural does', () => {
+    const beside = besides(['\0 item\0', 's'])
+    const shown = ['3 items', '3 itemss', '3 itemsets']
+    expect(shown.map(text => hasPassed(text, undefined, false, beside))).toEqual([
+      true,
+      false,
+      false
     ])
   })
 

@@ -32,10 +32,13 @@ const MARKUP = /<|&[#a-z]/iu
 
 /**
  * What a text starts with that is HTML from within a tag on: the value of an
- * attribute, or the end of one with that of the tag right after it. A `>` alone
- * is no such end, since a text has one too, as `Settings > Privacy` does.
+ * attribute, the end of one with that of the tag right after it, or the end of
+ * the tag alone, as after a value without quotation marks. What ends a value
+ * that came before may have names between it and the end of the tag. A `>` after
+ * anything else is no such end, since a text has one too, as
+ * `Settings > Privacy` does.
  */
-const REST_OF_TAG = /^[^<>]*(?:=["']|["']>)/u
+const REST_OF_TAG = /^(?:[\s\0]*\/?>|["'](?:\s[^<>"']*)?>|[^<>]*(?:=["']|["'](?:>|\s*\/>)))/u
 
 /** What may come before such a text in its tag: another attribute, or the start of a value. */
 const STARTS_OF_TAG = ['<x-x ', '<x-x title="', "<x-x title='"]

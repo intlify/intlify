@@ -433,9 +433,13 @@ afterEach(() => {
  * A dev server that records what it was told.
  *
  * @param connection - What of its connection to the pages is turned off.
+ * @param checks - The modules it has served to check a page.
  * @returns The server, and what it logged, invalidated and sent.
  */
-function devServer(connection: { ws?: false; hmr?: false } = {}) {
+function devServer(
+  connection: { ws?: false; hmr?: false } = {},
+  checks: [id: string, module: string][] = []
+) {
   const logged: string[] = []
   const invalidated: unknown[] = []
   const sent: unknown[] = []
@@ -458,7 +462,8 @@ function devServer(connection: { ws?: false; hmr?: false } = {}) {
         ['\0virtual:intlify/locales', 'catalog-module'],
         ['\0virtual:intlify/locale/ja', 'ja-module'],
         [resolve(root, 'src/app.ts'), 'app-module'],
-        [resolve(root, 'index.html'), 'page-module']
+        [resolve(root, 'index.html'), 'page-module'],
+        ...checks
       ]),
       ssr: served([]),
       // One an application adds, such as for a worker at the edge.
@@ -1888,6 +1893,31 @@ describe('transformIndexHtml', () => {
     ])
     development.deferredTexts.mockReturnValue([])
     expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, [], import.meta.hot)'))
+  })
+
+  test.each([
+    { page: own[0], check: 'own' },
+    { page: own[1], check: 'own' },
+    { page: other[0], check: 'other' }
+  ])('the check of $page is made for each time it loads, on each server', ({ page, check }) => {
+    const { development, hook } = plugin({}, 'serve')
+    const servers = ['first', 'second'].map(name =>
+      devServer({}, [
+        ['\0virtual:intlify/page/own', `own of the ${name}`],
+        ['\0virtual:intlify/page/other', `other of the ${name}`]
+      ])
+    )
+    for (const { server } of servers) {
+      hook('configureServer')(server)
+    }
+    const invalidated = () => servers.flatMap(server => server.invalidated.splice(0))
+    invalidated()
+    for (let time = 0; time < 2; time++) {
+      // A look finds nothing, as it does while no build can be made.
+      scriptOf(hook, page)
+      expect(invalidated()).toEqual([`${check} of the first`, `${check} of the second`])
+    }
+    expect(development.lookAgain).toHaveReturnedWith(false)
   })
 
   test('with devCheck off, only what a page of another program holds is told apart', () => {
