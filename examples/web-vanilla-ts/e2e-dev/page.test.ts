@@ -20,8 +20,8 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const closing: (() => Promise<void>)[] = []
 let browser: Browser
 
-/** The page, with the warnings of its console and of the server's log, and the errors of the log. */
-type Opened = { page: Page; said: string[]; logged: string[]; failed: string[] }
+/** The page, with the warnings of its console and of the server's log, the errors of the log, and what else it told. */
+type Opened = { page: Page; said: string[]; logged: string[]; failed: string[]; told: string[] }
 
 /**
  * Open the example on a dev server of its own.
@@ -41,12 +41,16 @@ async function opened(
   const { base = '/', bundledDev = false, forwardConsole = false } = serving
   const logged: string[] = []
   const failed: string[] = []
+  const told: string[] = []
   const logger = createLogger('warn')
   logger.warn = message => {
     logged.push(message)
   }
   logger.error = message => {
     failed.push(message)
+  }
+  logger.info = message => {
+    told.push(message)
   }
   const server = await createServer({
     root,
@@ -69,7 +73,7 @@ async function opened(
   })
   await page.goto(server.resolvedUrls?.local[0] ?? '')
   await page.waitForSelector('#save:not(:empty)')
-  return { page, said, logged, failed }
+  return { page, said, logged, failed, told }
 }
 
 /**
@@ -221,6 +225,78 @@ describe('the check of the running page', () => {
       expect(failed).toEqual([])
     } finally {
       rmSync(file, { force: true })
+    }
+  })
+
+  test('says nothing of what is put off, and names what is not', async () => {
+    const [record, later] = ['.intlify/deferred/places.jsonl', 'src/later.ts'].map(file =>
+      join(root, file)
+    )
+    const put = [
+      { kind: 'text-undecided', text: "'Put off'" },
+      { kind: 'text-undecided', text: '`${count} left`' },
+      { kind: 'markup-text', text: '`Read <a href="#${count}">the guide</a> first`' }
+    ].map(place => ({ path: 'src/later.ts', ...place }))
+    const lines = [{ format: 'intlify-deferred', revision: '0' }, ...put]
+    mkdirSync(join(record, '..'))
+    writeFileSync(record, lines.map(line => `${JSON.stringify(line)}\n`).join(''))
+    writeFileSync(
+      later,
+      `export function show(count: number): void {
+  const status = document.createElement('p')
+  status.append('Put off', '. ', \`\${count} left\`, '. ', ['Forgotten'].join())
+  const note = document.createElement('p')
+  note.innerHTML = \`Read <a href="#\${count}">the guide</a> first\`
+  document.body.append(status, note)
+}
+`
+    )
+    try {
+      const example = await opened()
+      await expect
+        .poll(() => example.told.filter(line => line.includes('Deferred')))
+        .toEqual([
+          '[intlify] Deferred: 3 places in 1 file are not settled yet; `intlify status --deferred --profile web-app` lists them'
+        ])
+      // As text: a test runner may rewrite an \`import()\` in a function it runs.
+      await example.page.evaluate("import('/src/later.ts').then(({ show }) => show(3))")
+      await saidInBoth(example)
+      const [report] = reports(example.said)
+      expect(report).toContain("'Forgotten'")
+      expect(report).not.toMatch(/Put off|left|Read|guide|first/u)
+      // A test that asks is told of each.
+      const texts = (await unlocalizedText(example.page)).map(({ text }) => text)
+      expect(texts).toEqual(expect.arrayContaining(['Put off', '3 left', 'the guide', 'Forgotten']))
+    } finally {
+      rmSync(join(record, '..'), { recursive: true, force: true })
+      rmSync(later, { force: true })
+    }
+  })
+
+  test('names of another page the text that is not put off alone, as the server does', async () => {
+    const [record, about] = ['.intlify/deferred/places.jsonl', 'about.html'].map(file =>
+      join(root, file)
+    )
+    const lines = [
+      { format: 'intlify-deferred', revision: '0' },
+      { path: 'about.html', kind: 'page-text', text: 'About us' }
+    ]
+    mkdirSync(join(record, '..'))
+    writeFileSync(record, lines.map(line => `${JSON.stringify(line)}\n`).join(''))
+    writeFileSync(
+      about,
+      '<!doctype html>\n<html lang="en">\n  <body>\n    <h1>About us</h1>\n    <p>Our team</p>\n  </body>\n</html>\n'
+    )
+    try {
+      const example = await opened()
+      await example.page.goto(new URL('about.html', example.page.url()).href)
+      await saidInBoth(example)
+      await expect.poll(() => example.logged.join('\n')).toContain("about.html:5:8  'Our team'")
+      expect(reports(example.said)[0]).toContain("body > p  'Our team'")
+      expect([...example.said, ...example.logged].join('\n')).not.toContain('About us')
+    } finally {
+      rmSync(join(record, '..'), { recursive: true, force: true })
+      rmSync(about, { force: true })
     }
   })
 

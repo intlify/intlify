@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,18 +40,22 @@ async function built(): Promise<string[]> {
  * or not. The directory holds `earlier.txt` before, as from a build before.
  *
  * @param input - The pages to build, when not only `index.html`.
- * @returns The directory, the warnings the build gave, and its failure, if it stopped.
+ * @returns The directory, the warnings and the other lines the build gave, and its failure, if it stopped.
  */
 async function attempted(
   input?: Record<string, string>
-): Promise<{ outDir: string; warnings: string[]; failure?: Error }> {
+): Promise<{ outDir: string; warnings: string[]; infos: string[]; failure?: Error }> {
   const outDir = mkdtempSync(join(tmpdir(), 'intlify-checks-'))
   written.push(outDir)
   writeFileSync(join(outDir, 'earlier.txt'), 'earlier')
   const warnings: string[] = []
+  const infos: string[] = []
   const logger = createLogger('warn')
   logger.warn = message => {
     warnings.push(message)
+  }
+  logger.info = message => {
+    infos.push(message)
   }
   try {
     await build({
@@ -51,9 +63,9 @@ async function attempted(
       customLogger: logger,
       build: { outDir, emptyOutDir: true, rollupOptions: input === undefined ? {} : { input } }
     })
-    return { outDir, warnings }
+    return { outDir, warnings, infos }
   } catch (error) {
-    return { outDir, warnings, failure: error as Error }
+    return { outDir, warnings, infos, failure: error as Error }
   }
 }
 
@@ -107,6 +119,22 @@ async function changing<T>(
     return await body()
   } finally {
     writeFileSync(path, text)
+  }
+}
+
+/** A place that is put off, as the record of the example names it. */
+type Place = { path: string; kind: string; text: string }
+
+/**
+ * The record of what is put off, for {@link adding}.
+ *
+ * @param places - The places.
+ * @returns The file, by its path.
+ */
+function deferring(places: readonly Place[]): Record<string, string> {
+  const lines = [{ format: 'intlify-deferred', revision: '0' }, ...places]
+  return {
+    '.intlify/deferred/places.jsonl': lines.map(line => `${JSON.stringify(line)}\n`).join('')
   }
 }
 
@@ -234,6 +262,66 @@ describe('a production build', () => {
     expect(failure?.message).toContain(
       '\n    intlify status --path index.html --kind page-text --profile web-app'
     )
+  }, 60_000)
+
+  test('passes the places that are put off, and stops at the others', async () => {
+    const later = `export function later(name: string): string[] {
+  document.querySelector('#later')!.textContent = \`Later, \${name}\`
+  return ['Not settled', 'Nor is this']
+}
+`
+    const places = [
+      { path: 'src/later.ts', kind: 'sink-value-dynamic', text: '`Later, ${name}`' },
+      { path: 'src/later.ts', kind: 'text-undecided', text: "'Not settled'" },
+      { path: 'src/later.ts', kind: 'text-undecided', text: "'Nor is this'" }
+    ]
+    const buildWith = (put: readonly Place[]): ReturnType<typeof attempted> => {
+      const files = { 'src/later.ts': later, ...deferring(put) }
+      const useIt = (text: string): string =>
+        text
+          .replace("import * as page from './page'", "import { later } from './later'\n$&")
+          .replace('await show(START)', '$&\nconsole.log(later(START))')
+      return adding(files, () => changing('src/main.ts', useIt, () => attempted()))
+    }
+
+    const passed = await buildWith(places)
+    expect(passed.failure).toBeUndefined()
+    expect(passed.warnings.join('\n')).not.toContain('src/later.ts')
+    expect(passed.infos.filter(line => line.includes('Deferred')).join('\n')).toMatch(
+      /Deferred: 3 places in 1 file are not settled yet, so their text may be shown as written in every locale; `intlify status --deferred --profile web-app` lists them$/
+    )
+    const assets = join(passed.outDir, 'assets')
+    const code = readdirSync(assets).filter(file => file.endsWith('.js'))
+    const bundled = code.map(file => readFileSync(join(assets, file), 'utf8')).join('\n')
+    for (const written of ['Later, ', 'Not settled', 'Nor is this']) {
+      expect(bundled).toContain(written)
+    }
+
+    const { failure } = await buildWith(places.slice(0, 2))
+    expect(failure?.message).toContain("src/later.ts:3:26  'Nor is this'")
+    expect(failure?.message).not.toMatch(/Later,|Not settled/u)
+  }, 60_000)
+
+  test('passes the text of each page it serves that is put off, and stops at the other', async () => {
+    const about =
+      '<!doctype html>\n<html lang="en">\n  <body>\n    <h1>About us</h1>\n    <p>Our team</p>\n  </body>\n</html>\n'
+    const buildWith = (texts: readonly string[]): ReturnType<typeof attempted> => {
+      const put = texts.map(text => ({ path: 'about.html', kind: 'page-text', text }))
+      return adding({ 'about.html': about, ...deferring(put) }, () =>
+        attempted({ main: join(root, 'index.html'), about: join(root, 'about.html') })
+      )
+    }
+
+    const passed = await buildWith(['About us', 'Our team'])
+    expect(passed.failure).toBeUndefined()
+    expect(passed.warnings.join('\n')).not.toContain('about.html')
+    expect(passed.infos.join('\n')).toContain('Deferred: 2 places in 1 file are not settled yet')
+    expect(readFileSync(join(passed.outDir, 'about.html'), 'utf8')).toMatch(/About us.*Our team/su)
+
+    const { failure } = await buildWith(['About us'])
+    expect(failure?.message).toContain('1 warning(s) stop a production build')
+    expect(failure?.message).toContain("about.html:5:8  'Our team'")
+    expect(failure?.message).not.toContain('About us')
   }, 60_000)
 
   test('stops at a module written in a page, whose text no analysis reads', async () => {
