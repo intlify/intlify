@@ -20,28 +20,33 @@ use std::path::Path;
 use intlify_authoring_identity::{IdentityAdmissionFailure, IdentityLimitKind};
 use intlify_local_host::host::{HostFailure, StateFailure};
 use intlify_store::StoreFailure;
+use intlify_sync::place_key;
 use serde_json::{json, Map, Value};
 
 use crate::analysis::AnalysisFailure;
 use crate::args::Misuse;
-use crate::build::BuildFailure;
+use crate::build::{BuildFailure, Uncovered};
 use crate::config::ConfigFailure;
 use crate::describe;
+use crate::findings::Findings;
+use crate::fit::{Form, REPEATED};
 use crate::identity::{
-    grouped, intlify_line, option_words, settlement, shell_line_but, too_many_choices,
-    uncomment_first, About, Blocking, Choice, ChoiceFailure, Explained, IdentityFailure, Settle,
-    Undeclared, Unestablished, Warning, BEFORE_IT_BROKE, IMPORTED_SINCE, MADE_SINCE, NO_COPY,
-    OF_SEVERAL,
+    intlify_line, option_words, settlement, shell_line, shell_line_but, stops_a_check,
+    too_many_choices, uncomment_first, About, Choice, ChoiceFailure, IdentityFailure, Settle,
+    Undeclared, Unestablished, Warning, BEFORE_IT_BROKE, CANDIDATES_IN_BRIEF, CANDIDATES_SHOWN,
+    IMPORTED_SINCE, MADE_SINCE, NAMED_PLACES, NO_COPY, OF_SEVERAL,
 };
+use crate::kinds::{kinds, Kind};
 use crate::limits::Bytes;
-use crate::place::Place;
+use crate::place::{is_same, Place};
 use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
 use crate::release::{Problem, Unverifiable, Verification, MANIFEST_FILE, MAX_MANIFEST_BYTES};
 use crate::scaffold::{ScaffoldFailure, SectionChange, AGENTS_FILE};
+use crate::scope::Scope;
 use crate::sync::SyncError;
 use crate::sync::STORE_DIR;
-use crate::text::{count, sentence};
+use crate::text::{self, count, echoed, sentence};
 use crate::translations::{tried_clause, TranslationProblem};
 
 /// Where a command ran, for the documents it writes: the words that name
@@ -62,6 +67,8 @@ pub(crate) struct Context<'a> {
     /// The options only the command takes, as they were given, such as the
     /// choices of `registry confirm`, which running it again repeats.
     pub(crate) own: &'a [String],
+    /// The part of the project the command was asked for.
+    pub(crate) scope: &'a Scope,
 }
 
 impl Context<'_> {
@@ -74,9 +81,30 @@ impl Context<'_> {
     /// The command again, with its own options and then `options`, run
     /// `when`.
     fn again(&self, options: &[String], when: &str) -> Next {
-        let mut words = self.own.to_vec();
-        words.extend(options.iter().cloned());
-        Next::of(self.words, &words, when)
+        self.repeated(options, when, "run the same command again")
+    }
+
+    /// The command again with `--json`, which shows every item of what its
+    /// text cuts short.
+    pub(crate) fn as_json(&self) -> Next {
+        let options = [self.options, &["--json".to_owned()]].concat();
+        self.repeated(
+            &options,
+            "to see them all",
+            "run the same command with --json",
+        )
+    }
+
+    /// The command with its own options and then `options`, run `when`. Its own
+    /// may be so many that a report names it in `words`; one without any may
+    /// not be what the reader ran, as the update that `intlify init` ends with.
+    fn repeated(&self, options: &[String], when: &str, words: &str) -> Next {
+        let next = Next::of(self.words, &[self.own, options].concat(), when);
+        if self.own.is_empty() {
+            next
+        } else {
+            next.or_say(words)
+        }
     }
 }
 
@@ -109,6 +137,9 @@ pub(crate) struct Next {
     pub(crate) placeholders: Vec<usize>,
     /// When to run it, or what it does.
     pub(crate) when: String,
+    /// What names it to a reader who has it at hand, or can make it of what
+    /// is, where it is too long for the room there is.
+    instead: Option<String>,
 }
 
 impl Next {
@@ -126,7 +157,33 @@ impl Next {
             argv,
             placeholders: Vec::new(),
             when: when.to_owned(),
+            instead: None,
         }
+    }
+
+    /// The command, which `words` name as well, such as `run the same command
+    /// again`.
+    pub(crate) fn or_say(mut self, words: &str) -> Self {
+        self.instead = Some(words.to_owned());
+        self
+    }
+
+    /// The command, to be run once `settled` is true.
+    pub(crate) fn once(self, settled: &str) -> Self {
+        let mut when = self.when.chars();
+        let first = when.next().into_iter().flat_map(char::to_lowercase);
+        let when = first.chain(when).collect::<String>();
+        Self {
+            when: format!("Once {settled}, {when}"),
+            ..self
+        }
+    }
+
+    /// The words that name it in a report in `form`; `None` where that has room
+    /// for the command, or nothing but the command names it.
+    pub(crate) fn in_words(&self, form: Form) -> Option<&str> {
+        let words = self.instead.as_deref()?;
+        (!form.is_whole() && self.line().len() > REPEATED).then_some(words)
     }
 
     /// The command with `word` after its words.
@@ -173,8 +230,10 @@ pub(crate) fn next_json(next: &[Next]) -> Vec<Value> {
 pub(crate) struct Failure {
     /// The reason, which says the status and the exit code.
     pub(crate) reason: &'static Reason,
-    /// The headline.
+    /// The headline, but for what it says of `commented`.
     pub(crate) message: String,
+    /// The messages that are commented out, which the headline ends with.
+    pub(crate) commented: Vec<(Place, String)>,
     /// The commands that recover.
     pub(crate) next: Vec<Next>,
     /// What the command found.
@@ -186,11 +245,11 @@ pub(crate) struct Failure {
     /// What the error says under its headline, for a reader: one item for
     /// each problem, which may take several lines.
     pub(crate) details: Vec<String>,
-    /// Whether `details` are diagnostics, one item for each kind, which a
-    /// reader is shown whole.
-    pub(crate) grouped: bool,
-    /// The warnings, for a reader.
-    pub(crate) warned: Vec<Warning>,
+    /// What it says in their place where there is no room for them all; empty
+    /// where that is the first of them.
+    pub(crate) brief: Vec<String>,
+    /// The diagnostics that stopped it and the warnings, for a reader.
+    pub(crate) found: Findings,
     /// A sentence the error ends with, for a reader.
     pub(crate) note: Option<String>,
 }
@@ -201,13 +260,14 @@ impl Failure {
         Self {
             reason,
             message: message.to_owned(),
+            commented: Vec::new(),
             next: Vec::new(),
             data: Map::new(),
             issues: Vec::new(),
             warnings: Vec::new(),
             details: Vec::new(),
-            grouped: false,
-            warned: Vec::new(),
+            brief: Vec::new(),
+            found: Findings::default(),
             note: None,
         }
     }
@@ -230,6 +290,14 @@ impl Failure {
         self
     }
 
+    /// The headline, with at most `most` of the places of the messages that are
+    /// commented out.
+    pub(crate) fn headline(&self, most: usize) -> String {
+        let first = uncomment_first(&self.commented, most);
+        let first = first.map_or_else(String::new, |first| format!(" {first}"));
+        format!("{}{first}", self.message)
+    }
+
     /// The exit code the failure ends the command with.
     pub(crate) fn exit_code(&self) -> i32 {
         self.reason.class.exit_code()
@@ -240,7 +308,7 @@ impl Failure {
         let mut document = json!({
             "status": self.reason.class.status(),
             "reason": self.reason.name,
-            "message": self.message,
+            "message": self.headline(NAMED_PLACES),
             "next": next_json(&self.next),
             "data": self.data,
             "issues": self.issues,
@@ -286,49 +354,84 @@ pub(crate) fn place_of(location: &str, text: &str) -> Value {
     })
 }
 
-/// A diagnostic at `at` that reports `reason`, a code when it is
-/// `explained` and else a sentence, given `unexplained` as its reason: its
-/// place as `field`, its code, what it is about, what it means, how to fix
-/// it, and its place.
-fn diagnostic(at: &Place, reason: &str, explained: Option<&Explained>, unexplained: &str) -> Value {
-    match explained {
-        Some(explained) => json!({
-            "field": at.location(),
-            "reason": reason,
-            "about": explained.about.as_ref().map(About::whole),
-            "message": explained.meaning,
-            "fix": explained.fix,
-            "place": place(at),
-        }),
-        None => json!({
-            "field": at.location(),
-            "reason": unexplained,
-            "about": null,
-            "message": reason,
-            "fix": null,
-            "place": place(at),
-        }),
+/// One kind of what a command found at `places`: what it is called, what it
+/// means, and how to fix it, each once however many places there are, and
+/// before them.
+fn kind(reason: &str, message: &str, fix: Option<&str>, places: &[Value]) -> Value {
+    json!({
+        "reason": reason,
+        "message": message,
+        "fix": fix,
+        "count": places.len(),
+        "places": places,
+    })
+}
+
+/// `kind`, one of warnings, that says before its places whether it
+/// `stops_a_build`.
+fn warning_kind(kind: Value, stops_a_build: bool) -> Value {
+    let Value::Object(members) = kind else {
+        return kind;
+    };
+    let mut out = Map::new();
+    for (name, value) in members {
+        if name == "count" {
+            out.insert("stopsBuild".to_owned(), json!(stops_a_build));
+        }
+        out.insert(name, value);
     }
+    Value::Object(out)
 }
 
-/// A warning of the analysis or the build.
-pub(crate) fn warning(warning: &Warning) -> Value {
-    diagnostic(
-        &warning.place,
-        &warning.reason,
-        warning.explained.as_ref(),
-        reason::BUILD_WARNING,
-    )
+/// Each of `kinds`, with its places and what it is about at each; one that is
+/// a sentence rather than a code is given `unexplained` as its reason.
+fn by_kind(kinds: &[Kind], unexplained: &str) -> Vec<Value> {
+    kinds
+        .iter()
+        .map(|found| {
+            let places: Vec<Value> = found
+                .places
+                .iter()
+                .map(|told| {
+                    let mut at = place(&told.place);
+                    at["about"] = json!(told.about.as_ref().map(About::whole));
+                    at
+                })
+                .collect();
+            match &found.means {
+                Some(means) => kind(&found.reason, &means.meaning, Some(&means.fix), &places),
+                None => kind(unexplained, &found.reason, None, &places),
+            }
+        })
+        .collect()
 }
 
-/// A diagnostic that blocks the analysis, as an issue.
-fn blocking(item: &Blocking) -> Value {
-    diagnostic(
-        &item.place,
-        &item.reason,
-        item.explained.as_ref(),
-        reason::BUILD_ERROR,
-    )
+/// Each kind of `warnings`, which the analysis or the build gave.
+pub(crate) fn warnings(warnings: &[Warning]) -> Vec<Value> {
+    warned(&kinds(warnings))
+}
+
+/// Each of `kinds`, which are of warnings, and whether it stops a production
+/// build.
+pub(crate) fn warned(kinds: &[Kind]) -> Vec<Value> {
+    let found = by_kind(kinds, reason::BUILD_WARNING);
+    let stops = kinds.iter().map(|kind| stops_a_check(&kind.reason));
+    let found = found.into_iter().zip(stops);
+    found
+        .map(|(kind, stops)| warning_kind(kind, stops))
+        .collect()
+}
+
+/// What a document says of the part of the project it is about, before what
+/// it holds of that: the part, and how many the whole project has, `totals`.
+pub(crate) fn part(scope: &Scope, totals: Value) -> Vec<(String, Value)> {
+    if scope.is_whole() {
+        return Vec::new();
+    }
+    vec![
+        ("filter".to_owned(), scope.json()),
+        ("totals".to_owned(), totals),
+    ]
 }
 
 /// Why `intlify status --check` failed, `headline`: each translation that
@@ -383,7 +486,7 @@ pub(crate) fn check_failure(
     if !refused.is_empty() {
         failure = failure.noting(&refused_locales_fix(&refused));
     }
-    failure.warnings = warnings.iter().map(warning).collect();
+    failure.warnings = self::warnings(warnings);
     failure
 }
 
@@ -458,7 +561,8 @@ pub(crate) fn release_unverifiable(
     unverifiable: &Unverifiable,
     options: &[String],
 ) -> Failure {
-    let manifest = manifest_path(directory);
+    let shown = echoed(directory);
+    let manifest = manifest_path(&shown);
     let unusable = |why: &str| {
         Failure::new(
             &reason::RELEASE_INVALID,
@@ -491,7 +595,7 @@ pub(crate) fn release_unverifiable(
             ),
         ),
         Unverifiable::NotAFile => unusable("It is not a regular file."),
-        Unverifiable::Outside => unusable(&format!("It leads outside {directory} through a link.")),
+        Unverifiable::Outside => unusable(&format!("It leads outside {shown} through a link.")),
         Unverifiable::TooLarge => {
             unusable(&format!("It is larger than {}.", Bytes(MAX_MANIFEST_BYTES)))
         }
@@ -505,10 +609,11 @@ pub(crate) fn release_unverifiable(
 /// and as a line for a reader.
 pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> Failure {
     let problems = &verification.problems;
+    let shown = echoed(directory);
     let mut failure = Failure::new(
         &reason::RELEASE_MISMATCH,
         &format!(
-            "The output in {directory} doesn't match its Release manifest. It has {}.",
+            "The output in {shown} doesn't match its Release manifest. It has {}.",
             count(problems.len(), "problem", "problems")
         ),
     )
@@ -530,7 +635,7 @@ pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> 
             Problem::Outside(file) => (
                 file.as_str(),
                 reason::FILE_OUTSIDE,
-                format!("{} is outside {directory}", printable(file)),
+                format!("{} is outside {shown}", printable(file)),
             ),
             Problem::Missing(file) => (
                 file.as_str(),
@@ -607,12 +712,6 @@ fn clause(text: &str) -> &str {
     text.strip_suffix('.').unwrap_or(text)
 }
 
-/// An item of a report, which indents its later lines by four spaces, as
-/// a detail of an error, which indents them by two.
-fn detail(item: &impl std::fmt::Display) -> String {
-    item.to_string().replace("\n    ", "\n  ")
-}
-
 /// A usage error: its reason and sentence, the option it is about and the
 /// name it suggests, and the help to read.
 pub(crate) fn usage_failure(misuse: &Misuse) -> Failure {
@@ -636,9 +735,12 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
     let file = context.path(context.config);
     let per_profile = |mut failure: Failure, ids: &[String]| {
         for id in ids {
-            let mut options = context.located.to_vec();
-            options.extend(option_words("--profile", id));
-            failure = failure.then(context.again(&options, &format!("To use the profile {id}")));
+            let named = option_words("--profile", id);
+            failure = failure.then(context.repeated(
+                &[context.located, &named].concat(),
+                &format!("To use the profile {id}"),
+                &format!("run the same command with {}", shell_line(&named)),
+            ));
         }
         failure.with("profiles", ids)
     };
@@ -657,7 +759,7 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
             &reason::CONFIG_MISSING,
             &format!(
                 "Couldn't find the configuration file {}. Run the command in the directory that holds it, or name it with --cwd or --config.",
-                context.path(path)
+                echoed(&context.path(path))
             ),
         )
         .with("path", context.path(path))
@@ -674,7 +776,7 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
             &reason::IO_FAILED,
             &format!(
                 "Couldn't read the configuration file {}: {}.",
-                context.path(path),
+                echoed(&context.path(path)),
                 refusal(*kind)
             ),
         )
@@ -713,7 +815,7 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
                 &format!(
                     "Can't tell which profile of {file} to read. It declares {}: {}.",
                     count(ids.len(), "profile", "profiles"),
-                    ids.join(", ")
+                    text::names(ids)
                 ),
             ),
             ids,
@@ -722,8 +824,9 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
             Failure::new(
                 &reason::UNKNOWN_PROFILE,
                 &format!(
-                    "Can't find the profile {id} in {file}. It declares {}.",
-                    ids.join(", ")
+                    "Can't find the profile {} in {file}. It declares {}.",
+                    echoed(id),
+                    text::names(ids)
                 ),
             ),
             ids,
@@ -887,23 +990,25 @@ pub(crate) fn identity_failure(
             )
         }
         IdentityFailure::Blocked(items, warnings) => {
+            let found = Findings::new(items, warnings, context.scope);
             let mut failure = Failure::new(
                 &reason::BLOCKING_DIAGNOSTICS,
-                &format!(
-                    "Couldn't read the sources. {} the command.",
-                    if items.len() == 1 {
-                        "1 diagnostic stops".to_owned()
-                    } else {
-                        format!("{} diagnostics stop", items.len())
-                    }
-                ),
+                &format!("Couldn't read the sources. {}", found.stops()),
             )
-            .then(context.again(context.options, "After fixing each issue"));
-            failure.issues = items.iter().map(blocking).collect();
-            failure.warnings = warnings.iter().map(warning).collect();
-            failure.details = grouped(items);
-            failure.grouped = true;
-            failure.warned.clone_from(warnings);
+            // Where nothing it lists stops it, a reader is told where that is.
+            .then(if found.here().stopping.is_empty() {
+                found.elsewhere(context.options)
+            } else {
+                context.again(context.options, "After fixing each issue")
+            });
+            let (issues, warnings) = found.totals();
+            failure.data.extend(part(
+                context.scope,
+                json!({ "issues": issues, "warnings": warnings }),
+            ));
+            failure.issues = by_kind(&found.here().stopping, reason::BUILD_ERROR);
+            failure.warnings = warned(&found.here().warned);
+            failure.found = found;
             failure
         }
         IdentityFailure::TooMuchChanged(most) => {
@@ -940,11 +1045,7 @@ pub(crate) fn identity_failure(
             .then(Next::of("registry update", context.options, "After mending what broke each, such as a misspelt import or property, so that it is declared as it was and keeps its ID and translations, or after keeping its text as written wherever it is named here, with noIntent() or an annotation whose reason is new to the file, or removing it"));
             failure.details = messages
                 .iter()
-                .map(|message| {
-                    let others = message.about_others();
-                    let others = others.map_or_else(String::new, |others| format!("\n  {others}"));
-                    format!("{}\n  {}{others}", message.place, message.id)
-                })
+                .map(Undeclared::told)
                 .collect();
             failure
         }
@@ -1051,9 +1152,9 @@ fn placed(messages: &[(Place, String)]) -> Vec<Value> {
         .collect()
 }
 
-/// What a stopped update did not establish, the messages that are
-/// `commented` out, and the commands that settle it, each run when what it
-/// says applies.
+/// What a stopped update did not establish, first what a choice was refused
+/// for, the messages that are `commented` out, and the commands that settle
+/// it, each run when what it says applies.
 fn unresolved(
     items: &[Unestablished],
     commented: &[(Place, String)],
@@ -1107,33 +1208,48 @@ fn unresolved(
             message.push_str(&too_many_choices(*count));
         }
     }
-    if let Some(first) = uncomment_first(commented) {
-        message.push(' ');
-        message.push_str(&first);
-    }
-    let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message)
-        .with("commentedOut", placed(commented));
-    failure.details = items
+    let refused: Vec<String> = steps
         .iter()
-        .map(|item| detail(&item.told(options)))
+        .flatten()
+        .filter_map(|step| match step {
+            Settle::Refused(place) => Some(place.clone()),
+            _ => None,
+        })
         .collect();
-    let mut refused = Vec::new();
+    let is_among = |item: &&Unestablished, places: &[String]| match item {
+        Unestablished::Declaration(at, ..) => {
+            let location = at.location();
+            places.iter().any(|place| is_same(&location, place))
+        }
+        Unestablished::Entry(..) => false,
+    };
+    let (chosen, others): (Vec<&Unestablished>, Vec<&Unestablished>) =
+        items.iter().partition(|item| is_among(item, &refused));
+    // The refused choices come first, with at most `most` candidates of each.
+    let listed = |others: &[&Unestablished], most: usize| -> Vec<String> {
+        let not_taken = chosen.iter().map(|item| {
+            format!(
+                "{}\n  the choice for it was not taken, so the commands below leave it out",
+                item.told(options, most)
+            )
+        });
+        let others = others.iter().map(|item| item.told(options, most));
+        not_taken.chain(others).collect()
+    };
+    let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message)
+        .with("commentedOut", placed(commented))
+        .with("declarations", declarations)
+        .with("ids", ids)
+        .with("refused", refused);
+    failure.commented = commented.to_vec();
+    failure.details = listed(&others, CANDIDATES_SHOWN);
+    failure.brief = listed(&others, CANDIDATES_IN_BRIEF);
     let Some(steps) = steps else {
-        return failure
-            .with("declarations", declarations)
-            .with("ids", ids)
-            .with("refused", refused)
-            .noting("Undo the edit, or remove the declaration and update.");
+        return failure.noting("Undo the edit, or remove the declaration and update.");
     };
     for step in steps {
         let next = match step {
-            Settle::Refused(place) => {
-                failure.details.push(format!(
-                    "The choice for {place} was not taken, so the commands below leave it out"
-                ));
-                refused.push(place);
-                continue;
-            }
+            Settle::Refused(_) => continue,
             Settle::TooMany { count, update } => {
                 failure = failure.with("tooManyChoices", count);
                 Next::words(update, PART_BACK)
@@ -1157,28 +1273,42 @@ fn unresolved(
                 };
                 Next::words(
                     command,
-                    &format!("To keep each candidate ID{which}, which keeps its translations{rest}"),
+                    &format!(
+                        "To keep each candidate ID{which}, which keeps its translations{rest}"
+                    ),
                 )
             }
-            Settle::Choose { command, ids } => Next {
-                placeholders: ids,
-                ..Next::words(
-                    command,
-                    "To keep candidate IDs, which keeps their translations, with one in place of each <ID>, or with --allocate <PLACE> for a declaration that keeps none",
-                )
-            },
-            Settle::Allocate { command, .. } => Next::words(
+            Settle::Choose {
                 command,
-                "To give each declaration a new ID, which starts without translations",
-            ),
+                ids,
+                places,
+            } => {
+                let mut open = others.clone();
+                open.retain(|item| is_among(item, &places));
+                failure.brief = listed(&open, CANDIDATES_IN_BRIEF);
+                Next {
+                    placeholders: ids,
+                    ..Next::words(
+                        command,
+                        "To keep candidate IDs, which keeps their translations, with one in place of each <ID>, or with --allocate <PLACE> for a declaration that keeps none",
+                    )
+                }
+            }
+            Settle::Allocate { command, instead } => {
+                let allocate = Next::words(
+                    command,
+                    "To give each declaration a new ID, which starts without translations",
+                );
+                if instead {
+                    allocate.or_say("run that command with --allocate <PLACE> in place of each --continue <PLACE> and its --from")
+                } else {
+                    allocate
+                }
+            }
         };
         failure = failure.then(next);
     }
-    failure
-        .with("declarations", declarations)
-        .with("ids", ids)
-        .with("refused", refused)
-        .noting("Otherwise, undo the edit.")
+    failure.noting("Otherwise, undo the edit.")
 }
 
 /// What happened to `file`, which has a section of `intlify init`.
@@ -1253,7 +1383,7 @@ pub(crate) fn scaffold_failure(
             &format!(
                 "Can't create the identity registry in {}. It is already there, without its configuration file {}.",
                 context.path(registry),
-                context.path(config)
+                echoed(&context.path(config))
             ),
         )
         .with("path", context.path(registry))
@@ -1263,7 +1393,8 @@ pub(crate) fn scaffold_failure(
         ScaffoldFailure::Project(value) => Failure::new(
             &reason::INVALID_PROJECT,
             &format!(
-                "Can't use {value} as the project's ID. Write lowercase letters, digits, ., _ and -, starting and ending with a letter or a digit."
+                "Can't use {} as the project's ID. Write lowercase letters, digits, ., _ and -, starting and ending with a letter or a digit.",
+                echoed(value)
             ),
         )
         .with("value", value.as_str())
@@ -1272,7 +1403,7 @@ pub(crate) fn scaffold_failure(
             &reason::MISSING_PROJECT,
             &format!(
                 "Can't make the project's ID from the package.json name or the name of {}.",
-                dir.display()
+                echoed(&dir.display().to_string())
             ),
         )
         .with("path", context.path(dir))
@@ -1280,7 +1411,8 @@ pub(crate) fn scaffold_failure(
         ScaffoldFailure::Locale(value) => Failure::new(
             &reason::INVALID_LOCALE,
             &format!(
-                "Can't use {value} as a locale. Write subtags of ASCII letters and digits joined by -, such as en or pt-BR."
+                "Can't use {} as a locale. Write subtags of ASCII letters and digits joined by -, such as en or pt-BR.",
+                echoed(value)
             ),
         )
         .with("value", value.as_str()),
@@ -1359,7 +1491,11 @@ pub(crate) fn scaffold_failure(
         .noting("Name another file with --config, or pass --no-agents."),
         ScaffoldFailure::Io(path, kind) => Failure::new(
             &reason::IO_FAILED,
-            &format!("Couldn't write {}: {}.", context.path(path), refusal(*kind)),
+            &format!(
+                "Couldn't write {}: {}.",
+                echoed(&context.path(path)),
+                refusal(*kind)
+            ),
         )
         .with("path", context.path(path)),
     }
@@ -1390,6 +1526,7 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
                 .iter()
                 .map(|item| format!("{}\n  {}", item.place, item.reason))
                 .collect();
+            failure.issues = uncovered(items);
             failure
         }
         SyncError::Build(build) => Failure::new(
@@ -1422,18 +1559,27 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
                 failure
             }
         }
-        SyncError::NoMessage(place) => Failure::new(
-            &reason::UNKNOWN_PLACE,
-            &format!(
-                "Can't revise a translation: no message is declared at {place}, so nothing was written."
-            ),
-        )
-        .with("place", place.clone())
-        .then(Next::of(
-            "status",
-            context.options,
-            "To see each message with its place",
-        )),
+        SyncError::NoMessage(place, beside) => {
+            let (words, when) = if *beside {
+                let path = option_words("--path", place_key(place).0);
+                (path, "To see each message of that file with its place")
+            } else {
+                (Vec::new(), "To see each message with its place")
+            };
+            Failure::new(
+                &reason::UNKNOWN_PLACE,
+                &format!(
+                    "Can't revise a translation: no message is declared at {}, so nothing was written.",
+                    echoed(place)
+                ),
+            )
+            .with("place", place.clone())
+            .then(Next::of(
+                "status",
+                &[&words, context.options].concat(),
+                when,
+            ))
+        }
         SyncError::Sync(intlify_sync::SyncFailure::Io(path, io::ErrorKind::NotFound)) => {
             Failure::new(
                 &reason::WORK_SET_MISSING,
@@ -1539,6 +1685,23 @@ pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failur
     }
 }
 
+/// Each reason the registry does not establish some of `items`, with their
+/// places.
+fn uncovered(items: &[Uncovered]) -> Vec<Value> {
+    let mut found: Vec<(&str, Vec<Value>)> = Vec::new();
+    for item in items {
+        let at = place(&item.place);
+        match found.iter_mut().find(|(why, _)| *why == item.reason) {
+            Some((_, places)) => places.push(at),
+            None => found.push((&item.reason, vec![at])),
+        }
+    }
+    let kinds = found.iter();
+    kinds
+        .map(|(why, places)| kind(reason::IDENTITY_NOT_ESTABLISHED, why, None, places))
+        .collect()
+}
+
 /// The places of the messages whose translations `rejections` would have
 /// replaced, each once, in their order.
 fn to_revise(rejections: &[intlify_sync::Rejection]) -> Vec<&str> {
@@ -1636,29 +1799,45 @@ pub(crate) fn unchanged_fix(options: &[String]) -> String {
     )
 }
 
-/// A warning an import gave about one translation: what it asks of a call
-/// that its source does not, or that it is the same as its source. It has
-/// what a diagnostic has, and names the item as an issue does; the command
-/// its fix names is given `options`.
-pub(crate) fn import_warning(
-    subject: &intlify_sync::Subject,
-    warning: &intlify_store::CandidateWarning,
+/// Each kind of `warnings`, which an import gave about the translations it
+/// took: that one asks of a call what its source does not, or is the same as
+/// its source. Each place is that of the message, with the item the
+/// translation answers; the command a fix names is given `options`.
+pub(crate) fn import_warnings(
+    warnings: &[(intlify_sync::Subject, intlify_store::CandidateWarning)],
     options: &[String],
-) -> Value {
-    let (reason, about, fix) = match warning {
-        intlify_store::CandidateWarning::NumberFunction(name) => (
-            reason::NUMBER_FUNCTION_ON_TEXT,
-            Some(format!("${name}")),
-            number_fix(options),
-        ),
-        intlify_store::CandidateWarning::Unchanged => {
-            (reason::CANDIDATE_UNCHANGED, None, unchanged_fix(options))
+) -> Vec<Value> {
+    let mut found: Vec<(&intlify_store::CandidateWarning, Vec<Value>)> = Vec::new();
+    for (subject, warning) in warnings {
+        let mut at = place_of(&subject.place, &subject.text);
+        at["about"] = match warning {
+            intlify_store::CandidateWarning::NumberFunction(name) => json!(format!("${name}")),
+            intlify_store::CandidateWarning::Unchanged => Value::Null,
+        };
+        let requirement = &subject.requirement;
+        at["intentId"] = json!(requirement.intent_id);
+        at["revision"] = json!(requirement.revision);
+        at["locale"] = json!(requirement.locale);
+        match found.iter_mut().find(|(like, _)| *like == warning) {
+            Some((_, places)) => places.push(at),
+            None => found.push((warning, vec![at])),
         }
-    };
-    let mut warned = item(subject, reason, &warning.to_string());
-    warned["about"] = Value::from(about);
-    warned["fix"] = Value::from(fix);
-    warned
+    }
+    found
+        .into_iter()
+        .map(|(warning, places)| {
+            let (reason, fix) = match warning {
+                intlify_store::CandidateWarning::NumberFunction(_) => {
+                    (reason::NUMBER_FUNCTION_ON_TEXT, number_fix(options))
+                }
+                intlify_store::CandidateWarning::Unchanged => {
+                    (reason::CANDIDATE_UNCHANGED, unchanged_fix(options))
+                }
+            };
+            let kind = kind(reason, &warning.to_string(), Some(&fix), &places);
+            warning_kind(kind, false)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1670,7 +1849,11 @@ mod tests {
 
     use super::*;
     use crate::config::Problem;
-    use crate::identity::{Candidate, ChoiceKind};
+    use crate::findings::Onward;
+    use crate::fit::{Lists, LINE};
+    use crate::identity::{Blocking, Candidate, ChoiceKind, Explained};
+    use crate::release;
+    use crate::scope::WHOLE;
     use crate::sources::CaptureFailure;
     use crate::text::SHOWN;
 
@@ -1709,6 +1892,7 @@ mod tests {
             options: &options,
             located: &located,
             own: &[],
+            scope: &WHOLE,
         })
     }
 
@@ -2002,10 +2186,101 @@ mod tests {
     }
 
     #[test]
-    fn each_problem_shows_a_name_from_a_manifest_escaped_and_keeps_it_as_its_field() {
-        use crate::release::{self, Basis, Manifest, Specification};
+    fn a_command_to_run_again_has_its_own_options_before_the_shared_ones() {
+        let own = ["--continue", "src/app.ts:3:25", "--from", "0a1b"].map(str::to_owned);
+        let line = "intlify registry confirm --continue src/app.ts:3:25 --from 0a1b --cwd app --config web.json --profile web";
+        within("registry confirm", |context| {
+            let context = Context {
+                own: &own,
+                ..*context
+            };
+            assert_eq!(context.again(context.options, "Now").line(), line);
+            assert_eq!(context.as_json().line(), format!("{line} --json"));
+        });
+    }
+
+    #[test]
+    fn a_long_command_that_has_words_is_named_by_them_in_a_short_report() {
+        let short = Form {
+            lists: Lists::First(1),
+            ..Form::WHOLE
+        };
+        // A command as long as `length`.
+        let confirm = |length: usize| {
+            let next = Next::of("registry confirm", &[], "Now");
+            let rest = "a".repeat(length - next.line().len() - 1);
+            next.word(&rest)
+        };
+        let named = confirm(REPEATED + 1).or_say("again");
+        assert_eq!(named.line().len(), REPEATED + 1);
+        assert_eq!(named.in_words(short), Some("again"));
+        assert_eq!(named.in_words(Form::WHOLE), None);
+        assert_eq!(confirm(REPEATED).or_say("again").in_words(short), None);
+        assert_eq!(confirm(REPEATED + 1).in_words(short), None);
+        // The command that was run is named so, as a reader has it at hand.
+        let own = ["a".repeat(REPEATED)];
+        within("registry confirm", |context| {
+            let context = Context {
+                own: &own,
+                ..*context
+            };
+            let again = context.again(&[], "Now");
+            assert_eq!(again.in_words(short), Some("run the same command again"));
+            assert_eq!(
+                context.as_json().in_words(short),
+                Some("run the same command with --json")
+            );
+        });
+        // One without options of its own may not be what the reader ran.
+        let far = ["--cwd".to_owned(), "a".repeat(REPEATED)];
+        within("registry update", |context| {
+            let context = Context {
+                options: &far,
+                ..*context
+            };
+            assert_eq!(context.again(&far, "Now").in_words(short), None);
+            assert_eq!(context.as_json().in_words(short), None);
+        });
+    }
+
+    #[test]
+    fn a_long_command_that_needs_a_profile_is_named_with_the_one_to_add() {
+        let own: Vec<String> = (1..=100)
+            .flat_map(|line| ["--allocate".to_owned(), format!("src/a.ts:{line}:7")])
+            .collect();
+        let short = Form {
+            lists: Lists::First(1),
+            ..Form::WHOLE
+        };
+        let ids = ["app", "-web", "my app"].map(str::to_owned).to_vec();
+        within("registry confirm", |context| {
+            let context = Context {
+                own: &own,
+                ..*context
+            };
+            for failure in [
+                ConfigFailure::ProfileRequired(ids.clone()),
+                ConfigFailure::UnknownProfile("x".to_owned(), ids.clone()),
+            ] {
+                let failure = config_failure(&failure, &context);
+                let words = failure.next.iter().map(|next| next.in_words(short));
+                assert_eq!(
+                    words.collect::<Vec<_>>(),
+                    [
+                        Some("run the same command with --profile app"),
+                        Some("run the same command with --profile=-web"),
+                        Some("run the same command with --profile \"my app\""),
+                    ]
+                );
+            }
+        });
+    }
+
+    /// A manifest that names no output.
+    fn empty_manifest() -> release::Manifest {
+        use crate::release::{Basis, Manifest, Specification};
         let digest = release::digest(b"");
-        let manifest = Manifest {
+        Manifest {
             format: release::FORMAT.to_owned(),
             revision: release::REVISION.to_owned(),
             identity: digest.clone(),
@@ -2021,7 +2296,46 @@ mod tests {
             locales: vec!["en".to_owned()],
             selections: Vec::new(),
             outputs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn what_a_command_was_given_is_said_back_by_its_two_ends() {
+        let ends = ["a".repeat(LINE / 4), "b".repeat(LINE / 4)];
+        let given = ends.join(&"-".repeat(LINE));
+        let shown = ends.join("…");
+        let manifest = empty_manifest();
+        let problems = vec![release::Problem::Outside("index.js".to_owned())];
+        let output = release_mismatch(&given, &Verification { manifest, problems });
+        assert_eq!(output.details, [format!("index.js is outside {shown}")]);
+        let retry = InitAgain {
+            words: vec!["intlify".to_owned(), "init".to_owned()],
+            project: Vec::new(),
         };
+        within("init", |context| {
+            let path = root().join(&given);
+            let missing = ConfigFailure::Read(path.clone(), io::ErrorKind::NotFound);
+            let config = config_failure(&missing, context);
+            let lost = ScaffoldFailure::RegistryExists {
+                registry: root().join(STATE_DIR),
+                config: path,
+            };
+            let registry = scaffold_failure(&lost, context, &retry);
+            let unnamed = ScaffoldFailure::NoProject(PathBuf::from(&given));
+            let project = scaffold_failure(&unnamed, context, &retry);
+            for failure in [&output, &config, &registry, &project] {
+                assert!(failure.message.contains(&shown), "{}", failure.message);
+            }
+            // A program reads the whole of it.
+            assert_eq!(output.data["directory"], given);
+            assert_eq!(config.data["path"], given);
+            assert_eq!(project.data["path"], given);
+        });
+    }
+
+    #[test]
+    fn each_problem_shows_a_name_from_a_manifest_escaped_and_keeps_it_as_its_field() {
+        let manifest = empty_manifest();
         let name = "a\u{1b}[2J.js".to_owned();
         let problems = vec![
             release::Problem::Outside(name.clone()),
@@ -2080,63 +2394,94 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_diagnostic_keeps_its_code_meaning_and_fix() {
-        let explained = Explained {
-            about: Some(About::Name("$name".to_owned())),
-            meaning: "It is missing.".to_owned(),
-            fix: "Pass it.".to_owned(),
-        };
-        assert_eq!(
-            warning(&Warning {
-                place: at(),
-                reason: "parameter-missing".to_owned(),
-                explained: Some(explained),
-            }),
-            json!({
-                "field": "src/app.ts:3:25",
-                "reason": "parameter-missing",
-                "about": "$name",
-                "message": "It is missing.",
-                "fix": "Pass it.",
-                "place": { "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox'" },
-            })
-        );
-        // A line names some of many places, and a document all of them.
-        let places = ["a", "b", "c", "d", "e"].map(str::to_owned);
-        let repeated = warning(&Warning {
-            place: at(),
-            reason: "message-repeated".to_owned(),
+    /// A warning at `line` of the unit, with what `code` means, `about` it.
+    fn warning(code: &str, line: usize, about: Option<About>) -> Warning {
+        Warning {
+            place: Place { line, ..at() },
+            reason: code.to_owned(),
             explained: Some(Explained {
-                about: Some(About::Places("also at".into(), places.into())),
-                meaning: "It is there too.".to_owned(),
-                fix: "Declare it once.".to_owned(),
+                about,
+                meaning: "It is missing.".to_owned(),
+                fix: "Pass it.".to_owned(),
             }),
-        });
-        assert_eq!(repeated["about"], "also at a, b, c, d, and e");
-        let sentence = warning(&Warning {
-            place: at(),
-            reason: "the ja translation formats it".to_owned(),
-            explained: None,
-        });
+        }
+    }
+
+    #[test]
+    fn a_kind_of_warning_says_its_meaning_and_fix_once_before_its_places() {
+        let about = Some(About::Name("$name".to_owned()));
+        let written = warnings(&[
+            warning("parameter-missing", 3, about),
+            warning("page-text", 4, None),
+            warning("parameter-missing", 9, None),
+        ]);
+        // The members come in this order, which a reader of its start relies on.
         assert_eq!(
-            (
-                sentence["reason"].clone(),
-                sentence["message"].clone(),
-                sentence["fix"].clone()
-            ),
-            (
-                json!("build_warning"),
-                json!("the ja translation formats it"),
-                Value::Null
+            written[0].to_string(),
+            concat!(
+                r#"{"reason":"parameter-missing","message":"It is missing.","fix":"Pass it.","stopsBuild":true,"count":2,"places":["#,
+                r#"{"path":"src/app.ts","line":3,"column":25,"text":"'Team inbox'","about":"$name"},"#,
+                r#"{"path":"src/app.ts","line":9,"column":25,"text":"'Team inbox'","about":null}]}"#,
             )
         );
-        let blocked = blocking(&Blocking {
+        assert_eq!(written.len(), 2);
+        assert_eq!(
+            (&written[1]["reason"], &written[1]["count"]),
+            (&json!("page-text"), &json!(1))
+        );
+        assert!(warnings(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_document_says_of_each_kind_of_warning_whether_it_stops_a_build() {
+        let kinds = ["message-repeated", "page-text", "fallback_unused"];
+        let written = warnings(&kinds.map(|kind| warning(kind, 3, None)));
+        let stops: Vec<_> = written.iter().map(|kind| &kind["stopsBuild"]).collect();
+        assert_eq!(stops, [&json!(false), &json!(true), &json!(false)]);
+    }
+
+    #[test]
+    fn a_document_names_each_of_the_places_a_warning_is_about() {
+        // A line for a reader names some of them.
+        let places = ["a", "b", "c", "d", "e"].map(str::to_owned);
+        let about = About::Places("also at".into(), places.into());
+        assert_eq!(
+            warnings(&[warning("message-repeated", 3, Some(about))])[0]["places"][0]["about"],
+            "also at a, b, c, d, and e"
+        );
+    }
+
+    #[test]
+    fn what_the_build_says_in_a_sentence_has_a_reason_of_its_own() {
+        let sentence = "the ja translation formats it";
+        let warned = Warning {
             place: at(),
-            reason: "it cannot be read".to_owned(),
+            reason: sentence.to_owned(),
             explained: None,
+        };
+        let said = |written: &Value| {
+            [&written["reason"], &written["message"], &written["fix"]].map(Value::clone)
+        };
+        assert_eq!(
+            said(&warnings(&[warned])[0]),
+            [json!("build_warning"), json!(sentence), Value::Null]
+        );
+        let blocked = Blocking {
+            place: at(),
+            reason: sentence.to_owned(),
+            explained: None,
+        };
+        let failure = within("sync", |context| {
+            identity_failure(
+                &IdentityFailure::Blocked(vec![blocked], Vec::new()),
+                context,
+                &[],
+            )
         });
-        assert_eq!(blocked["reason"], "build_error");
+        assert_eq!(
+            said(&failure.issues[0]),
+            [json!("build_error"), json!(sentence), Value::Null]
+        );
     }
 
     #[test]
@@ -2615,11 +2960,12 @@ mod tests {
             let most = crate::identity::MostChanged {
                 unit: "src/app.ts".to_owned(),
                 places: 400,
+                recorded: Some(327),
             };
             let named =
                 identity_failure(&IdentityFailure::TooMuchChanged(Some(most)), context, &[]);
             assert!(named.message.ends_with(
-                "Too much changed since the last update for one update to record, the most of it in src/app.ts, where 400 places changed: update after each part of the change."
+                "Too much changed since the last update for one update to record, the most of it in src/app.ts, where 400 places changed, of which one update records 327 at most: update after each part of the change."
             ));
             assert_eq!(named.data["path"], "src/app.ts");
             assert_eq!(commands(&named), commands(&failure));
@@ -2640,6 +2986,7 @@ mod tests {
         within("registry confirm", |context| {
             let context = Context {
                 own: &own,
+                scope: &WHOLE,
                 ..*context
             };
             let failure = identity_failure(&IdentityFailure::TooMuchChanged(None), &context, &[]);
@@ -2667,7 +3014,8 @@ mod tests {
         let failure = within("registry update", |context| {
             identity_failure(&IdentityFailure::Blocked(items, Vec::new()), context, &[])
         });
-        let shown = crate::text::error(&failure, &["intlify".to_owned(), "--json".to_owned()]);
+        let onward = Onward::from(&failure.found, &[]);
+        let shown = crate::text::error(&failure, Form::WHOLE, None, &onward);
         for kind in 1..=7 {
             assert!(
                 shown.contains(&format!("\n  code-{kind}: It is wrong.\n  fix: Fix it.\n")),
@@ -2719,8 +3067,13 @@ mod tests {
         // A confirmation runs again with its choices.
         let (root, options) = (root(), options());
         let own = ["--allocate".to_owned(), "src/app.ts:3:25".to_owned()];
+        let stopping = vec![crate::test_support::blocking(
+            "sink-value-dynamic",
+            "src/app.ts",
+            1,
+        )];
         let confirm = identity_failure(
-            &IdentityFailure::Blocked(Vec::new(), Vec::new()),
+            &IdentityFailure::Blocked(stopping, Vec::new()),
             &Context {
                 words: "registry confirm",
                 root: &root,
@@ -2728,12 +3081,42 @@ mod tests {
                 options: &options,
                 located: &[],
                 own: &own,
+                scope: &WHOLE,
             },
             &[],
         );
         assert_eq!(
             commands(&confirm),
             ["intlify registry confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile web"]
+        );
+    }
+
+    #[test]
+    fn a_part_that_nothing_in_it_stops_names_the_files_that_do_with_the_options() {
+        let blocked = Blocking {
+            place: at(),
+            reason: "text-assembled".to_owned(),
+            explained: None,
+        };
+        let stopped = |path: &str| {
+            let scope = Scope::of(&[path], None);
+            let failure = IdentityFailure::Blocked(vec![blocked.clone()], Vec::new());
+            within("status", |context| {
+                let context = Context {
+                    scope: &scope,
+                    ..*context
+                };
+                identity_failure(&failure, &context, &[])
+            })
+        };
+        let options = "--cwd app --config web.json --profile web";
+        assert_eq!(
+            commands(&stopped("src/other.ts")),
+            [format!("intlify status --path src/app.ts {options}")]
+        );
+        assert_eq!(
+            commands(&stopped("src/app.ts")),
+            [format!("intlify status {options}")]
         );
     }
 
@@ -2750,6 +3133,7 @@ mod tests {
                 options: &[],
                 located: &located,
                 own: &own,
+                scope: &WHOLE,
             },
         );
         assert_eq!(
@@ -2771,6 +3155,7 @@ mod tests {
             options: &[],
             located: &[],
             own: &[],
+            scope: &WHOLE,
         };
         assert_eq!(
             context.path(&root.join(".intlify").join("work-set.json")),
@@ -2798,6 +3183,7 @@ mod tests {
             options: &["--profile".to_owned(), "web".to_owned()],
             located: &[],
             own: &[],
+            scope: &WHOLE,
         };
         let message = |id: &str| Undeclared {
             id: id.to_owned(),
@@ -2856,13 +3242,17 @@ mod tests {
         );
         // A reader is shown the first of many, and a script all of them.
         let many = undeclared(&["a", "b", "c", "d", "e", "f", "g"]);
-        let shown = crate::text::error(&many, &["intlify".to_owned(), "--json".to_owned()]);
+        let all = Next::of("status", &["--json".to_owned()], "to see them all");
+        let onward = Onward::from(&many.found, &[]);
+        let shown = crate::text::error(&many, Form::WHOLE, Some(&all), &onward);
         assert_eq!(
             shown.matches("  src/app.ts:3:25  'Team inbox'\n").count(),
             SHOWN
         );
         assert!(
-            shown.contains("\n    e\n  and 2 more; to see them all, run:\n    intlify --json\n"),
+            shown.contains(
+                "\n    e\n  and 2 more; to see them all, run:\n    intlify status --json\n"
+            ),
             "{shown}"
         );
         assert_eq!(many.data["messages"].as_array().map(Vec::len), Some(7));
@@ -2877,6 +3267,7 @@ mod tests {
             options: &[],
             located: &[],
             own: &[],
+            scope: &WHOLE,
         };
         let stopped = |commented: Vec<(Place, String)>| {
             let item = Unestablished::Declaration(at(), "why".to_owned(), vec![]);
@@ -2888,7 +3279,7 @@ mod tests {
         };
         let failure = stopped(vec![(at(), "0a1b".to_owned())]);
         assert_eq!(
-            failure.message,
+            failure.document()["message"],
             "Couldn't update the identity registry. 1 declaration needs an ID chosen. 1 message is commented out, at src/app.ts:3:25: if it is to come back, uncomment it first, which keeps its ID and its translations."
         );
         assert_eq!(
@@ -2896,6 +3287,16 @@ mod tests {
             json!([{ "id": "0a1b", "place": place(&at()) }])
         );
         assert_eq!(stopped(Vec::new()).data["commentedOut"], json!([]));
+        // Three of the places are named, and each is in the document.
+        let many = stopped(vec![(at(), "0a1b".to_owned()); 4]);
+        let message = many.document()["message"].to_string();
+        assert!(
+            message.contains(
+                " 4 messages are commented out, at src/app.ts:3:25, src/app.ts:3:25, src/app.ts:3:25, and 1 more place: "
+            ),
+            "{message}"
+        );
+        assert_eq!(many.data["commentedOut"].as_array().map(Vec::len), Some(4));
     }
 
     #[test]
@@ -2923,6 +3324,7 @@ mod tests {
                 options: &[],
                 located: &[],
                 own: &[],
+                scope: &WHOLE,
             },
             &[],
         );
@@ -2961,6 +3363,7 @@ mod tests {
                 options: &[],
                 located: &[],
                 own: &[],
+                scope: &WHOLE,
             },
             &[],
         );
@@ -3002,6 +3405,11 @@ mod tests {
             failure.next[1].when,
             "To give each declaration a new ID, which starts without translations"
         );
+        // It is the first command, but for what each is given.
+        assert_eq!(
+            failure.next[1].instead.as_deref(),
+            Some("run that command with --allocate <PLACE> in place of each --continue <PLACE> and its --from")
+        );
         // Several candidates: the command has the place of each declaration,
         // and the ID to keep is chosen for each.
         let several = vec![Unestablished::Declaration(
@@ -3020,6 +3428,7 @@ mod tests {
                     options: &options,
                     located: &[],
                     own: &[],
+                    scope: &WHOLE,
                 },
                 choices,
             )
@@ -3055,6 +3464,10 @@ mod tests {
             reason: None,
         }]);
         assert_eq!(refused.data["refused"], json!(["src/app.ts:3:25"]));
+        assert_eq!(refused.details.len(), 1);
+        assert!(refused.details[0].ends_with(
+            "'Team inbox'\n  the choice for it was not taken, so the commands below leave it out"
+        ));
         assert_eq!(
             commands(&refused),
             ["intlify registry update --profile web"]
@@ -3082,6 +3495,7 @@ mod tests {
                 options: &[],
                 located: &[],
                 own: &[],
+                scope: &WHOLE,
             },
             &[],
         );
@@ -3098,6 +3512,168 @@ mod tests {
             crowded.next[0].when,
             "After putting part of the change back as it was, to bring in again after the update"
         );
+    }
+
+    /// An update that stopped at a declaration in each file of `each`, with
+    /// the IDs it may have had, each by whether its text is the same.
+    fn stopped_at(each: &[(&str, &[(&str, bool)])]) -> Failure {
+        let candidate = |(id, same): &(&str, bool)| Candidate {
+            id: (*id).to_owned(),
+            text: "'Team inbox'".to_owned(),
+            same: *same,
+            removed: None,
+        };
+        let items = each.iter().map(|(path, ids)| {
+            let path = (*path).to_owned();
+            let candidates = ids.iter().map(candidate).collect();
+            Unestablished::Declaration(Place { path, ..at() }, "why".to_owned(), candidates)
+        });
+        let failure = IdentityFailure::Unresolved(items.collect(), Vec::new());
+        within("registry update", |context| {
+            identity_failure(&failure, context, &[])
+        })
+    }
+
+    #[test]
+    fn what_is_left_to_choose_is_each_declaration_with_several_ids_to_keep() {
+        let failure = stopped_at(&[
+            ("src/a.ts", &[("0a1b", true)]),
+            ("src/b.ts", &[("2c3d", false), ("4e5f", false)]),
+        ]);
+        assert_eq!(failure.details.len(), 2);
+        assert!(
+            failure.next[0].line().ends_with(
+                " --continue src/a.ts:3:25 --from 0a1b --continue src/b.ts:3:25 --from <ID>"
+            ),
+            "{:?}",
+            commands(&failure)
+        );
+        let [open] = failure.brief.as_slice() else {
+            panic!("{:?}", failure.brief);
+        };
+        assert!(open.starts_with("src/b.ts:3:25  "), "{open}");
+    }
+
+    #[test]
+    fn what_needs_an_id_is_told_in_brief_with_the_first_of_its_candidates() {
+        let ids = ["0a", "1b", "2c", "3d", "4e"].map(|id| (id, true));
+        let named = |told: &[String]| -> Vec<usize> {
+            let each = told.iter();
+            each.map(|told| told.matches("the edit replaced ").count())
+                .collect()
+        };
+        let failure = stopped_at(&[("src/a.ts", &ids), ("src/b.ts", &ids[..2])]);
+        assert_eq!(named(&failure.details), [5, 2]);
+        assert_eq!(named(&failure.brief), [3, 2]);
+        let all = "intlify registry update --cwd app --config web.json --profile web --json";
+        assert!(failure.brief[0].ends_with(&format!("\n  and 2 more, which `{all}` names")));
+        assert_eq!(failure.brief[1], failure.details[1]);
+        // So is each where no command names those that are left to choose.
+        let many = vec![("src/a.ts", &ids[..]); crate::limits::CONFIRMATIONS + 1];
+        let failure = stopped_at(&many);
+        assert_eq!(commands(&failure).len(), 1);
+        assert_eq!(named(&failure.details), vec![5; many.len()]);
+        assert_eq!(named(&failure.brief), vec![3; many.len()]);
+    }
+
+    #[test]
+    fn a_new_id_for_each_is_named_by_its_command_where_none_is_kept() {
+        let failure = stopped_at(&[("src/a.ts", &[]), ("src/b.ts", &[])]);
+        let [allocate] = failure.next.as_slice() else {
+            panic!("{:?}", commands(&failure));
+        };
+        assert!(
+            allocate
+                .line()
+                .ends_with(" --allocate src/a.ts:3:25 --allocate src/b.ts:3:25"),
+            "{}",
+            allocate.line()
+        );
+        assert_eq!(allocate.instead, None);
+    }
+
+    #[test]
+    fn a_refused_choice_comes_before_what_is_left_to_choose() {
+        let candidate = |id: &str| Candidate {
+            id: id.to_owned(),
+            text: "'Archive'".to_owned(),
+            same: false,
+            removed: None,
+        };
+        let stopped = |path: &str, ids: &[&str]| {
+            let candidates = ids.iter().map(|id| candidate(id)).collect();
+            let path = path.to_owned();
+            Unestablished::Declaration(Place { path, ..at() }, "why".to_owned(), candidates)
+        };
+        let items = vec![
+            stopped("src/a.ts", &[]),
+            stopped("src/b.ts", &["0a1b", "2c3d"]),
+            stopped("src/caf\u{e9}.ts", &["0a1b", "2c3d"]),
+        ];
+        let refused = [Choice {
+            // As some file systems spell it.
+            place: "src/cafe\u{301}.ts:3:25".to_owned(),
+            kind: ChoiceKind::Allocate,
+            reason: None,
+        }];
+        let failure = identity_failure(
+            &IdentityFailure::Unresolved(items, Vec::new()),
+            &Context {
+                words: "registry confirm",
+                root: &root(),
+                config: &root().join("web.json"),
+                options: &[],
+                located: &[],
+                own: &[],
+                scope: &WHOLE,
+            },
+            &refused,
+        );
+        let places = |items: &[String]| -> Vec<String> {
+            let places = items.iter().map(|item| item.split("  ").next().unwrap());
+            places.map(str::to_owned).collect()
+        };
+        // The first takes a new ID, and the second one of several.
+        assert_eq!(
+            places(&failure.details),
+            ["src/caf\u{e9}.ts:3:25", "src/a.ts:3:25", "src/b.ts:3:25"]
+        );
+        assert_eq!(
+            places(&failure.brief),
+            ["src/caf\u{e9}.ts:3:25", "src/b.ts:3:25"]
+        );
+        assert_eq!(failure.details[0], failure.brief[0]);
+        let not_taken = "\n  the choice for it was not taken, so the commands below leave it out";
+        assert!(failure.brief[0].ends_with(not_taken), "{:?}", failure.brief);
+        assert!(!failure.brief[1].contains(not_taken), "{:?}", failure.brief);
+    }
+
+    #[test]
+    fn what_a_choice_was_not_taken_for_is_told_in_brief_too() {
+        let candidate = |id: u32| Candidate {
+            id: format!("{id:032x}"),
+            text: "'Team inbox'".to_owned(),
+            same: false,
+            removed: None,
+        };
+        let candidates = (0..5).map(candidate).collect();
+        let item = Unestablished::Declaration(at(), "why".to_owned(), candidates);
+        let refused = Choice {
+            place: at().location(),
+            kind: ChoiceKind::Allocate,
+            reason: None,
+        };
+        let failure = within("registry confirm", |context| {
+            let failure = IdentityFailure::Unresolved(vec![item], Vec::new());
+            identity_failure(&failure, context, &[refused])
+        });
+        assert_eq!(failure.data["refused"], json!([at().location()]));
+        let named = |told: &[String]| {
+            assert_eq!(told.len(), 1);
+            told[0].matches("the edit replaced ").count()
+        };
+        assert_eq!(named(&failure.details), 5);
+        assert_eq!(named(&failure.brief), 3);
     }
 
     #[test]
@@ -3117,6 +3693,7 @@ mod tests {
                     options: &[],
                     located: &[],
                     own: &[],
+                    scope: &WHOLE,
                 },
                 &[],
             )
@@ -3147,10 +3724,6 @@ mod tests {
         assert_eq!(refusal(io::ErrorKind::Other), "the file system refused it");
         assert_eq!(clause("it is stale."), "it is stale");
         assert_eq!(clause("it is stale"), "it is stale");
-        assert_eq!(
-            detail(&"src/app.ts:3:7  'Hi'\n    moved\n    the update removed 0a1b"),
-            "src/app.ts:3:7  'Hi'\n  moved\n  the update removed 0a1b"
-        );
     }
 
     #[test]
@@ -3404,16 +3977,56 @@ mod tests {
                     (name, json!(".intlify/work-set.json"))
                 );
             }
+            let without = |line: usize, reason: &str| Uncovered {
+                place: Place { line, ..at() },
+                reason: reason.to_owned(),
+            };
             let update = sync_failure(
-                &SyncError::Build(BuildFailure::Unresolved(Vec::new())),
+                &SyncError::Build(BuildFailure::Unresolved(vec![
+                    without(3, "none yet"),
+                    without(4, "another"),
+                    without(5, "none yet"),
+                ])),
                 context,
             );
             assert_eq!(update.reason.name, "identity_update_required");
+            assert_eq!(update.details.len(), 3);
+            // The document has each reason once, with the places it is why of.
+            let kind = |message: &str, lines: &[usize]| {
+                let places: Vec<_> = lines
+                    .iter()
+                    .map(|line| {
+                        place(&Place {
+                            line: *line,
+                            ..at()
+                        })
+                    })
+                    .collect();
+                json!({
+                    "reason": "identity_not_established",
+                    "message": message,
+                    "fix": null,
+                    "count": places.len(),
+                    "places": places,
+                })
+            };
+            assert_eq!(
+                update.issues,
+                [kind("none yet", &[3, 5]), kind("another", &[4])]
+            );
             assert_eq!(
                 commands(&update),
                 ["intlify registry update --cwd app --config web.json --profile web"]
             );
-            let unknown = sync_failure(&SyncError::NoMessage("src/a.ts:1:1".to_owned()), context);
+            let unknown = |beside| {
+                let place = "src/a.ts:1:1".to_owned();
+                sync_failure(&SyncError::NoMessage(place, beside), context)
+            };
+            assert_eq!(
+                commands(&unknown(true)),
+                ["intlify status --path src/a.ts --cwd app --config web.json --profile web"]
+            );
+            let unknown = unknown(false);
             assert_eq!(
                 (unknown.reason.name, unknown.exit_code()),
                 ("unknown_place", 2)
@@ -3652,27 +4265,48 @@ mod tests {
             .ends_with("in ja: its translation changed since the entry was written"));
         assert!(replaced.details[1].ends_with("in ja: it has a translation already"));
         let options = ["--profile".to_owned(), "web".to_owned()];
-        let warned = import_warning(
-            &subject("src/app.ts:2:9"),
-            &intlify_store::CandidateWarning::NumberFunction("count".to_owned()),
+        let number = |name: &str| intlify_store::CandidateWarning::NumberFunction(name.to_owned());
+        let warned = import_warnings(
+            &[
+                (subject("src/app.ts:2:9"), number("count")),
+                (
+                    subject("src/app.ts:2:9"),
+                    intlify_store::CandidateWarning::Unchanged,
+                ),
+                (subject("src/app.ts:4:9"), number("count")),
+                (subject("src/app.ts:4:9"), number("size")),
+            ],
             &options,
         );
+        let [counts, unchanged, sizes] = warned.as_slice() else {
+            panic!("{warned:?}");
+        };
+        // What an import says of a translation is no warning of a build.
+        assert!(warned.iter().all(|kind| kind["stopsBuild"] == false));
         assert_eq!(
-            (warned["reason"].clone(), warned["field"].clone()),
-            (json!("number_function_on_text"), json!("0a1b/ja"))
+            counts["places"],
+            json!([2, 4].map(|line| json!({
+                "path": "src/app.ts",
+                "line": line,
+                "column": 9,
+                "text": "'Save'",
+                "about": "$count",
+                "intentId": "0a1b",
+                "revision": "r1",
+                "locale": "ja",
+            })))
         );
-        assert_eq!(warned["about"], "$count");
         assert_eq!(
-            warned["fix"],
+            [counts, sizes].map(|kind| (kind["reason"].clone(), kind["count"].clone())),
+            [2, 1].map(|count| (json!("number_function_on_text"), json!(count)))
+        );
+        assert!(sizes["message"].as_str().unwrap().contains(" $size "));
+        assert_eq!(
+            counts["fix"],
             "If the value is always a number, annotate it with `:number` or `:integer` in the source, such as `{$count :number}`; otherwise run `intlify sync --profile web --revise` with its place, and write the translation without a numeric function on it."
         );
-        let unchanged = import_warning(
-            &subject("src/app.ts:2:9"),
-            &intlify_store::CandidateWarning::Unchanged,
-            &options,
-        );
         assert_eq!(unchanged["reason"], "candidate_unchanged");
-        assert_eq!(unchanged["about"], Value::Null);
+        assert_eq!(unchanged["places"][0]["about"], Value::Null);
         assert_eq!(
             unchanged["message"],
             "the candidate is the same as its source, so the message shows untranslated in this locale"

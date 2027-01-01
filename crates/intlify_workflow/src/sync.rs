@@ -30,6 +30,7 @@ use crate::build::{listed, source_messages, BuildFailure, Listing};
 use crate::config::ProjectConfig;
 use crate::place::{is_same, Place};
 use crate::report::refused_locales;
+use crate::text::echoed;
 use crate::translations::{translation_mends, usable, Judged, TranslationProblem};
 
 /// Where the Store is kept, below the project root.
@@ -48,8 +49,8 @@ pub enum SyncError {
     /// The work set cannot be written, read, or accepted.
     Sync(SyncFailure),
     /// No message is declared at this place, whose translations were to be
-    /// revised.
-    NoMessage(String),
+    /// revised, and whether one is declared elsewhere in its file.
+    NoMessage(String, bool),
 }
 
 impl fmt::Display for SyncError {
@@ -58,7 +59,9 @@ impl fmt::Display for SyncError {
             Self::Build(failure) => write!(f, "{failure}"),
             Self::Store(failure) => write!(f, "{failure}"),
             Self::Sync(failure) => write!(f, "{failure}"),
-            Self::NoMessage(place) => write!(f, "no message is declared at {place}"),
+            Self::NoMessage(place, _) => {
+                write!(f, "no message is declared at {}", echoed(place))
+            }
         }
     }
 }
@@ -139,7 +142,12 @@ pub fn sync(config: &ProjectConfig, revise: &[String]) -> Result<Synced, SyncErr
         let message = messages
             .iter()
             .find(|message| is_same(&message.place, place))
-            .ok_or_else(|| SyncError::NoMessage(place.clone()))?;
+            .ok_or_else(|| {
+                let path = place_key(place).0;
+                let mut messages = messages.iter();
+                let beside = messages.any(|message| is_same(place_key(&message.place).0, path));
+                SyncError::NoMessage(place.clone(), beside)
+            })?;
         let revisions: Vec<WorkItem> = config
             .requested_locales
             .iter()
@@ -612,11 +620,24 @@ mod tests {
             let synced = sync(&config, std::slice::from_ref(&place)).unwrap();
             assert_eq!(synced.untranslated, [place]);
         }
-        let none = place.replace("cafe\u{301}", "cafe");
-        assert!(matches!(
-            sync(&config, std::slice::from_ref(&none)),
-            Err(SyncError::NoMessage(place)) if place == none
-        ));
+        // One where none is, in no file with a message, and in one with some.
+        for (none, beside) in [
+            (place.replace("src/cafe\u{301}", "src/cafe"), false),
+            (
+                place.replace("src/cafe\u{301}", "src/caf\u{e9}") + "0",
+                true,
+            ),
+        ] {
+            assert_eq!(
+                sync(&config, std::slice::from_ref(&none)).unwrap_err(),
+                SyncError::NoMessage(none, beside)
+            );
+        }
+        let given = "a".repeat(1_000);
+        assert_eq!(
+            SyncError::NoMessage(given.clone(), false).to_string(),
+            format!("no message is declared at {}", echoed(&given))
+        );
     }
 
     #[test]

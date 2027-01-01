@@ -36,11 +36,12 @@ use intlify_shared_json::encoding::digest_bytes;
 
 use crate::describe;
 use crate::exclude::Exclude;
+use crate::fit::{fitted_in, Form, FAILED};
 use crate::identity::{About, Warning};
 use crate::limits::Bytes;
 use crate::names::{composed, spelled_out};
 use crate::place::{on_one_line, Place};
-use crate::text::SHOWN;
+use crate::text::{self, SHOWN};
 
 /// The directory below the project root that holds the units.
 pub const SOURCE_DIR: &str = "src";
@@ -167,18 +168,24 @@ impl fmt::Display for CaptureFailure {
             Self::Io(path, kind) => write!(f, "cannot read {}: {kind}", path.display()),
             Self::Link(path) => write!(f, "{} is a link, which is not followed", path.display()),
             Self::NotFile(path) => write!(f, "{} is not a regular file", path.display()),
-            _ => {
-                write!(f, "{}:", self.headline())?;
-                for line in self.listed() {
-                    write!(f, "\n  {line}")?;
-                }
-                Ok(())
-            }
+            _ => f.write_str(&fitted_in(FAILED, 0, 0, |form| self.text(form))),
         }
     }
 }
 
 impl CaptureFailure {
+    /// The failure as a report in `form` says it: what is wrong and what to
+    /// do, then the files it is about, when there may be several.
+    pub(crate) fn text(&self, form: Form) -> String {
+        match self {
+            Self::Io(..) | Self::Link(_) | Self::NotFile(_) => self.to_string(),
+            _ => text::below(
+                &format!("{}:", self.headline()),
+                &text::listed(&self.listed(), form),
+            ),
+        }
+    }
+
     /// What is wrong and what to do, without the files where
     /// [`Self::listed`] names them.
     pub(crate) fn headline(&self) -> String {
@@ -275,15 +282,15 @@ fn with_sizes(files: &[(String, u64)]) -> Vec<String> {
         .collect()
 }
 
-/// Capture every unit under `root`'s source directory for `owner`, in the
-/// order of their names, but those `exclude` excludes. A project without the
-/// directory has no units.
-pub fn capture_sources(
-    root: &Path,
-    owner: &OwnerIdentity,
-    limits: &CaptureLimits,
-    exclude: &Exclude,
-) -> Result<Vec<CapturedUnit>, CaptureFailure> {
+/// The path of each unit [`capture_sources`] captures, without reading it.
+pub(crate) fn unit_paths(root: &Path, exclude: &Exclude) -> Result<Vec<String>, CaptureFailure> {
+    let units = named(unit_files(root, exclude)?)?;
+    Ok(units.into_values().map(|(path, _)| path).collect())
+}
+
+/// The files under `root`'s source directory that are units, but those
+/// `exclude` excludes.
+fn unit_files(root: &Path, exclude: &Exclude) -> Result<Vec<(Relative, UnitKind)>, CaptureFailure> {
     // What is excluded is not looked at, the source directory included.
     if exclude.excluded_by(SOURCE_DIR).is_some() {
         return Ok(Vec::new());
@@ -304,7 +311,19 @@ pub fn capture_sources(
             walk(&base, &below, exclude, &mut files)?;
         }
     }
-    let named = named(files)?;
+    Ok(files)
+}
+
+/// Capture every unit under `root`'s source directory for `owner`, in the
+/// order of their names, but those `exclude` excludes. A project without the
+/// directory has no units.
+pub fn capture_sources(
+    root: &Path,
+    owner: &OwnerIdentity,
+    limits: &CaptureLimits,
+    exclude: &Exclude,
+) -> Result<Vec<CapturedUnit>, CaptureFailure> {
+    let named = named(unit_files(root, exclude)?)?;
     if named.len() > limits.units {
         let paths: Vec<&str> = named.values().map(|(path, _)| path.as_str()).collect();
         return Err(CaptureFailure::TooMany {
@@ -540,6 +559,7 @@ mod tests {
     use intlify_authoring::OwnerKind;
 
     use super::*;
+    use crate::fit::Lists;
 
     const LIMITS: CaptureLimits = CaptureLimits {
         units: 16,
@@ -571,7 +591,10 @@ mod tests {
             module_unread("src/A.test.ts", Some("src/a.test.ts"), Some("src/**")),
         ];
         assert_eq!(
-            crate::identity::grouped(&warnings),
+            crate::kinds::kinds(&warnings)
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
             [format!(
                 concat!(
                     "module-unread: {}\nfix: {}",
@@ -973,6 +996,54 @@ mod tests {
                 "\n  src/caf\\u{e9}.ts and src/cafe\\u{301}.ts"
             )
         );
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_read_is_told_in_one_sentence() {
+        let short = Form {
+            lists: Lists::First(1),
+            ..Form::WHOLE
+        };
+        for (failure, said) in [
+            (
+                CaptureFailure::Io("src".into(), io::ErrorKind::PermissionDenied),
+                "cannot read src: permission denied",
+            ),
+            (
+                CaptureFailure::Link("src".into()),
+                "src is a link, which is not followed",
+            ),
+            (
+                CaptureFailure::NotFile("src/a.ts".into()),
+                "src/a.ts is not a regular file",
+            ),
+        ] {
+            assert_eq!(failure.to_string(), said);
+            assert_eq!(failure.text(Form::WHOLE), said);
+            assert_eq!(failure.text(short), said);
+        }
+    }
+
+    #[test]
+    fn the_first_of_very_many_names_that_cannot_be_kept_are_told() {
+        let name = |n: usize| format!("src/{n}\\{}.ts", "a".repeat(60));
+        let said = |count| CaptureFailure::UnitNames((0..count).map(name).collect()).to_string();
+        assert_eq!(said(100).lines().count(), 101);
+        let many = said(300);
+        let lines: Vec<&str> = many.lines().skip(1).collect();
+        let first: Vec<String> = (0..5).map(|n| format!("  {}", name(n))).collect();
+        assert_eq!(lines[..5], first);
+        assert_eq!(lines[5..], ["  and 295 more"]);
+    }
+
+    #[test]
+    fn as_many_names_that_cannot_be_kept_are_told_as_a_failure_has_room_for() {
+        let name = |n: usize| format!("src/{n}\\{}.ts", "a".repeat(20));
+        let said = |count| CaptureFailure::UnitNames((0..count).map(name).collect()).to_string();
+        let whole = |count: &usize| !said(*count).ends_with(" more");
+        let most = (1..1_000).take_while(whole).last().unwrap();
+        let len = said(most).len();
+        assert!((FAILED - 100..=FAILED).contains(&len), "{len}");
     }
 
     /// What capturing `files` under `src` gives, each of so many bytes.

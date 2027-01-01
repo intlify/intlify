@@ -623,8 +623,8 @@ mod tests {
 
     #[test]
     fn every_string_nothing_decides_about_is_found_however_many_there_are() {
-        // More than any analysis reports, and more than it does of one unit.
-        let (many, more) = (1 << 16, 1001);
+        // More than the analysis names of one unit, and a unit with fewer.
+        let (many, more) = ((1 << 16) + 1, 1001);
         let list = |count: usize| format!("const all = [{}]\n", "'Item', ".repeat(count));
         let units = [unit("src/a.ts", &list(many)), unit("src/b.ts", &list(more))];
         for text_check in [true, false] {
@@ -634,6 +634,15 @@ mod tests {
             };
             let context = context_for(&config).unwrap();
             let analysis = analyze(&config, &context, &units).unwrap();
+            // Each is asked about, but for the last of the longer list.
+            let asked = |code: &str| {
+                let details = analysis.diagnostics.iter().map(Diagnostic::detail);
+                let codes = details.map(|detail| detail.map(Detail::as_str));
+                codes.filter(|found| *found == Some(code)).count()
+            };
+            let each = if text_check { many - 1 + more } else { 0 };
+            assert_eq!(asked("text-undecided"), each);
+            assert_eq!(asked("text-undecided-rest"), usize::from(text_check));
             let found = Strings::of_analyzed(&config, &context, &units, &analysis).unwrap();
             let found = found.undecided;
             let starts: BTreeSet<_> = found

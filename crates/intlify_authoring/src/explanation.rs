@@ -215,6 +215,13 @@ pub fn of_mf2(origin: DiagnosticOrigin) -> Option<(&'static str, &'static str)> 
     }
 }
 
+/// The code of each MF2 syntax and semantic diagnostic.
+pub fn mf2_codes() -> impl Iterator<Item = &'static str> {
+    let syntax = DiagnosticCode::all().iter().map(|code| code.json_code());
+    let semantic = SemanticDiagnosticCode::all().iter();
+    syntax.chain(semantic.map(|code| code.json_code()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +296,17 @@ mod tests {
         codes.sort_unstable();
         codes.dedup();
         assert_eq!(codes.len(), DETAILS.len() + FAMILIES.len());
+    }
+
+    #[test]
+    fn the_codes_of_the_parser_are_those_of_its_syntax_and_of_its_meaning() {
+        let codes: Vec<&str> = mf2_codes().collect();
+        let (syntax, semantic) = (DiagnosticCode::all(), SemanticDiagnosticCode::all());
+        assert_eq!(codes.len(), syntax.len() + semantic.len());
+        assert!(syntax.iter().all(|code| codes.contains(&code.json_code())));
+        assert!(semantic
+            .iter()
+            .all(|code| codes.contains(&code.json_code())));
     }
 
     #[test]

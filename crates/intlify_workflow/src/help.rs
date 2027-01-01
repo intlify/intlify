@@ -390,8 +390,8 @@ mod tests {
                 "  registry. --config names the file to create.\n",
                 "\n",
                 "  Then it reads the sources, as intlify registry update does: it gives each\n",
-                "  message an ID, and names each string to decide about. Where it finds UI text\n",
-                "  it cannot localize, it names each place, gives no ID, and exits 1; what it\n",
+                "  message an ID, and names the strings to decide about. Where it finds UI text\n",
+                "  it cannot localize, it names the places, gives no ID, and exits 1; what it\n",
                 "  wrote stays, so fix each and run intlify registry update. With --no-register\n",
                 "  it reads no source, and the configuration it writes turns off the check of\n",
                 "  every string.\n",
@@ -519,9 +519,10 @@ mod tests {
                 "Notes:\n",
                 "  Reads intlify-release.json, which a production build writes at the top of its\n",
                 "  output, recomputes the manifest's identity, and compares each file it names\n",
-                "  with the digest of the file's bytes. It names each file that is missing or\n",
-                "  differs, and an identity that is not the digest of the manifest's content. It\n",
-                "  reads no configuration file, and writes nothing.\n",
+                "  with the digest of the file's bytes. It names the files that are missing or\n",
+                "  differ, the first few of many, or each with --json, and an identity that is\n",
+                "  not the digest of the manifest's content. It reads no configuration file, and\n",
+                "  writes nothing.\n",
             )
         );
         let verify = json(find(&["release", "verify"]).unwrap());

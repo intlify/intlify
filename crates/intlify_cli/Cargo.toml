@@ -65,6 +65,10 @@ name = "release"
 required-features = ["experimental"]
 
 [[test]]
+name = "report_size"
+required-features = ["experimental"]
+
+[[test]]
 name = "status"
 required-features = ["experimental"]
 

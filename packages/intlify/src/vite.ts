@@ -83,29 +83,32 @@ import { fileURLToPath } from 'node:url'
 import { heldIn } from './bundled.ts'
 import { nativeBinding } from './native.ts'
 import { isPageReport, keyOf, PAGE_REPORT, said } from './report.ts'
-import { merged, stopped, warned } from './warnings.ts'
+import { beside } from './warnings.ts'
 import {
   canReload,
   configPath,
-  fallingBack,
   fileOf,
   forwardsWarnings,
   GENERATED,
   invalidateGenerated,
   isConnected,
+  isFile,
   isOutside,
   isRemade,
   isWatchedChange,
+  lookAgainAt,
   madeFrom,
   ownPath,
   PAGE,
   pagePath,
   projectPath,
   reportFallbacks,
+  reportRefusal,
   reportUntranslated,
   reportWarnings,
   RESOLVED,
   schedule,
+  textOf,
   unitPath,
   unreadPath
 } from './watch.ts'
@@ -120,13 +123,14 @@ import type {
   ProductionBuild,
   ProjectWarnings,
   ReleaseOutput,
-  ServedPage,
+  Telling,
   TransformedUnit,
   UnreadModule,
-  WarningKind
+  WarningKind,
+  WordedWarnings
 } from './native.ts'
-import type { Told } from './warnings.ts'
-import type { DevServer, Pending } from './watch.ts'
+import type { Told, Warnings } from './warnings.ts'
+import type { DevServer, Pending, Served, Unread } from './watch.ts'
 import type { Plugin } from 'vite'
 
 export { isKept, unitPath } from './watch.ts'
@@ -169,17 +173,18 @@ export interface IntlifyOptions {
 type State = {
   /** What a production build makes its modules from, once it began. */
   build?: ProductionBuild
-  /** The project's warnings that stop a production build. */
+  /** The project's warnings that stop a production build, and those that do not. */
   stopping: readonly WarningKind[]
+  passing: readonly WarningKind[]
   /**
    * The module IDs of the units lowered, kept across the builds of a watch,
    * which may reuse a unit lowered before without lowering it again.
    */
   readonly lowered: Set<string>
   /** Each page served whose text the project's warnings do not name, by its file. */
-  readonly pages: Map<string, ServedPage>
+  readonly pages: Map<string, Served>
   /** Each module read that no analysis reads, by its ID. */
-  readonly unread: Map<string, UnreadModule>
+  readonly unread: Map<string, Unread>
 }
 
 /** A build, as far as what stops it asks of the build tool. */
@@ -263,6 +268,8 @@ export default function intlify(
   let reported = ''
   let fellBack = ''
   let told: Told = new Map()
+  // Why the last update of the registry was refused, if it was.
+  let refusal = ''
   const profile = options.profile ?? null
   const stopOnWarnings = options.stopOnWarnings ?? true
   const devCheck = options.devCheck ?? true
@@ -306,6 +313,11 @@ export default function intlify(
     states.set(environment, state)
     return state
   }
+  // A module read from `path`, which the pattern excludes from the units, if any.
+  const readModule = (id: string, path: string, pattern?: string): Unread => ({
+    module: { path, file: ownPath(config, path), pattern },
+    wasFile: isFile(fileOf(id))
+  })
   // What the dev server serves every module from, whichever environment asks.
   let serving: DevelopmentBuild | undefined
   const served = (): DevelopmentBuild => (serving ??= native().serverStart(config, profile))
@@ -368,18 +380,43 @@ export default function intlify(
     context.meta.watchMode && stop instanceof Error
       ? Object.assign(stop, { watchFiles: [...madeFrom(config), ...context.getModuleIds()] })
       : stop
+  // The warnings as one text, which says whether they stop a build, or how
+  // many are news to a reader who was told of others before.
+  const worded = ({ project, outside }: Warnings, how: Partial<Telling> = {}): WordedWarnings =>
+    native().warningsText(
+      {
+        listed: project,
+        outside,
+        beside: [],
+        stops: false,
+        news: undefined,
+        stopsCommands: false,
+        ...how
+      },
+      config,
+      profile
+    )
   // Say what a production build stops at, or only warn of it when the build
-  // is told to go on.
-  const stopAt = (context: Building, kinds: readonly WarningKind[]) => {
-    if (kinds.length === 0) {
+  // is told to go on. A command lists `all` of the project's own beside them.
+  const stopAt = (context: Building, warnings: Warnings, all: readonly WarningKind[] = []) => {
+    if (warnings.project.length + warnings.outside.length === 0) {
       return
     }
     if (!stopOnWarnings) {
-      context.warn(warned(kinds))
+      context.warn(worded(warnings, { beside: all }).text)
       return
     }
-    throw atEnd(context, bare(new Error(stopped(kinds))))
+    throw atEnd(context, bare(new Error(worded(warnings, { beside: all, stops: true }).text)))
   }
+  // Tell the reader of the dev server's log what is new among the warnings.
+  const tell = (warnings: Warnings, stopsCommands = false): Told =>
+    reportWarnings(devServer, warnings, told, (fresh, news) =>
+      worded(fresh, {
+        beside: news === undefined ? [] : beside(fresh.project, warnings.project),
+        news,
+        stopsCommands
+      })
+    )
   // Log the project's warnings, and what only the build tool finds, but what
   // a reader was told of before.
   const logSoon = () => {
@@ -388,6 +425,7 @@ export default function intlify(
     }
     schedule(log, () => {
       const { pages, unread } = latest
+      lookAgainAt(pages, unread)
       let project: ProjectWarnings
       try {
         project = served().warnings()
@@ -395,8 +433,11 @@ export default function intlify(
         // Each module that needs the project shows why it cannot be read.
         return
       }
-      const outside = native().outsideWarnings([...pages.values()], [...unread.values()])
-      const now = reportWarnings(devServer, merged(project.kinds, outside), told)
+      const outside = native().outsideWarnings(
+        [...pages.values()].map(({ page }) => page),
+        [...unread.values()].map(({ module }) => module)
+      )
+      const now = tell({ project: project.kinds, outside }, project.stopsCommands)
       // What only a whole build finds is not gone while none can be made.
       told = project.whole ? now : new Map([...told, ...now])
     })
@@ -488,6 +529,7 @@ export default function intlify(
       }
       latest = begun()
       told = new Map()
+      refusal = ''
       dev.ws.on(PAGE_REPORT, (report: unknown) => {
         if (!isPageReport(report)) {
           return
@@ -527,9 +569,11 @@ export default function intlify(
       // The build of the application gives the project's warnings, whether
       // it loads the runtime or not; that of a worker in it has no more.
       state.stopping = inWorker ? [] : build.stopping()
-      const passing = inWorker ? [] : build.passing()
+      state.passing = inWorker ? [] : build.passing()
+      const { stopping, passing } = state
       if (passing.length > 0) {
-        this.warn(warned(passing))
+        const all = [...stopping, ...passing]
+        this.warn(worded({ project: passing, outside: [] }, { beside: all }).text)
       }
     },
     transformIndexHtml: {
@@ -543,9 +587,12 @@ export default function intlify(
         }
         const { pages } = stateOf(this)
         const path = pagePath(config, filename, development)
-        if (path !== undefined && pages.get(filename)?.html !== html) {
-          pages.set(filename, { path, html })
-          if (development) {
+        if (path !== undefined) {
+          const isNew = pages.get(filename)?.page.html !== html
+          // Its file may have changed though the page did not.
+          const source = development ? textOf(filename) : undefined
+          pages.set(filename, { page: { path, html }, source })
+          if (development && isNew) {
             logSoon()
           }
         }
@@ -569,14 +616,15 @@ export default function intlify(
       if (development || error !== undefined) {
         return
       }
-      const { build, stopping, pages } = stateOf(this)
+      const { build, stopping, passing, pages } = stateOf(this)
       try {
         built(() => build?.check())
       } catch (changed) {
         throw atEnd(this, changed)
       }
-      const outside = pages.size > 0 ? native().outsideWarnings([...pages.values()], []) : []
-      stopAt(this, merged(stopping, outside))
+      const served = [...pages.values()].map(({ page }) => page)
+      const outside = served.length > 0 ? native().outsideWarnings(served, []) : []
+      stopAt(this, { project: stopping, outside }, [...stopping, ...passing])
     },
     // Vite calls this as a dev server closes, and only then. It calls
     // `buildEnd` too, but also at the end of each bundle of its pages, where
@@ -599,7 +647,7 @@ export default function intlify(
       const chunks = Object.values(bundle).filter(output => output.type === 'chunk')
       const isHeld = heldIn(this, chunks, env)
       const held: UnreadModule[] = []
-      for (const [id, module] of unread) {
+      for (const [id, { module }] of unread) {
         if (isHeld(id)) {
           held.push(module)
           // A build may write its modules in several formats.
@@ -607,7 +655,7 @@ export default function intlify(
         }
       }
       if (held.length > 0) {
-        stopAt(this, native().outsideWarnings([], held))
+        stopAt(this, { project: [], outside: native().outsideWarnings([], held) })
       }
     },
     resolveId(id, importer, resolveOptions) {
@@ -662,13 +710,12 @@ export default function intlify(
           const { code, warnings, fallbacks } = build.catalogModule()
           if (testing) {
             // A test run is told of what the application it loads warns of.
-            told = reportWarnings(devServer, warnings, told)
+            told = tell({ project: warnings, outside: [] })
           }
-          const status = native().commandHere('status', config, profile)
           if (development) {
-            fellBack = reportFallbacks(devServer, fallbacks, fellBack, status)
-          } else if (fallbacks.length > 0) {
-            this.info(fallingBack(fallbacks, status))
+            fellBack = reportFallbacks(devServer, fallbacks, fellBack)
+          } else if (fallbacks !== '') {
+            this.info(fallbacks)
           }
           return code
         })
@@ -690,12 +737,7 @@ export default function intlify(
           }
           const build = servedOpen(this)
           const code = build.localeModule(locale)
-          reported = reportUntranslated(
-            devServer,
-            build.untranslated(),
-            reported,
-            native().commandHere('sync', config, profile)
-          )
+          reported = reportUntranslated(devServer, build.untranslated(), reported)
           return code
         })
       }
@@ -711,7 +753,7 @@ export default function intlify(
       // plugin.
       const path = unreadPath(config, id)
       if (path !== undefined) {
-        stateOf(this).unread.set(id, { path, file: ownPath(config, path) })
+        stateOf(this).unread.set(id, readModule(id, path))
       }
       return isRemade(config, id) ? true : undefined
     },
@@ -737,9 +779,11 @@ export default function intlify(
       const known = unread.get(id)
       // The configuration may exclude it by another pattern than before.
       const isNews =
-        other === undefined ? unread.delete(id) : known === undefined || known.pattern !== pattern
+        other === undefined
+          ? unread.delete(id)
+          : known === undefined || known.module.pattern !== pattern
       if (isNews && other !== undefined) {
-        unread.set(id, { path: other, file: ownPath(config, other), pattern })
+        unread.set(id, readModule(id, other, pattern))
       }
       if (isNews && development) {
         logSoon()
@@ -802,15 +846,15 @@ export default function intlify(
       if (options.devUpdates === true && unitPath(config, file) !== undefined) {
         try {
           const changed = native().devUpdate(config, profile)
+          refusal = ''
           if (changed !== '') {
             dev.config.logger.info(`[intlify] identity registry updated: ${changed}`)
           }
         } catch (error) {
           // The reason says what settles it: the IDs the edit replaced, and
           // the `intlify registry confirm` that keeps them.
-          dev.config.logger.warn(
-            `[intlify] the identity registry was not updated:\n${error instanceof Error ? error.message : String(error)}`
-          )
+          const reason = error instanceof Error ? error.message : String(error)
+          refusal = reportRefusal(dev, reason, refusal)
         }
       }
       if (!canReload(dev)) {
@@ -856,7 +900,13 @@ export default function intlify(
  * @returns The state.
  */
 function begun(): State {
-  return { stopping: [], lowered: new Set(), pages: new Map(), unread: new Map() }
+  return {
+    stopping: [],
+    passing: [],
+    lowered: new Set(),
+    pages: new Map(),
+    unread: new Map()
+  }
 }
 
 /**

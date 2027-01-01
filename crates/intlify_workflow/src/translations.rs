@@ -173,6 +173,22 @@ pub(crate) fn tried_clause(tried: &[(String, TranslationProblem)]) -> String {
     format!("; no fallback can be used ({})", each.join("; "))
 }
 
+/// The first of `lines`, one for each requested locale that falls back, `most`
+/// at most, and how many more there are.
+pub(crate) fn first_fallbacks(lines: &[String], most: usize) -> Vec<String> {
+    let (first, others) = lines.split_at(lines.len().min(most));
+    let others = match (others.len(), first.is_empty()) {
+        (0, _) => None,
+        (locales, true) => Some(count(locales, "locale falls back", "locales fall back")),
+        (locales, false) => Some(count(
+            locales,
+            "more locale falls back",
+            "more locales fall back",
+        )),
+    };
+    first.iter().cloned().chain(others).collect()
+}
+
 /// What a requested locale shows in other locales, as one sentence without
 /// its period: how many messages, in which locales, the most used first, and
 /// how many have a translation that cannot be used rather than none.
@@ -457,6 +473,22 @@ mod tests {
             .as_deref(),
             Some("fr-CA falls back for 4 messages: 2 to fr, 1 to de, 1 to en")
         );
+    }
+
+    #[test]
+    fn the_first_locales_that_fall_back_are_said_with_how_many_more_there_are() {
+        let lines = ["de", "fr", "it"].map(str::to_owned);
+        assert_eq!(first_fallbacks(&lines, 3), lines);
+        assert_eq!(first_fallbacks(&lines, usize::MAX), lines);
+        for (most, said) in [
+            (2, &["de", "fr", "1 more locale falls back"][..]),
+            (1, &["de", "2 more locales fall back"]),
+            (0, &["3 locales fall back"]),
+        ] {
+            assert_eq!(first_fallbacks(&lines, most), said, "{most}");
+        }
+        assert_eq!(first_fallbacks(&lines[..1], 0), ["1 locale falls back"]);
+        assert!(first_fallbacks(&[], 0).is_empty());
     }
 
     #[test]

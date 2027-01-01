@@ -167,6 +167,12 @@ fn quoted(text: &str) -> String {
     format!("'{}'", shortened(text))
 }
 
+/// Whether the project at `root` has a page, whether that can be read or not.
+pub(crate) fn has_page(root: &Path) -> bool {
+    let found = fs::symlink_metadata(root.join(PAGE));
+    !matches!(found, Err(error) if error.kind() == io::ErrorKind::NotFound)
+}
+
 /// What the page of a project holds, when there is one, or why it cannot be
 /// read.
 pub(crate) type PageRead = Result<Option<String>, &'static str>;
@@ -178,13 +184,10 @@ pub(crate) type PageRead = Result<Option<String>, &'static str>;
 pub(crate) fn read_page(root: &Path) -> PageRead {
     const UNREADABLE: &str = "it cannot be read";
     const TOO_LARGE: &str = "it is larger than 1 MiB";
-    let path = root.join(PAGE);
-    match fs::symlink_metadata(&path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(UNREADABLE),
-        Ok(_) => {}
+    if !has_page(root) {
+        return Ok(None);
     }
-    let (Ok(real), Ok(base)) = (fs::canonicalize(&path), fs::canonicalize(root)) else {
+    let (Ok(real), Ok(base)) = (fs::canonicalize(root.join(PAGE)), fs::canonicalize(root)) else {
         return Err(UNREADABLE);
     };
     if !real.starts_with(&base) {

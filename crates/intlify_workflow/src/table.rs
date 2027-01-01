@@ -389,6 +389,36 @@ pub(crate) const UNASKED: Opt = Opt {
     shared: false,
 };
 
+pub(crate) const PATH: Opt = Opt {
+    name: "path",
+    short: None,
+    takes: Takes::Each,
+    hint: "PATH",
+    default: None,
+    summary: "List only what this file or directory holds",
+    shared: false,
+};
+
+pub(crate) const KIND: Opt = Opt {
+    name: "kind",
+    short: None,
+    takes: Takes::Value,
+    hint: "KIND",
+    default: None,
+    summary: "List the diagnostics with this code, in place of the messages",
+    shared: false,
+};
+
+pub(crate) const NEXT: Opt = Opt {
+    name: "next",
+    short: None,
+    takes: Takes::Value,
+    hint: "PLACE",
+    default: None,
+    summary: "Go on with a list from this place, as path:line:column",
+    shared: false,
+};
+
 /// The directory of a build's output.
 pub(crate) const DIR: Operand = Operand {
     name: "dir",
@@ -416,8 +446,8 @@ pub(crate) const COMMANDS: [Command; 10] = [
              @AGENTS.md. Nothing is written over an existing configuration file or registry. \
              --config names the file to create.",
             "Then it reads the sources, as intlify registry update does: it gives each message \
-             an ID, and names each string to decide about. Where it finds UI text it cannot \
-             localize, it names each place, gives no ID, and exits 1; what it wrote stays, so \
+             an ID, and names the strings to decide about. Where it finds UI text it cannot \
+             localize, it names the places, gives no ID, and exits 1; what it wrote stays, so \
              fix each and run intlify registry update. With --no-register it reads no source, \
              and the configuration it writes turns off the check of every string.",
             "After editing UI text, run intlify registry update. To translate, run intlify \
@@ -492,9 +522,10 @@ pub(crate) const COMMANDS: [Command; 10] = [
              translation, and removes it when there is none. An item is optional where the \
              configuration lets the locale fall back. Running it again keeps each candidate \
              already filled for a message that has not changed.",
-            "A place is path:line:column, as intlify status shows it, and --revise may name \
-             several, each after its own. Such an item shows the translation there is, which \
-             its candidate replaces once it is filled and imported.",
+            "A place is path:line:column, as intlify status --path <FILE> shows it for each \
+             message of a file, and --revise may name several, each after its own. Such an \
+             item shows the translation there is, which its candidate replaces once it is \
+             filled and imported.",
         ],
     },
     Command {
@@ -507,9 +538,10 @@ pub(crate) const COMMANDS: [Command; 10] = [
         examples: &["intlify import"],
         notes: &[
             "Every item of .intlify/work-set.json needs a valid candidate, but for an optional \
-             one, which may be left empty; otherwise nothing is imported, and every problem is \
-             listed. The work set is removed once a translation is imported from it; with \
-             nothing filled, and nothing that has to be, it is kept.",
+             one, which may be left empty; otherwise nothing is imported, and the problems \
+             are listed, the first few of many, or each with --json. The work set is removed \
+             once a translation is imported from it; with nothing filled, and nothing that has \
+             to be, it is kept.",
         ],
     },
     Command {
@@ -517,12 +549,14 @@ pub(crate) const COMMANDS: [Command; 10] = [
         summary: "Show each message and the state of its translations",
         usage: "[options]",
         operand: None,
-        options: &[&CHECK, &KEPT, &UNASKED],
+        options: &[&CHECK, &KEPT, &KIND, &NEXT, &PATH, &UNASKED],
         without: &[],
         examples: &[
             "intlify status",
             "intlify status --json",
             "intlify status --check",
+            "intlify status --path src/app.ts",
+            "intlify status --kind text-undecided",
             "intlify status --kept",
             "intlify status --unasked",
         ],
@@ -535,12 +569,21 @@ pub(crate) const COMMANDS: [Command; 10] = [
              last; with --json, it then writes the error, with each translation as an issue. \
              A fallback does not fail it, nor do the warnings fallback_unused, \
              text-kept-elsewhere, and message-repeated.",
+            "With --path, given once or more, it lists only what those files and directories \
+             hold; with --kind, only the diagnostics with that code, each with its place. It \
+             reads the whole project all the same, and stops where it would without them. \
+             --check is about the whole project, and takes neither.",
+            "Of a project with more than a reader takes in at once, it lists a part, such as \
+             the first few of each kind and the messages that lack a translation, says how \
+             much there is, and names the command that lists more, which may go on from a \
+             place with --next. With --path, and --kind where there is more than one long \
+             kind, it lists all that is there, part by part, and with --json all there is.",
             "It counts the text kept as written on purpose, by noIntent(), by an annotation \
-             with noIntent, or by translate=\"no\" on an element; --kept lists each with its \
-             place and the reason given for it, and --json always does.",
+             with noIntent, or by translate=\"no\" on an element; --kept lists them with \
+             their places and the reasons given for them, and --json always does.",
             "It counts the strings nothing decides about that no warning asks about, as each \
              reads as a name, such as done: it is in ASCII, with no space, and no capital \
-             begins it. --unasked lists each with its place, and with --json too.",
+             begins it. --unasked lists them with their places, and with --json too.",
         ],
     },
     Command {
@@ -567,9 +610,10 @@ pub(crate) const COMMANDS: [Command; 10] = [
         notes: &[
             "Reads intlify-release.json, which a production build writes at the top of \
              its output, recomputes the manifest's identity, and compares each file it \
-             names with the digest of the file's bytes. It names each file that is \
-             missing or differs, and an identity that is not the digest of the \
-             manifest's content. It reads no configuration file, and writes nothing.",
+             names with the digest of the file's bytes. It names the files that are \
+             missing or differ, the first few of many, or each with --json, and an \
+             identity that is not the digest of the manifest's content. It reads no \
+             configuration file, and writes nothing.",
         ],
     },
 ];

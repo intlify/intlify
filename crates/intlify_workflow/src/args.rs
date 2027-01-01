@@ -18,6 +18,7 @@ use std::slice;
 use crate::identity::shell_word;
 use crate::reason::{self, Reason};
 use crate::table::{self, Command, Opt, Takes, REPLACED};
+use crate::text::echoed;
 
 /// What the arguments ask for.
 #[derive(Debug)]
@@ -240,7 +241,10 @@ fn option(
         if let Some(value) = inline {
             return Err(Misuse::new(
                 command,
-                format!("Can't use --{name}={value}. --{name} takes no value."),
+                format!(
+                    "Can't use --{name}={}. --{name} takes no value.",
+                    echoed(value)
+                ),
             ));
         }
         return set(given, opt, "false");
@@ -261,7 +265,10 @@ fn take(
         Takes::Nothing => match inline {
             Some(value) => Err(Misuse::new(
                 command,
-                format!("Can't use --{name}={value}. --{name} takes no value."),
+                format!(
+                    "Can't use --{name}={}. --{name} takes no value.",
+                    echoed(value)
+                ),
             )),
             None => Ok(()),
         },
@@ -270,7 +277,10 @@ fn take(
             Some("false") => set(given, opt, "false"),
             Some(value) => Err(Misuse::new(
                 command,
-                format!("Can't use --{name}={value}. Use --{name} or --no-{name}."),
+                format!(
+                    "Can't use --{name}={}. Use --{name} or --no-{name}.",
+                    echoed(value)
+                ),
             )),
         },
         Takes::Value | Takes::List | Takes::Each => {
@@ -338,7 +348,7 @@ fn items(given: &mut Given, opt: &'static Opt, value: &str) -> Result<(), Misuse
         if given.list(opt).iter().any(|known| known == item) {
             return Err(Misuse::new(
                 given.command,
-                format!("Can't use --{name} {} twice.", shell_word(item)),
+                format!("Can't use --{name} {} twice.", shell_word(&echoed(item))),
             ));
         }
         given.options.push((opt, item.to_owned()));
@@ -349,7 +359,8 @@ fn items(given: &mut Given, opt: &'static Opt, value: &str) -> Result<(), Misuse
 /// A word that names nothing to `command`: a command below it, if it has
 /// any, or else an argument it does not take.
 fn unexpected(command: &'static Command, word: &str) -> Misuse {
-    let quoted = shell_word(word);
+    let shown = echoed(word);
+    let quoted = shell_word(&shown);
     if command.children().next().is_none() {
         return Misuse::new(
             command,
@@ -375,7 +386,7 @@ fn unexpected(command: &'static Command, word: &str) -> Misuse {
 fn unknown(command: &'static Command, option: &str) -> Misuse {
     let mut misuse = Misuse::new(
         command,
-        format!("Unknown option {option} for {}.", command.name()),
+        format!("Unknown option {} for {}.", echoed(option), command.name()),
     );
     misuse.reason = &reason::UNKNOWN_OPTION;
     misuse.option = Some(option.to_owned());
@@ -408,14 +419,17 @@ fn unknown(command: &'static Command, option: &str) -> Misuse {
 /// The name among `names` closest to `typed`, when it is close enough to
 /// be what was meant: a few edits away, or the one name that starts with
 /// it. The first of the nearest wins.
-fn closest<S: AsRef<str>>(typed: &str, names: impl Iterator<Item = S>) -> Option<String> {
+pub(crate) fn closest<S: AsRef<str>>(
+    typed: &str,
+    names: impl Iterator<Item = S>,
+) -> Option<String> {
     let names: Vec<String> = names.map(|name| name.as_ref().to_owned()).collect();
     // In characters, as the edits are.
     let length = typed.chars().count();
     let near = names
         .iter()
         .map(|name| (distance(typed, name), name))
-        .filter(|(edits, name)| *edits <= (length.max(name.len()) / 3).max(1))
+        .filter(|(edits, name)| *edits <= (length.max(name.chars().count()) / 3).max(1))
         .min_by_key(|(edits, _)| *edits)
         .map(|(_, name)| name.clone());
     near.or_else(|| {
@@ -452,7 +466,7 @@ fn distance(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::{AGENTS, CONFIG, JSON, PROFILE, TARGET_LOCALE};
+    use crate::table::{AGENTS, CONFIG, JSON, PATH, PROFILE, TARGET_LOCALE};
 
     fn args(text: &str) -> Vec<String> {
         text.split_whitespace().map(str::to_owned).collect()
@@ -705,10 +719,24 @@ mod tests {
     }
 
     #[test]
+    fn a_path_is_one_value_each_time_with_the_commas_in_its_name() {
+        let given = run("status --path src/a,b.ts --path src --path=src/c.ts");
+        assert_eq!(given.list(&PATH), ["src/a,b.ts", "src", "src/c.ts"]);
+    }
+
+    #[test]
     fn a_single_value_is_given_once() {
         assert_eq!(
             misuse("sync --profile a --profile b"),
             "Can't use --profile twice."
+        );
+        assert_eq!(
+            misuse("status --kind a --kind b"),
+            "Can't use --kind twice."
+        );
+        assert_eq!(
+            misuse("status --kept --next a:1:2 --next b:1:2"),
+            "Can't use --next twice."
         );
         assert_eq!(
             misuse("--config a.json sync --config=a.json"),
@@ -913,9 +941,26 @@ mod tests {
         assert_eq!(closest("prxyzct", names.iter()), None);
         // How near is told in characters, not in their bytes.
         assert_eq!(closest("初期設定", ["cwd"].iter()), None);
+        assert_eq!(closest("cwd", ["初期設定"].iter()), None);
+        assert_eq!(
+            closest("初期設置", ["初期設定"].iter()),
+            Some("初期設定".to_owned())
+        );
         // The first of the nearest wins.
         assert_eq!(closest("ab", ["ac", "ad"].iter()), Some("ac".to_owned()));
         // A start two names share suggests neither.
         assert_eq!(closest("pro", ["project", "profile"].iter()), None);
+    }
+
+    #[test]
+    fn two_letters_are_enough_of_the_only_name_that_starts_with_them() {
+        let names = ["components", "pages"];
+        for (typed, close) in [
+            ("co", Some("components")),
+            ("pa", Some("pages")),
+            ("c", None),
+        ] {
+            assert_eq!(closest(typed, names.iter()).as_deref(), close, "{typed}");
+        }
     }
 }

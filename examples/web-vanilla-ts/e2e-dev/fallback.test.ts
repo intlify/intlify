@@ -18,6 +18,8 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const config = join(root, 'intlify.fallback.config.json')
 const store = join(root, '.intlify/store')
 const regional = join(store, 'ja-JP.json')
+/** The command that shows each message, for a configuration of these tests. */
+const STATUS = '`intlify status --path \\. .*intlify\\.(?:fallback|many)\\.config\\.json`'
 /** What these tests wrote, to remove after them. */
 const written: string[] = []
 
@@ -140,7 +142,9 @@ describe('a production build', () => {
     expect(said).toHaveLength(1)
     expect(said[0]).toMatch(/^info /)
     expect(said[0]).toMatch(/en-GB falls back to en for \d+ messages\n/)
-    expect(said[0]).toContain(`  ja-JP falls back to ja for ${messages} messages\n`)
+    expect(said[0]).toMatch(
+      new RegExp(`  ja-JP falls back to ja for ${messages} messages\\n  ${STATUS} shows each$`)
+    )
   })
 
   test('writes the same manifest from the same project', async () => {
@@ -178,10 +182,52 @@ describe('the dev server', () => {
     await server.transformRequest('virtual:intlify/locales')
     expect(logged.filter(message => message.includes('falls back'))).toEqual([
       expect.stringMatching(
-        /^info \[intlify\] en-GB falls back to en for \d+ messages\n {2}ja-JP falls back to ja for \d+ messages\n/
+        new RegExp(
+          `^info \\[intlify\\] en-GB falls back to en for \\d+ messages\\n  ja-JP falls back to ja for \\d+ messages\\n  ${STATUS} shows each$`
+        )
       )
     ])
     expect(logged.filter(message => message.includes('show their source text'))).toEqual([])
+  })
+})
+
+describe('a dev server of very many locales that fall back', () => {
+  test('says so of the first, and how many more there are', async () => {
+    const own = JSON.parse(readFileSync(config, 'utf8')) as { profiles: Record<string, Profile> }
+    const profile = own.profiles['web-app']
+    const letter = (n: number): string => String.fromCodePoint(97 + n)
+    const locales = Array.from(
+      { length: 200 },
+      (_, n) => letter(Math.floor(n / 26)) + letter(n % 26)
+    )
+      .filter(locale => !profile.requestedLocales.includes(locale))
+      .slice(0, 150)
+    for (const locale of locales) {
+      profile.requestedLocales.push(locale)
+      profile.messageFallback[locale] = ['en']
+    }
+    profile.coverage.rules.push({ requestedLocales: locales, mode: 'fallback-allowed' })
+    const many = join(root, 'intlify.many.config.json')
+    writeNew(many, own)
+    const logged: Logged = []
+    const server = await createServer({
+      root,
+      configFile: false,
+      customLogger: keeping(logged),
+      plugins: [intlify({ config: many })],
+      server: { middlewareMode: true, ws: false },
+      appType: 'custom'
+    })
+    try {
+      await server.transformRequest('virtual:intlify/locales')
+    } finally {
+      await server.close()
+    }
+    expect(logged.filter(message => message.includes('falls back'))).toEqual([
+      expect.stringMatching(
+        new RegExp(`^info (?:.*\\n){5}  147 more locales fall back\\n  ${STATUS} shows each$`)
+      )
+    ])
   })
 })
 

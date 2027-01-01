@@ -26,20 +26,23 @@
 //! warnings, which stop nothing there, are what `warnings` gives.
 //!
 //! What only the build tool finds, another page it serves and a module it
-//! bundles that no analysis reads, `outsideWarnings` words as the project's
-//! own warnings are. Only `devUpdate` writes, and only the registry, as an
-//! update in an explicitly enabled development session.
+//! bundles that no analysis reads, `outsideWarnings` gives as the project's
+//! own warnings are given. `warningsText` words the ones a reader is told of,
+//! as what else stops a build is worded: at a length that a reader takes in,
+//! with the command that lists the rest. Only `devUpdate` writes, and only the
+//! registry, as an update in an explicitly enabled development session.
 
 use std::path::{Path, PathBuf};
 
-use intlify_workflow::build::{self, Build, BuildFailure, Unbegun};
+use intlify_workflow::build::{self, Build, BuildFailure, Mode, Unbegun};
 use intlify_workflow::config::{read_config, ProjectConfig};
 use intlify_workflow::html::warnings_in_page;
 use intlify_workflow::identity::{
-    intlify_line, kinds, options_from, options_from_anywhere, update_in_development, UpdateReport,
-    Warning,
+    options_from, options_from_anywhere, update_in_development, About, UpdateReport, Warning,
 };
 use intlify_workflow::imports::named_files;
+use intlify_workflow::kinds::{kinds, Kind, Means, Told};
+use intlify_workflow::log;
 use intlify_workflow::place::Place;
 use intlify_workflow::release::{self, Output};
 use intlify_workflow::serving::{Serving, Unserved};
@@ -73,9 +76,11 @@ pub struct ReleaseOutput {
     pub code: Uint8Array,
 }
 
-fn config_of(config: &str, profile: Option<&str>) -> Result<ProjectConfig> {
+/// The configuration file at `config` with `profile`, for a build of `mode`,
+/// whose reader is told why when it cannot be read.
+fn config_of(config: &str, profile: Option<&str>, mode: Mode) -> Result<ProjectConfig> {
     read_config(Path::new(config), profile)
-        .map_err(|failure| Error::from_reason(failure.in_a_build(&here())))
+        .map_err(|failure| Error::from_reason(failure.in_a_build(mode, &here())))
 }
 
 /// The directory the build tool runs in, where the reader of what it prints
@@ -95,16 +100,21 @@ fn options_here(config: &str, profile: Option<&str>) -> Vec<String> {
 /// profile.
 fn unserved(env: &Env, failure: &Unserved, config: &str, profile: Option<&str>) -> Error {
     match failure {
-        Unserved::Configuration(failure) => Error::from_reason(failure.in_a_build(&here())),
-        Unserved::Build(failure) => failed(env, failure, &options_here(config, profile)),
+        Unserved::Configuration(failure) => {
+            Error::from_reason(failure.in_a_build(Mode::Development, &here()))
+        }
+        Unserved::Build(failure) => {
+            let options = options_here(config, profile);
+            failed(env, failure, Mode::Development, &options)
+        }
     }
 }
 
-/// The error of a failed build, with the place of the first declaration it
-/// names as `place`, when it names one. Each command it names is given
-/// `options`.
-fn failed(env: &Env, failure: &BuildFailure, options: &[String]) -> Error {
-    placed_at(env, &failure.report(options), failure.place())
+/// The error of a failed build of `mode`, with the place of the first
+/// declaration it names as `place`, when it names one. Each command it names
+/// is given `options`.
+fn failed(env: &Env, failure: &BuildFailure, mode: Mode, options: &[String]) -> Error {
+    placed_at(env, &failure.report(mode, options), failure.place())
 }
 
 /// The error that says `said`, with `place`, when there is one.
@@ -118,8 +128,8 @@ fn placed_at(env: &Env, said: &str, place: Option<&Place>) -> Error {
             "place",
             FailurePlace {
                 path: place.path.clone(),
-                line: u32::try_from(place.line).unwrap_or(u32::MAX),
-                column: u32::try_from(place.column).unwrap_or(u32::MAX),
+                line: number(place.line),
+                column: number(place.column),
             },
         )?;
         Ok(Error::from(error.to_unknown()))
@@ -130,9 +140,12 @@ fn placed_at(env: &Env, said: &str, place: Option<&Place>) -> Error {
 /// One kind of warning.
 #[napi(object)]
 pub struct WarningKind {
-    /// Its code, what it means and how to fix it, each on a line of its own;
-    /// or a sentence, for one the build reports without a code.
-    pub said: String,
+    /// Its code; or a sentence, for one that only the build reports.
+    pub reason: String,
+    /// What the code means; none for a sentence.
+    pub meaning: Option<String>,
+    /// How to fix it; none for a sentence.
+    pub fix: Option<String>,
     /// Each place it is reported at.
     pub places: Vec<WarnedPlace>,
 }
@@ -140,36 +153,129 @@ pub struct WarningKind {
 /// One place a warning is reported at.
 #[napi(object)]
 pub struct WarnedPlace {
-    /// The place, with the text there.
-    pub shown: String,
-    /// The same without the line and the column, which an edit elsewhere in
-    /// the file moves.
+    /// The path of its file below the project root, with `/` separators.
+    pub path: String,
+    /// The line, from 1, or 0 for the whole file.
+    pub line: u32,
+    /// The column in characters, from 1, or 0 for the whole file.
+    pub column: u32,
+    /// The text there; none for the whole file.
+    pub text: String,
+    /// What the warning is about besides its place, if anything.
+    pub about: Option<String>,
+    /// The place and all that is said of it without the line and the column,
+    /// which an edit elsewhere in the file moves.
     pub subject: String,
 }
 
 /// Each kind of `warnings`, with its places.
 fn warning_kinds<'a>(warnings: impl IntoIterator<Item = &'a Warning>) -> Vec<WarningKind> {
-    kinds(warnings)
-        .into_iter()
-        .map(|kind| WarningKind {
-            said: kind.said,
-            places: kind
-                .places
-                .into_iter()
-                .map(|place| WarnedPlace {
-                    shown: place.shown,
-                    subject: place.subject,
-                })
-                .collect(),
-        })
-        .collect()
+    kinds(warnings).into_iter().map(given).collect()
+}
+
+/// `kind` as the build tool is given it.
+fn given(kind: Kind) -> WarningKind {
+    let (meaning, fix) = kind.means.map(|means| (means.meaning, means.fix)).unzip();
+    let places = kind.places.into_iter().map(|told| WarnedPlace {
+        subject: told.subject(),
+        about: told.about.as_ref().map(About::to_string),
+        line: number(told.place.line),
+        column: number(told.place.column),
+        path: told.place.path,
+        text: told.place.text,
+    });
+    WarningKind {
+        reason: kind.reason,
+        meaning,
+        fix,
+        places: places.collect(),
+    }
+}
+
+/// The kind the build tool was [`given`], as it gives it back.
+fn taken(kind: WarningKind) -> Kind {
+    let means = kind.meaning.zip(kind.fix);
+    let places = kind.places.into_iter().map(|told| Told {
+        place: Place {
+            path: told.path,
+            line: told.line as usize,
+            column: told.column as usize,
+            text: told.text,
+        },
+        about: told.about.map(About::Name),
+    });
+    Kind {
+        reason: kind.reason,
+        means: means.map(|(meaning, fix)| Means { meaning, fix }),
+        places: places.collect(),
+    }
+}
+
+/// A line, or a column, as the build tool is given it.
+fn number(from: usize) -> u32 {
+    u32::try_from(from).unwrap_or(u32::MAX)
+}
+
+/// Some warnings of a project, to tell a reader of.
+#[napi(object)]
+pub struct Telling {
+    /// Those of the project, of which `intlify status` lists each that has a
+    /// code.
+    pub listed: Vec<WarningKind>,
+    /// Those of `outsideWarnings`, which no command lists.
+    pub outside: Vec<WarningKind>,
+    /// All the project has in the files of those `listed`, or none where they
+    /// are all.
+    pub beside: Vec<WarningKind>,
+    /// Whether they stop a production build.
+    pub stops: bool,
+    /// How many of their places the reader was not told of before; none where
+    /// they were told of no warning.
+    pub news: Option<u32>,
+    /// Whether a command stops too at what keeps the project from being built.
+    pub stops_commands: bool,
+}
+
+/// What is said of some warnings.
+#[napi(object)]
+pub struct WordedWarnings {
+    /// It, for one log entry, or for the error of a production build.
+    pub text: String,
+    /// Those it leaves out that no command lists: each kind with those of its
+    /// places. The next text is to say them.
+    pub unsaid: Vec<WarningKind>,
+}
+
+/// Word warnings for one log entry, or for the error of a production build
+/// that stops at them: how many there are, then each kind, with what it
+/// means, how to fix it, and its places. Where that is more than a reader
+/// takes in, the first of its places, and how many there are. The command that
+/// lists the rest of the project's own is run where the build tool runs, and
+/// reads the configuration file at `config` and the profile.
+#[napi]
+pub fn warnings_text(telling: Telling, config: String, profile: Option<String>) -> WordedWarnings {
+    let kinds = |given: Vec<WarningKind>| given.into_iter().map(taken).collect();
+    let telling = log::Telling {
+        listed: kinds(telling.listed),
+        outside: kinds(telling.outside),
+        beside: kinds(telling.beside),
+        stops: telling.stops,
+        news: telling.news.map(|news| news as usize),
+        stops_commands: telling.stops_commands,
+    };
+    let options = options_here(&config, profile.as_deref());
+    let worded = log::warnings(telling, &options);
+    WordedWarnings {
+        text: worded.text,
+        unsaid: worded.unsaid.into_iter().map(given).collect(),
+    }
 }
 
 /// Begin a production build: prepare it from the project's files. One that
 /// cannot begin says the project's warnings too.
 #[napi]
 pub fn build_start(env: Env, config: String, profile: Option<String>) -> Result<ProductionBuild> {
-    let project = config_of(&config, profile.as_deref())?;
+    let project = config_of(&config, profile.as_deref(), Mode::Production)?;
     let build = build::begin(&project).map_err(|unbegun: Box<Unbegun>| {
         let options = options_here(&config, profile.as_deref());
         placed_at(&env, &unbegun.report(&options), unbegun.failure.place())
@@ -224,7 +330,9 @@ impl ProductionBuild {
             // What changed is said as it is where the build ends.
             self.check(env)?;
         }
-        transformed(&env, &self.build, &path, lowered)
+        let options = || options_here(&self.config, self.profile.as_deref());
+        let unit = self.build.read(&path);
+        transformed(&env, unit, lowered, Mode::Production, options)
     }
 
     /// The generated module that formats the project's messages in `locale`.
@@ -237,7 +345,8 @@ impl ProductionBuild {
     /// build reports and does not stop at.
     #[napi]
     pub fn catalog_module(&self) -> CatalogModule {
-        catalog_of(&self.build)
+        let options = options_here(&self.config, self.profile.as_deref());
+        catalog_of(&self.build, &options)
     }
 
     /// Read the project's files again, and fail, naming what changed, when
@@ -275,11 +384,12 @@ impl ProductionBuild {
     /// The project's configuration, as its file is now, once the project is
     /// found to be as it was where the build began.
     fn checked(&self, env: &Env) -> Result<ProjectConfig> {
-        let project = config_of(&self.config, self.profile.as_deref())?;
+        let project = config_of(&self.config, self.profile.as_deref(), Mode::Production)?;
         self.build.unchanged(&project).map_err(|failure| {
             failed(
                 env,
                 &failure,
+                Mode::Production,
                 &options_here(&self.config, self.profile.as_deref()),
             )
         })?;
@@ -344,7 +454,8 @@ impl DevelopmentBuild {
         code: String,
     ) -> Result<TransformedUnit> {
         let build = self.served(&env)?;
-        transformed(&env, build, &path, build.transform(&path, &code))
+        let (unit, lowered) = (build.read(&path), build.transform(&path, &code));
+        transformed(&env, unit, lowered, Mode::Development, || self.options())
     }
 
     /// Lower one source unit as `transformUnit` does, for a script that is no
@@ -358,7 +469,8 @@ impl DevelopmentBuild {
         code: String,
     ) -> Result<TransformedUnit> {
         let build = self.served(&env)?;
-        transformed(&env, build, &path, build.transform_script(&path, &code))
+        let (unit, lowered) = (build.read(&path), build.transform_script(&path, &code));
+        transformed(&env, unit, lowered, Mode::Development, || self.options())
     }
 
     /// The generated module that formats the project's messages in `locale`.
@@ -372,22 +484,17 @@ impl DevelopmentBuild {
     /// build reports and does not stop at.
     #[napi]
     pub fn catalog_module(&mut self, env: Env) -> Result<CatalogModule> {
-        self.served(&env).map(catalog_of)
+        let options = self.options();
+        self.served(&env).map(|build| catalog_of(build, &options))
     }
 
-    /// The messages shown as source text, one line each, named by the place
-    /// and text of their declaration.
+    /// The messages shown as source text, named by the place and the text of
+    /// their declarations, worded for one log entry as `warningsText` words the
+    /// warnings; empty when there is none.
     #[napi]
-    pub fn untranslated(&mut self, env: Env) -> Result<Vec<String>> {
-        let build = self.served(&env)?;
-        Ok(build
-            .untranslated()
-            .iter()
-            .map(|requirement| match build.place_of(&requirement.intent_id) {
-                Some(place) => format!("{place}  in {}", requirement.locale),
-                None => format!("{} in {}", requirement.intent_id, requirement.locale),
-            })
-            .collect())
+    pub fn untranslated(&mut self, env: Env) -> Result<String> {
+        let options = self.options();
+        Ok(log::untranslated(self.served(&env)?, &options))
     }
 
     /// What the server warns of, which stops at none of it: the warnings of
@@ -402,11 +509,18 @@ impl DevelopmentBuild {
         Ok(ProjectWarnings {
             kinds: warning_kinds(&warned.warnings),
             whole: warned.whole,
+            stops_commands: warned.stops_commands,
         })
     }
 }
 
 impl DevelopmentBuild {
+    /// The options that make a command a reader runs where the server runs
+    /// read the same project.
+    fn options(&self) -> Vec<String> {
+        options_here(&self.config, self.profile.as_deref())
+    }
+
     /// The build that serves every module.
     fn served(&mut self, env: &Env) -> Result<&Build> {
         self.serving
@@ -424,6 +538,8 @@ pub struct ProjectWarnings {
     /// one from being made, only those of the project are known, and none of
     /// how a translation formats a parameter.
     pub whole: bool,
+    /// Whether a command stops too at what keeps one from being made.
+    pub stops_commands: bool,
 }
 
 /// A page the build tool serves besides the project's `index.html`.
@@ -452,7 +568,12 @@ pub struct UnreadModule {
 /// The warnings of each of `pages`, and of each of `modules`. A production
 /// build stops at each of them.
 #[napi]
-pub fn outside_warnings(pages: Vec<ServedPage>, modules: Vec<UnreadModule>) -> Vec<WarningKind> {
+pub fn outside_warnings(
+    pages: Vec<ServedPage>,
+    mut modules: Vec<UnreadModule>,
+) -> Vec<WarningKind> {
+    // The build tool reads them in another order each time.
+    modules.sort_by(|one, other| one.path.cmp(&other.path));
     let mut warnings = Vec::new();
     for page in &pages {
         warnings.extend(warnings_in_page(&page.path, &page.html));
@@ -478,17 +599,19 @@ pub struct TransformedUnit {
     pub code: Option<String>,
 }
 
-/// What `build` made of the module at `path`, which it lowered to `lowered`.
+/// What a build of `mode` made of a module, which is a `unit` of the project
+/// or none: what it `lowered` it to. A command that a failure names is given
+/// `options`.
 fn transformed(
     env: &Env,
-    build: &Build,
-    path: &str,
+    unit: bool,
     lowered: std::result::Result<Option<String>, BuildFailure>,
+    mode: Mode,
+    options: impl FnOnce() -> Vec<String>,
 ) -> Result<TransformedUnit> {
     Ok(TransformedUnit {
-        unit: build.read(path),
-        // What stops a lowering is in the module, and no command settles it.
-        code: lowered.map_err(|failure| failed(env, &failure, &[]))?,
+        unit,
+        code: lowered.map_err(|failure| failed(env, &failure, mode, &options()))?,
     })
 }
 
@@ -508,9 +631,8 @@ pub struct CatalogModule {
     /// The build's warnings.
     pub warnings: Vec<WarningKind>,
     /// What the build shows in another locale than the one requested, as the
-    /// configuration allows: one line for each requested locale that shows
-    /// any.
-    pub fallbacks: Vec<String>,
+    /// configuration allows, for one log entry; empty where nothing is.
+    pub fallbacks: String,
 }
 
 /// The module of `locale` that `build` generated.
@@ -522,12 +644,12 @@ fn module_of(build: &Build, locale: &str) -> Result<String> {
 }
 
 /// The module that lists each requested locale's module, and what `build`
-/// reports.
-fn catalog_of(build: &Build) -> CatalogModule {
+/// reports; a command that names is given `options`.
+fn catalog_of(build: &Build, options: &[String]) -> CatalogModule {
     CatalogModule {
         code: build.catalog_module(),
         warnings: warning_kinds(build.warnings()),
-        fallbacks: build.fallbacks().to_vec(),
+        fallbacks: log::fallbacks(build, options),
     }
 }
 
@@ -540,7 +662,7 @@ pub fn excluded_by(
     profile: Option<String>,
     path: String,
 ) -> Result<Option<String>> {
-    Ok(config_of(&config, profile.as_deref())?
+    Ok(config_of(&config, profile.as_deref(), Mode::Development)?
         .exclude
         .excluded_by(&path)
         .map(|pattern| pattern.as_str().to_owned()))
@@ -568,14 +690,6 @@ pub fn files_named(path: String, code: String) -> FilesNamed {
     }
 }
 
-/// The command `words` of `intlify` as a line for a shell, with the options
-/// that make it read the configuration file at `config` and the profile when
-/// it is run where the build tool runs.
-#[napi]
-pub fn command_here(words: String, config: String, profile: Option<String>) -> String {
-    intlify_line(&words, &options_here(&config, profile.as_deref()))
-}
-
 /// Update the registry in a development session, and describe what changed,
 /// with each message that is gone. An edit that needs an explicit decision
 /// fails with the reason and the `intlify registry confirm` command that
@@ -585,9 +699,9 @@ pub fn command_here(words: String, config: String, profile: Option<String>) -> S
 #[napi]
 pub fn dev_update(config: String, profile: Option<String>) -> Result<String> {
     let options = options_from_anywhere(Path::new(&config), profile.as_deref());
-    let config = config_of(&config, profile.as_deref())?;
+    let config = config_of(&config, profile.as_deref(), Mode::Development)?;
     match update_in_development(&config)
-        .map_err(|failure| Error::from_reason(failure.report(&options)))?
+        .map_err(|failure| Error::from_reason(failure.report_in(Mode::Development, &options)))?
         .report
     {
         UpdateReport::Unchanged => Ok(String::new()),

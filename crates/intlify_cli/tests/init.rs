@@ -251,12 +251,17 @@ fn init_that_stops_hands_over_every_place_in_one_document() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|item| {
-                format!(
-                    "{} {}",
-                    item["reason"].as_str().unwrap(),
-                    item["field"].as_str().unwrap()
-                )
+            .flat_map(|kind| {
+                let places = kind["places"].as_array().unwrap();
+                places.iter().map(|place| {
+                    format!(
+                        "{} {}:{}:{}",
+                        kind["reason"].as_str().unwrap(),
+                        place["path"].as_str().unwrap(),
+                        place["line"],
+                        place["column"]
+                    )
+                })
             })
             .collect()
     };

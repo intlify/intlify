@@ -241,12 +241,15 @@ pub(crate) fn place_in(path: &str, bytes: &[u8], range: ByteRange) -> Place {
     Lines::new(bytes).place(path, range)
 }
 
-/// The start of `text`, as a place shows it: on one line, and with `…` after
-/// it when there is more.
+/// What comes after the start of a text of which there is more.
+pub(crate) const SHORTENED: char = '…';
+
+/// The start of `text`, as a place shows it: on one line, and with
+/// [`SHORTENED`] after it when there is more.
 pub(crate) fn excerpt(text: &str) -> String {
     let mut shown: String = text.chars().take(SHOWN).collect();
     if shown.len() < text.len() {
-        shown.push('…');
+        shown.push(SHORTENED);
     }
     on_one_line(&shown)
 }

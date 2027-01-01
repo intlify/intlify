@@ -21,31 +21,34 @@
 //! directory it is given, against the Release manifest there. The commands,
 //! their options and their help come from one table.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use intlify_store::CandidateWarning;
+use intlify_sync::place_key;
 use serde_json::json;
 
 use crate::args::{self, Asked, Given, Misuse};
-use crate::build::Listing;
-use crate::config::read_config;
+use crate::config::{read_config, ProjectConfig};
+use crate::findings::{Findings, Onward};
+use crate::fit::{fitted, Form, MOST};
 use crate::help;
 use crate::identity::{
     self, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
     UpdateOutcome, UpdateReport, Warning,
 };
-use crate::kept::{self, Kept};
-use crate::place::{excerpt, on_one_line, Place};
+use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::release::{self, Verification, MANIFEST_FILE};
 use crate::report::{self, next_json, Context, Failure, InitAgain, Next};
 use crate::scaffold::{self, Request, SectionChange, AGENTS_FILE, CLAUDE_FILE, CLAUDE_IMPORT};
+use crate::scope::{NoScope, Scope, WHOLE};
 use crate::sources::SOURCE_DIR;
+use crate::status::{check_failed, listed_json, listed_text, Shows};
 use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
-use crate::table::{self, Command};
+use crate::table::{self, Command, Opt};
 use crate::text;
-use crate::translations::{fallback_line, TranslationProblem};
 
 /// The name of the configuration file read when none is named.
 pub const DEFAULT_CONFIG: &str = "intlify.config.json";
@@ -156,7 +159,11 @@ fn helped(command: &Command, reporter: Reporter) -> CommandOutput {
 fn misused(misuse: &Misuse, reporter: Reporter) -> CommandOutput {
     let failure = report::usage_failure(misuse);
     match reporter {
-        Reporter::Text => CommandOutput::stopped(failure.exit_code(), text::error(&failure, &[])),
+        Reporter::Text => {
+            let onward = Onward::from(&failure.found, &[]);
+            let said = text::error(&failure, Form::WHOLE, None, &onward);
+            CommandOutput::stopped(failure.exit_code(), said)
+        }
         Reporter::Json => failed(&failure),
     }
 }
@@ -173,31 +180,44 @@ fn succeeded(document: &serde_json::Value) -> CommandOutput {
     CommandOutput::success(format!("{document}\n"))
 }
 
+/// The output of the command of `context`, which failed as `failure` says.
+fn stopped(failure: &Failure, context: &Context<'_>, reporter: Reporter) -> CommandOutput {
+    match reporter {
+        Reporter::Text => failed_text(failure, context),
+        Reporter::Json => failed(failure),
+    }
+}
+
 /// The output of a command that failed as `failure` says, for a reader: the
-/// error on standard error, whose lists point at the command run with
-/// `--json` to show them all.
+/// error on standard error, whose lists point at the command that shows more
+/// of them.
 fn failed_text(failure: &Failure, context: &Context<'_>) -> CommandOutput {
-    CommandOutput::stopped(
-        failure.exit_code(),
-        text::error(failure, &with_json(context)),
-    )
+    let onward = Onward::from(&failure.found, context.options);
+    // A list that goes on has to come to an end.
+    fitted(failure.found.places_on(), 1, |form| {
+        let said = text::error(failure, form, Some(&context.as_json()), &onward);
+        CommandOutput::stopped(failure.exit_code(), said)
+    })
 }
 
-/// The command of `context` again, with `--json`, which shows every item of
-/// what its text cuts short.
-fn with_json(context: &Context<'_>) -> Vec<String> {
-    let mut argv = intlify_words(context.words, context.options);
-    argv.push("--json".to_owned());
-    argv
-}
-
-/// `intlify`, the words of a command, and `options`, each a word of its own.
-fn intlify_words(words: &str, options: &[String]) -> Vec<String> {
-    std::iter::once("intlify")
-        .chain(words.split(' '))
-        .map(str::to_owned)
-        .chain(options.iter().cloned())
-        .collect()
+/// The command that shows the messages at `places`, each with its ID, given
+/// `options`: those of their files, or, where these are many, of every file.
+/// Where each `is_new`, none has a translation, and the list of the project
+/// has those first.
+fn messages_at<'a>(
+    places: impl Iterator<Item = &'a Place>,
+    is_new: bool,
+    options: &[String],
+) -> Next {
+    let mut files: BTreeSet<&str> = places.map(|place| place.path.as_str()).collect();
+    if is_new {
+        files.clear();
+    } else if files.len() > text::SHOWN {
+        files = BTreeSet::from([SOURCE_DIR]);
+    }
+    let words = files.iter().flat_map(|file| option_words("--path", file));
+    let words: Vec<String> = words.chain(options.iter().cloned()).collect();
+    Next::of("status", &words, "to see them all")
 }
 
 /// The output of a command that succeeded, for a reader: `receipt` on
@@ -227,7 +247,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         Some(dir) if !cwd.join(dir).is_dir() => {
             let message = format!(
                 "Can't use --cwd {}: it is not a directory.",
-                shell_word(dir)
+                shell_word(&text::echoed(dir))
             );
             return misused(&Misuse::new(command, message), reporter);
         }
@@ -252,6 +272,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         options: &options,
         located: &located,
         own: &own,
+        scope: &WHOLE,
     };
     let operation = match command.path {
         ["init"] => return init(given, &root, &config, &context, reporter, terminal),
@@ -260,23 +281,10 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         ["registry", "confirm"] => Operation::Confirm,
         ["sync"] => Operation::Sync,
         ["import"] => Operation::Import,
-        _ => {
-            let [kept, unasked] =
-                [&table::KEPT, &table::UNASKED].map(|option| given.switch(option));
-            if kept && unasked {
-                let message =
-                    "Can't use --kept with --unasked: each is listed in place of the messages.";
-                return misused(&Misuse::new(command, message.to_owned()), reporter);
-            }
-            Operation::Status {
-                check: given.switch(&table::CHECK),
-                shows: match (kept, unasked) {
-                    (true, _) => Shows::Kept,
-                    (_, true) => Shows::Unasked,
-                    _ => Shows::Messages,
-                },
-            }
-        }
+        _ => match status_asked(given, reporter) {
+            Ok(operation) => operation,
+            Err(message) => return misused(&Misuse::new(command, message), reporter),
+        },
     };
     let revise = given.list(&table::REVISE);
     let choices = if operation == Operation::Confirm {
@@ -287,18 +295,84 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
     } else {
         Vec::new()
     };
-    execute(
-        operation,
-        &config_path,
-        profile,
-        &Named {
-            choices: &choices,
-            revise: &revise,
-        },
-        &context,
-        reporter,
-        terminal,
-    )
+    let named = Named {
+        choices: &choices,
+        revise: &revise,
+    };
+    let config = match read_config(&config_path, profile) {
+        Ok(config) => config,
+        Err(failure) => {
+            return stopped(
+                &report::config_failure(&failure, &context),
+                &context,
+                reporter,
+            )
+        }
+    };
+    let (paths, kind) = (given.list(&table::PATH), given.value(&table::KIND));
+    let from = given.value(&table::NEXT);
+    let scope = match Scope::read(&paths, kind, from, &root, &config_path, &config) {
+        Ok(scope) => scope,
+        Err(NoScope {
+            message,
+            suggestion,
+        }) => {
+            let misuse = Misuse {
+                suggestion,
+                ..Misuse::new(command, message)
+            };
+            return misused(&misuse, reporter);
+        }
+    };
+    let context = Context {
+        scope: &scope,
+        ..context
+    };
+    match reporter {
+        Reporter::Json => execute_json(operation, &config, &named, &context),
+        Reporter::Text => execute(operation, &config, &named, &context, terminal),
+    }
+}
+
+/// What `given` asks `intlify status` to do, for `reporter` to report.
+fn status_asked(given: &Given, reporter: Reporter) -> Result<Operation, String> {
+    let check = given.switch(&table::CHECK);
+    let is_given = |option: &Opt| given.value(option).is_some();
+    if reporter == Reporter::Json && is_given(&table::NEXT) {
+        return Err("Can't use --next with --json, which lists all there is.".to_owned());
+    }
+    if check {
+        if let Some(part) = [&table::PATH, &table::KIND, &table::NEXT]
+            .into_iter()
+            .find(|option| is_given(option))
+        {
+            return Err(format!(
+                "Can't use --check with --{}: a check is of the whole project.",
+                part.name
+            ));
+        }
+    }
+    let lists = [
+        (&table::KIND, is_given(&table::KIND), Shows::Kind),
+        (&table::KEPT, given.switch(&table::KEPT), Shows::Kept),
+        (
+            &table::UNASKED,
+            given.switch(&table::UNASKED),
+            Shows::Unasked,
+        ),
+    ];
+    let mut asked = lists.into_iter().filter(|(_, is_asked, _)| *is_asked);
+    let shows = match (asked.next(), asked.next()) {
+        (Some((one, ..)), Some((other, ..))) => {
+            return Err(format!(
+                "Can't use --{} with --{}: each is listed in place of the messages.",
+                one.name, other.name
+            ))
+        }
+        (Some((.., shows)), None) => shows,
+        _ => Shows::Messages,
+    };
+    Ok(Operation::Status { check, shows })
 }
 
 /// Check the output in the directory `given` names, `dist` unless it names
@@ -329,10 +403,15 @@ fn verify_release(
     };
     match reporter {
         Reporter::Json => failed(&failure),
-        Reporter::Text => CommandOutput::stopped(
-            failure.exit_code(),
-            text::error(&failure, &verify_line(given.operand.as_deref(), &options)),
-        ),
+        Reporter::Text => {
+            let words = verify_line(given.operand.as_deref(), &options);
+            let all = Next::words(words, "to see them all");
+            let onward = Onward::from(&failure.found, &[]);
+            fitted(0, 0, |form| {
+                let said = text::error(&failure, form, Some(&all), &onward);
+                CommandOutput::stopped(failure.exit_code(), said)
+            })
+        }
     }
 }
 
@@ -416,10 +495,7 @@ fn init(
         Ok(report) => report,
         Err(failure) => {
             let refused = report::scaffold_failure(&failure, context, &init_again(given, context));
-            return match reporter {
-                Reporter::Text => failed_text(&refused, context),
-                Reporter::Json => failed(&refused),
-            };
+            return stopped(&refused, context, reporter);
         }
     };
     let registered = given
@@ -434,11 +510,25 @@ fn init(
         ..*context
     };
     match (registered, reporter) {
-        (Ok(outcome), Reporter::Text) => receipted(
-            terminal,
-            Some(&config.display().to_string()),
-            initialized(dir, config, &written, outcome.as_ref(), context.located),
-        ),
+        (Ok(outcome), Reporter::Text) => {
+            let warnings = outcome.as_ref().map(|outcome| &outcome.warnings[..]);
+            let found = Findings::new(&[], warnings.unwrap_or_default(), &WHOLE);
+            let onward = Onward::from(&found, context.located);
+            fitted(0, 0, |form| {
+                receipted(
+                    terminal,
+                    Some(&config.display().to_string()),
+                    initialized(
+                        dir,
+                        config,
+                        &written,
+                        outcome.as_ref(),
+                        (&found, &onward, form),
+                        context.located,
+                    ),
+                )
+            })
+        }
         (Ok(outcome), Reporter::Json) => succeeded(&initialized_json(
             config,
             &written,
@@ -447,14 +537,19 @@ fn init(
         )),
         (Err(failure), Reporter::Text) => {
             let stopped = report::unregistered(&failure, &update);
-            CommandOutput {
-                exit_code: stopped.exit_code(),
-                ..receipted(
-                    terminal,
-                    Some(&config.display().to_string()),
-                    uninitialized(dir, config, &written, &stopped, &update),
-                )
-            }
+            let onward = Onward::from(&stopped.found, update.options);
+            fitted(0, 0, |form| {
+                let why = text::error(&stopped, form, Some(&update.as_json()), &onward);
+                let settles = stopped.found.warns_of_a_stop();
+                CommandOutput {
+                    exit_code: stopped.exit_code(),
+                    ..receipted(
+                        terminal,
+                        Some(&config.display().to_string()),
+                        uninitialized(dir, config, &written, (&why, settles), update.options),
+                    )
+                }
+            })
         }
         (Err(failure), Reporter::Json) => {
             let mut stopped = report::unregistered(&failure, &update);
@@ -517,10 +612,7 @@ fn initialized_json(
     let warnings = outcome.map_or(&[][..], |outcome| &outcome.warnings);
     let mut document = written_json(config, written, outcome.map(|outcome| &outcome.report));
     document.insert("outcome".to_owned(), json!("created"));
-    document.insert(
-        "warnings".to_owned(),
-        warnings.iter().map(report::warning).collect(),
-    );
+    document.insert("warnings".to_owned(), json!(report::warnings(warnings)));
     let when = if outcome.is_none() {
         "To give each message in the sources an ID, and after each edit of UI text"
     } else if warnings.iter().any(Warning::stops_a_check) {
@@ -629,16 +721,16 @@ fn plugin_call(config: &Path) -> String {
 }
 
 /// What `intlify init`, run in `dir`, wrote, what the update that followed it
-/// did, unless it was not to run, and what to do next; each command it
-/// suggests is given `options`.
+/// did, unless it was not to run, with the warnings it `found`, in a form, and
+/// what to do next; each command it suggests is given `options`.
 fn initialized(
     dir: &Path,
     config: &Path,
     written: &scaffold::Report,
     outcome: Option<&UpdateOutcome>,
+    (found, onward, form): (&Findings, &Onward<'_>, Form),
     options: &[String],
 ) -> String {
-    let warnings = outcome.map_or(&[][..], |outcome| &outcome.warnings);
     let mut out = created(config, written);
     if let Some(UpdateReport::Updated(changes)) = outcome.map(|outcome| &outcome.report) {
         let given: Vec<String> = changes
@@ -651,7 +743,9 @@ fn initialized(
             "Created an identity registry in {STATE_DIR}, with an ID for {}",
             text::count(given.len(), "message", "messages")
         );
-        out.push_str(&text::shown(&given, &intlify_words("status", options)));
+        // None of them has a translation, and each of those is shown.
+        let all = Next::of("status", options, "to see them all");
+        out.push_str(&text::shown(&given, Some(&all), form));
     } else {
         let _ = writeln!(out, "Created an empty identity registry in {STATE_DIR}");
         if !written.config.root.join(SOURCE_DIR).is_dir() {
@@ -662,36 +756,41 @@ fn initialized(
             );
         }
     }
-    if !warnings.is_empty() {
-        out.push('\n');
-        out.push_str(&text::warnings(warnings));
+    for part in [found.warnings_text(form), onward.files_text(form)] {
+        if !part.is_empty() {
+            let _ = write!(out, "\n{part}");
+        }
     }
-    out.push_str(&steps_after_init(dir, config, warnings, options));
+    let more = onward.more(form);
+    let settles = found.warns_of_a_stop();
+    out.push_str(&steps_after_init(
+        dir,
+        config,
+        more.as_ref(),
+        settles,
+        options,
+    ));
     out
 }
 
 /// What `intlify init`, run in `dir`, wrote before the update that followed it
-/// `stopped`, which stays, why it stopped, and what to do next; each command
-/// it suggests is given the options of `update`.
+/// stopped, which stays, `why` that stopped, and what to do next, with how to
+/// settle its warnings when it `settles` some. Each command it suggests is given
+/// `options`.
 fn uninitialized(
     dir: &Path,
     config: &Path,
     written: &scaffold::Report,
-    stopped: &Failure,
-    update: &Context<'_>,
+    (why, settles): (&str, bool),
+    options: &[String],
 ) -> String {
     let mut out = created(config, written);
     let _ = writeln!(
         out,
         "Created an empty identity registry in {STATE_DIR}\nAll of this stays, so do not run intlify init again\n"
     );
-    out.push_str(&text::error(stopped, &with_json(update)));
-    out.push_str(&steps_after_init(
-        dir,
-        config,
-        &stopped.warned,
-        update.options,
-    ));
+    out.push_str(why);
+    out.push_str(&steps_after_init(dir, config, None, settles, options));
     out
 }
 
@@ -710,15 +809,24 @@ fn created(config: &Path, written: &scaffold::Report) -> String {
         .iter()
         .map(crate::exclude::Pattern::as_str)
         .collect();
+    let echoed = |given: &str| text::echoed(given).into_owned();
+    let locales: Vec<String> = project
+        .requested_locales
+        .iter()
+        .map(|locale| echoed(locale))
+        .collect();
     let mut members = vec![
-        ("projectId", project.owner.identity().as_str().to_owned()),
-        ("selectionScope", project.scope.as_str().to_owned()),
-        ("requestedLocales", project.requested_locales.join(", ")),
+        ("projectId", echoed(project.owner.identity().as_str())),
+        ("selectionScope", echoed(project.scope.as_str())),
+        ("requestedLocales", text::names(&locales)),
         (
             "defaultRequestedLocale",
-            project.default_requested_locale.clone(),
+            echoed(&project.default_requested_locale),
         ),
-        ("defaultSourceLocale", project.default_source_locale.clone()),
+        (
+            "defaultSourceLocale",
+            echoed(&project.default_source_locale),
+        ),
         ("sources.exclude", wrapped(&excluded, 26)),
     ];
     if !project.text_check {
@@ -780,9 +888,16 @@ fn vite_config(dir: &Path) -> &'static str {
 }
 
 /// What to do after `intlify init`, which wrote `config` as named from `dir`,
-/// where it runs, and whose update gave `warnings`; each command is given
+/// where it runs, and whose update gave a warning that stops a build when
+/// `settles`; `more` lists those it left out, and each command is given
 /// `options`.
-fn steps_after_init(dir: &Path, config: &Path, warnings: &[Warning], options: &[String]) -> String {
+fn steps_after_init(
+    dir: &Path,
+    config: &Path,
+    more: Option<&Next>,
+    settles: bool,
+    options: &[String],
+) -> String {
     let command = |words: &str| intlify_line(words, options);
     let mut plugin = vec!["import intlify from 'intlify/vite'".to_owned()];
     if config != Path::new(DEFAULT_CONFIG) {
@@ -791,7 +906,10 @@ fn steps_after_init(dir: &Path, config: &Path, warnings: &[Warning], options: &[
     }
     plugin.push(format!("plugins: [{}]", plugin_call(config)));
     let mut steps = Vec::new();
-    if warnings.iter().any(Warning::stops_a_check) {
+    if let Some(more) = more {
+        steps.push((more.when.clone(), vec![more.line()]));
+    }
+    if settles {
         steps.push((
             "Settle each warning as its fix says; this file helps decide about each string"
                 .to_owned(),
@@ -829,11 +947,13 @@ fn steps_after_init(dir: &Path, config: &Path, warnings: &[Warning], options: &[
 
 /// The options `given` names that only its command takes, as words in the
 /// order given, for a command that runs it again: the choices of
-/// `registry confirm`, for one.
+/// `registry confirm`, for one. Where a list went on from is not among them,
+/// as what runs again starts at the first.
 fn own_words(given: &Given) -> Vec<String> {
     let mut words = Vec::new();
     for (opt, value) in &given.options {
-        if table::GLOBALS.iter().any(|global| global.name == opt.name) {
+        let is_global = table::GLOBALS.iter().any(|global| global.name == opt.name);
+        if is_global || opt.name == table::NEXT.name {
             continue;
         }
         let name = format!("--{}", opt.name);
@@ -879,17 +999,6 @@ enum Operation {
     },
 }
 
-/// What `intlify status` lists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Shows {
-    /// Each message, with the state of its translations.
-    Messages,
-    /// The text kept as written.
-    Kept,
-    /// The strings that are not asked about.
-    Unasked,
-}
-
 /// What the command line names for a command to work on.
 #[derive(Clone, Copy)]
 struct Named<'a> {
@@ -906,6 +1015,14 @@ struct NamedChoice {
     place: String,
     from: Option<String>,
     reason: Option<String>,
+}
+
+impl NamedChoice {
+    /// The option it was given by, as an error names it.
+    fn echoed(&self) -> String {
+        let place = text::echoed(&self.place);
+        format!("--{} {}", self.flag, shell_word(&place))
+    }
 }
 
 /// The choices of `registry confirm`, in the order `given` names them: each
@@ -928,17 +1045,10 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
                 )
             }
             ("from", Some(choice)) if choice.flag == "allocate" => {
-                return Err(format!(
-                    "Can't use --from with --allocate {}.",
-                    shell_word(&choice.place)
-                ))
+                return Err(format!("Can't use --from with {}.", choice.echoed()))
             }
             ("from", Some(choice)) if choice.from.is_some() => {
-                return Err(format!(
-                    "Can't use --from twice with --{} {}.",
-                    choice.flag,
-                    shell_word(&choice.place)
-                ))
+                return Err(format!("Can't use --from twice with {}.", choice.echoed()))
             }
             ("from", Some(choice)) => choice.from = Some(value.clone()),
             ("reason", None) => {
@@ -946,9 +1056,8 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
             }
             ("reason", Some(choice)) if choice.reason.is_some() => {
                 return Err(format!(
-                    "Can't use --reason twice with --{} {}.",
-                    choice.flag,
-                    shell_word(&choice.place)
+                    "Can't use --reason twice with {}.",
+                    choice.echoed()
                 ))
             }
             ("reason", Some(choice)) => choice.reason = Some(value.clone()),
@@ -964,14 +1073,10 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
     named
         .into_iter()
         .map(|choice| {
+            let shown = choice.echoed();
             let kind = match (choice.flag, choice.from) {
                 ("allocate", _) => ChoiceKind::Allocate,
-                (flag, None) => {
-                    return Err(format!(
-                        "Can't use --{flag} {} without a --from.",
-                        shell_word(&choice.place)
-                    ))
-                }
+                (_, None) => return Err(format!("Can't use {shown} without a --from.")),
                 ("continue", Some(from)) => ChoiceKind::Continue(from),
                 (_, Some(from)) => ChoiceKind::Restore(from),
             };
@@ -984,30 +1089,20 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
         .collect()
 }
 
-/// Run `operation` with the configuration at `config_path`, read for
-/// `profile`, on what the command line `named`, where `context` says,
-/// writing to `terminal`.
+/// Run `operation` on the project of `config` and on what the command line
+/// `named`, where `context` says, writing to `terminal`.
 fn execute(
     operation: Operation,
-    config_path: &Path,
-    profile: Option<&str>,
+    config: &ProjectConfig,
     named: &Named<'_>,
     context: &Context<'_>,
-    reporter: Reporter,
     terminal: Terminal,
 ) -> CommandOutput {
-    if reporter == Reporter::Json {
-        return execute_json(operation, config_path, profile, named, context);
-    }
     let options = context.options;
-    let config = match read_config(config_path, profile) {
-        Ok(config) => config,
-        Err(failure) => return failed_text(&report::config_failure(&failure, context), context),
-    };
     let sync_failed =
         |failure: &SyncError| failed_text(&report::sync_failure(failure, context), context);
     match operation {
-        Operation::Init => match identity::init(&config) {
+        Operation::Init => match identity::init(config) {
             Ok(_) => receipted(
                 terminal,
                 Some(STATE_DIR),
@@ -1021,43 +1116,48 @@ fn execute(
             ),
             Err(failure) => failed_text(&report::identity_failure(&failure, context, &[]), context),
         },
-        Operation::Update => updated(identity::update(&config), context, &[], terminal),
+        Operation::Update => updated(identity::update(config), context, &[], terminal),
         // Nothing of a stopped confirmation is kept, so the commands it
         // suggests name these choices again, but for any it refused.
         Operation::Confirm => updated(
-            identity::confirm(&config, named.choices),
+            identity::confirm(config, named.choices),
             context,
             named.choices,
             terminal,
         ),
-        Operation::Sync => match sync::sync(&config, named.revise) {
-            Ok(synced) => receipted(
-                terminal,
-                (synced.items() > 0).then_some(WORK_SET),
-                synced_text(&synced, options),
-            ),
+        Operation::Sync => match sync::sync(config, named.revise) {
+            Ok(synced) => synced_output(&synced, options, terminal),
             Err(failure) => sync_failed(&failure),
         },
-        Operation::Import => match sync::import(&config) {
-            Ok(imported) => receipted(
-                terminal,
-                (imported.count > 0).then_some(STORE_DIR),
-                imported_text(&imported, options),
-            ),
+        Operation::Import => match sync::import(config) {
+            Ok(imported) => imported_output(&imported, options, terminal),
             Err(failure) => sync_failed(&failure),
         },
-        Operation::Status { check, shows } => match sync::list(&config) {
+        Operation::Status { check, shows } => match sync::list(config) {
             Ok(listing) => listed_text(&listing, context, terminal, check, shows),
             Err(failure) => sync_failed(&failure),
         },
     }
 }
 
-/// What an import took into the Store, what it left, and each translation
-/// its author is told something of, those told the same together: all of
-/// them, as the import cannot be run again to show the rest. A command it
-/// names is given `options`.
-fn imported_text(imported: &sync::Imported, options: &[String]) -> String {
+/// What the command writes of an import: where it put what it took, and
+/// [`imported_text`].
+fn imported_output(
+    imported: &sync::Imported,
+    options: &[String],
+    terminal: Terminal,
+) -> CommandOutput {
+    let written = (imported.count > 0).then_some(STORE_DIR);
+    fitted(imported.warnings.len(), 0, |form| {
+        receipted(terminal, written, imported_text(imported, options, form))
+    })
+}
+
+/// What an import took into the Store, what it left, and the translations its
+/// author is told something of, those told the same together, as many of them
+/// as a report in `form` has rows: as there is room for, as the import cannot
+/// be run again to show the rest. A command it names is given `options`.
+fn imported_text(imported: &sync::Imported, options: &[String], form: Form) -> String {
     let left = text::count(imported.left, "optional item", "optional items");
     if imported.count == 0 {
         let rest = if imported.left > 0 {
@@ -1077,12 +1177,16 @@ fn imported_text(imported: &sync::Imported, options: &[String]) -> String {
     let mut asking = Vec::new();
     let mut unchanged = Vec::new();
     for (subject, warning) in &imported.warnings {
+        let path = place_key(&subject.place).0;
         match warning {
-            CandidateWarning::NumberFunction(_) => asking.push(format!("{subject}: {warning}")),
-            CandidateWarning::Unchanged => unchanged.push(subject.to_string()),
+            CandidateWarning::NumberFunction(_) => {
+                asking.push((path, format!("{subject}: {warning}")));
+            }
+            CandidateWarning::Unchanged => unchanged.push((path, subject.to_string())),
         }
     }
-    let mut warn = |items: &[String], one: &str, many: &str, fix: &str| {
+    let mut most = form.rows;
+    let mut warn = |items: &[(&str, String)], one: &str, many: &str, fix: &str| {
         if items.is_empty() {
             return;
         }
@@ -1092,8 +1196,18 @@ fn imported_text(imported: &sync::Imported, options: &[String]) -> String {
             text::count(items.len(), "translation", "translations"),
             if items.len() == 1 { one } else { many },
         );
-        for item in items {
+        let (shown, others) = items.split_at(items.len().min(most));
+        most -= shown.len();
+        for (_, item) in shown {
             let _ = writeln!(receipt, "    {item}");
+        }
+        if !others.is_empty() {
+            let _ = writeln!(
+                receipt,
+                "    and {} more{}",
+                others.len(),
+                text::files(others.iter().map(|(path, _)| *path), form.items)
+            );
         }
     };
     warn(
@@ -1111,9 +1225,19 @@ fn imported_text(imported: &sync::Imported, options: &[String]) -> String {
     receipt
 }
 
+/// What the command writes of a sync: the work set, if it wrote one, and
+/// [`synced_text`].
+fn synced_output(synced: &sync::Synced, options: &[String], terminal: Terminal) -> CommandOutput {
+    let written = (synced.items() > 0).then_some(WORK_SET);
+    fitted(0, 0, |form| {
+        receipted(terminal, written, synced_text(synced, options, form))
+    })
+}
+
 /// What a sync wrote, what it kept of the filled candidates before it, and
-/// what to do next; the command it suggests carries `options`.
-fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
+/// what to do next, as a report in `form` says it; the command it suggests
+/// carries `options`.
+fn synced_text(synced: &sync::Synced, options: &[String], form: Form) -> String {
     let written = synced.items() > 0;
     let mut out = if written {
         format!("Wrote {} to {WORK_SET}\n", written_items(synced))
@@ -1122,8 +1246,19 @@ fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
     } else {
         "Nothing is left to translate; there is no work set to fill\n".to_owned()
     };
-    for place in &synced.untranslated {
+    let untranslated = &synced.untranslated;
+    let (first, others) = untranslated.split_at(untranslated.len().min(form.items));
+    for place in first {
         let _ = writeln!(out, "The message at {place} has no translation to revise");
+    }
+    if !others.is_empty() {
+        let _ = writeln!(
+            out,
+            "{}{} of the places named {} no translation to revise",
+            others.len(),
+            if first.is_empty() { "" } else { " more" },
+            if others.len() == 1 { "has" } else { "have" }
+        );
     }
     if synced.kept > 0 {
         let _ = writeln!(
@@ -1185,340 +1320,16 @@ fn to_fill(synced: &sync::Synced) -> &'static str {
     }
 }
 
-/// The text a project keeps as written, as a table: where it is, what keeps
-/// it, and the reason given for it.
-fn kept_table(kept: &[Kept], terminal: bool) -> String {
-    let header = ["Place", "Text", "Kept by", "Reason"].map(str::to_owned);
-    let rows: Vec<Vec<String>> = kept
-        .iter()
-        .map(|kept| {
-            vec![
-                kept.place.location(),
-                kept_texts(kept),
-                kept.by.shown().to_owned(),
-                // A cell holds no line or column of its own.
-                kept.reason.as_deref().map_or_else(String::new, |reason| {
-                    on_one_line(&reason.split_whitespace().collect::<Vec<_>>().join(" "))
-                }),
-            ]
-        })
-        .collect();
-    text::table(&header, &rows, terminal)
-}
-
-/// The texts `kept` keeps, as a table shows them: the start of the first,
-/// that of each after it while they fit, and how many more there are.
-fn kept_texts(kept: &Kept) -> String {
-    /// The most characters of two texts or more.
-    const FIT: usize = 60;
-    let mut out = excerpt(&kept.place.text);
-    let mut shown = 0;
-    for place in &kept.others {
-        let text = excerpt(&place.text);
-        if out.chars().count() + ", ".len() + text.chars().count() > FIT {
-            break;
-        }
-        let _ = write!(out, ", {text}");
-        shown += 1;
-    }
-    let more = kept.others.len() - shown;
-    if more > 0 {
-        let _ = write!(out, " and {more} more");
-    }
-    out
-}
-
-/// The text a project keeps as written, as JSON.
-fn kept_json(kept: &[Kept]) -> serde_json::Value {
-    kept.iter()
-        .map(|kept| {
-            json!({
-                "by": kept.by.as_str(),
-                "places": kept.places().map(report::place).collect::<Vec<_>>(),
-                "reason": kept.reason,
-            })
-        })
-        .collect()
-}
-
-/// The strings that are not asked about, as a table: where each is.
-fn unasked_table(unasked: &[Place], terminal: bool) -> String {
-    let header = ["Place", "Text"].map(str::to_owned);
-    let rows: Vec<Vec<String>> = unasked
-        .iter()
-        .map(|place| vec![place.location(), place.text.clone()])
-        .collect();
-    text::table(&header, &rows, terminal)
-}
-
-/// How many strings are not asked about, as JSON, and each of them when it
-/// `lists` them; `null` where the configuration has no string asked about.
-fn unasked_json(unasked: Option<&[Place]>, lists: bool) -> serde_json::Value {
-    let Some(unasked) = unasked else {
-        return serde_json::Value::Null;
-    };
-    let mut counted = json!({ "count": unasked.len() });
-    if lists {
-        counted["places"] = unasked.iter().map(report::place).collect();
-    }
-    counted
-}
-
-/// Each message with the state of its translations, as a table on
-/// standard output, or what `shows` names in its place; and on standard
-/// error, the warnings of the analysis, how much is kept as written and not
-/// asked about, and how many messages lack a current translation, with
-/// what to run when some do. On a terminal, a blank line parts the table
-/// from what follows it.
-fn listed_text(
-    listing: &Listing<sync::Listed>,
-    context: &Context<'_>,
-    terminal: Terminal,
-    check: bool,
-    shows: Shows,
-) -> CommandOutput {
-    let Listing {
-        messages,
-        warnings,
-        kept,
-        unasked,
-    } = listing;
-    let locales: Vec<String> = messages
-        .first()
-        .map(|listed| {
-            listed
-                .locales
-                .iter()
-                .map(|(locale, _)| locale.clone())
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut header: Vec<String> = ["Place", "Text", "ID"].map(str::to_owned).to_vec();
-    let fallbacks: Vec<String> = locales
-        .iter()
-        .filter_map(|locale| fallback_line(locale, &fallbacks_of(messages, locale)))
-        .collect();
-    header.extend(locales);
-    let rows: Vec<Vec<String>> = messages
-        .iter()
-        .map(|listed| {
-            let message = &listed.message;
-            let mut row = vec![
-                message.place.clone(),
-                message.text.clone(),
-                message.intent_id.clone(),
-            ];
-            row.extend(listed.locales.iter().map(|(_, state)| state.shown()));
-            row
-        })
-        .collect();
-    let warning_block = text::warnings(warnings);
-    // On a terminal, the table and what follows it share the screen, so a
-    // blank line parts them.
-    let listed = match shows {
-        Shows::Messages => !messages.is_empty(),
-        Shows::Kept => !kept.is_empty(),
-        Shows::Unasked => unasked.as_ref().is_some_and(|unasked| !unasked.is_empty()),
-    };
-    let mut stderr = if terminal.stdout && listed {
-        "\n".to_owned()
-    } else {
-        String::new()
-    };
-    if !warning_block.is_empty() {
-        stderr.push_str(&warning_block);
-        stderr.push('\n');
-    }
-    if messages.is_empty() {
-        stderr.push_str("No messages in the sources\n");
-    }
-    match kept::counted(kept) {
-        Some(counted) => {
-            let _ = writeln!(
-                stderr,
-                "Kept as written: {counted}{}",
-                if shows == Shows::Kept {
-                    ""
-                } else {
-                    "; --kept lists each"
-                }
-            );
-        }
-        None if shows == Shows::Kept => stderr.push_str("Nothing is kept as written\n"),
-        None => {}
-    }
-    match unasked.as_deref() {
-        None if shows == Shows::Unasked => {
-            stderr.push_str("No string is asked about: \"textCheck\" is \"off\"\n");
-        }
-        Some([]) if shows == Shows::Unasked => {
-            stderr.push_str("Each string nothing decides about is asked about\n");
-        }
-        None | Some([]) => {}
-        Some(unasked) => {
-            let _ = writeln!(
-                stderr,
-                "Not asked about: {}{}",
-                if unasked.len() == 1 {
-                    "1 string that reads as a name".to_owned()
-                } else {
-                    format!("{} strings that read as names", unasked.len())
-                },
-                if shows == Shows::Unasked {
-                    ""
-                } else {
-                    "; --unasked lists each"
-                }
-            );
-        }
-    }
-    // On a terminal, a table without rows is not worth its header.
-    let stdout = if terminal.stdout && !listed {
-        String::new()
-    } else {
-        match shows {
-            Shows::Messages => text::table(&header, &rows, terminal.stdout),
-            Shows::Kept => kept_table(kept, terminal.stdout),
-            Shows::Unasked => {
-                unasked_table(unasked.as_deref().unwrap_or_default(), terminal.stdout)
-            }
-        }
-    };
-    let missing = messages.iter().filter(|listed| lacking(listed)).count();
-    let warned = if warnings.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "; {} above {} a look",
-            text::count(warnings.len(), "warning", "warnings"),
-            if warnings.len() == 1 { "needs" } else { "need" }
-        )
-    };
-    for line in &fallbacks {
-        let _ = writeln!(stderr, "{line}");
-    }
-    if missing == 0 && !messages.is_empty() {
-        let _ = writeln!(
-            stderr,
-            "Every message has a current translation{} in each requested locale{warned}",
-            if fallbacks.is_empty() {
-                ""
-            } else {
-                " or a fallback"
-            }
-        );
-    } else if missing > 0 {
-        let _ = writeln!(
-            stderr,
-            "{} a current translation{warned}",
-            if missing == 1 {
-                "1 message lacks".to_owned()
-            } else {
-                format!("{missing} messages lack")
-            }
-        );
-        // A translation into a locale `Intl` does not accept needs another
-        // locale; any other that a message lacks, a translation.
-        let mut steps = Vec::new();
-        if messages.iter().any(translatable) {
-            steps.push((
-                "To translate, write the work set, fill each candidate in it, and import it"
-                    .to_owned(),
-                vec![
-                    intlify_line("sync", context.options),
-                    intlify_line("import", context.options),
-                ],
-            ));
-        }
-        let refused = report::refused_locales(messages);
-        if !refused.is_empty() {
-            steps.push((report::refused_locales_fix(&refused), Vec::new()));
-        }
-        stderr.push_str(&text::next_steps(&steps));
-    }
-    // What fails a check comes last, after what the table shows.
-    let exit_code = match checked(check, messages, warnings) {
-        Some(headline) => {
-            let _ = writeln!(stderr, "\nError: {headline}");
-            1
-        }
-        None => 0,
-    };
-    // The table comes first: what follows it is about it.
-    CommandOutput {
-        exit_code,
-        stdout,
-        stderr,
-        stderr_first: false,
-    }
-}
-
-/// The locale each of `messages` that falls back in `requested` is shown
-/// in, and why its translation cannot be used.
-fn fallbacks_of<'a>(
-    messages: &'a [sync::Listed],
-    requested: &str,
-) -> Vec<(&'a str, &'a TranslationProblem)> {
-    messages
-        .iter()
-        .flat_map(|listed| &listed.locales)
-        .filter(|(locale, _)| locale == requested)
-        .filter_map(|(_, state)| match state {
-            sync::LocaleState::Fallback {
-                definition_locale,
-                problem,
-            } => Some((definition_locale.as_str(), problem)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// What fails `intlify status --check`, as one sentence: the messages that
-/// lack a current translation and the warnings that remain, of the sources
-/// or of the page; `None` without `check`, or when nothing fails it. A
-/// warning of the configuration does not.
-fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Option<String> {
-    if !check {
-        return None;
-    }
-    let lacking = messages.iter().filter(|listed| lacking(listed)).count();
-    let warned = warnings
-        .iter()
-        .filter(|warning| warning.stops_a_check())
-        .count();
-    let mut parts = Vec::new();
-    if lacking > 0 {
-        parts.push(if lacking == 1 {
-            "1 message lacks a current translation".to_owned()
-        } else {
-            format!("{lacking} messages lack a current translation")
-        });
-    }
-    if warned > 0 {
-        parts.push(if warned == 1 {
-            "1 warning remains".to_owned()
-        } else {
-            format!("{warned} warnings remain")
-        });
-    }
-    (!parts.is_empty()).then(|| format!("The check failed: {}.", parts.join(" and ")))
-}
-
 /// Run `operation` as `execute` does, reporting in one JSON document.
 fn execute_json(
     operation: Operation,
-    config_path: &Path,
-    profile: Option<&str>,
+    config: &ProjectConfig,
     named: &Named<'_>,
     context: &Context<'_>,
 ) -> CommandOutput {
     let options = context.options;
-    let config = match read_config(config_path, profile) {
-        Ok(config) => config,
-        Err(failure) => return failed(&report::config_failure(&failure, context)),
-    };
     match operation {
-        Operation::Init => match identity::init(&config) {
+        Operation::Init => match identity::init(config) {
             Ok(_) => succeeded(&json!({
                 "registry": { "path": STATE_DIR },
                 "outcome": "created",
@@ -1533,20 +1344,20 @@ fn execute_json(
         },
         Operation::Update | Operation::Confirm => {
             let (result, taken) = if operation == Operation::Confirm {
-                (identity::confirm(&config, named.choices), named.choices)
+                (identity::confirm(config, named.choices), named.choices)
             } else {
-                (identity::update(&config), &[][..])
+                (identity::update(config), &[][..])
             };
             match result {
                 Ok(outcome) => succeeded(&updated_json(&outcome)),
                 Err(failure) => failed(&report::identity_failure(&failure, context, taken)),
             }
         }
-        Operation::Sync => match sync::sync(&config, named.revise) {
+        Operation::Sync => match sync::sync(config, named.revise) {
             Ok(synced) => succeeded(&synced_json(&synced, options)),
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
-        Operation::Import => match sync::import(&config) {
+        Operation::Import => match sync::import(config) {
             Ok(imported) => succeeded(&json!({
                 "store": {
                     "path": STORE_DIR,
@@ -1554,40 +1365,16 @@ fn execute_json(
                     "left": imported.left,
                 },
                 "outcome": if imported.count > 0 { "imported" } else { "unchanged" },
-                "warnings": imported
-                    .warnings
-                    .iter()
-                    .map(|(subject, warning)| {
-                        report::import_warning(subject, warning, options)
-                    })
-                    .collect::<Vec<_>>(),
+                "warnings": report::import_warnings(&imported.warnings, options),
                 "next": [],
             })),
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
-        Operation::Status { check, shows } => match sync::list(&config) {
-            Ok(listing) => {
-                let Listing {
-                    messages, warnings, ..
-                } = &listing;
-                match checked(check, messages, warnings) {
-                    Some(headline) => failed(
-                        &report::check_failure(
-                            messages,
-                            warnings,
-                            listed_summary(messages),
-                            &headline,
-                            options,
-                        )
-                        .with("kept", kept_json(&listing.kept))
-                        .with(
-                            "unasked",
-                            unasked_json(listing.unasked.as_deref(), shows == Shows::Unasked),
-                        ),
-                    ),
-                    None => succeeded(&listed_json(&listing, options, shows)),
-                }
-            }
+        Operation::Status { check, shows } => match sync::list(config) {
+            Ok(listing) => match check_failed(&listing, options, check, shows) {
+                Some(failure) => failed(&failure),
+                None => succeeded(&listed_json(&listing, context, shows)),
+            },
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
     }
@@ -1633,113 +1420,6 @@ fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
     })
 }
 
-/// How many messages there are, and how many of their translations are in
-/// each state, as a JSON summary.
-fn listed_summary(messages: &[sync::Listed]) -> serde_json::Value {
-    let count = |wanted: &str| {
-        messages
-            .iter()
-            .flat_map(|listed| listed.locales.iter())
-            .filter(|(_, state)| state.as_str() == wanted)
-            .count()
-    };
-    json!({
-        "messages": messages.len(),
-        "translated": count("translated"),
-        "fallback": count("fallback"),
-        "missing": count("missing"),
-        "stale": count("stale"),
-        "invalid": count("invalid"),
-    })
-}
-
-/// Whether a build stops for `listed` in some requested locale, for want of
-/// a translation it can use.
-fn lacking(listed: &sync::Listed) -> bool {
-    listed
-        .locales
-        .iter()
-        .any(|(_, state)| matches!(state, sync::LocaleState::Lacking { .. }))
-}
-
-/// Whether a build stops for `listed` in some requested locale, and a
-/// translation mends that.
-fn translatable(listed: &sync::Listed) -> bool {
-    listed
-        .locales
-        .iter()
-        .any(|(_, state)| state.wants_translation())
-}
-
-/// Each message with the state of its translations, the text kept as
-/// written, how many strings are not asked about, and each when `shows` names
-/// them, the warnings of the analysis, and the sync to run when a translation
-/// would give a message what it lacks, as a JSON document; the sync is given
-/// `options`.
-fn listed_json(
-    listing: &Listing<sync::Listed>,
-    options: &[String],
-    shows: Shows,
-) -> serde_json::Value {
-    let Listing {
-        messages,
-        warnings,
-        kept,
-        unasked,
-    } = listing;
-    let next = if messages.iter().any(translatable) {
-        vec![Next::of(
-            "sync",
-            options,
-            "To translate each message that lacks a current translation",
-        )]
-    } else {
-        Vec::new()
-    };
-    json!({
-        "messages": messages.iter().map(message_json).collect::<Vec<_>>(),
-        "summary": listed_summary(messages),
-        "kept": kept_json(kept),
-        "unasked": unasked_json(unasked.as_deref(), shows == Shows::Unasked),
-        "warnings": warnings.iter().map(report::warning).collect::<Vec<_>>(),
-        "next": next_json(&next),
-    })
-}
-
-/// One message, its place, the state of its translation into each requested
-/// locale, and, for each it falls back in, the locale it is shown in and why.
-fn message_json(listed: &sync::Listed) -> serde_json::Value {
-    let message = &listed.message;
-    let mut locales = serde_json::Map::new();
-    let mut fallbacks = serde_json::Map::new();
-    for (locale, state) in &listed.locales {
-        locales.insert(locale.clone(), json!(state.as_str()));
-        if let sync::LocaleState::Fallback {
-            definition_locale,
-            problem,
-        } = state
-        {
-            fallbacks.insert(
-                locale.clone(),
-                json!({
-                    "definitionLocale": definition_locale,
-                    "reason": report::translation_reason(problem),
-                    "message": report::translation_message(&message.text, locale, problem),
-                }),
-            );
-        }
-    }
-    json!({
-        "id": message.intent_id,
-        "revision": message.revision,
-        "place": report::place_of(&message.place, &message.text),
-        "source": intlify_sync::simplest(&message.mf2_source),
-        "usage": message.usage,
-        "locales": locales,
-        "fallbacks": fallbacks,
-    })
-}
-
 /// What an update did, as a JSON document: each change with its place, how
 /// many of each it made, and the warnings of the analysis.
 fn updated_json(outcome: &UpdateOutcome) -> serde_json::Value {
@@ -1749,7 +1429,7 @@ fn updated_json(outcome: &UpdateOutcome) -> serde_json::Value {
             UpdateReport::Unchanged => "unchanged",
             UpdateReport::Updated(_) => "updated",
         },
-        "warnings": outcome.warnings.iter().map(report::warning).collect::<Vec<_>>(),
+        "warnings": report::warnings(&outcome.warnings),
         "next": [],
     })
 }
@@ -1811,13 +1491,25 @@ fn updated(
 ) -> CommandOutput {
     match result {
         Ok(outcome) => {
-            let mut receipt = reported(&outcome.report, context.options);
-            let warned = text::warnings(&outcome.warnings);
-            if !warned.is_empty() {
-                receipt.push('\n');
-                receipt.push_str(&warned);
-            }
-            receipted(terminal, Some(STATE_DIR), receipt)
+            let found = Findings::new(&[], &outcome.warnings, &WHOLE);
+            let onward = Onward::from(&found, context.options);
+            let retired = match &outcome.report {
+                UpdateReport::Updated(changes) => changes.retirements(),
+                UpdateReport::Unchanged => Vec::new(),
+            };
+            fitted(retired.len(), room_for(&retired), |form| {
+                let mut receipt = reported(&outcome.report, form, context.options);
+                for part in [
+                    found.warnings_text(form),
+                    onward.files_text(form),
+                    text::steps(onward.more(form).as_slice(), 1, form),
+                ] {
+                    if !part.is_empty() {
+                        let _ = write!(receipt, "\n{part}");
+                    }
+                }
+                receipted(terminal, Some(STATE_DIR), receipt)
+            })
         }
         Err(failure) => failed_text(
             &report::identity_failure(&failure, context, choices),
@@ -1826,9 +1518,22 @@ fn updated(
     }
 }
 
-/// What an update did; the command that shows each message is given
-/// `options`.
-fn reported(report: &UpdateReport, options: &[String]) -> String {
+/// How many of the first of `lines` a quarter of a report has room for, and a
+/// few in any case, which come before all else too.
+fn room_for(lines: &[String]) -> usize {
+    let mut room = MOST / 4;
+    let fits = |line: &&String| {
+        let size = line.len() + "  \n".len();
+        let fits = size <= room;
+        room = room.saturating_sub(size);
+        fits
+    };
+    lines.iter().take_while(fits).count().max(text::SHOWN)
+}
+
+/// What an update did, in `form`, whose rows are the retired IDs; the command
+/// that shows each message is given `options`.
+fn reported(report: &UpdateReport, form: Form, options: &[String]) -> String {
     match report {
         UpdateReport::Unchanged => "The identity registry is up to date\n".to_owned(),
         UpdateReport::Updated(changes) => {
@@ -1842,25 +1547,32 @@ fn reported(report: &UpdateReport, options: &[String]) -> String {
             ] {
                 let _ = writeln!(out, "  {label:<10} {count}");
             }
-            let mut items: Vec<String> = Vec::new();
-            for (label, list) in [
-                ("continued", &changes.continued),
-                ("allocated", &changes.allocated),
-                ("restored ", &changes.restored),
+            let (mut items, mut places) = (Vec::new(), Vec::new());
+            for (label, list, is_new) in [
+                ("continued", &changes.continued, false),
+                ("allocated", &changes.allocated, true),
+                ("restored ", &changes.restored, false),
             ] {
                 items.extend(
                     list.iter()
                         .map(|(id, place)| format!("{label}  {id}  {place}")),
                 );
+                places.extend(list.iter().map(|(_, place)| (place, is_new)));
             }
             if !items.is_empty() {
+                let left_out = places.get(form.items..).unwrap_or_default();
+                let is_new = left_out.iter().all(|(_, is_new)| *is_new);
+                let left_out = left_out.iter().map(|(place, _)| *place);
                 out.push('\n');
-                out.push_str(&text::shown(&items, &intlify_words("status", options)));
+                out.push_str(&text::shown(
+                    &items,
+                    Some(&messages_at(left_out, is_new, options)),
+                    form,
+                ));
             }
-            let retired = changes.retirements();
-            if !retired.is_empty() {
+            if !changes.retired.is_empty() {
                 out.push('\n');
-                out.push_str(&text::indented(&retired));
+                out.push_str(&changes.retired_text(form));
             }
             out
         }
@@ -1870,9 +1582,10 @@ fn reported(report: &UpdateReport, options: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fit::{FAILED, LINE};
     use crate::identity::About;
-    use crate::kept::KeptBy;
     use crate::limits::CAPTURE_LIMITS;
+    use crate::project::LAST_UPDATE;
 
     /// What `line` asks of `intlify registry confirm`: its choices, or the
     /// usage error it makes.
@@ -1905,6 +1618,7 @@ mod tests {
             options: &[],
             located: &[],
             own: &[],
+            scope: &WHOLE,
         })
     }
 
@@ -2760,23 +2474,15 @@ mod tests {
             document["registry"]["changes"][0]["place"]["text"],
             "'Team inbox'"
         );
-        let warned: Vec<(&str, &str)> = document["warnings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|warning| {
-                (
-                    warning["reason"].as_str().unwrap(),
-                    warning["place"]["text"].as_str().unwrap(),
-                )
-            })
-            .collect();
+        let warnings = document["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), 1);
         assert_eq!(
-            warned,
-            [
-                ("text-undecided", "'Primary'"),
-                ("text-undecided", "'Social'")
-            ]
+            (&warnings[0]["reason"], &warnings[0]["count"]),
+            (&json!("text-undecided"), &json!(2))
+        );
+        assert_eq!(
+            [0, 1].map(|place| &warnings[0]["places"][place]["text"]),
+            ["'Primary'", "'Social'"]
         );
         assert_eq!(
             document["next"][0],
@@ -2857,7 +2563,7 @@ mod tests {
         assert_eq!((output.exit_code, output.stdout.as_str()), (1, ""));
         let error = error_of(&output);
         assert_eq!(error["reason"], "blocking_diagnostics");
-        assert_eq!(error["issues"][0]["place"]["line"], 2);
+        assert_eq!(error["issues"][0]["places"][0]["line"], 2);
         assert_eq!(error["warnings"][0]["reason"], "text-undecided");
         let data = &error["data"];
         assert_eq!(data["config"]["path"], "intlify.config.json");
@@ -3126,6 +2832,16 @@ mod tests {
         let early = error_of(&early);
         assert_eq!(early["reason"], "identity_update_required");
         assert_eq!(commands(&early), ["intlify registry update"]);
+        assert_eq!(
+            early["issues"],
+            json!([{
+                "reason": "identity_not_established",
+                "message": "the registry holds no identity for it yet",
+                "fix": null,
+                "count": 1,
+                "places": [{ "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox'" }],
+            }])
+        );
         let update = json("--json registry update");
         assert_eq!(update["outcome"], "updated");
         assert_eq!(
@@ -3227,7 +2943,7 @@ mod tests {
         let warned = json("registry update --json");
         assert_eq!(warned["outcome"], "updated");
         assert_eq!(warned["warnings"][0]["reason"], "markup-not-assembled");
-        assert_eq!(warned["warnings"][0]["place"]["line"], 5);
+        assert_eq!(warned["warnings"][0]["places"][0]["line"], 5);
 
         unit("'Hello, ' + name");
         let blocked = run(&args("registry update --json"), dir.path()).unwrap();
@@ -3235,8 +2951,12 @@ mod tests {
         let blocked = error_of(&blocked);
         assert_eq!(blocked["reason"], "blocking_diagnostics");
         assert_eq!(blocked["issues"][0]["reason"], "sink-value-dynamic");
-        assert_eq!(blocked["issues"][0]["field"], "src/app.ts:3:25");
-        assert_eq!(blocked["issues"][0]["place"]["line"], 3);
+        assert_eq!(blocked["issues"][0]["count"], 1);
+        let place = &blocked["issues"][0]["places"][0];
+        assert_eq!(
+            [&place["path"], &place["line"], &place["column"]],
+            [&json!("src/app.ts"), &json!(3), &json!(25)]
+        );
         assert!(blocked["issues"][0]["fix"]
             .as_str()
             .unwrap()
@@ -3690,15 +3410,15 @@ mod tests {
             ..sync::Synced::default()
         };
         assert_eq!(
-            synced_text(&synced(2, 1, 1), &args("--config web.json")),
+            synced_text(&synced(2, 1, 1), &args("--config web.json"), Form::WHOLE),
             "Wrote 2 items to translate to .intlify/work-set.json\nKept 1 filled candidate from the work set that was there\nDropped 1 filled candidate whose message or translation changed, or that no item needs now\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import --config web.json\n"
         );
         assert_eq!(
-            synced_text(&synced(0, 0, 2), &[]),
+            synced_text(&synced(0, 0, 2), &[], Form::WHOLE),
             "Nothing is left to translate; there is no work set to fill\nDropped 2 filled candidates whose message or translation changed, or that no item needs now\n"
         );
         assert_eq!(
-            synced_text(&synced(3, 0, 0), &[]),
+            synced_text(&synced(3, 0, 0), &[], Form::WHOLE),
             "Wrote 3 items to translate to .intlify/work-set.json\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import\n"
         );
     }
@@ -3731,8 +3451,8 @@ mod tests {
         let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
         let warning = &listed["warnings"][0];
         assert_eq!(warning["reason"], "fallback_unused");
-        assert_eq!(warning["about"], "messageFallback.ja");
-        assert_eq!(warning["place"]["path"], DEFAULT_CONFIG);
+        assert_eq!(warning["places"][0]["about"], "messageFallback.ja");
+        assert_eq!(warning["places"][0]["path"], DEFAULT_CONFIG);
         let text = run(&args("status"), dir.path()).unwrap().stderr;
         assert!(
             text.contains(&format!("    {DEFAULT_CONFIG}:"))
@@ -3826,6 +3546,14 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_check_names_in_its_document_what_recovers_with_the_options_it_was_given() {
+        let dir = checked_project("");
+        let check = run(&args("status --check --json --profile app"), dir.path()).unwrap();
+        let next = &error_of(&check)["next"];
+        assert_eq!(next[0]["command"], "intlify sync --profile app");
+    }
+
+    #[test]
     fn a_status_check_passes_when_everything_is_translated_and_nothing_warns() {
         let dir = checked_project("");
         translate_all(dir.path());
@@ -3906,8 +3634,9 @@ mod tests {
         );
         let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
         assert_eq!(error["warnings"][0]["reason"], "page-text");
-        assert_eq!(error["warnings"][0]["place"]["path"], "index.html");
+        assert_eq!(error["warnings"][0]["places"][0]["path"], "index.html");
         assert_eq!(error["warnings"].as_array().unwrap().len(), 1);
+        assert_eq!(error["warnings"][0]["count"], 1);
         // Marked to stay as written, the title is not warned of.
         std::fs::write(&page, "<title translate=\"no\">Inbox</title>\n").unwrap();
         let text = run(&args("status --check"), dir.path()).unwrap();
@@ -3960,314 +3689,6 @@ mod tests {
             assert_eq!(error["warnings"].as_array().unwrap().len(), 1, "{line}");
             assert_eq!(error["warnings"][0]["reason"], "page-text", "{line}");
         }
-    }
-
-    /// What `intlify status` shows of a project with `messages` and
-    /// `warnings` that keeps nothing as written.
-    fn listing(messages: &[sync::Listed], warnings: &[Warning]) -> Listing<sync::Listed> {
-        Listing {
-            messages: messages.to_vec(),
-            warnings: warnings.to_vec(),
-            kept: Vec::new(),
-            unasked: None,
-        }
-    }
-
-    /// What `by` keeps on the line `line`: `texts`, each at a column after
-    /// the one before.
-    fn kept(by: KeptBy, line: usize, texts: &[&str], reason: Option<&str>) -> Kept {
-        let mut places = (5..).step_by(10).zip(texts).map(|(column, text)| Place {
-            path: "src/app.ts".to_owned(),
-            line,
-            column,
-            text: (*text).to_owned(),
-        });
-        Kept {
-            by,
-            place: places.next().unwrap(),
-            others: places.collect(),
-            reason: reason.map(str::to_owned),
-        }
-    }
-
-    #[test]
-    fn a_row_shows_as_many_kept_strings_as_fit_and_counts_the_rest() {
-        let long = format!("'{}'", "a".repeat(46));
-        for (texts, shown) in [
-            (vec!["'a'"], "'a'".to_owned()),
-            (vec!["'a'", "'b'", "'c'"], "'a', 'b', 'c'".to_owned()),
-            // Sixty characters fit, and not one more.
-            (vec![&long, "'12345678'"], format!("{long}, '12345678'")),
-            (vec![&long, "'123456789'"], format!("{long} and 1 more")),
-            (
-                vec!["'a'", &long, &long, "'b'"],
-                format!("'a', {long} and 2 more"),
-            ),
-            // What is counted in characters takes more bytes.
-            (
-                vec!["'保存'"; 11],
-                format!("{} and 1 more", ["'保存'"; 10].join(", ")),
-            ),
-        ] {
-            assert_eq!(
-                kept_texts(&kept(KeptBy::Annotation, 1, &texts, None)),
-                shown
-            );
-        }
-    }
-
-    #[test]
-    fn a_row_shows_the_start_of_a_long_text_and_a_document_all_of_it() {
-        let long = format!("`<p>\n{}</p>`", "a".repeat(60));
-        let after_a_short_one = kept(KeptBy::Annotation, 1, &["'b'", &long], None);
-        let kept = kept(KeptBy::Annotation, 1, &[&long, &long, "'b'"], None);
-        let start = format!("`<p>\\n{}…", "a".repeat(43));
-        assert_eq!(kept_texts(&kept), format!("{start} and 2 more"));
-        assert_eq!(kept_texts(&after_a_short_one), format!("'b', {start}"));
-        let places = &kept_json(std::slice::from_ref(&kept))[0]["places"];
-        assert_eq!(places[0]["text"], long);
-        assert_eq!(places[1]["text"], long);
-    }
-
-    #[test]
-    fn a_reason_changes_nothing_of_how_a_terminal_shows_it() {
-        let kept = [kept(
-            KeptBy::Annotation,
-            1,
-            &["'a'"],
-            Some("Red\u{1b}[31m and\u{7}\ta\r\nbell"),
-        )];
-        for terminal in [false, true] {
-            let table = kept_table(&kept, terminal);
-            assert!(table.ends_with("Red\\x1b[31m and\\x07 a bell\n"), "{table}");
-        }
-        // A document holds it as it was written.
-        assert_eq!(
-            kept_json(&kept)[0]["reason"],
-            "Red\u{1b}[31m and\u{7}\ta\r\nbell"
-        );
-    }
-
-    #[test]
-    fn a_document_holds_each_string_an_annotation_keeps() {
-        let kept = [kept(KeptBy::Annotation, 2, &["'a'", "'b'"], Some("Modes"))];
-        assert_eq!(
-            kept_json(&kept),
-            json!([{
-                "by": "annotation",
-                "places": [
-                    { "path": "src/app.ts", "line": 2, "column": 5, "text": "'a'" },
-                    { "path": "src/app.ts", "line": 2, "column": 15, "text": "'b'" },
-                ],
-                "reason": "Modes",
-            }])
-        );
-    }
-
-    #[test]
-    fn status_counts_what_is_kept_as_written_and_lists_it_when_asked() {
-        let mut found = listing(&[], &[]);
-        found.kept = vec![
-            kept(KeptBy::NoIntent, 1, &["'a'"], Some("The\tbrand\nname")),
-            kept(KeptBy::Annotation, 2, &["'b'", "'c'"], Some("Modes")),
-            kept(KeptBy::Translate, 3, &["'d'"], None),
-        ];
-        let status = |found: &Listing<sync::Listed>, stdout, shows| {
-            in_context(|context| listed_text(found, context, Terminal { stdout }, false, shows))
-        };
-        let count = "Kept as written: 1 value with noIntent(), 1 statement with an annotation, and 1 text with translate=\"no\"";
-        let counted = status(&found, false, Shows::Messages);
-        assert_eq!(counted.stdout, "Place\tText\tID\n");
-        assert_eq!(
-            counted.stderr,
-            format!("No messages in the sources\n{count}; --kept lists each\n")
-        );
-        // Listed, it takes the table's place, each cell on its own line.
-        let listed = status(&found, false, Shows::Kept);
-        assert_eq!(
-            listed.stdout,
-            concat!(
-                "Place\tText\tKept by\tReason\n",
-                "src/app.ts:1:5\t'a'\tnoIntent()\tThe brand name\n",
-                "src/app.ts:2:5\t'b', 'c'\tannotation\tModes\n",
-                "src/app.ts:3:5\t'd'\ttranslate=\"no\"\t\n",
-            )
-        );
-        assert_eq!(
-            listed.stderr,
-            format!("No messages in the sources\n{count}\n")
-        );
-        // On a terminal, a blank line parts the table from what follows it.
-        let shown = status(&found, true, Shows::Kept);
-        assert!(
-            shown.stdout.starts_with("Place           Text"),
-            "{}",
-            shown.stdout
-        );
-        assert!(
-            shown.stderr.starts_with("\nNo messages"),
-            "{}",
-            shown.stderr
-        );
-        // Nothing kept is said only when it is asked for.
-        found.kept.clear();
-        assert_eq!(
-            status(&found, false, Shows::Messages).stderr,
-            "No messages in the sources\n"
-        );
-        let none = status(&found, true, Shows::Kept);
-        assert_eq!(
-            (none.stdout.as_str(), none.stderr.as_str()),
-            (
-                "",
-                "No messages in the sources\nNothing is kept as written\n"
-            )
-        );
-    }
-
-    #[test]
-    fn status_counts_what_is_not_asked_about_and_lists_it_when_asked() {
-        let mut found = listing(&[], &[]);
-        let place = |line, text: &str| Place {
-            path: "src/app.ts".to_owned(),
-            line,
-            column: 5,
-            text: text.to_owned(),
-        };
-        let status = |found: &Listing<sync::Listed>, stdout, shows| {
-            in_context(|context| listed_text(found, context, Terminal { stdout }, false, shows))
-        };
-        let none = "No messages in the sources\n";
-        found.unasked = Some(vec![place(1, "'done'")]);
-        assert_eq!(
-            status(&found, false, Shows::Messages).stderr,
-            format!("{none}Not asked about: 1 string that reads as a name; --unasked lists each\n")
-        );
-        found.unasked = Some(vec![place(1, "'done'"), place(12, "`tab-${id}`")]);
-        let count = "Not asked about: 2 strings that read as names";
-        let counted = status(&found, false, Shows::Messages);
-        assert_eq!(counted.stdout, "Place\tText\tID\n");
-        assert_eq!(
-            counted.stderr,
-            format!("{none}{count}; --unasked lists each\n")
-        );
-        // Listed, it takes the table's place.
-        let listed = status(&found, false, Shows::Unasked);
-        assert_eq!(
-            (listed.stdout.as_str(), listed.stderr),
-            (
-                "Place\tText\nsrc/app.ts:1:5\t'done'\nsrc/app.ts:12:5\t`tab-${id}`\n",
-                format!("{none}{count}\n")
-            )
-        );
-        // The other list leaves it counted.
-        assert!(status(&found, false, Shows::Kept)
-            .stderr
-            .ends_with("; --unasked lists each\n"));
-        // On a terminal, a blank line parts the table from what follows it.
-        let shown = status(&found, true, Shows::Unasked);
-        assert!(
-            shown.stdout.starts_with("Place            Text") && shown.stderr.starts_with('\n'),
-            "{shown:?}"
-        );
-    }
-
-    #[test]
-    fn status_says_why_no_string_is_listed_as_not_asked_about_only_when_asked() {
-        let mut found = listing(&[], &[]);
-        for (unasked, said) in [
-            (
-                Some(Vec::new()),
-                "Each string nothing decides about is asked about\n",
-            ),
-            (None, "No string is asked about: \"textCheck\" is \"off\"\n"),
-        ] {
-            found.unasked = unasked;
-            let status = |shows| {
-                let terminal = Terminal { stdout: true };
-                in_context(|context| listed_text(&found, context, terminal, false, shows))
-            };
-            let none = "No messages in the sources\n";
-            assert_eq!(status(Shows::Messages).stderr, none);
-            let listed = status(Shows::Unasked);
-            assert_eq!(
-                (listed.stdout.as_str(), listed.stderr),
-                ("", format!("{none}{said}"))
-            );
-        }
-    }
-
-    #[test]
-    fn a_document_counts_what_is_not_asked_about_and_lists_it_when_asked() {
-        let place = Place {
-            path: "src/app.ts".to_owned(),
-            line: 3,
-            column: 5,
-            text: "'done'".to_owned(),
-        };
-        assert_eq!(unasked_json(None, true), json!(null));
-        assert_eq!(unasked_json(Some(&[]), false), json!({ "count": 0 }));
-        assert_eq!(
-            unasked_json(Some(&[]), true),
-            json!({ "count": 0, "places": [] })
-        );
-        let unasked = [place];
-        assert_eq!(unasked_json(Some(&unasked), false), json!({ "count": 1 }));
-        assert_eq!(
-            unasked_json(Some(&unasked), true),
-            json!({
-                "count": 1,
-                "places": [{ "path": "src/app.ts", "line": 3, "column": 5, "text": "'done'" }],
-            })
-        );
-    }
-
-    #[test]
-    fn status_says_so_when_the_sources_declare_no_message() {
-        let messages: Vec<sync::Listed> = Vec::new();
-        // Piped, the table keeps its header; on a terminal, nothing is
-        // printed but the sentence on standard error.
-        let piped = in_context(|context| {
-            listed_text(
-                &listing(&messages, &[]),
-                context,
-                Terminal::default(),
-                false,
-                Shows::Messages,
-            )
-        });
-        assert_eq!(
-            (
-                piped.exit_code,
-                piped.stdout.as_str(),
-                piped.stderr.as_str()
-            ),
-            (0, "Place\tText\tID\n", "No messages in the sources\n")
-        );
-        let shown = in_context(|context| {
-            listed_text(
-                &listing(&messages, &[]),
-                context,
-                Terminal { stdout: true },
-                false,
-                Shows::Messages,
-            )
-        });
-        assert_eq!(
-            (shown.stdout.as_str(), shown.stderr.as_str()),
-            ("", "No messages in the sources\n")
-        );
-        assert_eq!(
-            listed_json(&listing(&messages, &[]), &[], Shows::Messages),
-            json!({
-                "messages": [],
-                "summary": { "messages": 0, "translated": 0, "fallback": 0, "missing": 0, "stale": 0, "invalid": 0 },
-                "kept": [],
-                "unasked": null,
-                "warnings": [],
-                "next": [],
-            })
-        );
     }
 
     /// A project of a text and a count written in `source`, translated into
@@ -4841,11 +4262,9 @@ mod tests {
         let imported = json_of(&run(&args("import --json"), dir.path()).unwrap());
         assert_eq!(imported["store"]["imported"], 1);
         let warning = &imported["warnings"][0];
-        assert_eq!(
-            (warning["reason"].clone(), warning["locale"].clone()),
-            (json!("number_function_on_text"), json!("ja"))
-        );
-        assert_eq!(warning["place"]["path"], "src/app.ts");
+        assert_eq!(warning["reason"], "number_function_on_text");
+        assert_eq!(warning["places"][0]["locale"], "ja");
+        assert_eq!(warning["places"][0]["path"], "src/app.ts");
     }
 
     #[test]
@@ -4876,8 +4295,9 @@ mod tests {
         let warnings = imported["warnings"].as_array().unwrap();
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert_eq!(warnings[0]["reason"], "candidate_unchanged");
-        assert_eq!(warnings[0]["locale"], "ja");
-        assert_eq!(warnings[0]["place"]["text"], "'Text 1'");
+        assert_eq!(warnings[0]["count"], 1);
+        assert_eq!(warnings[0]["places"][0]["locale"], "ja");
+        assert_eq!(warnings[0]["places"][0]["text"], "'Text 1'");
         // It is a translation all the same.
         let checked = run(&args("status --check"), dir.path()).unwrap();
         assert_eq!(checked.exit_code, 0, "{}", checked.stderr);
@@ -4897,259 +4317,6 @@ mod tests {
         unit.push_str("}\n");
         std::fs::write(dir.path().join("src/app.ts"), unit).unwrap();
         dir
-    }
-
-    fn listed_at(place: &str, id: &str) -> sync::Listed {
-        sync::Listed {
-            message: intlify_sync::SourceMessage {
-                intent_id: id.to_owned(),
-                revision: "r1".to_owned(),
-                definition: serde_json::from_value(json!({
-                    "declarations": [],
-                    "body": { "kind": "pattern", "parts": [] },
-                }))
-                .unwrap(),
-                mf2_source: "Hi".to_owned(),
-                parameters: Vec::new(),
-                kinds: Vec::new(),
-                description: None,
-                usage: None,
-                place: place.to_owned(),
-                text: "'Hi'".to_owned(),
-                assembled: false,
-            },
-            locales: vec![
-                ("en".to_owned(), sync::LocaleState::Source),
-                ("ja".to_owned(), lacks(TranslationProblem::Missing)),
-            ],
-        }
-    }
-
-    /// The state of a translation a build cannot use, for `problem`, with
-    /// nothing to stand in.
-    fn lacks(problem: TranslationProblem) -> sync::LocaleState {
-        sync::LocaleState::Lacking {
-            problem,
-            tried: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn the_check_says_how_many_messages_lack_a_translation_and_how_many_warnings_remain() {
-        let warning = |reason: &str| Warning {
-            place: crate::place::Place {
-                path: "index.html".to_owned(),
-                line: 1,
-                column: 8,
-                text: "'Inbox'".to_owned(),
-            },
-            reason: reason.to_owned(),
-            explained: None,
-        };
-        let with = |state: sync::LocaleState| {
-            let mut listed = listed_at("src/a.ts:1:1", "0a");
-            listed.locales[1].1 = state;
-            listed
-        };
-        let check =
-            |messages: &[sync::Listed], warnings: &[Warning]| checked(true, messages, warnings);
-        // Without --check, nothing fails.
-        assert_eq!(
-            checked(
-                false,
-                &[with(lacks(TranslationProblem::Missing))],
-                &[warning("page-text")]
-            ),
-            None
-        );
-        // A warning of the configuration is no reason to stop.
-        assert_eq!(
-            check(
-                &[with(sync::LocaleState::Translated)],
-                &[warning(crate::reason::FALLBACK_UNUSED)]
-            ),
-            None
-        );
-        assert_eq!(
-            check(&[with(lacks(TranslationProblem::Missing))], &[]).as_deref(),
-            Some("The check failed: 1 message lacks a current translation.")
-        );
-        // A stale or invalid translation is not current either.
-        assert_eq!(
-            check(
-                &[
-                    with(lacks(TranslationProblem::Missing)),
-                    with(lacks(TranslationProblem::Stale)),
-                    with(lacks(TranslationProblem::Invalid("it is empty".to_owned()))),
-                ],
-                &[warning("page-text"), warning("text-unfollowed")]
-            )
-            .as_deref(),
-            Some("The check failed: 3 messages lack a current translation and 2 warnings remain.")
-        );
-        assert_eq!(
-            check(
-                &[with(sync::LocaleState::Translated)],
-                &[warning("page-text")]
-            )
-            .as_deref(),
-            Some("The check failed: 1 warning remains.")
-        );
-    }
-
-    #[test]
-    fn the_status_shows_what_falls_back_with_the_locale_shown() {
-        let falls_back = |place: &str, to: &str, problem: TranslationProblem| {
-            let mut listed = listed_at(place, "0a");
-            listed.locales[1].1 = sync::LocaleState::Fallback {
-                definition_locale: to.to_owned(),
-                problem,
-            };
-            listed
-        };
-        let messages = [
-            falls_back("src/a.ts:1:1", "fr", TranslationProblem::Missing),
-            falls_back("src/a.ts:2:1", "en", TranslationProblem::Stale),
-        ];
-        let status = |messages: &[sync::Listed], check: bool| {
-            in_context(|context| {
-                listed_text(
-                    &listing(messages, &[]),
-                    context,
-                    Terminal::default(),
-                    check,
-                    Shows::Messages,
-                )
-            })
-        };
-        let shown = status(&messages, true);
-        let states: Vec<&str> = shown
-            .stdout
-            .lines()
-            .skip(1)
-            .map(|line| line.rsplit('\t').next().unwrap())
-            .collect();
-        assert_eq!(states, ["fallback fr", "fallback en (stale)"]);
-        // Nothing is left to do, so the check passes and names no command.
-        assert_eq!(shown.exit_code, 0);
-        assert_eq!(
-            shown.stderr,
-            "ja falls back for 2 messages: 1 to en, 1 to fr (1 with a stale translation)\nEvery message has a current translation or a fallback in each requested locale\n"
-        );
-        // Beside a message that lacks a translation, both are said.
-        let [first, _] = messages.clone();
-        let lacking = status(&[first, listed_at("src/a.ts:3:1", "1b")], true);
-        assert_eq!(lacking.exit_code, 1);
-        assert!(
-            lacking.stderr.starts_with(
-                "ja falls back to fr for 1 message\n1 message lacks a current translation\n"
-            ),
-            "{}",
-            lacking.stderr
-        );
-        // The document names the state, and what is shown beside it.
-        let document = listed_json(&listing(&messages, &[]), &[], Shows::Messages);
-        assert_eq!(document["summary"]["fallback"], 2);
-        assert_eq!(document["next"], json!([]));
-        assert_eq!(document["messages"][1]["locales"]["ja"], "fallback");
-        assert_eq!(
-            document["messages"][1]["fallbacks"],
-            json!({ "ja": {
-                "definitionLocale": "en",
-                "reason": "translation_stale",
-                "message": "'Hi' has only a translation of an earlier revision in ja",
-            } })
-        );
-        let translated = [listed_at("src/a.ts:3:1", "1b")];
-        let none = listed_json(&listing(&translated, &[]), &[], Shows::Messages);
-        assert_eq!(none["messages"][0]["fallbacks"], json!({}));
-    }
-
-    #[test]
-    fn the_last_line_of_the_status_counts_the_warnings_above_it() {
-        let warning = |column| Warning {
-            place: Place {
-                path: "src/app.ts".to_owned(),
-                line: 3,
-                column,
-                text: "name".to_owned(),
-            },
-            reason: "attribute-value-dynamic".to_owned(),
-            explained: None,
-        };
-        let messages = [listed_at("src/app.ts:2:5", "0a")];
-        let status = |warnings: &[Warning]| {
-            in_context(|context| {
-                listed_text(
-                    &listing(&messages, warnings),
-                    context,
-                    Terminal::default(),
-                    false,
-                    Shows::Messages,
-                )
-                .stderr
-            })
-        };
-        let one = status(&[warning(5)]);
-        assert!(one.starts_with("Warning: "), "{one}");
-        assert!(
-            one.contains(
-                "\n\n1 message lacks a current translation; 1 warning above needs a look\n"
-            ),
-            "{one}"
-        );
-        let two = status(&[warning(5), warning(9)]);
-        assert!(
-            two.contains(
-                "\n\n1 message lacks a current translation; 2 warnings above need a look\n"
-            ),
-            "{two}"
-        );
-        // Every translation is current: the last line says so, with the
-        // warnings above it.
-        let mut done = listed_at("src/app.ts:2:5", "0a");
-        done.locales[1].1 = sync::LocaleState::Translated;
-        let stderr = in_context(|context| {
-            listed_text(
-                &listing(&[done], &[warning(5)]),
-                context,
-                Terminal::default(),
-                false,
-                Shows::Messages,
-            )
-            .stderr
-        });
-        assert!(
-            stderr.ends_with("\n\nEvery message has a current translation in each requested locale; 1 warning above needs a look\n"),
-            "{stderr}"
-        );
-        // No messages: nothing on a terminal, the header alone when piped.
-        let none = in_context(|context| {
-            listed_text(
-                &listing(&[], &[]),
-                context,
-                Terminal { stdout: true },
-                false,
-                Shows::Messages,
-            )
-        });
-        assert_eq!(
-            (none.stdout.as_str(), none.stderr.as_str()),
-            ("", "No messages in the sources\n")
-        );
-        let none = in_context(|context| {
-            listed_text(
-                &listing(&[], &[]),
-                context,
-                Terminal::default(),
-                false,
-                Shows::Messages,
-            )
-        });
-        assert_eq!(
-            (none.stdout.as_str(), none.stderr.as_str()),
-            ("Place\tText\tID\n", "No messages in the sources\n")
-        );
     }
 
     #[test]
@@ -5176,7 +4343,7 @@ mod tests {
                 .collect(),
         };
         assert_eq!(
-            imported_text(&imported(1, 0), &[]),
+            imported_text(&imported(1, 0), &[], Form::WHOLE),
             "Imported 1 translation into .intlify/store\n"
         );
         // What it left empty is counted, and an import of nothing says so.
@@ -5185,18 +4352,18 @@ mod tests {
             ..imported(count, 0)
         };
         assert_eq!(
-            imported_text(&left(3, 2), &[]),
+            imported_text(&left(3, 2), &[], Form::WHOLE),
             "Imported 3 translations into .intlify/store\nLeft 2 optional items empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 1), &[]),
+            imported_text(&left(0, 1), &[], Form::WHOLE),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported; 1 optional item may stay empty\n"
         );
         assert_eq!(
-            imported_text(&left(0, 0), &[]),
+            imported_text(&left(0, 0), &[], Form::WHOLE),
             "No candidate is filled in .intlify/work-set.json, so nothing was imported\n"
         );
-        let one = imported_text(&imported(2, 1), &[]);
+        let one = imported_text(&imported(2, 1), &[], Form::WHOLE);
         assert!(
             one.starts_with(
                 "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  fix: If the value is always a number, annotate it"
@@ -5204,7 +4371,7 @@ mod tests {
             "{one}"
         );
         // The work set is gone, so no other run could show the sixth.
-        let six = imported_text(&imported(6, 6), &[]);
+        let six = imported_text(&imported(6, 6), &[], Form::WHOLE);
         let (_, warned) = six
             .split_once(
                 "\nWarning: 6 translations ask something of a call that their source does not\n  fix: ",
@@ -5218,6 +4385,42 @@ mod tests {
                 .all(|line| line.starts_with("    src/app.ts:")),
             "{six}"
         );
+    }
+
+    #[test]
+    fn an_import_names_the_files_of_what_it_does_not_list() {
+        let warned = |file: &str| {
+            let subject = intlify_sync::Subject {
+                requirement: intlify_planning::Requirement {
+                    intent_id: "0a1b".to_owned(),
+                    revision: "r1".to_owned(),
+                    locale: "ja".to_owned(),
+                },
+                place: format!("src/{file}.ts:1:9"),
+                text: "'Save'".to_owned(),
+            };
+            (subject, CandidateWarning::Unchanged)
+        };
+        let imported = sync::Imported {
+            count: 4,
+            left: 0,
+            warnings: ["a", "b", "c", "d"].map(warned).to_vec(),
+        };
+        let last = |items: usize| {
+            let form = Form {
+                items,
+                rows: 1,
+                ..Form::WHOLE
+            };
+            let text = imported_text(&imported, &[], form);
+            text.lines().last().unwrap().to_owned()
+        };
+        assert_eq!(
+            last(5),
+            "    and 3 more, in src/b.ts, src/c.ts, and src/d.ts"
+        );
+        // Of fewer files where a report has less room.
+        assert_eq!(last(1), "    and 3 more, in src/b.ts and 2 more files");
     }
 
     #[test]
@@ -5242,7 +4445,7 @@ mod tests {
                     })
                     .collect(),
             };
-            imported_text(&imported, &args("--profile web"))
+            imported_text(&imported, &args("--profile web"), Form::WHOLE)
         };
         assert_eq!(
             warned(&[(3, CandidateWarning::Unchanged)]),
@@ -5296,7 +4499,7 @@ mod tests {
             ..sync::Synced::default()
         };
         assert_eq!(
-            synced_text(&synced(0, 0, 0), &[]),
+            synced_text(&synced(0, 0, 0), &[], Form::WHOLE),
             "Nothing is left to translate; there is no work set to fill\n"
         );
         // A work set that was there, with nothing left in it, is removed.
@@ -5306,12 +4509,13 @@ mod tests {
                     removed: true,
                     ..synced(0, 0, 1)
                 },
-                &[]
+                &[],
+                Form::WHOLE
             ),
             "Nothing is left to translate, so .intlify/work-set.json was removed\nDropped 1 filled candidate whose message or translation changed, or that no item needs now\n"
         );
         assert_eq!(
-            synced_text(&synced(1, 1, 2), &["--cwd".to_owned(), "app".to_owned()]),
+            synced_text(&synced(1, 1, 2), &args("--cwd app"), Form::WHOLE),
             concat!(
                 "Wrote 1 item to translate to .intlify/work-set.json\n",
                 "Kept 1 filled candidate from the work set that was there\n",
@@ -5322,7 +4526,9 @@ mod tests {
             )
         );
         assert_eq!(
-            synced_text(&synced(3, 2, 1), &[]).lines().nth(1),
+            synced_text(&synced(3, 2, 1), &[], Form::WHOLE)
+                .lines()
+                .nth(1),
             Some("Kept 2 filled candidates from the work set that was there")
         );
     }
@@ -5336,7 +4542,7 @@ mod tests {
             ..sync::Synced::default()
         };
         let lines = |synced: &sync::Synced| -> Vec<String> {
-            synced_text(synced, &[])
+            synced_text(synced, &[], Form::WHOLE)
                 .lines()
                 .filter(|line| !line.is_empty() && !line.starts_with("    "))
                 .map(str::to_owned)
@@ -5392,6 +4598,104 @@ mod tests {
         );
     }
 
+    /// How an update says to go on, that gave each message of `of` its ID as
+    /// the label there says, in the file it is named with: the paths after
+    /// `intlify status`.
+    fn seen_by(of: &[(&str, &str)]) -> String {
+        let named = |label: &str| -> Vec<(String, Place)> {
+            let of = of.iter().filter(|(said, _)| *said == label);
+            let of = of.map(|(_, path)| Place {
+                path: (*path).to_owned(),
+                line: 1,
+                column: 1,
+                text: "'Save'".to_owned(),
+            });
+            of.map(|place| ("0a1b".to_owned(), place)).collect()
+        };
+        let changes = identity::Changes {
+            kept: 0,
+            continued: named("continued"),
+            allocated: named("allocated"),
+            restored: named("restored"),
+            retired: Vec::new(),
+        };
+        let said = reported(&UpdateReport::Updated(changes), Form::WHOLE, &[]);
+        let (_, command) = said
+            .split_once(" more; to see them all, run:\n    intlify status")
+            .unwrap_or_else(|| panic!("{said}"));
+        command.trim().to_owned()
+    }
+
+    #[test]
+    fn the_new_messages_an_update_does_not_list_are_first_in_the_status_of_the_project() {
+        // Those of any number of files, as none has a translation.
+        let new = ["a", "b", "c", "d", "e", "f", "g"].map(|name| ("allocated", name));
+        assert_eq!(seen_by(&new), "");
+        assert_eq!(seen_by(&[("allocated", "src/a.ts"); 7]), "");
+        // What it lists itself is not looked at.
+        let listed = [("continued", "src/a.ts"); 5];
+        assert_eq!(
+            seen_by(&[&listed[..], &[("allocated", "src/b.ts")]].concat()),
+            ""
+        );
+    }
+
+    #[test]
+    fn the_messages_a_shorter_report_of_an_update_does_not_list_are_seen_by_its_command() {
+        let at = |path: &str| Place {
+            path: path.to_owned(),
+            line: 1,
+            column: 9,
+            text: "'Save'".to_owned(),
+        };
+        let continued =
+            ["src/a.ts", "src/b.ts", "src/c.ts"].map(|path| ("0a1b".to_owned(), at(path)));
+        let report = UpdateReport::Updated(identity::Changes {
+            continued: continued.to_vec(),
+            ..identity::Changes::default()
+        });
+        let ends = |items: usize| {
+            let form = Form {
+                items,
+                ..Form::WHOLE
+            };
+            let said = reported(&report, form, &[]);
+            let (_, listed) = said.split_once("  retired    0\n\n").unwrap();
+            listed.to_owned()
+        };
+        assert_eq!(ends(3).matches("continued  0a1b  ").count(), 3);
+        assert_eq!(
+            ends(1),
+            "  continued  0a1b  src/a.ts:1:9  'Save'\n  and 2 more; to see them all, run:\n    intlify status --path src/b.ts --path src/c.ts\n"
+        );
+        assert_eq!(
+            ends(0),
+            "  To see them all, run:\n    intlify status --path src/a.ts --path src/b.ts --path src/c.ts\n"
+        );
+    }
+
+    #[test]
+    fn a_message_that_may_have_its_translation_is_seen_with_its_file() {
+        // The first five are listed: those that go on, then the new ones.
+        let new = [("allocated", "src/a.ts"); 5];
+        for (label, seen) in [
+            ("continued", "--path src/a.ts --path src/b.ts"),
+            ("restored", "--path src/b.ts"),
+        ] {
+            let others = [(label, "src/b.ts"); 6];
+            assert_eq!(seen_by(&[&new[..], &others].concat()), seen, "{label}");
+        }
+        // Where the files are many, all of them are named at once.
+        let many = ["a", "b", "c", "d", "e"].map(|name| ("continued", name));
+        let others = ["f", "g", "h", "i", "j"].map(|name| ("continued", name));
+        assert_eq!(
+            seen_by(&[many, others].concat()),
+            "--path f --path g --path h --path i --path j"
+        );
+        let one_more = [&many[..], &others, &[("continued", "k")]].concat();
+        assert_eq!(seen_by(&one_more), "--path src");
+    }
+
     #[test]
     fn an_update_lists_what_changed_below_its_counts() {
         let at = |line| Place {
@@ -5409,7 +4713,7 @@ mod tests {
         };
         let counts = "Updated the identity registry in .intlify/registry\n  kept       3\n  continued  0\n  allocated  0\n  restored   0\n  retired    0\n";
         assert_eq!(
-            reported(&UpdateReport::Updated(changes.clone()), &[]),
+            reported(&UpdateReport::Updated(changes.clone()), Form::WHOLE, &[]),
             counts
         );
         changes.restored.push(("0a1b".to_owned(), at(2)));
@@ -5417,7 +4721,7 @@ mod tests {
             .retired
             .push(crate::test_support::retired_at("2c3d", &at(7)));
         assert_eq!(
-            reported(&UpdateReport::Updated(changes.clone()), &[]),
+            reported(&UpdateReport::Updated(changes.clone()), Form::WHOLE, &[]),
             counts
                 .replace("restored   0", "restored   1")
                 .replace("retired    0", "retired    1")
@@ -5437,10 +4741,10 @@ mod tests {
                 .map(|(id, at)| crate::test_support::retired_at(id, at)),
         );
         let options = ["--config", "web.json"].map(str::to_owned);
-        let cut = reported(&UpdateReport::Updated(changes), &options);
+        let cut = reported(&UpdateReport::Updated(changes), Form::WHOLE, &options);
         assert!(
             cut.contains(
-                "\n  and 1 more; to see them all, run:\n    intlify status --config web.json\n\n  retired    2c3d  was at "
+                "\n  and 1 more; to see them all, run:\n    intlify status --path src/app.ts --config web.json\n\n  retired    2c3d  was at "
             ),
             "{cut}"
         );
@@ -5465,7 +4769,7 @@ mod tests {
         let (dir, init) = initialized_with(&source, "--config web.json --no-agents");
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
         assert!(init.stderr.contains(more), "{}", init.stderr);
-        // An update that gives each its ID again says the same.
+        // So is that of an update that gives each its ID again.
         std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
         for command in ["registry init", "registry update"] {
             let output = run(&args(&format!("{command} --config web.json")), dir.path()).unwrap();
@@ -5995,6 +5299,30 @@ mod tests {
     }
 
     #[test]
+    fn the_problems_of_a_release_fit_however_long_the_names_of_its_files_are() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("dist");
+        let mut manifest = release_output(&dir);
+        manifest.outputs = (0..7)
+            .map(|n| release::Output {
+                file: format!("assets/{n:02500}.js"),
+                roles: vec!["unit".to_owned()],
+                locales: Vec::new(),
+                integrity: release::digest(b"gone"),
+            })
+            .collect();
+        manifest.identity = release::identity_of(&manifest).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), release::manifest_text(&manifest)).unwrap();
+        let output = ran("release verify", root.path());
+        assert_eq!(output.exit_code, 1);
+        assert!(size(&output) <= FAILED, "{}", size(&output));
+        assert_eq!(output.stderr.matches("\n  assets/").count(), 3);
+        assert!(output.stderr.contains(
+            "\n  and 4 more; to see them all, run:\n    intlify release verify --json\n"
+        ));
+    }
+
+    #[test]
     fn a_manifest_this_version_does_not_read_is_named() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("dist");
@@ -6052,6 +5380,892 @@ mod tests {
         assert_eq!(
             words(Some("-out"), &[]),
             "intlify release verify --json -- -out"
+        );
+    }
+
+    /// How many bytes a command wrote for a reader.
+    fn size(output: &CommandOutput) -> usize {
+        output.stdout.len() + output.stderr.len()
+    }
+
+    #[test]
+    fn a_value_as_long_as_a_report_is_said_back_in_part() {
+        let word = "a".repeat(MOST);
+        let place = format!("src/{word}.ts:1:1");
+        let locale = format!("en-x{}", "-abcdefgh".repeat(MOST / 9));
+        let locales: Vec<String> = (0..2_000).map(|n| format!("en-x-a{n}")).collect();
+        let locales = locales.join(",");
+        let twice = [&*word, &*word].join(",");
+        let values = [&*word, &*place, &*locale, &*locales, &*twice];
+        // Each way to give one to a command.
+        let ways = |command: &Command| -> Vec<Vec<String>> {
+            let options = command.options.iter().copied().chain(command.globals());
+            let names = options.map(|opt| opt.name).chain(["no-json", "bogus"]);
+            let named =
+                names.flat_map(|name| values.map(|value| vec![format!("--{name}={value}")]));
+            let words = ["", "-", "--"].map(|dashes| vec![format!("{dashes}{word}")]);
+            named.chain(words).collect()
+        };
+        let confirm: Vec<Vec<String>> = [
+            "--allocate=VALUE --allocate=VALUE",
+            "--allocate=VALUE --continue=VALUE --from=a",
+            "--continue=src/a.ts:1:1 --from=VALUE --continue=src/b.ts:1:1 --from=VALUE",
+            "--allocate=VALUE --from=a",
+            "--allocate=VALUE --reason=a --reason=b",
+            "--continue=VALUE --from=a --from=b",
+            "--restore=src/app.ts:4:25 --from=VALUE",
+        ]
+        .map(|line| args(&line.replace("VALUE", &place)))
+        .into();
+        let project = checked_project("");
+        let mut shown = 0;
+        for command in &table::COMMANDS {
+            let more = match command.path {
+                ["registry", "confirm"] => confirm.clone(),
+                ["init"] => vec![args(&format!("--project={word} --target-locale={locales}"))],
+                _ => Vec::new(),
+            };
+            for given in ways(command).into_iter().chain(more) {
+                // Only a directory without a project is one to start in.
+                let fresh = tempfile::tempdir().unwrap();
+                let is_init = command.path == ["init"];
+                let dir = if is_init { &fresh } else { &project }.path();
+                let words = command.path.iter().map(|word| (*word).to_owned());
+                let output = run(&words.chain(given.clone()).collect::<Vec<_>>(), dir).unwrap();
+                // A command to run is whole, and one that repeats what was given
+                // is as long.
+                let commands = output
+                    .stderr
+                    .lines()
+                    .filter(|line| line.starts_with("    "));
+                let commands: usize = commands.map(|line| line.len() + 1).sum();
+                let most = if output.exit_code == 0 { MOST } else { FAILED };
+                let what = || format!("{} {:.60}", command.name(), given.join(" "));
+                assert!(
+                    size(&output) - commands <= most,
+                    "{}: {}",
+                    what(),
+                    size(&output)
+                );
+                shown += usize::from(output.stderr.contains('…'));
+            }
+        }
+        assert!(shown > 300, "{shown}");
+    }
+
+    #[test]
+    fn what_is_told_of_a_new_configuration_has_a_part_of_each_long_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let word = "a".repeat(MOST);
+        let locale = |first: &str| format!("{first}-x{}", "-abcdefgh".repeat(MOST / 9));
+        let line = format!(
+            "init --no-agents --project={word} --source-locale={} --target-locale={}",
+            locale("en"),
+            locale("ja")
+        );
+        let output = ran(&line, dir.path());
+        assert_eq!(output.exit_code, 0, "{:.400}", output.stderr);
+        for member in [
+            "projectId",
+            "selectionScope",
+            "requestedLocales",
+            "defaultRequestedLocale",
+            "defaultSourceLocale",
+        ] {
+            let has_it = |line: &&str| line.trim_start().starts_with(member);
+            let line = output.stderr.lines().find(has_it).unwrap();
+            assert!(line.contains('…') && line.len() < 2 * LINE, "{line:.400}");
+        }
+    }
+
+    #[test]
+    fn a_document_has_the_whole_of_a_value_that_its_message_has_a_part_of() {
+        let word = "a".repeat(MOST);
+        let project = checked_project("");
+        for (line, member, whole) in [
+            ("sync --VALUE", "option", format!("--{word}")),
+            ("sync --revise=VALUE", "place", word.clone()),
+            ("sync --profile=VALUE", "profile", word.clone()),
+            ("release verify VALUE", "directory", word.clone()),
+        ] {
+            let output = ran(
+                &format!("{line} --json").replace("VALUE", &word),
+                project.path(),
+            );
+            let error = error_of(&output);
+            assert!(error["message"].as_str().unwrap().len() <= FAILED, "{line}");
+            assert_eq!(error["data"][member], whole, "{line}");
+        }
+    }
+
+    /// What an update that retired `count` IDs, each in a file of its own,
+    /// writes.
+    fn retiring(count: usize) -> CommandOutput {
+        retiring_beside(Vec::new(), count)
+    }
+
+    /// As [`retiring`], in a project with `warnings`.
+    fn retiring_beside(warnings: Vec<Warning>, count: usize) -> CommandOutput {
+        retiring_far(warnings, count, 3)
+    }
+
+    /// As [`retiring_beside`], with `letters` letters in the name of each file.
+    fn retiring_far(warnings: Vec<Warning>, count: usize, letters: usize) -> CommandOutput {
+        let gone = (0..count).map(|n| {
+            let place = Place {
+                path: format!("src/{n:0letters$}.ts"),
+                line: 1,
+                column: 9,
+                text: "'Save'".to_owned(),
+            };
+            crate::test_support::retired_at(&format!("{n:032x}"), &place)
+        });
+        let changes = identity::Changes {
+            kept: 0,
+            continued: Vec::new(),
+            allocated: Vec::new(),
+            restored: Vec::new(),
+            retired: gone.collect(),
+        };
+        let outcome = UpdateOutcome {
+            report: UpdateReport::Updated(changes),
+            warnings,
+        };
+        in_context(|context| updated(Ok(outcome), context, &[], Terminal::default()))
+    }
+
+    #[test]
+    fn an_update_lists_the_retired_ids_there_is_room_for_and_says_where_the_rest_are() {
+        let few = retiring(100);
+        assert_eq!(few.stderr.matches("  retired    0").count(), 100);
+        assert!(
+            few.stderr.ends_with("src/099.ts:1:9  'Save'\n"),
+            "{}",
+            few.stderr
+        );
+        let many = retiring(1_000);
+        assert!(many.stderr.contains("  retired    1000\n"));
+        let row = "  retired    00000000000000000000000000000000  was at src/000.ts:1:9  'Save'\n";
+        assert!(size(&many) <= MOST && size(&many) + row.len() > MOST);
+        let shown = many.stderr.matches("  was at src/").count();
+        assert_eq!(
+            many.stderr.lines().last().unwrap(),
+            format!(
+                "  and {} more, in src/{:03}.ts, src/{:03}.ts, src/{:03}.ts, src/{:03}.ts, src/{:03}.ts, and {} more files; until the next update, .intlify/registry/artifacts/update.json holds each as a \"retire\" decision",
+                1_000 - shown,
+                shown,
+                shown + 1,
+                shown + 2,
+                shown + 3,
+                shown + 4,
+                1_000 - shown - 5
+            )
+        );
+    }
+
+    #[test]
+    fn a_quarter_of_a_report_is_for_what_no_other_command_shows() {
+        let line = |size: usize| "a".repeat(size - "  \n".len());
+        let quarter = MOST / 4;
+        assert_eq!(room_for(&vec![line(100); 60]), quarter / 100);
+        assert_eq!(room_for(&vec![line(100); 30]), 30);
+        assert_eq!(room_for(&vec![line(quarter / 10); 60]), 10);
+        // A few are shown however long they are.
+        assert_eq!(room_for(&vec![line(quarter); 60]), text::SHOWN);
+        assert_eq!(room_for(&[]), text::SHOWN);
+    }
+
+    #[test]
+    fn an_update_keeps_room_for_the_retired_ids_however_much_it_warns_of() {
+        // The first five places of each of so many kinds leave less of it.
+        let kinds = (0..70).map(|n| format!("kind-{n}"));
+        let warnings = kinds.flat_map(|kind| {
+            (1..=10).map(move |line| crate::test_support::warning(&kind, "src/a.ts", line))
+        });
+        let update = retiring_beside(warnings.clone().collect(), 1_000);
+        assert!(size(&update) <= MOST);
+        let row = "  retired    00000000000000000000000000000000  was at src/000.ts:1:9  'Save'\n";
+        let shown = update.stderr.matches("  was at src/").count();
+        assert!(shown >= MOST / 4 / row.len(), "{}", update.stderr);
+        // A few are each there.
+        let few = retiring_beside(warnings.collect(), 3);
+        assert!(few.stderr.contains("\nTo list "), "{}", few.stderr);
+        assert_eq!(few.stderr.matches("  was at src/").count(), 3);
+    }
+
+    #[test]
+    fn an_update_lists_fewer_retired_ids_than_a_few_where_their_paths_are_long() {
+        let warnings = [crate::test_support::warning("page-text", "src/a.ts", 1)];
+        for (letters, shown, files) in [
+            (2_000, 7, 0),
+            (3_000, 3, 2),
+            (5_000, 2, 1),
+            (7_000, 1, 1),
+            (15_000, 1, 0),
+        ] {
+            let update = retiring_far(warnings.to_vec(), 7, letters);
+            let text = &update.stderr;
+            assert!(size(&update) <= MOST, "{letters}: {}", size(&update));
+            assert!(text.contains("\n    src/a.ts:1:1  'a'\n"), "{letters}");
+            assert_eq!(text.matches("  was at src/").count(), shown, "{letters}");
+            let others = text.lines().find(|line| line.starts_with("  and "));
+            let named = others.map_or(0, |others| others.matches(".ts").count());
+            assert_eq!(named, files, "{letters}");
+        }
+    }
+
+    #[test]
+    fn an_update_names_fewer_messages_commented_out_where_their_paths_are_long() {
+        for (letters, shown) in [(16, 3), (1_800, 3), (2_000, 2), (2_500, 1), (3_500, 1)] {
+            let far = |n: usize| Place {
+                path: format!("src/{}{n}.ts", "a".repeat(letters)),
+                line: 1,
+                column: 9,
+                text: "'Save'".to_owned(),
+            };
+            let item = identity::Unestablished::Declaration(far(0), "why".to_owned(), Vec::new());
+            let commented = (1..=4).map(|n| (far(n), format!("id-{n}"))).collect();
+            let stop = IdentityFailure::Unresolved(vec![item], commented);
+            let output =
+                in_context(|context| updated(Err(stop), context, &[], Terminal::default()));
+            let headline = output.stderr.lines().next().unwrap();
+            assert!(size(&output) <= FAILED, "{letters}: {}", size(&output));
+            assert_eq!(headline.matches(".ts:1:9").count(), shown, "{letters}");
+            let more = 4 - shown;
+            let more = text::count(more, "more place", "more places");
+            assert!(headline.contains(&format!("and {more}: if they are")));
+        }
+    }
+
+    #[test]
+    fn the_file_named_for_the_retired_ids_holds_each_until_the_next_update() {
+        let dir = project_of(3);
+        let output = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            output.stderr
+        };
+        output("init --project mail --no-agents");
+        let held = || -> Vec<String> {
+            let text = std::fs::read_to_string(dir.path().join(LAST_UPDATE)).unwrap();
+            let update: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let decisions = update["body"]["decisions"].as_array().unwrap();
+            decisions
+                .iter()
+                .filter(|decision| decision["kind"] == "retire")
+                .map(|decision| decision["intentId"]["value"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert!(held().is_empty());
+        let unit = dir.path().join("src/app.ts");
+        std::fs::write(&unit, "export const none = 1\n").unwrap();
+        let told = output("registry update");
+        let mut retired: Vec<String> = told
+            .lines()
+            .filter_map(|line| line.strip_prefix("  retired    ")?.split_once("  was at "))
+            .map(|(id, _)| id.to_owned())
+            .collect();
+        let mut held_now = held();
+        retired.sort();
+        held_now.sort();
+        assert_eq!(held_now.len(), 3);
+        assert_eq!(held_now, retired);
+        // One that changes nothing leaves them there.
+        output("registry update");
+        assert_eq!(held().len(), 3);
+    }
+
+    #[test]
+    fn an_import_lists_the_translations_there_is_room_for() {
+        let dir = project_of(400);
+        let output = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            output
+        };
+        output("init --project mail --target-locale de --no-agents");
+        output("sync");
+        // Each candidate is what its source is.
+        let path = dir.path().join(WORK_SET);
+        let mut set: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for item in set["items"].as_array_mut().unwrap() {
+            item["candidate"] = item["source"].clone();
+        }
+        std::fs::write(&path, set.to_string()).unwrap();
+        let import = output("import");
+        assert!(size(&import) <= MOST);
+        let shown = import.stderr.matches("  in de\n").count();
+        assert!((100..400).contains(&shown), "{}", import.stderr);
+        assert!(
+            import
+                .stderr
+                .contains("\nWarning: 400 translations are the same as their source\n"),
+            "{}",
+            import.stderr
+        );
+        assert!(
+            import
+                .stderr
+                .contains(&format!("\n    and {} more, in src/app.ts\n", 400 - shown)),
+            "{}",
+            import.stderr
+        );
+        // Another would not fit.
+        let row = import.stderr.lines().rev().nth(1).unwrap().len() + 1;
+        assert!(size(&import) + row > MOST);
+    }
+
+    #[test]
+    fn the_document_of_an_import_names_its_fix_with_the_options_it_was_given() {
+        let dir = checked_project("");
+        assert_eq!(run(&args("sync"), dir.path()).unwrap().exit_code, 0);
+        let path = dir.path().join(WORK_SET);
+        let mut set: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        set["items"][0]["candidate"] = set["items"][0]["source"].clone();
+        std::fs::write(&path, set.to_string()).unwrap();
+        let import = json_of(&run(&args("import --json --profile app"), dir.path()).unwrap());
+        assert_eq!(import["warnings"][0]["reason"], "candidate_unchanged");
+        let fix = import["warnings"][0]["fix"].as_str().unwrap();
+        assert!(
+            fix.contains("run `intlify sync --profile app --revise` with its place"),
+            "{fix}"
+        );
+    }
+
+    #[test]
+    fn an_import_gives_the_room_to_what_asks_more_of_a_call_first() {
+        let subject = |n: usize| intlify_sync::Subject {
+            requirement: intlify_planning::Requirement {
+                intent_id: format!("{n:032x}"),
+                revision: "r1".to_owned(),
+                locale: "ja".to_owned(),
+            },
+            place: format!("src/{}.ts:{n}:9", if n < 4 { "a" } else { "b" }),
+            text: "'Save'".to_owned(),
+        };
+        let asks = CandidateWarning::NumberFunction("n".to_owned());
+        let same = CandidateWarning::Unchanged;
+        let imported = sync::Imported {
+            count: 9,
+            left: 0,
+            warnings: (1..=8)
+                .map(|n| (subject(n), if n % 2 == 0 { &asks } else { &same }.clone()))
+                .collect(),
+        };
+        let lines = |most: usize| -> Vec<String> {
+            let form = Form {
+                rows: most,
+                ..Form::WHOLE
+            };
+            let text = imported_text(&imported, &[], form);
+            let lines = text.lines().filter_map(|line| line.strip_prefix("    "));
+            lines
+                .map(|line| line.split("  ").next().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(
+            lines(5),
+            [
+                "src/a.ts:2:9",
+                "src/b.ts:4:9",
+                "src/b.ts:6:9",
+                "src/b.ts:8:9",
+                "src/a.ts:1:9",
+                "and 3 more, in src/b.ts and src/a.ts",
+            ]
+        );
+        assert_eq!(
+            lines(0),
+            [
+                "and 4 more, in src/b.ts and src/a.ts",
+                "and 4 more, in src/a.ts and src/b.ts"
+            ]
+        );
+        // One that is left out is counted as well.
+        assert_eq!(lines(7).last().unwrap(), "and 1 more, in src/b.ts");
+        assert_eq!(lines(8).last().unwrap(), "src/b.ts:7:9");
+    }
+
+    #[test]
+    fn a_sync_names_the_first_places_without_a_translation_to_revise() {
+        let synced = |count: usize| {
+            let places = (1..=count).map(|line| format!("src/app.ts:{line}:9"));
+            let synced = sync::Synced {
+                untranslated: places.collect(),
+                ..sync::Synced::default()
+            };
+            synced_text(&synced, &[], Form::WHOLE)
+        };
+        let named = |text: &str| text.matches(" has no translation to revise\n").count();
+        assert_eq!(named(&synced(5)), 5);
+        assert!(!synced(5).contains("more of the places named"));
+        let six = synced(6);
+        assert!(
+            six.contains(
+                "The message at src/app.ts:5:9 has no translation to revise\n1 more of the places named has no translation to revise\n"
+            ),
+            "{six}"
+        );
+        let many = synced(700);
+        assert!(
+            many.contains(
+                "The message at src/app.ts:5:9 has no translation to revise\n695 more of the places named have no translation to revise\n"
+            ),
+            "{many}"
+        );
+        assert_eq!(named(&many), 5);
+        // Fewer where there is no room for that many.
+        let far = |letters: usize| {
+            let places = (1..=7).map(|n| format!("src/{n:0letters$}.ts:1:9"));
+            let synced = sync::Synced {
+                required: 1,
+                untranslated: places.collect(),
+                ..sync::Synced::default()
+            };
+            let output = synced_output(&synced, &[], Terminal::default());
+            assert_eq!(output.stdout, format!("{WORK_SET}\n"));
+            assert!(size(&output) <= MOST, "{letters}: {}", size(&output));
+            output.stderr
+        };
+        for (letters, shown) in [(1, 5), (3_000, 5), (3_400, 4), (7_000, 2), (15_000, 1)] {
+            let text = far(letters);
+            assert_eq!(named(&text), shown, "{letters}");
+            let others = format!(
+                "\n{} more of the places named have no translation to revise\n",
+                7 - shown
+            );
+            assert!(text.contains(&others), "{letters}");
+        }
+        let none = far(MOST);
+        assert_eq!(named(&none), 0);
+        assert!(
+            none.contains("\n7 of the places named have no translation to revise\n"),
+            "{none}"
+        );
+    }
+
+    #[test]
+    fn a_path_is_read_from_the_directory_the_command_runs_in_too() {
+        let (dir, _) = initialized_with(HEADED, "--no-agents");
+        let status = run(
+            &args("status --json --config ../intlify.config.json --path app.ts"),
+            &dir.path().join("src"),
+        );
+        assert_eq!(
+            json_of(&status.unwrap())["filter"]["path"],
+            json!(["src/app.ts"])
+        );
+    }
+
+    #[test]
+    fn a_document_names_what_is_close_to_what_an_option_names() {
+        let (dir, _) = initialized_with(HEADED, "--no-agents");
+        for (option, close) in [
+            ("--path src/ap.ts", "src/app.ts"),
+            ("--kind text-undecide", "text-undecided"),
+        ] {
+            let line = format!("status --json {option}");
+            let refused = error_of(&run(&args(&line), dir.path()).unwrap());
+            assert_eq!(refused["reason"], "invalid_arguments");
+            assert_eq!(refused["data"], json!({ "suggestion": close }));
+        }
+    }
+
+    #[test]
+    fn a_switch_of_the_status_that_is_off_asks_for_nothing() {
+        let (dir, _) = initialized_with(HEADED, "--no-agents");
+        let status = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            (output.stdout, output.stderr)
+        };
+        assert_eq!(
+            status("status --path src --no-check --no-kept --no-unasked"),
+            status("status --path src")
+        );
+    }
+
+    #[test]
+    fn a_list_goes_on_neither_in_a_document_nor_in_a_check() {
+        let dir = project_of(1);
+        let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        let output = |line: &str| run(&args(line), dir.path()).unwrap();
+        let document = output("status --json --next src/app.ts:1:1");
+        assert_eq!(
+            error_of(&document)["message"],
+            "Can't use --next with --json, which lists all there is."
+        );
+        let check = output("status --check --next src/app.ts:1:1");
+        assert_eq!(check.exit_code, 2);
+        assert!(
+            check.stderr.starts_with(
+                "Error: Can't use --check with --next: a check is of the whole project.\n"
+            ),
+            "{}",
+            check.stderr
+        );
+        assert_eq!(output("status --next src/app.ts:1:1").exit_code, 0);
+    }
+
+    /// A project whose one unit shows `count` values no one can translate.
+    fn values_of(count: usize) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        let lines = (0..count).map(|n| format!("  heading.textContent = value{n}()\n"));
+        let unit = format!(
+            "export function render(): void {{\n  const heading = document.querySelector('h1')!\n{}}}\n",
+            lines.collect::<String>()
+        );
+        std::fs::write(dir.path().join("src/app.ts"), unit).unwrap();
+        let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+        assert_eq!(init.exit_code, 1, "{}", init.stderr);
+        assert!(size(&init) <= FAILED);
+        dir
+    }
+
+    #[test]
+    fn a_stopped_command_that_is_to_run_again_starts_its_list_at_the_first() {
+        let dir = values_of(3);
+        let line = "status --kind sink-value-dynamic --next src/app.ts:4:1";
+        let stopped = run(&args(line), dir.path()).unwrap();
+        assert!(
+            stopped.stderr.contains(concat!(
+                "\n    src/app.ts:4:25  value1()\n    src/app.ts:5:25  value2()\n",
+                "  and 1 before src/app.ts:4:1\n",
+            )),
+            "{}",
+            stopped.stderr
+        );
+        assert!(
+            stopped.stderr.contains(
+                "\nAfter fixing each issue, run:\n    intlify status --kind sink-value-dynamic\n"
+            ),
+            "{}",
+            stopped.stderr
+        );
+    }
+
+    #[test]
+    fn what_stops_a_command_is_listed_to_the_end_by_the_commands_it_names() {
+        let dir = values_of(1_500);
+        let next = |output: &CommandOutput, when: &str| -> Option<String> {
+            let (_, after) = output
+                .stderr
+                .split_once(&format!("{when}, run:\n    intlify "))?;
+            Some(after.lines().next().unwrap().to_owned())
+        };
+        let places = |output: &CommandOutput| -> Vec<String> {
+            let lines = output.stderr.lines();
+            let places = lines.filter_map(|line| line.strip_prefix("    src/app.ts:"));
+            places
+                .map(|place| place.split(':').next().unwrap().to_owned())
+                .collect()
+        };
+        let output = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 1);
+            assert!(size(&output) <= FAILED);
+            output
+        };
+        for command in ["registry update", "status", "sync", "status --kept"] {
+            let stopped = output(command);
+            assert!(
+                stopped
+                    .stderr
+                    .contains("  1500 places in src/app.ts; the first 5:\n"),
+                "{}",
+                stopped.stderr
+            );
+            let first = next(&stopped, "To list each sink-value-dynamic there").unwrap();
+            assert_eq!(first, "status --path src/app.ts --kind sink-value-dynamic");
+        }
+        let mut listed = Vec::new();
+        let mut line = "status --path src/app.ts --kind sink-value-dynamic".to_owned();
+        loop {
+            let page = output(&line);
+            listed.extend(places(&page));
+            match next(&page, "To go on from there") {
+                Some(on) => line = on,
+                None => break,
+            }
+        }
+        let each: Vec<String> = (3..1_503).map(|line| line.to_string()).collect();
+        assert_eq!(listed, each);
+    }
+
+    /// What an update writes that stopped at `count` declarations, each with
+    /// eight IDs it may have had, in files whose paths take `length` bytes.
+    fn unresolved(count: usize, length: usize) -> CommandOutput {
+        // As much of a text as a place quotes.
+        let text = crate::place::excerpt(&"\u{8a33}".repeat(200));
+        let path = |n: usize| format!("src/{n:0width$}.ts", width = length - "src/.ts".len());
+        let candidate = |n: usize, at: usize| identity::Candidate {
+            id: format!("{:032x}", n * 8 + at),
+            text: text.clone(),
+            same: false,
+            removed: Some(crate::test_support::former(&format!("{}:{at}:20", path(n)))),
+        };
+        let declaration = |n: usize| {
+            let at = Place {
+                path: path(n),
+                line: 3,
+                column: 20,
+                text: text.clone(),
+            };
+            let candidates = (0..8).map(|at| candidate(n, at));
+            identity::Unestablished::Declaration(at, "why".to_owned(), candidates.collect())
+        };
+        let items = (0..count).map(declaration).collect();
+        let failure = IdentityFailure::Unresolved(items, Vec::new());
+        in_context(|context| {
+            failed_text(&report::identity_failure(&failure, context, &[]), context)
+        })
+    }
+
+    #[test]
+    fn a_stopped_update_fits_however_long_its_paths_and_its_texts_are() {
+        for (length, shown, named) in [
+            (16, 5, 3),
+            (160, 5, 3),
+            (200, 4, 3),
+            (400, 2, 3),
+            (700, 1, 3),
+            (1_200, 0, 0),
+        ] {
+            let stopped = unresolved(6, length);
+            let said = &stopped.stderr;
+            assert!(size(&stopped) <= FAILED, "{length}: {}", size(&stopped));
+            assert!(said.starts_with(
+                "Error: Couldn't update the identity registry. 6 declarations need an ID chosen.\n"
+            ));
+            assert_eq!(said.matches("\n  src/").count(), shown, "{length}");
+            assert_eq!(
+                said.matches("\n    the update removed ").count(),
+                shown * named,
+                "{length}"
+            );
+            let all = if shown == 0 {
+                "\n  To see them all".to_owned()
+            } else {
+                format!("\n  and {} more; to see them all", 6 - shown)
+            };
+            assert!(
+                said.contains(&format!(
+                    "{all}, run:\n    intlify registry update --json\n"
+                )),
+                "{length}: {said}"
+            );
+            // The command to run names each of the six.
+            assert_eq!(said.matches(" --continue src/").count(), 6, "{length}");
+        }
+    }
+
+    /// What `intlify status --profile web`, asked for `scope`, writes of what
+    /// stops it at the first line of each file at `paths`.
+    fn stopped_at(paths: &[&str], scope: &Scope) -> CommandOutput {
+        let stopping = paths
+            .iter()
+            .map(|path| crate::test_support::blocking("sink-value-dynamic", path, 1));
+        let failure = IdentityFailure::Blocked(stopping.collect(), Vec::new());
+        in_context(|context| {
+            let context = Context {
+                words: "status",
+                options: &["--profile", "web"].map(str::to_owned),
+                scope,
+                ..*context
+            };
+            failed_text(&report::identity_failure(&failure, &context, &[]), &context)
+        })
+    }
+
+    #[test]
+    fn a_stopped_command_names_what_lists_more_with_the_options_it_was_given() {
+        let stopped = stopped_at(&["src/app.ts"; 900], &WHOLE);
+        assert!(size(&stopped) <= FAILED);
+        assert!(
+            stopped.stderr.contains(
+                "\nTo list each sink-value-dynamic there, run:\n    intlify status --path src/app.ts --kind sink-value-dynamic --profile web\n"
+            ),
+            "{}",
+            stopped.stderr
+        );
+    }
+
+    #[test]
+    fn what_stops_a_command_is_listed_to_the_end_where_the_command_after_it_takes_all_the_room() {
+        // The command names each of the paths again.
+        let dir = format!("src/{}/", "a".repeat(200));
+        let paths: Vec<String> = (10..90).map(|n| format!("{dir}{n}.ts")).collect();
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let part = Scope::of(&paths, Some("sink-value-dynamic"));
+        // The files a page has a place in, and whether another comes after it.
+        let page = |scope: &Scope| {
+            let stopped = stopped_at(&paths, scope).stderr;
+            let place = format!("\n    {dir}");
+            let places = stopped.split(&place).skip(1);
+            let files: Vec<String> = places.map(|rest| rest[..2].to_owned()).collect();
+            (files, stopped.contains("To go on from there, run:"))
+        };
+        let from = |file: &str| part.from(&format!("{dir}{file}.ts:1:1"));
+        assert_eq!(page(&part), (vec!["10".to_owned()], true));
+        assert_eq!(page(&from("11")), (vec!["11".to_owned()], true));
+        assert_eq!(page(&from("89")), (vec!["89".to_owned()], false));
+    }
+
+    #[test]
+    fn init_that_warns_of_more_than_fits_says_first_how_to_list_the_rest() {
+        let texts: Vec<String> = (0..900).map(|n| format!("  'Text {n}',\n")).collect();
+        let source = format!("export const TEXTS = [\n{}]\n", texts.concat());
+        let (_dir, init) = initialized_with(&source, "--no-agents");
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        assert!(size(&init) <= MOST);
+        assert!(
+            init.stderr.contains(concat!(
+                "  900 places in src/app.ts; the first 5:\n",
+                "    src/app.ts:2:3  'Text 0'\n",
+                "    src/app.ts:3:3  'Text 1'\n",
+                "    src/app.ts:4:3  'Text 2'\n",
+                "    src/app.ts:5:3  'Text 3'\n",
+                "    src/app.ts:6:3  'Text 4'\n",
+                "\n",
+                "Next steps:\n",
+                "  To list each text-undecided there:\n",
+                "    intlify status --path src/app.ts --kind text-undecided\n",
+                "  Settle each warning as its fix says; this file helps decide about each string:\n",
+            )),
+            "{}",
+            init.stderr
+        );
+    }
+
+    #[test]
+    fn init_that_stops_at_more_than_fits_says_once_how_to_list_the_rest() {
+        let values = (0..900).map(|n| format!("  heading.textContent = value{n}()\n"));
+        let source = format!(
+            "export function render(): void {{\n  const heading = document.querySelector('h1')!\n{}}}\n",
+            values.collect::<String>()
+        );
+        let (_dir, init) = initialized_with(&source, "--no-agents");
+        assert_eq!(init.exit_code, 1, "{}", init.stderr);
+        assert!(size(&init) <= FAILED);
+        // Nothing warns, so what comes first of what is left to do is not to
+        // settle a warning.
+        assert!(
+            init.stderr.contains(concat!(
+                "\nTo list each sink-value-dynamic there, run:\n",
+                "    intlify status --path src/app.ts --kind sink-value-dynamic\n",
+                "After fixing each issue, run:\n",
+                "    intlify registry update\n",
+                "\n",
+                "Next steps:\n",
+                "  Add the plugin in ",
+            )),
+            "{}",
+            init.stderr
+        );
+    }
+
+    #[test]
+    fn an_update_that_warns_of_more_than_fits_ends_with_how_to_list_the_rest() {
+        let texts: Vec<String> = (0..900).map(|n| format!("  'Text {n}',\n")).collect();
+        let source = format!("export const TEXTS = [\n{}]\n", texts.concat());
+        let (dir, _) = initialized_with(&source, "--no-agents");
+        let update = run(&args("registry update"), dir.path()).unwrap();
+        assert_eq!(update.exit_code, 0, "{}", update.stderr);
+        assert!(size(&update) <= MOST);
+        assert!(
+            update.stderr.starts_with(
+                "The identity registry is up to date\n\nWarning: The project has 900 warnings that stop a production build\n"
+            ),
+            "{}",
+            update.stderr
+        );
+        assert!(
+            update.stderr.ends_with(
+                "\n\nTo list each text-undecided there, run:\n    intlify status --path src/app.ts --kind text-undecided\n"
+            ),
+            "{}",
+            update.stderr
+        );
+    }
+
+    #[test]
+    fn what_is_left_out_is_counted_by_file_with_the_command_that_lists_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("app/src");
+        std::fs::create_dir_all(&src).unwrap();
+        for (name, count) in [("a", 300), ("b", 400)] {
+            let texts: Vec<String> = (0..count).map(|n| format!("  'Text {n}',\n")).collect();
+            let unit = format!("export const TEXTS = [\n{}]\n", texts.concat());
+            std::fs::write(src.join(format!("{name}.ts")), unit).unwrap();
+        }
+        let output = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{}", output.stderr);
+            output.stderr
+        };
+        let listed = concat!(
+            "    src/a.ts:6:3  'Text 4'\n",
+            "\n",
+            "Files to settle first, by their warnings:\n",
+            "  src/b.ts  400 warnings\n",
+            "  src/a.ts  300 warnings\n",
+            "\n",
+        );
+        let init = output("init --project mail --no-agents --cwd app");
+        assert!(
+            init.contains(&format!(
+                "{listed}Next steps:\n  To list what is left in the first file to settle:\n    intlify status --path src/b.ts --cwd app\n"
+            )),
+            "{init}"
+        );
+        let update = output("registry update --cwd app");
+        assert!(
+            update.contains(&format!(
+                "{listed}To list what is left in the first file to settle, run:\n    intlify status --path src/b.ts --cwd app\n"
+            )),
+            "{update}"
+        );
+    }
+
+    #[test]
+    fn a_stopped_confirmation_names_all_with_its_choices_or_says_so_in_words() {
+        let dir = project_of(240);
+        let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        // Each message moves to another file, so each needs a choice.
+        let unit = dir.path().join("src/app.ts");
+        std::fs::rename(&unit, dir.path().join("src/view.ts")).unwrap();
+        std::fs::write(&unit, "export const none = 1\n").unwrap();
+        let confirm = |count: usize| {
+            let choices = (0..count).map(|n| {
+                // The columns of a number of one, two, and three digits.
+                let column = 19 + n.to_string().len();
+                format!(" --allocate src/view.ts:{}:{column}", 3 + n * 2)
+            });
+            let line = format!("registry confirm{}", choices.collect::<String>());
+            let output = run(&args(&line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 2, "{}", output.stderr);
+            (output, line)
+        };
+        let (few, line) = confirm(2);
+        assert!(
+            few.stderr.contains(&format!(
+                " more; to see them all, run:\n    intlify {line} --json\n"
+            )),
+            "{}",
+            few.stderr
+        );
+        let (many, line) = confirm(200);
+        assert!(!many.stderr.contains(&format!("{line} --json")));
+        assert!(
+            many.stderr
+                .contains(" more; to see them all, run the same command with --json\n"),
+            "{}",
+            many.stderr
         );
     }
 }

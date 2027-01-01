@@ -24,11 +24,12 @@ export interface FailurePlace {
  * One kind of warning.
  */
 export interface WarningKind {
-  /**
-   * Its code with what it means, and how to fix it, each on a line of its
-   * own; or a sentence, for one the build reports without a code.
-   */
-  readonly said: string
+  /** Its code; or a sentence, for one that only the build reports. */
+  readonly reason: string
+  /** What the code means; none for a sentence. */
+  readonly meaning?: string
+  /** How to fix it; none for a sentence. */
+  readonly fix?: string
   /** Each place it is reported at. */
   readonly places: readonly WarnedPlace[]
 }
@@ -37,10 +38,55 @@ export interface WarningKind {
  * One place a warning is reported at.
  */
 export interface WarnedPlace {
-  /** The place, with the text there. */
-  readonly shown: string
-  /** The same without the line and the column, which an edit elsewhere in the file moves. */
+  /** The path of its file below the project root, with `/` separators. */
+  readonly path: string
+  /** The line, from 1, or 0 for the whole file. */
+  readonly line: number
+  /** The column in characters, from 1, or 0 for the whole file. */
+  readonly column: number
+  /** The text there; empty for the whole file. */
+  readonly text: string
+  /** What the warning is about besides its place, if anything. */
+  readonly about?: string
+  /**
+   * The place and all that is said of it without the line and the column,
+   * which an edit elsewhere in the file moves.
+   */
   readonly subject: string
+}
+
+/**
+ * Some warnings of a project, to tell a reader of.
+ */
+export interface Telling {
+  /** Those of the project, of which `intlify status` lists each that has a code. */
+  readonly listed: readonly WarningKind[]
+  /** Those of {@link NativeBinding.outsideWarnings}, which no command lists. */
+  readonly outside: readonly WarningKind[]
+  /** All the project has in the files of those `listed`, or none where they are all. */
+  readonly beside: readonly WarningKind[]
+  /** Whether they stop a production build. */
+  readonly stops: boolean
+  /**
+   * How many of their places the reader was not told of before, or
+   * `undefined` where they were told of none.
+   */
+  readonly news: number | undefined
+  /** Whether a command stops too at what keeps the project from being built. */
+  readonly stopsCommands: boolean
+}
+
+/**
+ * What is said of some warnings.
+ */
+export interface WordedWarnings {
+  /** It, without a prefix. */
+  readonly text: string
+  /**
+   * Those it leaves out that no command lists: each kind with those of its
+   * places. The next text is to say them.
+   */
+  readonly unsaid: WarningKind[]
 }
 
 /**
@@ -55,6 +101,8 @@ export interface ProjectWarnings {
    * translation formats a parameter.
    */
   readonly whole: boolean
+  /** Whether a command stops too at what keeps one from being made. */
+  readonly stopsCommands: boolean
 }
 
 /**
@@ -108,8 +156,11 @@ export interface CatalogModule {
   readonly code: string
   /** The build's warnings. */
   readonly warnings: WarningKind[]
-  /** One line for each requested locale that shows messages in another, as the configuration allows. */
-  readonly fallbacks: string[]
+  /**
+   * What the build shows in another locale than the one requested, as the
+   * configuration allows, for one log entry; empty where nothing is.
+   */
+  readonly fallbacks: string
 }
 
 /**
@@ -233,11 +284,13 @@ export interface DevelopmentBuild extends Build {
    */
   transformScript(path: string, code: string): TransformedUnit
   /**
-   * List what is shown as source text.
+   * Say what is shown as source text, for one log entry.
    *
-   * @returns One line per untranslated message and locale.
+   * @returns The untranslated messages, or the first of many, each with its
+   *   locale, below how many there are and the command that writes them for
+   *   translation; empty when there is none.
    */
-  untranslated(): string[]
+  untranslated(): string
   /**
    * List what the dev server warns of, which stops at none of it.
    *
@@ -268,7 +321,7 @@ export interface NativeBinding {
    */
   serverStart(config: string, profile: string | null): DevelopmentBuild
   /**
-   * Word as warnings what only the build tool finds: what each page it
+   * Give as warnings what only the build tool finds: what each page it
    * serves besides `index.html` holds, and each module it bundles that no
    * analysis reads.
    *
@@ -277,6 +330,19 @@ export interface NativeBinding {
    * @returns The warnings, each of which stops a production build.
    */
   outsideWarnings(pages: readonly ServedPage[], modules: readonly UnreadModule[]): WarningKind[]
+  /**
+   * Word warnings for one log entry, or for the error of a build: how many
+   * there are, then each kind, with what it means, how to fix it, and its
+   * places, every line indented under the first. Where that is more than a
+   * reader takes in, the first places of each kind, and the command that lists
+   * the others.
+   *
+   * @param telling - The warnings.
+   * @param config - The configuration file's path.
+   * @param profile - The profile to use, or `null` when the file declares one.
+   * @returns What is said of them.
+   */
+  warningsText(telling: Telling, config: string, profile: string | null): WordedWarnings
   /**
    * Find the pattern of the configuration that excludes a file from the
    * source units, as a test is, in the configuration as its file is now.
@@ -301,17 +367,6 @@ export interface NativeBinding {
    * @returns The module's code, the same for every project.
    */
   servicesModule(): string
-  /**
-   * Write a command a reader of the build tool's output may run, with the
-   * options that make it read the same configuration file and profile from
-   * the directory the build tool runs in.
-   *
-   * @param words - The words after `intlify`, such as `registry update`.
-   * @param config - The configuration file's path.
-   * @param profile - The profile to use, or `null` when the file declares one.
-   * @returns The command as one line for a shell.
-   */
-  commandHere(words: string, config: string, profile: string | null): string
   /**
    * Update the identity registry in a development session.
    *
