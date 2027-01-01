@@ -173,7 +173,9 @@ pub struct ScopeUnits<'s> {
 ///
 /// `put_off` is asked of each unit that could be read, once all that is
 /// reported of it is known. What it names is set aside, and blocks its unit no
-/// more.
+/// more, if that is about a text, or a value, which is shown as it is written.
+/// Anything else that blocks a unit tells of what the unit then lacks, such as a
+/// message, or a use of one, so the unit stays blocked by it.
 pub fn analyze_linked_scope(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
@@ -277,7 +279,7 @@ fn settle_across(
             let (references, outputs) =
                 settled.map_err(|failure| failure.in_unit(record.source.unit()))?;
             if blocking(record) > before {
-                (record.refused, record.outcome) = (true, UnitOutcome::Blocked);
+                record.outcome = UnitOutcome::Blocked;
             }
             record.facts.add_references(references);
             for (declaration, shown) in outputs {
@@ -350,13 +352,14 @@ mod tests {
     }
 
     fn supplied<'b>(units: &[(&str, &'b str)]) -> Vec<SourceUnit<'b>> {
+        supplied_as(Grammar::JsModule, units)
+    }
+
+    fn supplied_as<'b>(grammar: Grammar, units: &[(&str, &'b str)]) -> Vec<SourceUnit<'b>> {
         units
             .iter()
             .map(|(unit, text)| {
-                SourceUnit::new(
-                    snapshot(unit, Grammar::JsModule, text.as_bytes()),
-                    text.as_bytes(),
-                )
+                SourceUnit::new(snapshot(unit, grammar, text.as_bytes()), text.as_bytes())
             })
             .collect()
     }
@@ -655,9 +658,18 @@ mod tests {
         units: &[(&str, &str)],
         put_off: &PutOff<'_>,
     ) -> AssembledInventory {
+        putting_off_as(Grammar::JsModule, profile, units, put_off)
+    }
+
+    fn putting_off_as(
+        grammar: Grammar,
+        profile: &JsAuthoringProfile,
+        units: &[(&str, &str)],
+        put_off: &PutOff<'_>,
+    ) -> AssembledInventory {
         let names: Vec<&str> = units.iter().map(|(unit, _)| *unit).collect();
         let membership = members(&names);
-        let supplied = supplied(units);
+        let supplied = supplied_as(grammar, units);
         analyze_linked_scope(
             &context(),
             profile,
@@ -1390,6 +1402,114 @@ mod tests {
         assert_eq!(assembled.outcome(), Outcome::Blocked);
         assert_eq!(assembled.diagnostics(), []);
         assert_eq!(assembled.put_off(), refused.diagnostics());
+    }
+
+    #[test]
+    fn a_unit_lacks_nothing_by_what_is_shown_as_it_is_written() {
+        let module = Grammar::JsModule;
+        for (detail, grammar, app) in [
+            (
+                "attribute-value-dynamic",
+                module,
+                "document.createElement('p').title = name",
+            ),
+            (
+                "markup-text",
+                module,
+                "document.createElement('p').innerHTML = '<b>Save</b>'",
+            ),
+            (
+                "markup-value",
+                module,
+                "document.createElement('p').innerHTML = `<b>${name}</b>`",
+            ),
+            (
+                "origin-argument-unsupported",
+                module,
+                "document.createElement(tag).textContent = 'Save'",
+            ),
+            (
+                "origin-scope-dynamic",
+                Grammar::JsScript,
+                "function show() {\n  eval(code)\n  document.createElement('p').textContent = 'Save'\n}",
+            ),
+            (
+                "receiver-binding-unsupported",
+                module,
+                "let shown = document.createElement('p')\nshown.textContent = 'Save'",
+            ),
+            (
+                "receiver-captured",
+                module,
+                "const shown = document.createElement('p')\nconst show = () => { shown.textContent = 'Save' }",
+            ),
+            (
+                "receiver-evidence-invalidated",
+                module,
+                "const shown = document.createElement('p')\nrender(shown)\nshown.textContent = 'Save'",
+            ),
+            (
+                "receiver-unproven",
+                module,
+                "const show = (row) => { row.textContent = 'Save' }",
+            ),
+            (
+                "sink-compound-assignment",
+                module,
+                "document.createElement('p').textContent += name",
+            ),
+            (
+                "sink-value-dynamic",
+                module,
+                "document.createElement('p').textContent = name",
+            ),
+            ("text-unfollowed", module, "alert(name)"),
+        ] {
+            let read = |put_off: &PutOff<'_>| {
+                putting_off_as(grammar, &asking(), &[("app", app)], put_off)
+            };
+            let blocked = read(&|_| BTreeSet::new());
+            assert_eq!(blocked.outcome(), Outcome::Blocked, "{detail}");
+            assert_eq!(details(blocked.diagnostics()), [detail]);
+            let assembled = read(&|_| BTreeSet::from([0]));
+            assert_eq!(assembled.outcome(), Outcome::Checked, "{detail}");
+            assert_eq!(assembled.put_off(), blocked.diagnostics());
+        }
+    }
+
+    #[test]
+    fn a_unit_stays_blocked_by_what_it_lacks_whatever_is_put_off() {
+        for (app, detail) in [
+            ("intent(name)", "message-dynamic"),
+            (
+                "// @intlify { \"description\": \"The button\" }\nintent('Save')",
+                "metadata-comment-form",
+            ),
+            (
+                "const greeting = mf2`Hello {$name}!`\nintent(greeting, { nom: 'Ada' })",
+                "parameter-missing",
+            ),
+            (
+                "document.createElement('p').textContent = mf2`Save`",
+                "sink-descriptor",
+            ),
+            (
+                "document.createElement('p').textContent = 'Save \\ud800'",
+                "surrogate-escape",
+            ),
+        ] {
+            let app = text(app);
+            let units = [("app", app.as_str())];
+            let refused = without(&units, &[]);
+            assert_eq!(refused.outcome(), Outcome::Blocked, "{app}");
+            let refusal = details(refused.diagnostics());
+            assert!(refusal.contains(&detail), "{app}: {refusal:?}");
+            let assembled = putting_off(&asking(), &units, &|all| {
+                (0..all.diagnostics().len()).collect()
+            });
+            assert_eq!(assembled.outcome(), Outcome::Blocked, "{app}");
+            assert_eq!(assembled.put_off(), refused.diagnostics(), "{app}");
+        }
     }
 
     #[test]

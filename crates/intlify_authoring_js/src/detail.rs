@@ -335,6 +335,29 @@ pub fn markup_value() -> Detail {
     Detail::literal("markup-value")
 }
 
+/// The details of a text, or a value, that is shown as it is written. A unit
+/// that one blocks holds all that its author declared, and every use of it.
+const SHOWN_AS_WRITTEN: [fn() -> Detail; 12] = [
+    attribute_value_dynamic,
+    markup_text,
+    markup_value,
+    origin_argument_unsupported,
+    origin_scope_dynamic,
+    receiver_binding_unsupported,
+    receiver_captured,
+    receiver_evidence_invalidated,
+    receiver_unproven,
+    sink_compound_assignment,
+    sink_value_dynamic,
+    text_unfollowed,
+];
+
+/// Whether a unit that `detail` blocks holds all that its author declared, and
+/// every use of it, so that it may be taken as it is.
+pub(crate) fn leaves_nothing_out(detail: Detail) -> bool {
+    SHOWN_AS_WRITTEN.iter().any(|shown| shown() == detail)
+}
+
 /// A text written in markup, where the markup is not known to be shown, or
 /// `noIntent()` holds it.
 #[must_use]

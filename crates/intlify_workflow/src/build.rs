@@ -3649,6 +3649,9 @@ mod tests {
             "const names = ['Team inbox', `Open ${names.length} items`]\n",
             "document.title = 'It\\'s ' + names[0]\n",
             "document.body.innerHTML = '<b>Rename</b> <i title=\"Q&amp;A\">it</i>'\n",
+            "let row = '<li class=' + names.length\n",
+            "row += '>Close</li>'\n",
+            "const at = String.raw`In C:\\temp, ${names.length} files`\n",
         );
         let (dir, config) = project_with_a_page(APP);
         fs::write(dir.path().join("src/names.ts"), put_off).unwrap();
@@ -3673,6 +3676,9 @@ mod tests {
             Vec::from_iter(build.deferred_texts()),
             [
                 "\0Rename\0Q&amp;A\0it\0",
+                // From within a tag on, as the code adds it to another string.
+                ">Close\0",
+                "In C:\\temp, \0 files",
                 "It's \0",
                 "Open \0 items",
                 "Team inbox",

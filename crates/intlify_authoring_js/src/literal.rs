@@ -13,7 +13,10 @@ use std::cmp::Reverse;
 
 use intlify_authoring::ByteRange;
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{BinaryExpression, BinaryOperator, Expression, StringLiteral, TemplateLiteral};
+use oxc_ast::ast::{
+    BinaryExpression, BinaryOperator, Expression, StringLiteral, TaggedTemplateExpression,
+    TemplateLiteral,
+};
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::Span;
@@ -21,6 +24,7 @@ use oxc_span::Span;
 use crate::cooked::{read_part, Kind};
 use crate::grammar::Grammar;
 use crate::syntax::{has_letter, transparent};
+use crate::undecided::property;
 
 /// What stands in a text that [`spelled_in`] reads for what the source does not
 /// spell there, such as a value. No page shows one.
@@ -117,23 +121,25 @@ struct Spelled<'t> {
 
 /// A part of what a program makes one text of.
 enum Part<'n, 'a> {
-    /// What a literal of a kind spells at its content.
-    Written(Span, Kind),
+    /// What a literal spells at its content, of the kind that says how its
+    /// escapes are read, if they are.
+    Written(Span, Option<Kind>),
     Value(&'n Expression<'a>),
 }
 
 /// The parts of `literal`, the last first.
 fn of_string<'n, 'a>(literal: &StringLiteral<'a>) -> Vec<Part<'n, 'a>> {
     // Without the quotation mark at either end.
-    vec![Part::Written(literal.span.shrink(1), Kind::String)]
+    vec![Part::Written(literal.span.shrink(1), Some(Kind::String))]
 }
 
-/// The parts of `template`, the last first.
-fn of_template<'n, 'a>(template: &'n TemplateLiteral<'a>) -> Vec<Part<'n, 'a>> {
+/// The parts of `template`, the escapes in which are read as those of `kind`
+/// are, if they are, the last first.
+fn of_template<'n, 'a>(template: &'n TemplateLiteral<'a>, kind: Option<Kind>) -> Vec<Part<'n, 'a>> {
     let mut values = template.expressions.iter().map(Part::Value);
     let mut parts = Vec::with_capacity(template.quasis.len() + values.len());
     for element in &template.quasis {
-        parts.push(Part::Written(element.span, Kind::Template));
+        parts.push(Part::Written(element.span, kind));
         parts.extend(values.next());
     }
     parts.reverse();
@@ -143,6 +149,24 @@ fn of_template<'n, 'a>(template: &'n TemplateLiteral<'a>) -> Vec<Part<'n, 'a>> {
 /// The operands of `sum`, the last first.
 fn of_sum<'n, 'a>(sum: &'n BinaryExpression<'a>) -> Vec<Part<'n, 'a>> {
     vec![Part::Value(&sum.right), Part::Value(&sum.left)]
+}
+
+/// Whether the text `tagged` makes is its template as that is spelled, as the
+/// one of `String.raw` is. The source is read on its own, without what its names
+/// are, so any `String` is taken for the global one.
+fn is_raw(tagged: &TaggedTemplateExpression<'_>) -> bool {
+    property(&tagged.tag).is_some_and(|(object, name)| {
+        let of = transparent(object);
+        name == "raw" && matches!(of, Expression::Identifier(of) if of.name == "String")
+    })
+}
+
+/// What `source` spells between `start` and `end` as `String.raw` gives it: no
+/// escape is read, and a line ends in a line feed, however it does there.
+fn as_spelled(source: &str, (start, end): (u64, u64)) -> Option<String> {
+    let at = |offset: u64| usize::try_from(offset).ok();
+    let spelled = source.get(at(start)?..at(end)?)?;
+    Some(spelled.replace("\r\n", "\n").replace('\r', "\n"))
 }
 
 /// Have `text` go on after what the source does not spell of it.
@@ -167,7 +191,12 @@ impl Spelled<'_> {
             };
             match value {
                 Expression::StringLiteral(literal) => parts.extend(of_string(literal)),
-                Expression::TemplateLiteral(template) => parts.extend(of_template(template)),
+                Expression::TemplateLiteral(template) => {
+                    parts.extend(of_template(template, Some(Kind::Template)));
+                }
+                Expression::TaggedTemplateExpression(tagged) if is_raw(tagged) => {
+                    parts.extend(of_template(&tagged.quasi, None));
+                }
                 Expression::BinaryExpression(sum) if is_sum(sum) => parts.extend(of_sum(sum)),
                 other => {
                     leave_out(&mut text);
@@ -183,9 +212,10 @@ impl Spelled<'_> {
         }
     }
 
-    /// Add what a literal of `kind` spells, all of which is at `content`, to
-    /// `text`, as far as that is in one of the places.
-    fn spell(&self, content: Span, kind: Kind, text: &mut String) {
+    /// Add what a literal spells, all of which is at `content`, to `text`, as
+    /// far as that is in one of the places. Its escapes are read as those of
+    /// `kind` are, if they are.
+    fn spell(&self, content: Span, kind: Option<Kind>, text: &mut String) {
         let (start, end) = (u64::from(content.start), u64::from(content.end));
         let first = self.places.partition_point(|place| place.1 <= start);
         let places = self.places[first..].iter();
@@ -196,7 +226,11 @@ impl Spelled<'_> {
             if part.0 > start {
                 leave_out(text);
             }
-            match read_part(self.text, part, kind) {
+            let read = match kind {
+                Some(kind) => read_part(self.text, part, kind),
+                None => as_spelled(self.text, part),
+            };
+            match read {
                 Some(read) => text.push_str(&read),
                 None => leave_out(text),
             }
@@ -220,7 +254,15 @@ impl<'a> Visit<'a> for Spelled<'_> {
     }
 
     fn visit_template_literal(&mut self, template: &TemplateLiteral<'a>) {
-        self.read(of_template(template));
+        self.read(of_template(template, Some(Kind::Template)));
+    }
+
+    fn visit_tagged_template_expression(&mut self, tagged: &TaggedTemplateExpression<'a>) {
+        if is_raw(tagged) {
+            self.read(of_template(&tagged.quasi, None));
+        } else {
+            walk::walk_tagged_template_expression(self, tagged);
+        }
     }
 
     fn visit_binary_expression(&mut self, operation: &BinaryExpression<'a>) {
@@ -266,6 +308,31 @@ mod tests {
             let unit = format!("show('Other')\nshow({source})\n");
             assert_eq!(spelled(&unit, &[source]), [text], "{source}");
         }
+    }
+
+    #[test]
+    fn a_template_is_read_as_its_tag_gives_it() {
+        for (source, text) in [
+            (r"String.raw`C:\temp ${n}`", "C:\\temp \0"),
+            (r"String['raw']`one\ntwo`", "one\\ntwo"),
+            (r"(String as any).raw`one\ntwo`", "one\\ntwo"),
+            ("String.raw`two\r\nlines\rin all`", "two\nlines\nin all"),
+            (r"('In ' + String.raw`C:\new`)", "In C:\\new"),
+            // Any other reads the escapes, or may.
+            (r"html`one\ntwo`", "one\ntwo"),
+            (r"String.dedent`one\ntwo`", "one\ntwo"),
+            (r"tags.raw`one\ntwo`", "one\ntwo"),
+        ] {
+            let unit = format!("show({source})\n");
+            assert_eq!(spelled(&unit, &[source]), [text], "{source}");
+        }
+        // What that gives is a value of the text it is added to.
+        let unit = r"show('In ' + html`one\ntwo`)";
+        let value = r"'In ' + html`one\ntwo`";
+        assert_eq!(spelled(unit, &[value]), ["In \0", "one\ntwo"]);
+        // Of a part, what that spells is as its template is.
+        let unit = r"b.innerHTML = String.raw`<b>C:\new</b>`";
+        assert_eq!(spelled(unit, &[r"C:\new"]), ["\0C:\\new\0"]);
     }
 
     #[test]

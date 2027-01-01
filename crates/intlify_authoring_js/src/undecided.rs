@@ -793,7 +793,9 @@ fn reads_as_a_name<'t>(parts: impl Iterator<Item = &'t str> + Clone) -> bool {
 
 /// The object and the name of the property `expression` reads, when it is
 /// spelled: `object.name` or `object['name']`.
-fn property<'x, 'a>(expression: &'x Expression<'a>) -> Option<(&'x Expression<'a>, &'x str)> {
+pub(crate) fn property<'x, 'a>(
+    expression: &'x Expression<'a>,
+) -> Option<(&'x Expression<'a>, &'x str)> {
     match transparent(expression) {
         Expression::StaticMemberExpression(member) => {
             Some((&member.object, member.property.name.as_str()))

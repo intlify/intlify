@@ -12,6 +12,7 @@ use intlify_authoring::{
 
 use super::failure::ProducerFailure;
 use super::report::Reporter;
+use crate::detail;
 use crate::profile::JsAuthoringProfile;
 
 /// What analyzing one unit established, apart from what reading its host
@@ -37,9 +38,6 @@ pub(crate) struct UnitRecord {
     pub(crate) diagnostics: Box<[Diagnostic]>,
     /// Those of its diagnostics that its caller puts off, in reporting order.
     pub(crate) put_off: Box<[Diagnostic]>,
-    /// Whether a declaration or a use of the unit was refused, so that its
-    /// facts are not all there is, whatever its caller puts off.
-    pub(crate) refused: bool,
     /// What the unit was read under, so that an inventory is never assembled
     /// from units read under different contexts or profiles.
     pub(crate) basis: AuthoringBasis,
@@ -79,8 +77,8 @@ impl UnitRecord {
     }
 
     /// Set aside the diagnostics at `places` in the list of them. The unit is
-    /// checked once none that is left blocks it, if it was read and none of its
-    /// declarations and uses was refused.
+    /// checked once none that is left blocks it, unless the unit lacks
+    /// something that one set aside tells of.
     pub(crate) fn put_off(&mut self, places: &BTreeSet<usize>) {
         let all = std::mem::take(&mut self.diagnostics).into_vec();
         let all = all.into_iter().enumerate();
@@ -88,8 +86,11 @@ impl UnitRecord {
         let each = |list: Vec<(usize, Diagnostic)>| list.into_iter().map(|(_, one)| one).collect();
         self.put_off = each(put_off);
         self.diagnostics = each(left);
-        let is_stopped = self.refused || self.diagnostics.iter().any(Diagnostic::is_blocking);
-        if !is_stopped {
+        let lacks = |one: &Diagnostic| {
+            one.is_blocking() && !one.detail().is_some_and(detail::leaves_nothing_out)
+        };
+        let is_stopped = self.diagnostics.iter().any(Diagnostic::is_blocking);
+        if !is_stopped && !self.put_off.iter().any(lacks) {
             self.outcome = UnitOutcome::Checked;
         }
     }
@@ -372,7 +373,6 @@ mod tests {
             covered: Covered::default(),
             diagnostics: Box::default(),
             put_off: Box::default(),
-            refused: false,
             basis: context().basis().clone(),
             profile: profile(),
         }
