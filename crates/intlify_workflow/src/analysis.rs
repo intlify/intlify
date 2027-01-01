@@ -253,23 +253,12 @@ enum Asks {
     /// Each, but for the last of very many in one unit, which one warning is of
     /// together.
     Most,
-    /// Each, however many there are.
+    /// Each, however many there are, to find each place that is, or may be, put
+    /// off: one that a warning is of with others would be found gone.
     Every,
 }
 
 impl Asks {
-    /// What an analysis of the project of `config` asks about to find each
-    /// place that is, or may be, put off. Where the configuration has no string
-    /// asked about, nothing is to be said of one, nor to stop at how many there
-    /// are.
-    const fn each_place(config: &ProjectConfig) -> Self {
-        if config.text_check {
-            Self::Most
-        } else {
-            Self::Every
-        }
-    }
-
     /// The limits of an analysis that asks about them.
     fn limits(self) -> JsAuthoringLimits {
         let mut limits = analysis_limits();
@@ -357,7 +346,7 @@ pub(crate) fn places_to_put_off(
         }
         BTreeSet::new()
     };
-    assemble(config, context, units, Asks::each_place(config), &look)?;
+    assemble(config, context, units, Asks::Every, &look)?;
     Ok(found.into_inner())
 }
 
@@ -379,8 +368,10 @@ pub fn analyze(
             _ => BTreeSet::new(),
         }
     };
-    let asks = if config.text_check || *record != Record::default() {
-        Asks::each_place(config)
+    let asks = if *record != Record::default() {
+        Asks::Every
+    } else if config.text_check {
+        Asks::Most
     } else {
         Asks::None
     };
@@ -893,6 +884,52 @@ mod tests {
         let limits = Asks::Every.limits();
         let diagnostics = limits.authoring.diagnostics;
         assert!(limits.undecided_strings.min(diagnostics) >= limits.total_bytes);
+    }
+
+    #[test]
+    fn what_is_put_off_stays_so_after_however_many_strings() {
+        // As many as one warning is not of together, and one more.
+        let many = 1 << 16;
+        let after = |last: &str| format!("const all = [{}{last}]\n", "'Item', ".repeat(many));
+        let before = "const all = ['Save all']\n";
+        for (change, text, times) in [
+            ((before, &*after("'Save all'")), "'Item'", many),
+            ((&after("'Save all'"), &after("'Save all'")), "", 0),
+            (
+                (&after("'Save all'"), &after("'Save all', 'Open all'")),
+                "'Open all'",
+                1,
+            ),
+        ] {
+            let told = told_after(true, change, |_| true);
+            assert_eq!(told.len(), times, "{text}");
+            let each = ("text-undecided".to_owned(), text.to_owned());
+            assert!(told.iter().all(|told| *told == each), "{text}");
+            // Nor is one gone where none is asked about.
+            assert_eq!(told_after(false, change, |_| true), []);
+        }
+    }
+
+    #[test]
+    fn each_place_of_a_unit_the_record_names_is_found_however_many_there_are() {
+        let (before, many) = ("const all = ['Save all']\n", 1 << 16);
+        let after = format!("const all = [{}'Save all']\n", "'Item', ".repeat(many));
+        for text_check in [true, false] {
+            let config = ProjectConfig {
+                text_check,
+                ..config()
+            };
+            let context = context_for(&config).unwrap();
+            let places = places_to_put_off(&config, &context, &[unit("src/a.ts", before)]).unwrap();
+            let mut record = Record::default();
+            record.add("src/a.ts", &places["src/a.ts"], |_| true);
+            let units = [unit("src/a.ts", &after)];
+            let found = analyze(&config, &context, &units, &record)
+                .unwrap()
+                .aside
+                .found;
+            assert_eq!(found["src/a.ts"].len(), many + 1, "{text_check}");
+        }
     }
 
     #[test]

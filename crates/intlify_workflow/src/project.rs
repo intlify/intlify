@@ -30,6 +30,7 @@ use crate::deferred::{Deferral, Found, Record};
 use crate::html::{told_of_others, told_of_page, Told, PAGE};
 use crate::identity::{About, Blocking, Explained, IdentityFailure, Warning};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
+use crate::names;
 use crate::place::{Place, Places};
 use crate::sources::{capture_sources, CapturedUnit};
 use crate::units::refused_in;
@@ -105,7 +106,7 @@ pub(crate) fn surveyed(
     let mut found: Found = named.collect();
     // One that another profile reads is there, whatever it holds now.
     for path in record.paths().filter(|path| config.only_others_read(path)) {
-        if config.root.join(path).is_file() {
+        if names::found(&config.root, path).is_file() {
             found.insert(path.to_owned(), None);
         }
     }

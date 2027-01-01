@@ -396,10 +396,10 @@ fn defer_asked(given: &Given) -> Result<Operation, String> {
         )),
         _ => match given.value(&table::KIND) {
             Some(kind) if codes().contains(&kind) && !is_deferrable(kind) => {
-                let why = if stops_a_check(kind) {
-                    "it has to be fixed, and cannot be put off"
-                } else {
-                    "it stops nothing, so there is nothing to put off"
+                let why = match kind {
+                    "text-undecided-rest" => "each string it stands for is put off as text-undecided, or as markup-text-undecided where it is markup",
+                    _ if stops_a_check(kind) => "it has to be fixed, and cannot be put off",
+                    _ => "it stops nothing, so there is nothing to put off",
                 };
                 let can = DEFERRABLE.join(", ");
                 Err(format!("Can't use --kind {kind}: {why}. These can be put off: {can}."))
@@ -6353,6 +6353,9 @@ mod tests {
     #[test]
     fn what_is_put_off_in_a_file_that_only_another_profile_reads_is_kept() {
         let dir = unsettled();
+        // A file system may tell the two spellings of a letter apart.
+        let apart = dir.path().join("src/labels-e\u{301}.ts");
+        std::fs::write(apart, "export const LATER = 'Save it later'\n").unwrap();
         exits(dir.path(), "defer --all", 0);
         exits(dir.path(), "registry update", 0);
         translate_all(dir.path());
@@ -6365,7 +6368,7 @@ mod tests {
         let profiles = config["profiles"].as_object().unwrap();
         let whole = profiles.values().next().unwrap().clone();
         let mut small = whole.clone();
-        small["sources"] = json!({ "exclude": ["src/labels.ts"] });
+        small["sources"] = json!({ "exclude": ["src/labels*.ts"] });
         config["profiles"] = json!({ "small": small, "whole": whole });
         std::fs::write(&path, config.to_string()).unwrap();
         for profile in ["whole", "small"] {
@@ -6378,10 +6381,13 @@ mod tests {
                 )
                 .unwrap(),
             );
-            assert_eq!(listed["deferred"]["count"], 4, "{profile}");
+            assert_eq!(listed["deferred"]["count"], 5, "{profile}");
             assert_eq!(listed["deferred"]["gone"], json!([]));
             let unread = match profile {
-                "small" => json!([{ "path": "src/labels.ts", "count": 2 }]),
+                "small" => json!([
+                    { "path": "src/labels-\u{e9}.ts", "count": 1 },
+                    { "path": "src/labels.ts", "count": 2 },
+                ]),
                 _ => json!([]),
             };
             assert_eq!(listed["deferred"]["unread"], unread);
@@ -6398,9 +6404,9 @@ mod tests {
         config["profiles"] = json!({ "small": small });
         std::fs::write(&path, config.to_string()).unwrap();
         let (_, told) = exits(dir.path(), "status --check", 1);
-        assert!(told.contains("2 deferred places are gone"), "{told}");
+        assert!(told.contains("3 deferred places are gone"), "{told}");
         exits(dir.path(), "registry update", 0);
-        assert!(!record().contains("src/labels.ts"), "{}", record());
+        assert!(!record().contains("src/labels"), "{}", record());
     }
 
     #[test]
@@ -6608,6 +6614,10 @@ mod tests {
             (
                 "message-repeated",
                 "it stops nothing, so there is nothing to put off",
+            ),
+            (
+                "text-undecided-rest",
+                "each string it stands for is put off as text-undecided, or as markup-text-undecided where it is markup",
             ),
         ] {
             let (_, told) = exits(dir.path(), &format!("defer --kind {kind}"), 2);

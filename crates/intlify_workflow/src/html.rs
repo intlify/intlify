@@ -32,6 +32,7 @@ use intlify_authoring_js::markup::{collapsed, held_in, Held, Run};
 use crate::deferred::{Answer, Deferrable, Record};
 use crate::identity::{About, Warning};
 use crate::kept::{Kept, KeptBy};
+use crate::names;
 use crate::place::{on_one_line, Lines, Place};
 use crate::sources::MODULE_UNREAD;
 
@@ -253,7 +254,7 @@ pub(crate) fn is_other_page(path: &str) -> bool {
 pub(crate) fn read_page_at(root: &Path, path: &str) -> PageRead {
     const UNREADABLE: &str = "it cannot be read";
     const TOO_LARGE: &str = "it is larger than 1 MiB";
-    let path = root.join(path);
+    let path = names::found(root, path);
     if !is_there(&path) {
         return Ok(None);
     }
