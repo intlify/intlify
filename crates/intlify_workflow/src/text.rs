@@ -48,14 +48,19 @@ pub(crate) fn sentence(text: &str) -> String {
 /// them: at most `most` by name, those that hold the most, and how many others
 /// there are.
 pub(crate) fn files<'a>(paths: impl Iterator<Item = &'a str>, most: usize) -> String {
+    files_of(paths.map(|path| (path, 1)), most)
+}
+
+/// The same of `paths`, each with how many of the items are there.
+pub(crate) fn files_of<'a>(paths: impl Iterator<Item = (&'a str, usize)>, most: usize) -> String {
     let mut files: Vec<(&str, usize)> = Vec::new();
     let mut seen: HashMap<&str, usize> = HashMap::new();
-    for path in paths {
+    for (path, items) in paths {
         let index = *seen.entry(path).or_insert(files.len());
         if index == files.len() {
             files.push((path, 0));
         }
-        files[index].1 += 1;
+        files[index].1 += items;
     }
     files.sort_by_key(|(_, items)| std::cmp::Reverse(*items));
     let (first, others) = files.split_at(files.len().min(most));
@@ -552,6 +557,12 @@ mod tests {
         assert_eq!(of("a b c c", 1), ", in c and 2 more files");
         assert_eq!(of("a b c c", 0), ", in 3 files");
         assert_eq!(of("a a", 0), ", in 1 file");
+    }
+
+    #[test]
+    fn a_file_is_named_by_how_many_items_it_has() {
+        let many = [("a.ts", 2), ("b.ts", 1_000_000_000), ("a.ts", 1)];
+        assert_eq!(files_of(many.into_iter(), SHOWN), ", in b.ts and a.ts");
     }
 
     #[test]

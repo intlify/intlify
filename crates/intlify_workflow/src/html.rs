@@ -221,8 +221,9 @@ pub(crate) fn has_page(root: &Path) -> bool {
 
 /// Whether anything is at `path`, whether that can be read or not.
 fn is_there(path: &Path) -> bool {
+    use io::ErrorKind::{NotADirectory, NotFound};
     let found = fs::symlink_metadata(path);
-    !matches!(found, Err(error) if error.kind() == io::ErrorKind::NotFound)
+    !matches!(found, Err(error) if matches!(error.kind(), NotFound | NotADirectory))
 }
 
 /// What the page of a project holds, when there is one, or why it cannot be
@@ -614,6 +615,15 @@ mod tests {
             .iter()
             .map(|warning| warning.place.to_string())
             .collect()
+    }
+
+    #[test]
+    fn a_page_is_gone_where_its_directory_is() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read_page_at(dir.path(), "about/index.html"), Ok(None));
+        // Another file may have the name of the directory since.
+        fs::write(dir.path().join("about"), "").unwrap();
+        assert_eq!(read_page_at(dir.path(), "about/index.html"), Ok(None));
     }
 
     #[cfg(unix)]

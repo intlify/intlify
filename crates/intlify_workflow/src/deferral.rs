@@ -203,8 +203,8 @@ pub(crate) fn gone(left: &[Unfound], scope: &Scope, options: &[String], form: Fo
     };
     let (first, others) = left.split_at(left.len().min(form.items));
     let first = first.iter().map(|left| {
-        // As the record has them, which is a file that others write too.
-        let what = format!("{}  {}", on_one_line(&left.path), on_one_line(&left.text));
+        // As the record has it, which is a file that others write too.
+        let what = format!("{}  {}", left.path, on_one_line(&left.text));
         match left.count {
             1 => what,
             many => format!("{what}  ({many} places)"),
@@ -240,12 +240,10 @@ fn unread(left: &[Unfound], others: usize, form: Form) -> String {
     }
     let more = if others > 0 { " more" } else { "" };
     let places = if many == 1 { "place is" } else { "places are" };
-    let paths = left
-        .iter()
-        .flat_map(|left| std::iter::repeat_n(left.path.as_str(), left.count));
+    let paths = left.iter().map(|left| (left.path.as_str(), left.count));
     format!(
         "{many}{more} {places} deferred{}, which this command did not read\n",
-        text::files(paths, form.items)
+        text::files_of(paths, form.items)
     )
 }
 
@@ -375,10 +373,12 @@ pub(crate) fn updated_json(outcome: &UpdateOutcome) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::path::Path;
 
     use super::*;
     use crate::command::DEFAULT_CONFIG;
+    use crate::deferred::Record;
     use crate::identity::{UpdateReport, Warning};
     use crate::scope::WHOLE;
     use crate::test_support::{put_off, put_off_with, warning};
@@ -669,15 +669,9 @@ mod tests {
 
     #[test]
     fn what_a_record_holds_writes_no_control_character_to_a_terminal() {
-        let left = Unfound {
-            path: "a\u{1b}[2K.html".to_owned(),
-            ..unfound("'A\u{1b}[31m\nB'", 1)
-        };
+        let left = unfound("'A\u{1b}[31m\nB'", 1);
         let said = gone(&[left], &WHOLE, &[], Form::WHOLE);
-        assert!(
-            said.ends_with("\n  a\\x1b[2K.html  'A\\x1b[31m\\nB'\n"),
-            "{said}"
-        );
+        assert!(said.ends_with("\n  src/a.ts  'A\\x1b[31m\\nB'\n"), "{said}");
     }
 
     #[test]
@@ -740,6 +734,29 @@ mod tests {
         assert_eq!(
             text,
             "4 places are deferred, in src/c.ts, which this command did not read\n"
+        );
+    }
+
+    #[test]
+    fn a_file_that_was_not_read_is_named_by_how_many_places_it_has() {
+        let line = |path: &str, count: u32| json!({ "path": path, "kind": "page-text", "text": "A", "count": count });
+        let head = r#"{"format":"intlify-deferred","revision":"0"}"#;
+        let (few, many) = (line("src/b.ts", 2), line("src/c.ts", u32::MAX));
+        let root = tempfile::tempdir().unwrap();
+        let place = root.path().join(RECORD);
+        fs::create_dir_all(place.parent().unwrap()).unwrap();
+        fs::write(place, format!("{head}\n{few}\n{many}\n")).unwrap();
+        let record = Record::read(root.path()).unwrap();
+        let unread = ["src/b.ts", "src/c.ts"].map(|path| (path.to_owned(), None));
+        let deferral = Deferral::new(record, Vec::new(), unread.into());
+        let (text, document) = listed(&deferral, 0, &WHOLE);
+        assert_eq!(
+            text,
+            "4294967297 places are deferred, in src/c.ts and src/b.ts, which this command did not read\n"
+        );
+        assert_eq!(
+            document["deferred"]["unread"],
+            json!([{ "path": "src/b.ts", "count": 2 }, { "path": "src/c.ts", "count": u32::MAX }])
         );
     }
 

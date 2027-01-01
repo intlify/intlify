@@ -79,9 +79,12 @@ impl Serving {
     /// Returns [`Unserved`] while the project cannot be built, which the next
     /// call finds out again.
     pub fn build(&mut self) -> Result<&Build, Unserved> {
-        let build = match self.build.take() {
-            Some(build) => build,
-            None => prepare_for(&self.read()?, Mode::Development).map_err(Unserved::Build)?,
+        let build = if let Some(build) = self.build.take() {
+            build
+        } else {
+            let build = prepare_for(&self.read()?, Mode::Development).map_err(Unserved::Build)?;
+            self.texts = build.deferred_texts();
+            build
         };
         Ok(self.build.insert(build))
     }
@@ -157,12 +160,15 @@ impl Serving {
     /// as the last one had them.
     #[must_use]
     pub fn deferred_texts(&mut self) -> Vec<String> {
-        // A project that cannot be built is read again to find that out.
-        if self.record() == Record::default() {
-            return Vec::new();
+        let puts_some_off = self.record() != Record::default();
+        // A project that cannot be built is read again to find that out, so none
+        // is prepared where nothing is put off, nor was. While none can be, the
+        // texts stay as they are.
+        if puts_some_off || !self.texts.is_empty() {
+            self.build().ok();
         }
-        if let Ok(build) = self.build() {
-            self.texts = build.deferred_texts();
+        if !puts_some_off {
+            return Vec::new();
         }
         let (record, root) = (self.record(), self.config.parent());
         let pages = root.map(|root| record.page_texts(root)).unwrap_or_default();
@@ -369,6 +375,80 @@ mod tests {
         .unwrap();
         serving.changed();
         assert!(serving.deferred_texts().is_empty());
+    }
+
+    /// Each thing that a server is asked for that it prepares a build for, and
+    /// what asks for the texts before that, as a page that loads does, or for
+    /// them alone, as one does whose modules the server has made before.
+    const ASKED: [fn(&mut Serving); 4] = [
+        |serving| {
+            serving.build().unwrap();
+        },
+        |serving| {
+            serving.warnings().unwrap();
+        },
+        |serving| {
+            let _ = serving.deferred_texts();
+            serving.build().unwrap();
+        },
+        |serving| {
+            let _ = serving.deferred_texts();
+        },
+    ];
+
+    /// Leave the project with a unit that no build can be made of.
+    fn stop(dir: &Path, serving: &mut Serving) {
+        let app = "document.body.textContent = String(1)\n";
+        fs::write(dir.join("src/app.ts"), app).unwrap();
+        serving.changed();
+        assert!(serving.build().is_err());
+    }
+
+    #[test]
+    fn the_texts_of_an_earlier_build_are_gone_once_one_that_has_none_serves() {
+        for ask in ASKED {
+            let (dir, mut serving) = served();
+            put_names_off(dir.path());
+            serving.changed();
+            assert_eq!(serving.deferred_texts(), ["Team inbox"]);
+            fs::remove_file(dir.path().join("src/names.ts")).unwrap();
+            write_record(&Record::default(), dir.path());
+            serving.changed();
+            ask(&mut serving);
+            // Of the page alone, while no build can be made any more.
+            write_page(dir.path());
+            put_off(dir.path(), PAGE, &["Inbox"]);
+            stop(dir.path(), &mut serving);
+            assert_eq!(serving.deferred_texts(), ["Inbox"]);
+        }
+    }
+
+    #[test]
+    fn the_texts_of_a_build_are_known_though_none_asked_while_it_served() {
+        for ask in &ASKED[..2] {
+            let (dir, mut serving) = served();
+            put_names_off(dir.path());
+            serving.changed();
+            ask(&mut serving);
+            stop(dir.path(), &mut serving);
+            assert_eq!(serving.deferred_texts(), ["Team inbox"]);
+        }
+    }
+
+    #[test]
+    fn the_texts_of_the_last_build_last_while_the_record_is_away_and_none_can_be_made() {
+        let (dir, mut serving) = served();
+        put_names_off(dir.path());
+        serving.changed();
+        assert_eq!(serving.deferred_texts(), ["Team inbox"]);
+        stop(dir.path(), &mut serving);
+        let record = Record::read(dir.path()).unwrap();
+        for (now, texts) in [(&Record::default(), &[][..]), (&record, &["Team inbox"])] {
+            write_record(now, dir.path());
+            serving.changed();
+            assert!(serving.build().is_err());
+            assert_eq!(serving.deferred_texts(), texts);
+        }
     }
 
     #[test]

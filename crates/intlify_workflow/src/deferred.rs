@@ -34,6 +34,7 @@ use crate::identity::{About, Warning};
 use crate::names::composed;
 use crate::scaffold::Beside;
 use crate::scope::Scope;
+use crate::sources::unit_of;
 
 /// Where the record is kept, below the project root.
 pub const RECORD: &str = ".intlify/deferred/places.jsonl";
@@ -524,6 +525,8 @@ pub enum RecordFailure {
     InUse(PathBuf),
     /// It is no regular file.
     NotAFile(PathBuf),
+    /// It, or a directory it is in, is a link that leads nowhere.
+    Nowhere(PathBuf),
     /// It is larger than what is read.
     TooLarge(PathBuf),
     /// The line of this number is not one of the record.
@@ -569,6 +572,7 @@ impl RecordFailure {
             | Self::Unwritten(at, _)
             | Self::InUse(at)
             | Self::NotAFile(at)
+            | Self::Nowhere(at)
             | Self::TooLarge(at) => (at, None),
             Self::Line(at, line, _) => (at, Some(*line)),
         }
@@ -577,8 +581,13 @@ impl RecordFailure {
     /// What to do about it, as an order in small letters; `None` where the
     /// words that say it are enough.
     pub(crate) fn fix(&self) -> Option<String> {
-        let Self::Line(_, _, problem) = self else {
-            return None;
+        let problem = match self {
+            Self::Line(_, _, problem) => problem,
+            Self::Nowhere(_) => {
+                let back = "put back what it leads to";
+                return Some(format!("{back}, or remove the link, so that {NONE_LEFT}"));
+            }
+            _ => return None,
         };
         Some(match problem {
             LineProblem::Merge => {
@@ -586,9 +595,7 @@ impl RecordFailure {
             }
             LineProblem::Revision(_) => "use the version of Intlify that wrote it".to_owned(),
             LineProblem::Headless => format!("put {} on its first line", heading()),
-            LineProblem::Foreign => {
-                format!("{AS_IT_WAS}, or remove it, so that no place is deferred any more")
-            }
+            LineProblem::Foreign => format!("{AS_IT_WAS}, or remove it, so that {NONE_LEFT}"),
             LineProblem::NoPlace => {
                 format!("{AS_IT_WAS}, or take that line out, so that its place is deferred no more")
             }
@@ -602,6 +609,7 @@ impl RecordFailure {
             Self::Unwritten(at, kind) => format!("cannot write {}: {kind}", path(at)),
             Self::InUse(at) => format!("another command goes on writing {}", path(at)),
             Self::NotAFile(at) => format!("{} is not a regular file", path(at)),
+            Self::Nowhere(at) => format!("{} is a link that leads nowhere", path(at)),
             Self::TooLarge(at) => {
                 let most = crate::limits::Bytes(MOST_READ);
                 format!("{} is larger than {most}", path(at))
@@ -620,6 +628,9 @@ impl fmt::Display for RecordFailure {
 /// What mends a record that something else than Intlify changed, such as a
 /// formatter.
 const AS_IT_WAS: &str = "put the file back as it was, such as from version control";
+
+/// What removing the record comes to.
+const NONE_LEFT: &str = "no place is deferred any more";
 
 /// The first line of a record, which says what it is.
 fn heading() -> Value {
@@ -640,8 +651,17 @@ impl Record {
         let failed = |error: &io::Error| RecordFailure::Unread(path.clone(), error.kind());
         let metadata = match fs::metadata(&path) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(error) => return Err(failed(&error)),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(failed(&error)),
+            // The record that a link led to is lost, and a new one is not to take
+            // the place of the link.
+            Err(_) => {
+                let mut below = path.ancestors().take_while(|at| *at != root);
+                let lost = below.find(|at| at.is_symlink() && !at.exists());
+                return lost.map_or_else(
+                    || Ok(Self::default()),
+                    |at| Err(RecordFailure::Nowhere(at.to_owned())),
+                );
+            }
         };
         if !metadata.is_file() {
             return Err(RecordFailure::NotAFile(path));
@@ -717,16 +737,18 @@ impl Record {
         if *self != Self::read(root)? {
             return Ok(false);
         }
-        next.write(&path, directory).map_err(failed)?;
+        let attributes = directory.join(".gitattributes");
+        // One that is there is its author's, be it a link that leads nowhere.
+        if fs::symlink_metadata(&attributes).is_err() {
+            fs::write(&attributes, ATTRIBUTES)
+                .map_err(|error| RecordFailure::Unwritten(attributes, error.kind()))?;
+        }
+        next.write(&path).map_err(failed)?;
         Ok(true)
     }
 
-    /// Write the record at `path`, in that `directory`.
-    fn write(&self, path: &Path, directory: &Path) -> io::Result<()> {
-        let attributes = directory.join(".gitattributes");
-        if !attributes.exists() {
-            fs::write(attributes, ATTRIBUTES)?;
-        }
+    /// Write the record at `path`.
+    fn write(&self, path: &Path) -> io::Result<()> {
         // A link stays one.
         let place = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let permissions = fs::metadata(&place).ok().map(|kept| kept.permissions());
@@ -778,9 +800,10 @@ impl Record {
     }
 
     /// Put off each place of `found`, those of the file at `path` in their
-    /// order, that `is_named` holds for, and say how many were not of each
-    /// code. No line of the record moves, and a new one is below that of the
-    /// place before it.
+    /// order, that `is_named` holds for, with each other of its text and its
+    /// code there, as nothing in the record tells them apart, and say how many
+    /// were not of each code. No line of the record moves, and a new one is below
+    /// that of the place before it.
     pub(crate) fn add(
         &mut self,
         path: &str,
@@ -1057,14 +1080,14 @@ fn item_of(value: &Value) -> Option<(String, Item)> {
         None => Text::of(part("text")?),
     };
     let count = match value.get("count") {
-        Some(count) => usize::try_from(count.as_u64()?).ok()?,
+        // No file has room for more.
+        Some(count) => u32::try_from(count.as_u64()?).ok()?.try_into().ok()?,
         None => 1,
     };
     let kind = part("kind")?.to_owned();
-    Some((
-        composed(part("path")?).into_owned(),
-        Item { kind, text, count },
-    ))
+    // A page is named as a source is, so no path needs more than one line.
+    let path = unit_of(part("path")?)?.as_str().to_owned();
+    (count > 0).then_some((path, Item { kind, text, count }))
 }
 
 impl fmt::Display for Record {
@@ -1806,6 +1829,22 @@ mod tests {
     }
 
     #[test]
+    fn a_place_takes_each_other_of_its_text_and_code_with_it() {
+        // Of two that read the same, the configuration may have one alone told
+        // of. Counted by itself, one written later would be taken for it.
+        let found = [(UNDECIDED, "'A'"), (DYNAMIC, "'A'"), (UNDECIDED, "\"A\"")];
+        let mut there = places(&found);
+        there[2].behind = Some(1);
+        let mut record = Record::default();
+        let added = record.add("src/a.ts", &there, |place| place.behind.is_some());
+        assert_eq!(added, BTreeMap::from([(UNDECIDED.to_owned(), 2)]));
+        assert_eq!(
+            answers(&record, &found),
+            [Answer::PutOff, Answer::Told, Answer::PutOff]
+        );
+    }
+
+    #[test]
     fn only_the_places_that_are_named_are_added() {
         let mut record = Record::default();
         let found = [(UNDECIDED, "'A'"), (DYNAMIC, "a()"), (UNDECIDED, "'B'")];
@@ -2073,7 +2112,12 @@ mod tests {
             r#"{"path":"src/a.ts","text":"'A'"}"#,
             r#"{"kind":"text-undecided","text":"'A'"}"#,
             r#"{"path":1,"kind":"text-undecided","text":"'A'"}"#,
+            r#"{"path":"","kind":"text-undecided","text":"'A'"}"#,
+            r#"{"path":"src/\u001b[31ma.ts","kind":"text-undecided","text":"'A'"}"#,
+            r#"{"path":"src/a.ts\nb.ts","kind":"text-undecided","text":"'A'"}"#,
+            r#"{"path":"src/a.ts","kind":"text-undecided","text":"'A'","count":0}"#,
             r#"{"path":"src/a.ts","kind":"text-undecided","text":"'A'","count":-1}"#,
+            r#"{"path":"src/a.ts","kind":"text-undecided","text":"'A'","count":4294967296}"#,
             r#"{"path":"src/a.ts","kind":"text-undecided","text":"'A'","digest":1}"#,
         ] {
             assert_eq!(
@@ -2201,6 +2245,27 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn what_tells_git_how_to_merge_the_record_is_left_as_its_author_has_it() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let attributes = root.join(".intlify/deferred/.gitattributes");
+        fs::create_dir_all(attributes.parent().unwrap()).unwrap();
+        // Writing to the first would fail, and to the second make a file.
+        for to in ["gone/attributes", "attributes"] {
+            std::os::unix::fs::symlink(to, &attributes).unwrap();
+            let (read, record) = (Record::read(root).unwrap(), holding(&[(UNDECIDED, to)]));
+            assert_eq!(read.replaced_by(&record, root), Ok(true), "{to}");
+            assert!(!attributes.exists());
+            fs::remove_file(&attributes).unwrap();
+        }
+        fs::write(&attributes, "* text\n").unwrap();
+        let read = Record::read(root).unwrap();
+        assert_eq!(read.replaced_by(&Record::default(), root), Ok(true));
+        assert_eq!(fs::read_to_string(&attributes).unwrap(), "* text\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_record_that_is_a_link_is_written_where_it_leads() {
         let root = tempfile::tempdir().unwrap();
         let elsewhere = root.path().join("elsewhere.jsonl");
@@ -2213,6 +2278,53 @@ mod tests {
         assert_eq!(is_written, Ok(true));
         assert!(fs::symlink_metadata(&place).unwrap().is_symlink());
         assert_eq!(fs::read_to_string(&elsewhere).unwrap(), record.to_string());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_that_is_a_link_to_nothing_is_not_written_over() {
+        let root = tempfile::tempdir().unwrap();
+        let place = root.path().join(RECORD);
+        fs::create_dir_all(place.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("gone.jsonl", &place).unwrap();
+        let nowhere = RecordFailure::Nowhere(place.clone());
+        assert_eq!(Record::read(root.path()), Err(nowhere.clone()));
+        let record = holding(&[(UNDECIDED, "'A'")]);
+        let is_written = Record::default().replaced_by(&record, root.path());
+        assert_eq!(is_written, Err(nowhere));
+        assert!(fs::symlink_metadata(&place).unwrap().is_symlink());
+        assert!(!place.exists());
+        // So may each directory be that it is in.
+        for directory in place.ancestors().skip(1).take(2) {
+            fs::remove_dir_all(directory).unwrap();
+            std::os::unix::fs::symlink("gone", directory).unwrap();
+            let nowhere = RecordFailure::Nowhere(directory.to_owned());
+            assert_eq!(Record::read(root.path()), Err(nowhere));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_may_be_in_a_directory_that_a_link_leads_to() {
+        let project = tempfile::tempdir().unwrap();
+        let (root, elsewhere) = (project.path().join("app"), project.path().join("shared"));
+        fs::create_dir_all(root.join(".intlify")).unwrap();
+        fs::create_dir(&elsewhere).unwrap();
+        let directory = root.join(".intlify/deferred");
+        std::os::unix::fs::symlink(&elsewhere, &directory).unwrap();
+        // None is there yet.
+        assert_eq!(Record::read(&root), Ok(Record::default()));
+        let record = holding(&[(UNDECIDED, "'A'")]);
+        assert_eq!(Record::default().replaced_by(&record, &root), Ok(true));
+        assert!(directory.is_symlink());
+        let written = fs::read_to_string(elsewhere.join("places.jsonl")).unwrap();
+        assert_eq!(written, record.to_string());
+        // So may the project be that it is of.
+        let link = project.path().join("link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        assert_eq!(Record::read(&link), Ok(record));
+        fs::remove_file(elsewhere.join("places.jsonl")).unwrap();
+        assert_eq!(Record::read(&link), Ok(Record::default()));
     }
 
     #[test]
@@ -2336,6 +2448,10 @@ mod tests {
                 "a/places.jsonl is not a regular file",
             ),
             (
+                RecordFailure::Nowhere(path()),
+                "a/places.jsonl is a link that leads nowhere",
+            ),
+            (
                 RecordFailure::TooLarge(path()),
                 "a/places.jsonl is larger than 256 MiB",
             ),
@@ -2396,5 +2512,13 @@ mod tests {
         // The words of each other failure say what to do about it.
         let failure = RecordFailure::NotAFile(PathBuf::from("a"));
         assert_eq!(failure.fix(), None);
+    }
+
+    #[test]
+    fn a_link_to_nothing_is_mended_by_what_it_led_to() {
+        let fix = "put back what it leads to, or remove the link, so that no place is deferred \
+                   any more";
+        let failure = RecordFailure::Nowhere(PathBuf::from("a"));
+        assert_eq!(failure.fix().as_deref(), Some(fix));
     }
 }
