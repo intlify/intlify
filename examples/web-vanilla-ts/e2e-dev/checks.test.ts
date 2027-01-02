@@ -1,12 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync
-} from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,6 +6,10 @@ import { fileURLToPath } from 'node:url'
 import intlify from 'intlify/vite'
 import { build, createLogger } from 'vite-plus'
 import { afterAll, describe, expect, test } from 'vite-plus/test'
+
+import { adding, deferring } from './files'
+
+import type { Place } from './files'
 
 // Production builds of the example with work left to do, each into a
 // directory of its own. Each test changes a file of the example while it
@@ -70,32 +66,6 @@ async function attempted(
 }
 
 /**
- * Run `body` while the example has other files too, then remove them.
- *
- * @param files - What each file holds, by its path from the example's directory. A directory the example does not have is made, and removed with it.
- * @param body - What to run while they are there.
- * @returns What `body` returns.
- */
-async function adding<T>(files: Record<string, string>, body: () => Promise<T>): Promise<T> {
-  const added: string[] = []
-  try {
-    for (const [file, text] of Object.entries(files)) {
-      const path = join(root, file)
-      if (existsSync(path)) {
-        throw new Error(`the example has ${file} already`)
-      }
-      added.push(mkdirSync(join(path, '..'), { recursive: true }) ?? path)
-      writeFileSync(path, text)
-    }
-    return await body()
-  } finally {
-    for (const path of added) {
-      rmSync(path, { recursive: true, force: true })
-    }
-  }
-}
-
-/**
  * Run `body` with a file of the example changed, then put the file back.
  *
  * @param file - The file, from the example's directory.
@@ -119,22 +89,6 @@ async function changing<T>(
     return await body()
   } finally {
     writeFileSync(path, text)
-  }
-}
-
-/** A place that is put off, as the record of the example names it. */
-type Place = { path: string; kind: string; text: string }
-
-/**
- * The record of what is put off, for {@link adding}.
- *
- * @param places - The places.
- * @returns The file, by its path.
- */
-function deferring(places: readonly Place[]): Record<string, string> {
-  const lines = [{ format: 'intlify-deferred', revision: '0' }, ...places]
-  return {
-    '.intlify/deferred/places.jsonl': lines.map(line => `${JSON.stringify(line)}\n`).join('')
   }
 }
 

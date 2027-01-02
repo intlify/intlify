@@ -7,6 +7,8 @@ import { chromium } from 'playwright'
 import { createLogger, createServer } from 'vite-plus'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vite-plus/test'
 
+import { adding, deferring } from './files'
+
 import type { UnlocalizedText } from 'intlify/dev'
 import type { IntlifyOptions } from 'intlify/vite'
 import type { Browser, Page } from 'playwright'
@@ -214,25 +216,19 @@ describe('the check of the running page', () => {
   })
 
   test('works on a page whose address has a space and letters of any script', async () => {
-    const file = join(root, '受信 箱.html')
-    writeFileSync(file, '<!doctype html><title translate="no">Inbox</title>')
-    try {
+    const inbox = '<!doctype html><title translate="no">Inbox</title>'
+    await adding({ '受信 箱.html': inbox }, async () => {
       const example = await opened()
       const { page, failed } = example
       await page.goto(new URL('受信 箱.html', page.url()).href)
       await writePast(page)
       await saidInBoth(example)
       expect(failed).toEqual([])
-    } finally {
-      rmSync(file, { force: true })
-    }
+    })
   })
 
   test('says nothing of what is put off, and names what is not', async () => {
-    const [record, later] = ['.intlify/deferred/places.jsonl', 'src/later.ts'].map(file =>
-      join(root, file)
-    )
-    const put = [
+    const places = [
       { kind: 'text-undecided', text: "'Put off'" },
       { kind: 'text-undecided', text: '`${count} left`' },
       { kind: 'markup-text', text: '`Read <a href="#${count}">the guide</a> first`' },
@@ -241,12 +237,7 @@ describe('the check of the running page', () => {
       { kind: 'text-unfollowed', text: 'row' },
       { kind: 'text-unfollowed', text: "'> Inbox'" }
     ].map(place => ({ path: 'src/later.ts', ...place }))
-    const lines = [{ format: 'intlify-deferred', revision: '0' }, ...put]
-    mkdirSync(join(record, '..'))
-    writeFileSync(record, lines.map(line => `${JSON.stringify(line)}\n`).join(''))
-    writeFileSync(
-      later,
-      `export function show(count: number): void {
+    const later = `export function show(count: number): void {
   const status = document.createElement('p')
   status.append('Put off', '. ', \`\${count} left\`, '. ', ['Forgotten'].join())
   const note = document.createElement('p')
@@ -261,8 +252,7 @@ describe('the check of the running page', () => {
   document.body.append(status, note, list, path, title)
 }
 `
-    )
-    try {
+    await adding({ 'src/later.ts': later, ...deferring(places) }, async () => {
       const example = await opened()
       await expect
         .poll(() => example.told.filter(line => line.includes('Deferred')))
@@ -279,37 +269,21 @@ describe('the check of the running page', () => {
       // A test that asks is told of each.
       const texts = (await unlocalizedText(example.page)).map(({ text }) => text)
       expect(texts).toEqual(expect.arrayContaining(['Put off', '3 left', 'the guide', 'Forgotten']))
-    } finally {
-      rmSync(join(record, '..'), { recursive: true, force: true })
-      rmSync(later, { force: true })
-    }
+    })
   })
 
   test('names of another page the text that is not put off alone, as the server does', async () => {
-    const [record, about] = ['.intlify/deferred/places.jsonl', 'about.html'].map(file =>
-      join(root, file)
-    )
-    const lines = [
-      { format: 'intlify-deferred', revision: '0' },
-      { path: 'about.html', kind: 'page-text', text: 'About us' }
-    ]
-    mkdirSync(join(record, '..'))
-    writeFileSync(record, lines.map(line => `${JSON.stringify(line)}\n`).join(''))
-    writeFileSync(
-      about,
+    const about =
       '<!doctype html>\n<html lang="en">\n  <body>\n    <h1>About us</h1>\n    <p>Our team</p>\n  </body>\n</html>\n'
-    )
-    try {
+    const places = [{ path: 'about.html', kind: 'page-text', text: 'About us' }]
+    await adding({ 'about.html': about, ...deferring(places) }, async () => {
       const example = await opened()
       await example.page.goto(new URL('about.html', example.page.url()).href)
       await saidInBoth(example)
       await expect.poll(() => example.logged.join('\n')).toContain("about.html:5:8  'Our team'")
       expect(reports(example.said)[0]).toContain("body > p  'Our team'")
       expect([...example.said, ...example.logged].join('\n')).not.toContain('About us')
-    } finally {
-      rmSync(join(record, '..'), { recursive: true, force: true })
-      rmSync(about, { force: true })
-    }
+    })
   })
 
   test.each([{ devCheck: true }, { devCheck: false }])(
@@ -338,27 +312,20 @@ describe('the check of the running page', () => {
     { kind: 'a script', options: '' },
     { kind: 'a module', options: ", { type: 'module' }" }
   ])('leaves a worker that is $kind running', async ({ options }) => {
-    const [starting, worker] = ['ready.ts', 'ready-worker.ts'].map(name => join(root, 'src', name))
-    writeFileSync(
-      starting,
-      `export const ready = new Promise((resolve, reject) => {
+    const starting = `export const ready = new Promise((resolve, reject) => {
   const worker = new Worker(new URL('./ready-worker.ts', import.meta.url)${options})
   worker.addEventListener('message', ({ data }) => resolve(data))
   worker.addEventListener('error', ({ message }) => reject(new Error(message)))
   worker.postMessage(3)
 })
 `
-    )
-    writeFileSync(
-      worker,
-      `import { noIntent } from 'intlify'
+    const worker = `import { noIntent } from 'intlify'
 
 addEventListener('message', ({ data }) => {
   postMessage(noIntent(\`\${data} items ready\`, 'data for the page'))
 })
 `
-    )
-    try {
+    await adding({ 'src/ready.ts': starting, 'src/ready-worker.ts': worker }, async () => {
       const { page } = await opened()
       // The page is loaded again if the server hears of the new files late.
       await expect
@@ -366,10 +333,7 @@ addEventListener('message', ({ data }) => {
           timeout: 5000
         })
         .toBe('3 items ready')
-    } finally {
-      rmSync(starting, { force: true })
-      rmSync(worker, { force: true })
-    }
+    })
   })
 
   test('says nothing with devCheck off, and a test may still ask', async () => {
