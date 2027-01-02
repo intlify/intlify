@@ -222,9 +222,9 @@ impl Made {
         }
     }
 
-    /// Have the text go on after `written`, which is in no place.
-    fn pass(&mut self, written: &str) {
-        if written.contains(['<', '>']) {
+    /// Have the text go on after `passed`, which is in no place.
+    fn pass(&mut self, passed: &str) {
+        if passed.contains(['<', '>']) {
             self.after_tag = self.after_tag.or(Some(self.text.len()));
         }
         self.leave_out();
@@ -293,6 +293,12 @@ impl Spelled<'_> {
     /// `made`, as far as that is in one of the places. Its escapes are read as
     /// those of `kind` are, if they are.
     fn spell(&self, literal: Span, content: Span, kind: Option<Kind>, made: &mut Made) {
+        let read = |part| match kind {
+            Some(kind) => read_part(self.text, part, kind),
+            None => Some(as_spelled(self.text, part)),
+        };
+        // Where that cannot be read, a tag in it is looked for as it is spelled.
+        let passed = |part| read(part).unwrap_or_else(|| as_spelled(self.text, part));
         let (start, end) = extent(content);
         let first = self.places.partition_point(|(part, _)| part.1 <= start);
         let parts = self.places[first..].iter();
@@ -303,20 +309,16 @@ impl Spelled<'_> {
             let part = (start.max(part.0), end.min(part.1));
             // One right after another is another text.
             if part.0 > start {
-                made.pass(between(self.text, (at, part.0)));
+                made.pass(&passed((at, part.0)));
             }
-            let read = match kind {
-                Some(kind) => read_part(self.text, part, kind),
-                None => Some(as_spelled(self.text, part)),
-            };
-            match read {
+            match read(part) {
                 Some(read) => made.text.push_str(&read),
                 None => made.leave_out(),
             }
             at = part.1;
         }
         if at < end {
-            made.pass(between(self.text, (at, end)));
+            made.pass(&passed((at, end)));
         }
     }
 }
@@ -476,6 +478,13 @@ mod tests {
                 " checked>Open\0",
             ),
             ("html += id + '>Open</b>'", "id + '>Open", "\0>Open\0"),
+            // What comes before it in the string has no tag either.
+            (
+                r"html += '\x22 title=\x22It\x22>Open</b>'",
+                ">Open",
+                "\0>Open\0",
+            ),
+            (r"html += String.raw`\x3cb>Open</b>`", ">Open", "\0>Open\0"),
             // The text ends, or starts, where a string does, or a value.
             ("html += ` > ${it} now</b>`", "> ${it} now", "\0> \0 now\0"),
             ("html += `>Open ${it}</b>`", ">Open ${it}", ">Open \0"),
@@ -538,6 +547,9 @@ mod tests {
             // Another tag comes before the sign.
             ("add('<b>Open</b>')", &["'<b>Open</b>'"], "<b>Open</b>"),
             ("add('<b>> Open</b>')", &["> Open"], "\0> Open\0"),
+            (r"add('\x3cb\x3e> Open</b>')", &["> Open"], "\0> Open\0"),
+            (r"add(`\u{3c}b> > Open</b>`)", &["> Open"], "\0> Open\0"),
+            (r"add('<b>\ud83d> Open</b>')", &["> Open"], "\0> Open\0"),
             (
                 "add('Open <b>it</b> > all<br>')",
                 &["Open ", " > all"],
