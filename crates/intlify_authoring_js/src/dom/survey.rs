@@ -33,22 +33,21 @@ use oxc_ast::ast::{
     WithStatement,
 };
 use oxc_ast_visit::{walk, Visit};
-use oxc_semantic::{ScopeFlags, Scoping, SymbolFlags, SymbolId};
+use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 use oxc_span::{GetSpan, Span};
 
 use crate::binding::{Intrinsic, IntrinsicSymbols};
 use crate::cooked::{cook_static, CookFailure, Cooked};
 use crate::detail;
+use crate::follow::Traces;
 use crate::limits::JsAuthoringLimits;
 use crate::markup::written::{Reading, WrittenMarkup};
 use crate::profile::{
     markup_property, shown_attribute, shown_property, sink_attribute, sink_property,
     TEXT_CONTENT_USAGE,
 };
-use crate::syntax::{shows_no_text, static_literal, static_string, transparent};
+use crate::syntax::{is_imported, shows_no_text, static_literal, static_string, transparent};
 use crate::undecided::{quiet_attribute, COMPOSITIONS};
-
-use super::traced::Traces;
 
 /// A function-like scope, or the program, by its span.
 pub(super) type Key = (u32, u32);
@@ -925,9 +924,9 @@ impl Surveyor<'_> {
         matches!(
             transparent(expression),
             Expression::Identifier(identifier)
-                if self.symbol(identifier).is_some_and(|symbol| {
-                    self.scoping.symbol_flags(symbol).contains(SymbolFlags::Import)
-                })
+                if self
+                    .symbol(identifier)
+                    .is_some_and(|symbol| is_imported(symbol, self.scoping))
         )
     }
 
@@ -1228,8 +1227,7 @@ impl Surveyor<'_> {
     /// Whether `expression` gives a value traced to explicit authoring,
     /// which was localized, or excluded, where it was authored.
     fn is_traced(&self, expression: &Expression<'_>) -> bool {
-        self.traces
-            .traced(expression, self.scoping, self.intrinsics)
+        self.traces.traced(expression)
     }
 
     /// Record one write of `value` to a sink of `object`, unless the value

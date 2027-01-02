@@ -40,9 +40,6 @@
 mod flow;
 mod survey;
 mod tables;
-mod traced;
-
-pub use traced::Traced;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,7 +47,7 @@ use intlify_authoring::{OccurrenceRole, ReasonFamily};
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{ArrowFunctionExpression, Function, Program, Statement};
 use oxc_ast_visit::{walk, Visit};
-use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
+use oxc_semantic::{ScopeFlags, Scoping};
 use oxc_span::Span;
 
 use self::flow::{Root, Verdict};
@@ -59,10 +56,10 @@ use self::survey::{
     Value,
 };
 use self::tables::{table_uses, TableUse};
-pub(crate) use self::traced::Traces;
 use crate::binding::IntrinsicSymbols;
 use crate::cooked::{settle, CookFailure, Cooked};
 use crate::detail;
+use crate::follow::Traces;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::parse::Parsed;
 use crate::producer::annotation::Annotation;
@@ -109,9 +106,8 @@ pub(crate) struct Places {
 pub(crate) struct Known<'k> {
     /// Its bindings of the authoring intrinsics.
     pub(crate) intrinsics: &'k IntrinsicSymbols,
-    /// Its imported names that another unit says are traced to explicit
-    /// authoring, by local name.
-    pub(crate) imported: &'k BTreeMap<String, Traced>,
+    /// What is traced to explicit authoring in it.
+    pub(crate) traces: &'k Traces,
     /// Where it reads a declaration as a value, which is reported there
     /// already.
     pub(crate) declaration_reads: &'k BTreeSet<(u32, u32)>,
@@ -132,27 +128,17 @@ where
 {
     let Known {
         intrinsics,
-        imported,
+        traces,
         declaration_reads,
     } = *known;
     let scoping = parsed.semantic.scoping();
-    let root = scoping.root_scope_id();
-    let imported: BTreeMap<SymbolId, Traced> = imported
-        .iter()
-        .filter_map(|(name, held)| {
-            scoping
-                .get_binding(root, name.as_str().into())
-                .map(|symbol| (symbol, held.clone()))
-        })
-        .collect();
-    let traces = Traces::of(parsed.program, scoping, intrinsics, &imported);
     let survey = survey::survey(
         parsed.program,
         text,
         script,
         scoping,
         intrinsics,
-        &traces,
+        traces,
         limits,
     );
     if cancelled() {
@@ -188,7 +174,7 @@ where
     let shown = candidates.chain(unfollowed).chain(markup);
     found.places.shown = shown.map(key).collect();
     // A table a sink may read could be given any text there.
-    let uses = table_uses(parsed.program, scoping, &traces, &found.places.shown);
+    let uses = table_uses(parsed.program, scoping, traces, &found.places.shown);
     for (span, table_use) in uses {
         let reason = match table_use {
             TableUse::Written => detail::table_written(),
@@ -543,7 +529,8 @@ mod tests {
     use crate::binding;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
-    use crate::test_support::{at, bindings, parse, reporter};
+    use crate::linked::linked;
+    use crate::test_support::{admit, at, bindings, parse, profile, reporter};
     use intlify_authoring::{Diagnostic, Severity};
 
     /// Run automatic recognition over `text`, returning what it found and
@@ -554,15 +541,15 @@ mod tests {
     /// Run automatic recognition over `text`, returning what it found and
     /// every record.
     fn recognized(text: &str, limits: &JsAuthoringLimits) -> (Found, Box<[Diagnostic]>) {
-        recognized_with(text, limits, &BTreeMap::new())
+        recognized_with(text, limits, None)
     }
 
-    /// Run automatic recognition over `text`, whose imported names hold what
-    /// `imported` says.
+    /// Run automatic recognition over `text`, in which `traces` are traced, or
+    /// what is when it is read alone.
     fn recognized_with(
         text: &str,
         limits: &JsAuthoringLimits,
-        imported: &BTreeMap<String, Traced>,
+        traces: Option<&Traces>,
     ) -> (Found, Box<[Diagnostic]>) {
         let allocator = Allocator::default();
         let parsed = parse(&allocator, text, Grammar::JsModule);
@@ -574,7 +561,7 @@ mod tests {
             false,
             &Known {
                 intrinsics: &intrinsics,
-                imported,
+                traces: traces.unwrap_or(&Traces::alone(&parsed, &intrinsics)),
                 declaration_reads: &BTreeSet::new(),
             },
             limits,
@@ -586,15 +573,15 @@ mod tests {
     }
 
     fn found(text: &str, limits: &JsAuthoringLimits) -> (Found, Records) {
-        found_with(text, limits, &BTreeMap::new())
+        found_with(text, limits, None)
     }
 
     fn found_with(
         text: &str,
         limits: &JsAuthoringLimits,
-        imported: &BTreeMap<String, Traced>,
+        traces: Option<&Traces>,
     ) -> (Found, Records) {
-        let (found, diagnostics) = recognized_with(text, limits, imported);
+        let (found, diagnostics) = recognized_with(text, limits, traces);
         let records = diagnostics
             .iter()
             .map(|record| {
@@ -910,7 +897,7 @@ mod tests {
     }
 
     #[test]
-    fn an_imported_name_is_traced_as_the_build_says() {
+    fn an_imported_name_is_traced_as_its_unit_declares_it() {
         let text = "import { label, labels, title, other } from './shared'\n\
                     const status = document.querySelector('#status')\n\
                     status.textContent = label()\n\
@@ -918,15 +905,16 @@ mod tests {
                     status.textContent = title\n\
                     status.textContent = other\n\
                     labels.save = 'x'\n";
-        let imported = BTreeMap::from([
-            ("label".to_owned(), Traced::Function),
-            (
-                "labels".to_owned(),
-                BTreeMap::from([("save".to_owned(), Traced::Value)]).into(),
-            ),
-            ("title".to_owned(), Traced::Value),
-        ]);
-        let (_, records) = found_with(text, &generous(), &imported);
+        let shared = "import { intent } from 'fixture-authoring'\n\
+                      export function label() { return intent('Label') }\n\
+                      export const labels = { save: intent('Save') }\n\
+                      export const title = intent('Title')\n\
+                      export const other = 'x'\n";
+        let units = [("app", text), ("shared", shared)];
+        let units = units.map(|(unit, text)| (unit, Grammar::JsModule, text.as_bytes()));
+        let resolve = |_: &str, specifier: &str| specifier.strip_prefix("./").map(str::to_owned);
+        let linked = linked(&profile(), &admit(&units), &generous(), &resolve).unwrap();
+        let (_, records) = found_with(text, &generous(), linked["app"].traces.as_ref());
         // The first `needle` after `after`, as a range.
         let after = |after: &str, needle: &str| {
             let start = text.find(after).expect("the context is in the text") + after.len();

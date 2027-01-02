@@ -41,6 +41,7 @@ pub mod detail;
 mod dom;
 pub mod explanation;
 mod explicit;
+mod follow;
 mod formatted;
 mod grammar;
 mod limits;

@@ -57,9 +57,8 @@ use oxc_ast::ast::{
     BinaryOperator, BindingIdentifier, BindingPattern, CallExpression, Class,
     ComputedMemberExpression, Directive, ExportAllDeclaration, ExportNamedDeclaration, Expression,
     Function, ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, NewExpression,
-    Program, PropertyKey, Statement, StringLiteral, SwitchCase, TSEnumMember,
-    TSImportEqualsDeclaration, TSModuleDeclaration, TSType, TaggedTemplateExpression,
-    TemplateLiteral, VariableDeclarator,
+    PropertyKey, Statement, StringLiteral, SwitchCase, TSEnumMember, TSImportEqualsDeclaration,
+    TSModuleDeclaration, TSType, TaggedTemplateExpression, TemplateLiteral, VariableDeclarator,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
@@ -78,7 +77,7 @@ use crate::producer::record::{Covered, Keeps, KeptStrings, KeptText, Unasked};
 use crate::producer::report::Reporter;
 use crate::profile::JsAuthoringProfile;
 use crate::span::{Ranges, SpanReporter};
-use crate::syntax::{element_has_letter, has_letter, static_string, transparent};
+use crate::syntax::{element_has_letter, has_letter, is_imported, static_string, transparent};
 
 /// The methods each argument of which holds no text, whatever they are
 /// called on: what a string is searched for or compared with, a selector, a
@@ -452,7 +451,7 @@ where
     let mut variables = Variables {
         names,
         profile: known.profile,
-        silent: imported_silent(parsed.program, known.profile),
+        silent: imported_silent(parsed, known.profile),
         entries: BTreeSet::new(),
     };
     variables.visit_program(parsed.program);
@@ -562,8 +561,10 @@ fn ranges(
 
 /// The bindings the unit imports from a module whose functions take no text,
 /// but for one by the name of an intrinsic, which is no function of that.
-fn imported_silent(program: &Program<'_>, profile: &JsAuthoringProfile) -> BTreeSet<SymbolId> {
-    program
+fn imported_silent(parsed: &Parsed<'_>, profile: &JsAuthoringProfile) -> BTreeSet<SymbolId> {
+    let scoping = parsed.semantic.scoping();
+    parsed
+        .program
         .body
         .iter()
         .filter_map(|statement| match statement {
@@ -580,6 +581,7 @@ fn imported_silent(program: &Program<'_>, profile: &JsAuthoringProfile) -> BTree
             !profile.names_intrinsic(&named.imported.name())
         })
         .filter_map(|specifier| specifier.local().symbol_id.get())
+        .filter(|symbol| is_imported(*symbol, scoping))
         .collect()
 }
 

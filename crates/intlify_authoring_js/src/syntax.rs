@@ -7,6 +7,7 @@ use oxc_ast::ast::{
     Expression, ObjectProperty, PropertyKind, StringLiteral, TemplateElement, TemplateLiteral,
     UnaryOperator,
 };
+use oxc_semantic::{Scoping, SymbolFlags, SymbolId};
 use oxc_span::Span;
 
 /// Return the expression transparent wrappers enclose.
@@ -27,6 +28,15 @@ pub(crate) fn transparent<'x, 'a>(expression: &'x Expression<'a>) -> &'x Express
             _ => return current,
         };
     }
+}
+
+/// Whether `symbol` is what an import binds.
+///
+/// A TypeScript module may declare a value under the name of a type that it
+/// imports. The name is one symbol then, and reads what the module declares.
+pub(crate) fn is_imported(symbol: SymbolId, scoping: &Scoping) -> bool {
+    let flags = scoping.symbol_flags(symbol);
+    flags.contains(SymbolFlags::Import) && !flags.intersects(SymbolFlags::Value)
 }
 
 /// A literal whose whole text is written in the source: a string literal, or
@@ -163,6 +173,72 @@ mod tests {
 
     use super::*;
     use crate::grammar::Grammar;
+    use crate::test_support::parse;
+
+    /// Whether `label` is what an import binds in the TypeScript module
+    /// `text`.
+    fn is_label_imported(text: &str) -> bool {
+        let arena = Allocator::default();
+        let parsed = parse(&arena, text, Grammar::TsModule);
+        let scoping = parsed.semantic.scoping();
+        let label = scoping.find_binding(scoping.root_scope_id(), "label".into());
+        is_imported(label.expect("a name of the module"), scoping)
+    }
+
+    const IMPORTS: [&str; 3] = [
+        "import { label } from './words'",
+        "import label from './words'",
+        "import * as label from './words'",
+    ];
+
+    #[test]
+    fn a_name_that_a_module_declares_a_value_by_is_not_imported() {
+        for declared in [
+            "const label = 'Save'",
+            "let label",
+            "var label",
+            "if (on) { var label = 'Save' }",
+            "const { label } = words",
+            "export const label = 'Save'",
+            "function label() {}",
+            "class label {}",
+            "enum label { Save }",
+            "namespace label { export const save = 'Save' }",
+        ] {
+            assert!(!is_label_imported(declared), "{declared}");
+            for import in IMPORTS {
+                for text in [
+                    format!("{import}\n{declared}\n"),
+                    format!("{declared}\n{import}\n"),
+                ] {
+                    assert!(!is_label_imported(&text), "{text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_that_a_module_declares_no_value_by_is_imported() {
+        for declared in [
+            "",
+            "interface label {}",
+            "type label = string",
+            "function show(label: string) { const save = label }",
+            "{ const label = 'Save' }",
+        ] {
+            for import in IMPORTS {
+                let text = format!("{import}\n{declared}\n");
+                assert!(is_label_imported(&text), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_type_that_a_module_declares_itself_is_not_imported() {
+        for declared in ["interface label {}", "type label = string"] {
+            assert!(!is_label_imported(declared), "{declared}");
+        }
+    }
 
     /// Parse `text` as one TypeScript expression and hand it to `check`.
     fn with_expression(text: &str, check: impl FnOnce(&Expression<'_>)) {
