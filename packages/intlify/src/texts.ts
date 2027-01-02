@@ -128,8 +128,11 @@ const CLOSING = '\u2069'
 /** What a message says by itself has one of these: a letter, or a digit, as a date has that it writes. */
 const SAID = /[\p{Alphabetic}\p{N}]/u
 
-/** What ends a line. */
-const BREAK = /\r\n|\r|\n/u
+/** What ends a line, and what stands where a text goes on with what is not known of it, such as a value. */
+const BREAK = /\r\n|[\r\n\0]/u
+
+/** A letter of a case, with another letter right after it. */
+const IN_A_WORD = /^\p{Cased}\p{Alphabetic}/u
 
 /**
  * No texts yet.
@@ -239,14 +242,14 @@ function ownIn({ long, short }: Texts, value: string): string {
  *
  * @param text - The text.
  * @param among - The texts it may be made of.
- * @param counts - Whether a line one of them holds counts, by its number.
+ * @param counts - Whether a line one of them holds counts, by its number, and whether it is a letter that another comes right after, as in a word.
  * @param made - The lines known to be made of several, to which this adds those it finds, so that each is read so once.
  * @returns Whether it is.
  */
 export function isMadeOf(
   text: string,
   among: readonly Texts[],
-  counts: (line: number) => boolean,
+  counts: (line: number, isInWord: boolean) => boolean,
   made: Texts = noTexts()
 ): boolean {
   const isMade = (): boolean => text.split(BREAK).every(line => isLine(line, among, counts, made))
@@ -427,14 +430,14 @@ export function holds({ lasting, recent, before }: Texts, line: number): boolean
  *
  * @param one - The line.
  * @param among - The texts.
- * @param counts - Whether a line one of them holds counts, by its number.
+ * @param counts - Whether a line one of them holds counts, by its number, and whether it is a letter that another comes right after.
  * @param made - The lines known to be made of several, to which this adds the line if it is.
  * @returns Whether it is.
  */
 function isLine(
   one: string,
   among: readonly Texts[],
-  counts: (line: number) => boolean,
+  counts: (line: number, isInWord: boolean) => boolean,
   made: Texts
 ): boolean {
   const line = compared(one)
@@ -443,7 +446,7 @@ function isLine(
   }
   // Most lines are one text, or a line of one, which is read once.
   const number = numberOf(line)
-  if (counts(number) || holds(made, number)) {
+  if (counts(number, false) || holds(made, number)) {
     return true
   }
   const numberIn = numbersIn(line)
@@ -456,7 +459,8 @@ function isLine(
       for (let index = countUpTo(lengths, line.length - at) - 1; index >= 0; index--) {
         tries++
         const end = at + lengths[index]
-        if (counts(numberIn(at, end))) {
+        const isInWord = end === at + 1 && IN_A_WORD.test(line.slice(at, end + 1))
+        if (counts(numberIn(at, end), isInWord)) {
           yield end
         }
       }

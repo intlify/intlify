@@ -64,6 +64,9 @@ pub struct ProjectConfig {
     pub coverage: Vec<Coverage>,
     /// The files under `src` that are no source units, such as tests.
     pub exclude: Exclude,
+    /// The same of each other profile, which shares what the commands keep
+    /// beside the configuration file.
+    pub others_exclude: Vec<Exclude>,
     /// Whether each string of the sources that nothing decides about is
     /// asked about, with a warning at it.
     pub text_check: bool,
@@ -84,6 +87,13 @@ impl ProjectConfig {
                 coverage: coverage.clone(),
             })
             .collect()
+    }
+
+    /// Whether this profile leaves out the file at `path`, a path from the
+    /// root, and another one does not.
+    pub(crate) fn only_others_read(&self, path: &str) -> bool {
+        let leaves_out = |exclude: &Exclude| exclude.excluded_by(path).is_some();
+        leaves_out(&self.exclude) && !self.others_exclude.iter().all(leaves_out)
     }
 }
 
@@ -592,6 +602,9 @@ fn parse(
         &mut problems,
     );
     let sources = profile.sources(&mut problems);
+    let others = ids.iter().filter(|other| **other != id);
+    let others = others.map(|other| excluded_by(other, &profiles[other]));
+    let others_exclude = others.collect();
     // Both name locales, so they are read once the locales are known.
     let declared = match (&requested_locales, &default_source_locale) {
         (Some(requested), Some(source)) => Some(coverage::read(
@@ -629,6 +642,7 @@ fn parse(
                 default_source_locale,
                 coverage: declared.coverage,
                 exclude: sources.exclude,
+                others_exclude,
                 text_check: sources.text_check,
                 warnings: Vec::new(),
             },
@@ -636,6 +650,16 @@ fn parse(
         )),
         _ => Err(shape(problems)),
     }
+}
+
+/// The files the profile `id` leaves out, as `declaration` says. What is wrong
+/// with it is told where that profile is the one selected.
+fn excluded_by(id: &str, declaration: &Value) -> Exclude {
+    let Some(declaration) = declaration.as_object() else {
+        return Exclude::default();
+    };
+    let profile = Profile { id, declaration };
+    profile.sources(&mut Vec::new()).exclude
 }
 
 /// What `sources` says.
@@ -1226,6 +1250,38 @@ mod tests {
                 .collect(),
             other => panic!("not a shape failure: {other:?}"),
         }
+    }
+
+    #[test]
+    fn what_only_another_profile_reads_is_told_by_what_each_leaves_out() {
+        let excluding = |exclude: Value| {
+            let mut declaration = profile();
+            declaration["sources"] = json!({ "exclude": exclude });
+            declaration
+        };
+        let small = || excluding(json!(["src/admin/**", "**/*.test.*"]));
+        let read = |others: &[Value]| {
+            let mut profiles = json!({ "small": small() });
+            for (at, other) in others.iter().enumerate() {
+                profiles[format!("other-{at}")] = other.clone();
+            }
+            let config = parsed(&config(&profiles), Some("small")).unwrap();
+            ["src/admin/b.ts", "src/b.test.ts", "src/b.ts"]
+                .map(|path| config.only_others_read(path))
+        };
+        // None is where there is no other, or where each leaves out the same.
+        assert_eq!(read(&[]), [false; 3]);
+        assert_eq!(read(&[small(), small()]), [false; 3]);
+        let tests_out = || excluding(json!(["**/*.test.*"]));
+        assert_eq!(read(&[tests_out()]), [true, false, false]);
+        // One that reads it is enough.
+        assert_eq!(read(&[small(), tests_out()]), [true, false, false]);
+        assert_eq!(read(&[profile()]), [true, true, false]);
+        // What is wrong in another is not told here: what of it can be read
+        // leaves files out.
+        let other = excluding(json!(["/src", "src/admin/**", 7]));
+        assert_eq!(read(&[other]), [false, true, false]);
+        assert_eq!(read(&[json!("small")]), [true, true, false]);
     }
 
     #[test]

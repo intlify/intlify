@@ -36,7 +36,8 @@ use std::path::{Path, PathBuf};
 
 use intlify_workflow::build::{self, Build, BuildFailure, Mode, Unbegun};
 use intlify_workflow::config::{read_config, ProjectConfig};
-use intlify_workflow::html::warnings_in_page;
+use intlify_workflow::deferred::Record;
+use intlify_workflow::html::told_of;
 use intlify_workflow::identity::{
     options_from, options_from_anywhere, update_in_development, About, UpdateReport, Warning,
 };
@@ -310,6 +311,26 @@ impl ProductionBuild {
         warning_kinds(self.build.passing())
     }
 
+    /// What to say of what the author of the project put off, for one log
+    /// entry: how much there is, which the build ships as it is written, and
+    /// how much is gone from the sources. Empty where there is neither.
+    #[napi]
+    pub fn deferred(&self) -> String {
+        let options = options_here(&self.config, self.profile.as_deref());
+        log::deferred(self.build.deferral(), Mode::Production, &options)
+    }
+
+    /// The warnings of each of `pages`, and of each of `modules`. The build
+    /// stops at each of them.
+    #[napi]
+    pub fn outside_warnings(
+        &self,
+        pages: Vec<ServedPage>,
+        modules: Vec<UnreadModule>,
+    ) -> Vec<WarningKind> {
+        outside(&pages, modules, self.build.deferral().record())
+    }
+
     /// The first pattern of the configuration that excludes `path`, a path
     /// below the project root, from the source units, as the build read it.
     #[napi]
@@ -510,7 +531,28 @@ impl DevelopmentBuild {
             kinds: warning_kinds(&warned.warnings),
             whole: warned.whole,
             stops_commands: warned.stops_commands,
+            deferred: log::deferred(&warned.deferral, Mode::Development, &self.options()),
         })
+    }
+
+    /// The texts of what the project's author put off, as far as its files
+    /// spell them, each with a U+0000 for what they do not, such as a value, for
+    /// the check of a page not to tell of them again. While no build can be
+    /// prepared, those of the source units are of the last one.
+    #[napi]
+    pub fn deferred_texts(&mut self) -> Vec<String> {
+        self.serving.deferred_texts()
+    }
+
+    /// The warnings of each of `pages`, and of each of `modules`. A production
+    /// build stops at each of them.
+    #[napi]
+    pub fn outside_warnings(
+        &self,
+        pages: Vec<ServedPage>,
+        modules: Vec<UnreadModule>,
+    ) -> Vec<WarningKind> {
+        outside(&pages, modules, &self.serving.record())
     }
 }
 
@@ -540,6 +582,10 @@ pub struct ProjectWarnings {
     pub whole: bool,
     /// Whether a command stops too at what keeps one from being made.
     pub stops_commands: bool,
+    /// What to say of what the author of the project put off, for one log
+    /// entry: how much there is, and how much is gone from the sources. Empty
+    /// where there is neither.
+    pub deferred: String,
 }
 
 /// A page the build tool serves besides the project's `index.html`.
@@ -565,18 +611,18 @@ pub struct UnreadModule {
     pub pattern: Option<String>,
 }
 
-/// The warnings of each of `pages`, and of each of `modules`. A production
-/// build stops at each of them.
-#[napi]
-pub fn outside_warnings(
-    pages: Vec<ServedPage>,
+/// The warnings of each of `pages`, but for what `record` has as put off, and
+/// of each of `modules`.
+fn outside(
+    pages: &[ServedPage],
     mut modules: Vec<UnreadModule>,
+    record: &Record,
 ) -> Vec<WarningKind> {
     // The build tool reads them in another order each time.
     modules.sort_by(|one, other| one.path.cmp(&other.path));
     let mut warnings = Vec::new();
-    for page in &pages {
-        warnings.extend(warnings_in_page(&page.path, &page.html));
+    for page in pages {
+        warnings.extend(told_of(&page.path, &page.html, record).warnings);
     }
     warnings.extend(modules.iter().map(|module| {
         module_unread(

@@ -44,6 +44,11 @@
  * it starts, and what is new as it comes, and stops at none; a test run,
  * which serves its tests too, leaves out the page and the module.
  *
+ * What the author of the project put off with `intlify defer` stops neither
+ * and is not listed: a production build says where it begins how many places
+ * there are, as their text may ship as it is written, and the dev server says
+ * so where it starts and as the number changes.
+ *
  * A production build reads the files again once it has read its modules, and
  * once it wrote its output, and stops, naming what changed, when they are
  * not as they were where it began. The catalog, each locale module and each
@@ -91,6 +96,7 @@ import {
   forwardsWarnings,
   GENERATED,
   invalidateGenerated,
+  invalidateModule,
   isConnected,
   isFile,
   isOutside,
@@ -102,6 +108,7 @@ import {
   PAGE,
   pagePath,
   projectPath,
+  reportDeferred,
   reportFallbacks,
   reportRefusal,
   reportUntranslated,
@@ -267,6 +274,8 @@ export default function intlify(
   let inWorker = false
   let reported = ''
   let fellBack = ''
+  // How much of the project its author put off, as it was last said.
+  let putOff = ''
   let told: Told = new Map()
   // Why the last update of the registry was refused, if it was.
   let refusal = ''
@@ -433,13 +442,14 @@ export default function intlify(
         // Each module that needs the project shows why it cannot be read.
         return
       }
-      const outside = native().outsideWarnings(
+      const outside = served().outsideWarnings(
         [...pages.values()].map(({ page }) => page),
         [...unread.values()].map(({ module }) => module)
       )
       const now = tell({ project: project.kinds, outside }, project.stopsCommands)
       // What only a whole build finds is not gone while none can be made.
       told = project.whole ? now : new Map([...told, ...now])
+      putOff = reportDeferred(devServer, project.deferred, putOff)
     })
   }
   // Whether a change to a file changes what the dev server makes, or says. A
@@ -462,13 +472,17 @@ export default function intlify(
       }
     }
   }
-  // Once a file of the project changed, have each module made of it made
-  // again, and what there is to say of it said again.
-  const renew = () => {
-    serving?.changed()
+  // Once a page changed, have each module made again, as the check of the page
+  // is given what is put off of it, and say again what there is to say.
+  const retell = () => {
     invalidate()
     unlocalized.clear()
     logSoon()
+  }
+  // Once a file of the project changed, have it read again too.
+  const renew = () => {
+    serving?.changed()
+    retell()
   }
   // Have each open page loaded again, as it holds modules of the project as
   // it was, which one made now may not fit. A test runner's page is its own,
@@ -529,6 +543,7 @@ export default function intlify(
       }
       latest = begun()
       told = new Map()
+      putOff = ''
       refusal = ''
       dev.ws.on(PAGE_REPORT, (report: unknown) => {
         if (!isPageReport(report)) {
@@ -575,6 +590,10 @@ export default function intlify(
         const all = [...stopping, ...passing]
         this.warn(worded({ project: passing, outside: [] }, { beside: all }).text)
       }
+      const deferred = inWorker ? '' : build.deferred()
+      if (deferred !== '') {
+        this.info(deferred)
+      }
     },
     transformIndexHtml: {
       // Before another plugin changes the page, as its file holds it.
@@ -601,12 +620,19 @@ export default function intlify(
         if (!development || (own && !devCheck)) {
           return undefined
         }
+        const check = own ? OWN_PAGE : OTHER_PAGE
+        // It is made for each page that loads. What is put off may have changed
+        // though nothing else did: a look compares the files with what a build
+        // read, and there is none while none can be made of the sources.
+        for (const server of servers) {
+          invalidateModule(server, RESOLVED + check)
+        }
         return [
           {
             tag: 'script',
             // By its address, since the one Vite gives a script written in a
             // page is not found again where the page's own has a space in it.
-            attrs: { type: 'module', src: ADDRESS + (own ? OWN_PAGE : OTHER_PAGE) },
+            attrs: { type: 'module', src: ADDRESS + check },
             injectTo: 'head-prepend'
           }
         ]
@@ -623,7 +649,7 @@ export default function intlify(
         throw atEnd(this, changed)
       }
       const served = [...pages.values()].map(({ page }) => page)
-      const outside = served.length > 0 ? native().outsideWarnings(served, []) : []
+      const outside = served.length > 0 ? buildOf(this).outsideWarnings(served, []) : []
       stopAt(this, { project: stopping, outside }, [...stopping, ...passing])
     },
     // Vite calls this as a dev server closes, and only then. It calls
@@ -655,7 +681,7 @@ export default function intlify(
         }
       }
       if (held.length > 0) {
-        stopAt(this, { project: [], outside: native().outsideWarnings([], held) })
+        stopAt(this, { project: [], outside: buildOf(this).outsideWarnings([], held) })
       }
     },
     resolveId(id, importer, resolveOptions) {
@@ -722,8 +748,12 @@ export default function intlify(
       }
       if (id === RESOLVED + OWN_PAGE || id === RESOLVED + OTHER_PAGE) {
         const own = id === RESOLVED + OWN_PAGE
-        const checked = `checkPage(${isConnected(serverOf(this)) ? `${own}, import.meta.hot` : own})`
-        return `import { checkPage, passPage } from ${JSON.stringify(PAGE_CHECK)}\n${devCheck ? checked : 'passPage()'}\n`
+        const check = (): string => {
+          // The files are looked at once the page asks for the catalog.
+          const given = [own, JSON.stringify(served().deferredTexts())]
+          return `checkPage(${[...given, ...(isConnected(serverOf(this)) ? ['import.meta.hot'] : [])].join(', ')})`
+        }
+        return `import { checkPage, passPage } from ${JSON.stringify(PAGE_CHECK)}\n${devCheck ? check() : 'passPage()'}\n`
       }
       if (id === RESOLVED + SERVICES) {
         // The same for every project, so nothing about the build can fail it.
@@ -836,8 +866,8 @@ export default function intlify(
         return undefined
       }
       if (file.endsWith('.html')) {
-        // What the page still shows as written once it loads is said again.
-        unlocalized.clear()
+        // What it still shows as written once it loads is said again.
+        retell()
       }
       if (!isChange(this, file)) {
         return undefined

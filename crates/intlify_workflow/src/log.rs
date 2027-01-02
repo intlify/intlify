@@ -13,6 +13,8 @@
 //! of that as there is room for.
 
 use crate::build::{Build, Mode};
+use crate::deferral;
+use crate::deferred::Deferral;
 use crate::findings::{
     by_kind, first_of_each, leaves_out, others_of_each, places_of, Findings, Found, Onward,
 };
@@ -25,13 +27,15 @@ use crate::text::{self, below, SHOWN};
 use crate::translations::first_fallbacks;
 
 /// That the sources have diagnostics that stop their analysis, `items`, for
-/// the reader of a build of `mode`, with the `warnings` of the project. A dev
-/// server logs those by themselves, and would give them again for each module
-/// it is asked for. The command that lists the rest is given `options`.
+/// the reader of a build of `mode`, with the `warnings` of the project, and what
+/// its author put off, as `deferral` has it. A dev server logs those by
+/// themselves, and would give them again for each module it is asked for. The
+/// command that lists the rest is given `options`.
 pub(crate) fn blocked(
     mode: Mode,
     items: &[Blocking],
     warnings: &[Warning],
+    deferral: &Deferral,
     options: &[String],
 ) -> String {
     let found = Findings::new(items, warnings, &WHOLE);
@@ -41,6 +45,11 @@ pub(crate) fn blocked(
         let mut out = below(&headline, &found.stopping_text(form));
         if mode == Mode::Production {
             out.push_str(&also_warned(&found, form));
+            let besides = deferral::besides(items.len(), deferral, options);
+            if !besides.is_empty() {
+                out.push_str("\n\n");
+                out.push_str(besides.trim_end());
+            }
         }
         out + &rest(&onward, form)
     })
@@ -249,6 +258,14 @@ pub fn untranslated(build: &Build, options: &[String]) -> String {
     })
 }
 
+/// How much of a project its author put off, as a build of `mode` says it, and
+/// how much of that is gone from the sources; empty where there is neither. The
+/// commands it names are given `options`.
+#[must_use]
+pub fn deferred(deferral: &Deferral, mode: Mode, options: &[String]) -> String {
+    deferral::in_a_build(deferral, mode, options)
+}
+
 /// What `build` shows in another locale than the one requested, as the
 /// configuration allows, for one log entry: a line for each requested locale
 /// that shows any, or for the first of them with how many more there are, and
@@ -280,7 +297,7 @@ mod tests {
     use crate::config::read_config;
     use crate::identity::{init, update, IdentityFailure};
     use crate::sources::CaptureFailure;
-    use crate::test_support::{blocking, warning, CONFIG};
+    use crate::test_support::{blocking, put_off, warning, CONFIG};
 
     /// That the registry holds none of `count` declarations of `src/a.ts`.
     fn not_covered(count: usize) -> BuildFailure {
@@ -733,6 +750,7 @@ mod tests {
             Mode::Production,
             &items[..2],
             &[warning("page-text", "index.html", 1)],
+            &Deferral::default(),
             &options(),
         );
         assert_eq!(
@@ -746,9 +764,23 @@ mod tests {
                 "    index.html:1:1  'a'",
             )
         );
+        // A build says what is put off besides, and a dev server by itself.
+        let deferral = put_off(warned("text-undecided", &["src/c.ts"], 3), &[]);
+        let said = [Mode::Production, Mode::Development]
+            .map(|mode| blocked(mode, &items[..1], &[], &deferral, &options()));
+        assert!(
+            said[0].ends_with(concat!(
+                "\n    src/a.ts:1:1  'a'\n\n",
+                "Already deferred, and not this one: 3 places in 1 file; `intlify status --deferred --config web.json` lists them",
+            )),
+            "{}",
+            said[0]
+        );
+        assert!(!said[1].contains("eferred"), "{}", said[1]);
         // What stops it is said whole while that fits, and the warnings are not.
         let warnings = warned("text-undecided", &["src/a.ts", "src/b.ts"], 600);
-        let many = blocked(Mode::Production, &items, &warnings, &options());
+        let none = Deferral::default();
+        let many = blocked(Mode::Production, &items, &warnings, &none, &options());
         assert!(many.len() <= STOPPED, "{}", many.len());
         let (stopping, others) = many
             .split_once("\nwarning: the project also has 1200 warning(s):\n")
@@ -763,11 +795,24 @@ mod tests {
             "    intlify status --path src/a.ts --kind text-undecided --config web.json",
         )));
         // A failure says the same of them by itself.
-        let failure = IdentityFailure::Blocked(items, warnings);
+        let failure = IdentityFailure::Blocked(items, warnings, Box::default());
         assert_eq!(failure.report(&options()), many);
         assert_eq!(failure.to_string(), many.replace(" --config web.json", ""));
-        let none = blocked(Mode::Production, &[], &[], &[]);
-        assert_eq!(none, "the sources have 0 blocking diagnostic(s):");
+        let empty = blocked(Mode::Production, &[], &[], &none, &[]);
+        assert_eq!(empty, "the sources have 0 blocking diagnostic(s):");
+    }
+
+    #[test]
+    fn what_is_put_off_is_said_by_a_build_and_by_a_dev_server() {
+        let deferral = put_off(warned("text-undecided", &["src/a.ts", "src/b.ts"], 2), &[]);
+        let as_written = ", so their text may be shown as written in every locale";
+        for (mode, shown) in [(Mode::Production, as_written), (Mode::Development, "")] {
+            assert_eq!(
+                deferred(&deferral, mode, &options()),
+                format!("Deferred: 4 places in 2 files are not settled yet{shown}; `intlify status --deferred --config web.json` lists them")
+            );
+            assert_eq!(deferred(&Deferral::default(), mode, &options()), "");
+        }
     }
 
     #[test]
@@ -831,7 +876,7 @@ mod tests {
         let names = (0..100).map(|n| format!("src/{n}\\{}.ts", "a".repeat(40)));
         for (failure, listed_by) in [
             (
-                BuildFailure::Identity(IdentityFailure::Blocked(items, Vec::new())),
+                BuildFailure::Identity(IdentityFailure::Blocked(items, Vec::new(), Box::default())),
                 Some("intlify status --path src/a.ts --config web.json"),
             ),
             (not_covered(100), None),
@@ -863,8 +908,9 @@ mod tests {
             .flat_map(|path| (1..=100).map(|line| blocking("sink-value-dynamic", path, line)))
             .collect();
         let warnings = warned("text-undecided", &paths, 150);
-        let build = blocked(Mode::Production, &items, &warnings, &options());
-        let served = blocked(Mode::Development, &items, &warnings, &options());
+        let none = Deferral::default();
+        let build = blocked(Mode::Production, &items, &warnings, &none, &options());
+        let served = blocked(Mode::Development, &items, &warnings, &none, &options());
         assert!(build.contains("\nwarning: the project also has 300 warning(s):\n"));
         assert!(!served.contains("warning:"), "{served}");
         assert!(served.len() <= ASIDE, "{}", served.len());
@@ -877,7 +923,7 @@ mod tests {
             assert!(said.contains("\n  src/a.ts  100 diagnostics, 150 warnings\n"));
         }
         // Without the warnings, it would have.
-        let alone = blocked(Mode::Development, &items, &[], &options());
+        let alone = blocked(Mode::Development, &items, &[], &none, &options());
         assert_eq!(
             commands(&alone),
             ["intlify status --path src/a.ts --path src/b.ts --config web.json"]

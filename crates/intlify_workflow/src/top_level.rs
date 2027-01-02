@@ -120,8 +120,8 @@ mod tests {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, source).unwrap();
         }
-        project_warnings(&read_config(&path, None).unwrap())
-            .unwrap()
+        let (warnings, _) = project_warnings(&read_config(&path, None).unwrap()).unwrap();
+        warnings
             .into_iter()
             .map(|warning| {
                 let explained = warning.explained.expect("an explanation");

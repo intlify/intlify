@@ -14,10 +14,12 @@
 //! holds, and where the code of a unit is not what the build read. Whenever
 //! that finds a change, all it made of the project before is out of date.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::build::{prepare_for, project_warnings, Build, BuildFailure, Mode};
 use crate::config::{read_config, ConfigFailure, ProjectConfig};
+use crate::deferred::{Deferral, Record};
 use crate::identity::Warning;
 
 /// What a dev server serves the modules of one project from.
@@ -26,6 +28,10 @@ pub struct Serving {
     config: PathBuf,
     profile: Option<String>,
     build: Option<Build>,
+    /// The texts of what the author put off in the sources, as the last build
+    /// that could be prepared has them. They say no more once the sources change,
+    /// but a page that is open shows them until it loads what they became.
+    texts: BTreeSet<String>,
 }
 
 /// Why a dev server has nothing to serve a module from.
@@ -49,6 +55,8 @@ pub struct Warned {
     /// Whether a command that lists them stops too at what keeps one from being
     /// made.
     pub stops_commands: bool,
+    /// What the project's author put off, which is not among them.
+    pub deferral: Deferral,
 }
 
 impl Serving {
@@ -60,6 +68,7 @@ impl Serving {
             config,
             profile,
             build: None,
+            texts: BTreeSet::new(),
         }
     }
 
@@ -70,9 +79,12 @@ impl Serving {
     /// Returns [`Unserved`] while the project cannot be built, which the next
     /// call finds out again.
     pub fn build(&mut self) -> Result<&Build, Unserved> {
-        let build = match self.build.take() {
-            Some(build) => build,
-            None => prepare_for(&self.read()?, Mode::Development).map_err(Unserved::Build)?,
+        let build = if let Some(build) = self.build.take() {
+            build
+        } else {
+            let build = prepare_for(&self.read()?, Mode::Development).map_err(Unserved::Build)?;
+            self.texts = build.deferred_texts();
+            build
         };
         Ok(self.build.insert(build))
     }
@@ -116,15 +128,21 @@ impl Serving {
     pub fn warnings(&mut self) -> Result<Warned, Unserved> {
         let failure = match self.build() {
             Ok(build) => {
+                let (warnings, deferral) = (build.warnings().to_vec(), build.deferral().clone());
                 return Ok(Warned {
-                    warnings: build.warnings().to_vec(),
+                    warnings,
                     whole: true,
                     stops_commands: false,
+                    // A page that changed has no build made again.
+                    deferral: match self.config.parent() {
+                        Some(root) => deferral.with_pages(root),
+                        None => deferral,
+                    },
                 });
             }
             Err(failure) => failure,
         };
-        let warnings = project_warnings(&self.read()?).map_err(Unserved::Build)?;
+        let (warnings, deferral) = project_warnings(&self.read()?).map_err(Unserved::Build)?;
         Ok(Warned {
             warnings,
             whole: false,
@@ -132,7 +150,45 @@ impl Serving {
                 Unserved::Configuration(_) => true,
                 Unserved::Build(failure) => failure.stops_commands(),
             },
+            deferral,
         })
+    }
+
+    /// The texts of what the project's author put off, as
+    /// [`Build::deferred_texts`] gives those of the sources, and as the pages
+    /// have theirs now. While no build can be prepared, those of the sources are
+    /// as the last one had them.
+    #[must_use]
+    pub fn deferred_texts(&mut self) -> Vec<String> {
+        let puts_some_off = self.record() != Record::default();
+        // A project that cannot be built is read again to find that out, so none
+        // is prepared where nothing is put off, nor was. While none can be, the
+        // texts stay as they are.
+        if puts_some_off || !self.texts.is_empty() {
+            self.build().ok();
+        }
+        if !puts_some_off {
+            return Vec::new();
+        }
+        let (record, root) = (self.record(), self.config.parent());
+        let pages = root.map(|root| record.page_texts(root)).unwrap_or_default();
+        let texts: BTreeSet<String> = self.texts.iter().cloned().chain(pages).collect();
+        texts.into_iter().collect()
+    }
+
+    /// What the project's author put off, as the build that serves the modules
+    /// read it, or as it is now where none does; nothing while that cannot be
+    /// read.
+    #[must_use]
+    pub fn record(&self) -> Record {
+        match &self.build {
+            Some(build) => build.deferral().record().clone(),
+            None => self
+                .read()
+                .ok()
+                .and_then(|config| Record::read(&config.root).ok())
+                .unwrap_or_default(),
+        }
     }
 
     /// The configuration, as its file is now.
@@ -148,9 +204,12 @@ mod tests {
 
     use super::*;
     use crate::build::source_messages;
+    use crate::defer::defer;
+    use crate::deferred::{places_of, Deferrable, RECORD};
     use crate::html::PAGE;
     use crate::identity::{init, update};
-    use crate::test_support::CONFIG;
+    use crate::scope::Scope;
+    use crate::test_support::{write_record, CONFIG};
 
     const APP: &str = "import { intent } from 'intlify'\nexport const save = intent('Save')\n";
     const MENU: &str = "import { intent } from 'intlify'\nexport const open = intent('Open')\n";
@@ -216,6 +275,205 @@ mod tests {
         fs::write(dir.join(PAGE), "<h1>Inbox</h1>\n").unwrap();
     }
 
+    /// Have the record hold `texts` of the page at `path`.
+    fn put_off(dir: &Path, path: &str, texts: &[&str]) {
+        let mut record = Record::read(dir).unwrap();
+        let there: Vec<_> = texts.iter().map(|text| Deferrable::of_page(text)).collect();
+        record.add(path, &there, |_| true);
+        write_record(&record, dir);
+    }
+
+    /// Add `src/names.ts`, whose one string is put off.
+    fn put_names_off(dir: &Path) {
+        let names = "document.body.append(...['Team inbox'])\n";
+        save(dir, "src/names.ts", names);
+        let config = read_config(&dir.join("intlify.config.json"), None).unwrap();
+        defer(&config, &Scope::of(&["src/names.ts"], None), &[]).unwrap();
+    }
+
+    #[test]
+    fn what_is_put_off_is_counted_beside_the_warnings_whatever_stops_a_build() {
+        let (dir, mut serving) = served();
+        fs::write(dir.path().join(PAGE), "<h1>Inbox</h1>\n<p>Help</p>\n").unwrap();
+        put_off(dir.path(), PAGE, &["Inbox"]);
+        let app = "document.body.textContent = String(1)\n";
+        for (code, whole) in [(APP, true), (app, false)] {
+            fs::write(dir.path().join("src/app.ts"), code).unwrap();
+            serving.changed();
+            let warned = serving.warnings().unwrap();
+            assert_eq!(warned.whole, whole);
+            let texts: Vec<_> = warned
+                .warnings
+                .iter()
+                .map(|w| w.place.text.as_str())
+                .collect();
+            assert_eq!(texts, ["'Help'"]);
+            assert_eq!(warned.deferral.places.len(), 1);
+            assert_eq!(warned.deferral.places[0].place.text, "'Inbox'");
+        }
+    }
+
+    #[test]
+    fn a_page_the_server_serves_besides_is_counted_as_it_is_now() {
+        let (dir, mut serving) = served();
+        put_names_off(dir.path());
+        let about = dir.path().join("about.html");
+        fs::write(&about, "<h1>About</h1>\n<p>Us</p>\n").unwrap();
+        put_off(dir.path(), "about.html", &["About", "Us"]);
+        let counted = |serving: &mut Serving| {
+            let deferral = serving.warnings().unwrap().deferral;
+            (deferral.places.len(), places_of(&deferral.gone))
+        };
+        assert_eq!(counted(&mut serving), (3, 0));
+        // No build is made from it, so none is made again.
+        fs::write(&about, "<h1>About</h1>\n<p>You</p>\n").unwrap();
+        assert!(!serving.look_again());
+        assert_eq!(counted(&mut serving), (2, 1));
+        // What the sources have stays as the build read it.
+        fs::remove_file(&about).unwrap();
+        assert_eq!(counted(&mut serving), (1, 2));
+    }
+
+    #[test]
+    fn the_texts_that_are_put_off_are_those_of_the_last_build_and_of_the_pages() {
+        let (dir, mut serving) = served();
+        assert!(serving.deferred_texts().is_empty());
+        write_page(dir.path());
+        put_names_off(dir.path());
+        put_off(dir.path(), PAGE, &["Inbox", "Sent"]);
+        serving.changed();
+        assert_eq!(serving.deferred_texts(), ["Inbox", "Team inbox"]);
+        // A page that is open shows them while no build can be made, and each
+        // page is read as it is now.
+        fs::write(
+            dir.path().join("src/app.ts"),
+            "document.body.textContent = String(1)\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join(PAGE), "<h1>Sent</h1>\n").unwrap();
+        serving.changed();
+        assert!(serving.build().is_err());
+        assert_eq!(serving.deferred_texts(), ["Sent", "Team inbox"]);
+        // Once one can, those of the sources are its own.
+        save(dir.path(), "src/app.ts", APP);
+        fs::remove_file(dir.path().join("src/names.ts")).unwrap();
+        serving.changed();
+        assert_eq!(serving.deferred_texts(), ["Sent"]);
+        // And a project that puts nothing off any more has none, not even
+        // while no build can be made.
+        write_record(&Record::default(), dir.path());
+        serving.changed();
+        assert!(serving.deferred_texts().is_empty());
+        put_names_off(dir.path());
+        serving.changed();
+        assert_eq!(serving.deferred_texts(), ["Team inbox"]);
+        write_record(&Record::default(), dir.path());
+        fs::write(
+            dir.path().join("src/app.ts"),
+            "document.body.textContent = String(1)\n",
+        )
+        .unwrap();
+        serving.changed();
+        assert!(serving.deferred_texts().is_empty());
+    }
+
+    /// Each thing that a server is asked for that it prepares a build for, and
+    /// what asks for the texts before that, as a page that loads does, or for
+    /// them alone, as one does whose modules the server has made before.
+    const ASKED: [fn(&mut Serving); 4] = [
+        |serving| {
+            serving.build().unwrap();
+        },
+        |serving| {
+            serving.warnings().unwrap();
+        },
+        |serving| {
+            let _ = serving.deferred_texts();
+            serving.build().unwrap();
+        },
+        |serving| {
+            let _ = serving.deferred_texts();
+        },
+    ];
+
+    /// Leave the project with a unit that no build can be made of.
+    fn stop(dir: &Path, serving: &mut Serving) {
+        let app = "document.body.textContent = String(1)\n";
+        fs::write(dir.join("src/app.ts"), app).unwrap();
+        serving.changed();
+        assert!(serving.build().is_err());
+    }
+
+    #[test]
+    fn the_texts_of_an_earlier_build_are_gone_once_one_that_has_none_serves() {
+        for ask in ASKED {
+            let (dir, mut serving) = served();
+            put_names_off(dir.path());
+            serving.changed();
+            assert_eq!(serving.deferred_texts(), ["Team inbox"]);
+            fs::remove_file(dir.path().join("src/names.ts")).unwrap();
+            write_record(&Record::default(), dir.path());
+            serving.changed();
+            ask(&mut serving);
+            // Of the page alone, while no build can be made any more.
+            write_page(dir.path());
+            put_off(dir.path(), PAGE, &["Inbox"]);
+            stop(dir.path(), &mut serving);
+            assert_eq!(serving.deferred_texts(), ["Inbox"]);
+        }
+    }
+
+    #[test]
+    fn the_texts_of_a_build_are_known_though_none_asked_while_it_served() {
+        for ask in &ASKED[..2] {
+            let (dir, mut serving) = served();
+            put_names_off(dir.path());
+            serving.changed();
+            ask(&mut serving);
+            stop(dir.path(), &mut serving);
+            assert_eq!(serving.deferred_texts(), ["Team inbox"]);
+        }
+    }
+
+    #[test]
+    fn the_texts_of_the_last_build_last_while_the_record_is_away_and_none_can_be_made() {
+        let (dir, mut serving) = served();
+        put_names_off(dir.path());
+        serving.changed();
+        assert_eq!(serving.deferred_texts(), ["Team inbox"]);
+        stop(dir.path(), &mut serving);
+        let record = Record::read(dir.path()).unwrap();
+        for (now, texts) in [(&Record::default(), &[][..]), (&record, &["Team inbox"])] {
+            write_record(now, dir.path());
+            serving.changed();
+            assert!(serving.build().is_err());
+            assert_eq!(serving.deferred_texts(), texts);
+        }
+    }
+
+    #[test]
+    fn the_record_is_that_of_the_build_that_serves_or_as_it_is_now() {
+        let (dir, mut serving) = served();
+        assert_eq!(serving.record(), Record::default());
+        put_off(dir.path(), "about.html", &["About"]);
+        let now = Record::read(dir.path()).unwrap();
+        assert_ne!(now, Record::default());
+        assert_eq!(serving.record(), now);
+        serving.build().unwrap();
+        put_off(dir.path(), "about.html", &["About", "Us"]);
+        assert_eq!(serving.record(), now);
+        serving.changed();
+        assert_eq!(serving.record(), Record::read(dir.path()).unwrap());
+        // One that cannot be read puts nothing off, nor does a project whose
+        // configuration cannot be.
+        fs::write(dir.path().join(RECORD), "<<<<<<<\n").unwrap();
+        assert_eq!(serving.record(), Record::default());
+        fs::remove_file(dir.path().join(RECORD)).unwrap();
+        put_off(dir.path(), "about.html", &["About"]);
+        fs::remove_file(dir.path().join("intlify.config.json")).unwrap();
+        assert_eq!(serving.record(), Record::default());
+    }
+
     #[test]
     fn one_build_serves_every_module() {
         let (dir, mut serving) = served();
@@ -260,7 +518,7 @@ mod tests {
     #[test]
     fn a_look_finds_a_change_to_each_file_the_build_read() {
         type Edit = fn(&Path);
-        let edits: [(&str, Edit); 7] = [
+        let edits: [(&str, Edit); 8] = [
             ("a unit", |dir| {
                 save(dir, "src/app.ts", &APP.replace("Save", "Store"));
             }),
@@ -277,6 +535,9 @@ mod tests {
                 fs::write(dir.join("intlify.config.json"), CONFIG).unwrap();
             }),
             ("the page", write_page),
+            ("the record of what is put off", |dir| {
+                put_off(dir, PAGE, &["Inbox"]);
+            }),
         ];
         for (what, edit) in edits {
             let (dir, mut serving) = served();

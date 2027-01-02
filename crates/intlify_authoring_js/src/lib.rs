@@ -45,6 +45,7 @@ mod formatted;
 mod grammar;
 mod limits;
 mod linked;
+pub mod literal;
 mod mapping;
 pub mod markup;
 mod metadata;
@@ -69,11 +70,15 @@ pub use linked::Resolve;
 pub use outline::{List, Outline};
 pub use producer::assembly::{AssembledInventory, CheckedInventory};
 pub use producer::failure::ProducerFailure;
-pub use producer::record::{KeptMarkup, KeptStrings, KeptText, UnaskedStrings, UnitFacts};
+pub use producer::record::{
+    CoveredStrings, KeptMarkup, KeptStrings, KeptText, UnaskedStrings, UnitFacts,
+};
 pub use producer::unit::{admit_units, AdmittedUnit, SourceUnit, UnitMember};
 pub use profile::{
     DomGlobal, JsAuthoringProfile, ATTRIBUTE_USAGES, AUTHORING_PROFILE_IDENTITY,
     AUTHORING_PROFILE_REVISION, TEXT_CONTENT_USAGE, USAGE_PROFILE_IDENTITY, USAGE_PROFILE_REVISION,
 };
-pub use scope::{analyze_linked_scope, analyze_scope, assemble_inventory, ScopeUnits};
+pub use scope::{
+    analyze_linked_scope, analyze_scope, assemble_inventory, PutOff, Reported, ScopeUnits,
+};
 pub use workspace::JsAnalysisWorkspace;

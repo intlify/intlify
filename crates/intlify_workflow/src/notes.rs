@@ -194,21 +194,26 @@ mod tests {
         fs::write(dir.path().join(PAGE), page).unwrap();
         let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
         let context = analysis::context_for(&config).unwrap();
-        let (units, analysis) = capture_and_analyze(&config, &context).expect("nothing stops");
-        of_project(&units, &analysis, page_kept_texts(&config.root))
-            .into_iter()
-            .map(|note| {
-                assert!(!note.stops_a_check());
-                let about = note.explained.expect("a note is explained").about;
-                let about = about.expect("a note names the other places");
-                // A document names each place of a repeated message, and says
-                // where a text is kept as a line does.
-                if note.reason == TEXT_KEPT_ELSEWHERE.code {
-                    assert_eq!(about.whole(), about.to_string());
-                }
-                (note.reason, note.place.to_string(), about.to_string())
-            })
-            .collect()
+        let survey = capture_and_analyze(&config, &context).ok();
+        let survey = survey.expect("nothing stops");
+        of_project(
+            &survey.units,
+            &survey.analysis,
+            page_kept_texts(&config.root),
+        )
+        .into_iter()
+        .map(|note| {
+            assert!(!note.stops_a_check());
+            let about = note.explained.expect("a note is explained").about;
+            let about = about.expect("a note names the other places");
+            // A document names each place of a repeated message, and says
+            // where a text is kept as a line does.
+            if note.reason == TEXT_KEPT_ELSEWHERE.code {
+                assert_eq!(about.whole(), about.to_string());
+            }
+            (note.reason, note.place.to_string(), about.to_string())
+        })
+        .collect()
     }
 
     fn note(code: &Explanation, place: &str, about: &str) -> (String, String, String) {

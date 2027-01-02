@@ -32,8 +32,8 @@ mod session;
 
 pub use self::derive::{derive_edit, DeriveFailure, Side};
 pub use self::files::{
-    create_state, read_state, settle_state, state_digest, write_state, StateFailure, StateLimits,
-    StateRead, StoredSource, StoredState, StoredStep,
+    create_state, read_state, settle_state, state_digest, write_state, Lock, StateFailure,
+    StateLimits, StateRead, StoredSource, StoredState, StoredStep,
 };
 pub use self::memory::{
     Acquisition, BindingState, HostLimits, HostSetup, MemoryHost, RestoreFailure,

@@ -10,7 +10,8 @@
 //! it, or in the case of letters the file system takes for the same. Each is
 //! read as the file it names. A path that names nothing Intlify reads, and a
 //! kind there is none of, are refused: an empty list would say that nothing is
-//! left to settle there.
+//! left to settle there. `intlify defer` names what to put off by the same two,
+//! and any page a build serves besides `index.html` too.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -22,12 +23,13 @@ use intlify_sync::place_key;
 
 use crate::args::closest;
 use crate::config::ProjectConfig;
+use crate::defer::Page;
 use crate::diagnostics::codes;
 use crate::fit::LINE;
-use crate::html::{has_page, PAGE};
+use crate::html::{has_page, is_page, read_page_at, PAGE, PAGE_TEXT};
 use crate::identity::{listing, option_words, shell_word};
-use crate::names::composed;
-use crate::sources::{unit_paths, MODULE_UNREAD};
+use crate::names::{self, composed, Directories};
+use crate::sources::{unit_of, unit_paths, MODULE_UNREAD};
 use crate::text::echoed;
 
 /// The most paths a sentence names.
@@ -83,8 +85,9 @@ impl NoScope {
 impl Scope {
     /// The part of the project of `config`, read from the file `config_file`,
     /// that `paths` and `kind` name as a command that runs in `dir` is given
-    /// them, with its list `from` a place. All of it, where the sources cannot
-    /// be read: the command then says that, and lists nothing.
+    /// them, with its list `from` a place. `pages` are those it may name
+    /// besides `index.html`. All of it, where the sources cannot be read: the
+    /// command then says that, and lists nothing.
     pub(crate) fn read(
         paths: &[String],
         kind: Option<&str>,
@@ -92,6 +95,7 @@ impl Scope {
         dir: &Path,
         config_file: &Path,
         config: &ProjectConfig,
+        pages: &[String],
     ) -> Result<Self, NoScope> {
         let mut scope = Self {
             paths: Vec::new(),
@@ -111,6 +115,7 @@ impl Scope {
         if has_page(&config.root) {
             read.push(PAGE.to_owned());
         }
+        read.extend_from_slice(pages);
         let bases = [config.root.as_path(), dir];
         if let Some(from) = &mut scope.from {
             // Its file may be gone since the list was made, which goes on from
@@ -123,7 +128,9 @@ impl Scope {
         }
         let mut is_whole = false;
         for path in paths {
-            let Some(found) = named(path, bases, &read) else {
+            // A page that is a link has the name of the link.
+            let page = page_at(path, bases).filter(|page| read.contains(page));
+            let Some(found) = page.or_else(|| named(path, bases, &read)) else {
                 return Err(unread(path, bases, config, &read));
             };
             is_whole |= found.is_empty();
@@ -178,6 +185,14 @@ impl Scope {
     /// Whether every file and every kind is in it.
     pub(crate) fn is_whole(&self) -> bool {
         self.paths.is_empty() && self.kind.is_none()
+    }
+
+    /// Whether it may have a page of the project at `root` that only a build
+    /// knows of, where it does not name that page itself.
+    pub(crate) fn may_hold_a_page(&self, root: &Path) -> bool {
+        let is_directory = |path: &String| names::found(root, path).is_dir();
+        self.has_kind(PAGE_TEXT.code)
+            && (self.paths.is_empty() || self.paths.iter().any(is_directory))
     }
 
     /// Whether a list is of each item in it, however many there are. One of a
@@ -256,6 +271,59 @@ fn is_in(path: &str, within: &str) -> bool {
     composed(path)
         .strip_prefix(composed(within).as_ref())
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Each page of the project at `root` that `paths` name besides `index.html`,
+/// for a command that runs in `dir`. Which of its pages a build serves is not
+/// known here, so one that is asked for is taken for one of them.
+pub(crate) fn pages(paths: &[String], root: &Path, dir: &Path) -> Result<Vec<Page>, NoScope> {
+    const NO_NAME: &str = "its path holds a control character or a `\\`, which the record of what is deferred cannot keep; rename it";
+    let mut directories = Directories::default();
+    let mut pages: Vec<Page> = Vec::new();
+    for given in paths {
+        let Some(path) = page_at(given, [root, dir]) else {
+            continue;
+        };
+        let read = if unit_of(&path).is_none() {
+            Err(NO_NAME)
+        } else if pages.iter().any(|page| page.path == path) {
+            continue;
+        } else {
+            read_page_at(&mut directories, root, &path)
+        };
+        match read {
+            Ok(None) => {}
+            Ok(Some(source)) => pages.push(Page { path, source }),
+            Err(why) => {
+                let option = format!("Can't use --path {}", shell_word(&echoed(given)));
+                return Err(NoScope::new(format!("{option}: {why}."), None));
+            }
+        }
+    }
+    Ok(pages)
+}
+
+/// The path, composed, of the page `given` names besides `index.html` below the
+/// first of `bases`, the project root, looked for from each of them: as it is
+/// written, and then in the directory that the file system finds it in; or,
+/// where it differs from that in the case of its letters alone, as the file
+/// system has it. A link to a page is one too, by the name of the link.
+fn page_at(given: &str, bases: [&Path; 2]) -> Option<String> {
+    let [root, _] = bases;
+    let written = bases.map(|base| below(root, &base.join(given)));
+    let real = fs::canonicalize(root).ok()?;
+    let in_real = bases.into_iter().map(|base| {
+        let path = base.join(given);
+        let dir = fs::canonicalize(path.parent()?).ok()?;
+        below(&real, &dir.join(path.file_name()?))
+    });
+    let spelled = |path: String| composed(&path).into_owned();
+    let written = written.into_iter().chain(in_real).flatten().map(spelled);
+    let is_there = |path: &String| is_page(path) && names::found(root, path).exists();
+    let path = written.into_iter().find(is_there)?;
+    let is_same = |real: &String| real.to_lowercase() == path.to_lowercase();
+    let real = on_disk(given, bases).map(spelled).find(is_same);
+    Some(real.unwrap_or(path)).filter(|path| path != PAGE)
 }
 
 /// The code `given` names a kind of diagnostic by.
@@ -405,17 +473,28 @@ fn near(path: &str, read: &[String]) -> Option<String> {
 /// `config`, looked for from each of `bases`.
 fn unread(given: &str, bases: [&Path; 2], config: &ProjectConfig, read: &[String]) -> NoScope {
     let option = format!("Can't use --path {}", shell_word(&echoed(given)));
-    let is_there = |base: &&Path| base.join(given).symlink_metadata().is_ok();
+    let is_there = |base: &&Path| {
+        let at = base.join(given);
+        // Its letters may be written another way than the file's name.
+        let spelled = below(bases[0], &at).map(|path| names::found(bases[0], &composed(&path)));
+        spelled.unwrap_or(at).symlink_metadata().is_ok()
+    };
     let Some(base) = bases.into_iter().find(is_there) else {
         return NoScope::new(
             format!("{option}: there is no such file or directory."),
             below(bases[0], &bases[0].join(given)).and_then(|path| near(&path, read)),
         );
     };
-    let excluded = below(bases[0], &base.join(given))
-        .into_iter()
-        .chain(on_disk(given, bases))
-        .find_map(|path| config.exclude.excluded_by(&path));
+    let named = below(bases[0], &base.join(given)).into_iter();
+    let named: Vec<String> = named.chain(on_disk(given, bases)).collect();
+    if named.is_empty() {
+        return NoScope::new(
+            format!("{option}: it is outside the project, which is the directory of the configuration file."),
+            None,
+        );
+    }
+    let mut named = named.iter();
+    let excluded = named.find_map(|path| config.exclude.excluded_by(path));
     NoScope::new(
         match excluded {
             Some(pattern) => format!(
@@ -423,7 +502,7 @@ fn unread(given: &str, bases: [&Path; 2], config: &ProjectConfig, read: &[String
                 pattern.as_str()
             ),
             None => format!(
-                "{option}: Intlify reads nothing there. It reads the .ts, .mts, .js, and .mjs files under src, and {PAGE}."
+                "{option}: Intlify reads nothing there. It reads the .ts, .mts, .js, and .mjs files under src, {PAGE}, and each other page whose own path `intlify defer` was given; a build reads each page it serves."
             ),
         },
         None,
@@ -478,7 +557,15 @@ mod tests {
         let file = dir.path().join("app/intlify.config.json");
         let config = read_config(&file, None).unwrap();
         let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
-        Scope::read(&paths, kind, None, &dir.path().join(cwd), &file, &config)
+        Scope::read(
+            &paths,
+            kind,
+            None,
+            &dir.path().join(cwd),
+            &file,
+            &config,
+            &[],
+        )
     }
 
     /// Why `path` is refused for a command that runs at the project root, and
@@ -626,7 +713,7 @@ mod tests {
         let there = dir.path().join("app/src/main.ts");
         let there = [there.to_str().unwrap().to_owned()];
         assert_eq!(
-            Scope::read(&there, None, None, dir.path(), &file, &config),
+            Scope::read(&there, None, None, dir.path(), &file, &config, &[]),
             Ok(Scope::of(&["src/main.ts"], None))
         );
     }
@@ -682,6 +769,268 @@ mod tests {
             read_from(&dir, "app", &["SRC/Main.ts"], None),
             Ok(Scope::of(&["src/main.ts"], None))
         );
+    }
+
+    /// The pages besides `index.html` that `paths` name for a command that runs
+    /// in the directory `cwd` of the project in `dir`.
+    fn pages_from(
+        dir: &tempfile::TempDir,
+        cwd: &str,
+        paths: &[&str],
+    ) -> Result<Vec<Page>, NoScope> {
+        let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
+        pages(&paths, &dir.path().join("app"), &dir.path().join(cwd))
+    }
+
+    /// The page at `path` with the text `source`.
+    fn page(path: &str, source: &str) -> Page {
+        Page {
+            path: path.to_owned(),
+            source: source.to_owned(),
+        }
+    }
+
+    /// The project of [`project`] with two more pages.
+    fn project_with_pages() -> tempfile::TempDir {
+        let dir = project();
+        let root = dir.path().join("app");
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("about.html"), "About").unwrap();
+        fs::write(root.join("docs/guide.html"), "Guide").unwrap();
+        dir
+    }
+
+    #[test]
+    fn another_page_is_named_by_its_path_however_that_is_written() {
+        let dir = project_with_pages();
+        let about = || page("about.html", "About");
+        let absolute = dir.path().join("app/about.html");
+        for (cwd, written, named) in [
+            ("app", "about.html", about()),
+            ("app", "./docs/../about.html", about()),
+            ("app", absolute.to_str().unwrap(), about()),
+            ("", "app/about.html", about()),
+            ("app/docs", "guide.html", page("docs/guide.html", "Guide")),
+            // From the configuration first.
+            ("app/docs", "about.html", about()),
+        ] {
+            assert_eq!(
+                pages_from(&dir, cwd, &[written]),
+                Ok(vec![named]),
+                "{written} in {cwd}"
+            );
+        }
+        // Each is one, however often it is named.
+        assert_eq!(
+            pages_from(
+                &dir,
+                "app",
+                &["about.html", "docs/guide.html", "./about.html"]
+            ),
+            Ok(vec![about(), page("docs/guide.html", "Guide")])
+        );
+    }
+
+    #[test]
+    fn what_is_no_other_page_is_left_to_be_read_as_a_part_of_the_project() {
+        let dir = project_with_pages();
+        for written in ["index.html", "src/main.ts", "docs", "gone.html", "."] {
+            assert_eq!(pages_from(&dir, "app", &[written]), Ok(vec![]), "{written}");
+        }
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_read_is_refused_with_why() {
+        let dir = project_with_pages();
+        let root = dir.path().join("app");
+        fs::write(root.join("bytes.html"), [0xff, 0xfe]).unwrap();
+        fs::create_dir_all(root.join("folder.html")).unwrap();
+        for (written, why) in [
+            ("bytes.html", "it is not UTF-8 text"),
+            ("folder.html", "it is not a regular file"),
+        ] {
+            assert_eq!(
+                pages_from(&dir, "app", &["about.html", written]),
+                Err(NoScope {
+                    message: format!("Can't use --path {written}: {why}."),
+                    suggestion: None,
+                })
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_that_is_a_link_is_named_as_the_link_is() {
+        let dir = project_with_pages();
+        let root = dir.path().join("app");
+        std::os::unix::fs::symlink("docs/guide.html", root.join("help.html")).unwrap();
+        assert_eq!(
+            pages_from(&dir, "app", &["help.html"]),
+            Ok(vec![page("help.html", "Guide")])
+        );
+        // One to the page of the project is another page than that.
+        std::os::unix::fs::symlink("index.html", root.join("home.html")).unwrap();
+        assert_eq!(
+            pages_from(&dir, "app", &["home.html"]),
+            Ok(vec![page("home.html", "")])
+        );
+        // So is one in a directory that is a link.
+        std::os::unix::fs::symlink("docs", root.join("help")).unwrap();
+        assert_eq!(
+            pages_from(&dir, "app", &["help/guide.html"]),
+            Ok(vec![page("help/guide.html", "Guide")])
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_is_named_through_a_link_to_the_project_too() {
+        let dir = project_with_pages();
+        let root = dir.path().join("app");
+        std::os::unix::fs::symlink("about.html", root.join("help.html")).unwrap();
+        let linked = dir.path().join("linked");
+        std::os::unix::fs::symlink("app", &linked).unwrap();
+        for (written, named) in [
+            ("about.html", page("about.html", "About")),
+            ("docs/guide.html", page("docs/guide.html", "Guide")),
+            ("docs/../about.html", page("about.html", "About")),
+            // One that is a link there is that link still.
+            ("help.html", page("help.html", "About")),
+        ] {
+            let written = linked.join(written);
+            let written = written.to_str().unwrap();
+            // And it is read as a part of the project by that name.
+            let known = [named.path.as_str(), "about.html"];
+            assert_eq!(
+                read_with(&dir, written, &known),
+                Ok(Scope::of(&known[..1], None))
+            );
+            assert_eq!(pages_from(&dir, "app", &[written]), Ok(vec![named]));
+        }
+        for written in ["index.html", "gone.html", "docs", ".."] {
+            let written = linked.join(written);
+            let written = written.to_str().unwrap();
+            assert_eq!(pages_from(&dir, "app", &[written]), Ok(vec![]), "{written}");
+        }
+    }
+
+    #[test]
+    fn a_page_is_named_in_either_spelling_of_its_letters() {
+        let (apart, composed) = ("e\u{301}te\u{301}.html", "\u{e9}t\u{e9}.html");
+        for there in [apart, composed] {
+            let dir = project_with_pages();
+            fs::write(dir.path().join("app").join(there), "Menu").unwrap();
+            for written in [&[apart][..], &[composed], &[apart, composed]] {
+                assert_eq!(
+                    pages_from(&dir, "app", written),
+                    Ok(vec![page(composed, "Menu")]),
+                    "{written:?} where there is {there:?}"
+                );
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_page_in_another_case_is_named_as_the_file_system_has_it() {
+        let dir = project_with_pages();
+        assert_eq!(
+            pages_from(&dir, "app", &["Docs/Guide.html"]),
+            Ok(vec![page("docs/guide.html", "Guide")])
+        );
+        // With its letters composed, as they are in the record.
+        fs::write(dir.path().join("app/E\u{301}te\u{301}.html"), "Menu").unwrap();
+        assert_eq!(
+            pages_from(&dir, "app", &["\u{e9}t\u{e9}.html"]),
+            Ok(vec![page("\u{c9}t\u{e9}.html", "Menu")])
+        );
+        // So the page of the project is no other page in any case.
+        assert_eq!(pages_from(&dir, "app", &["Index.html"]), Ok(vec![]));
+    }
+
+    /// The part of the project in `dir` that `path` names for a command that
+    /// runs at its root and knows of `pages` besides `index.html`.
+    fn read_with(dir: &tempfile::TempDir, path: &str, pages: &[&str]) -> Result<Scope, NoScope> {
+        let root = dir.path().join("app");
+        let file = root.join("intlify.config.json");
+        let config = read_config(&file, None).unwrap();
+        let pages: Vec<String> = pages.iter().map(|page| (*page).to_owned()).collect();
+        let paths = [path.to_owned()];
+        Scope::read(&paths, None, None, &root, &file, &config, &pages)
+    }
+
+    #[test]
+    fn a_page_a_command_knows_of_is_a_part_of_the_project() {
+        let dir = project_with_pages();
+        assert_eq!(
+            read_with(&dir, "about.html", &["about.html"]),
+            Ok(Scope::of(&["about.html"], None))
+        );
+        // Though it is there no more.
+        assert_eq!(
+            read_with(&dir, "./gone.html", &["gone.html"]),
+            Ok(Scope::of(&["gone.html"], None))
+        );
+        assert!(read_with(&dir, "about.html", &[]).is_err());
+    }
+
+    #[test]
+    fn a_page_that_has_the_path_of_another_in_the_other_spelling_is_refused() {
+        let (apart, composed) = ("e\u{301}te\u{301}.html", "\u{e9}t\u{e9}.html");
+        // For a command that runs at the root, and for one in a directory.
+        for (runs_in, below) in [("app", ""), ("app/docs", "docs/")] {
+            let dir = project_with_pages();
+            let beside = dir.path().join(runs_in);
+            fs::write(beside.join(apart), "Apart").unwrap();
+            fs::write(beside.join(composed), "Composed").unwrap();
+            // One file system tells the two apart, and another has one file.
+            let has_two = fs::read_to_string(beside.join(apart)).unwrap() == "Apart";
+            let the_one = [page(&format!("{below}{composed}"), "Composed")];
+            for written in [apart, composed] {
+                match pages_from(&dir, runs_in, &[written]) {
+                    Ok(pages) if !has_two => assert_eq!(pages, the_one),
+                    Err(refused) if has_two => {
+                        let said = refused
+                            .message
+                            .contains(": another page has the same path but for");
+                        assert!(said, "{}", refused.message);
+                    }
+                    other => panic!("{other:?} where there are two: {has_two}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_is_named_from_a_directory_that_has_another_of_the_name_given() {
+        let (apart, composed) = ("e\u{301}te\u{301}.html", "\u{e9}t\u{e9}.html");
+        for (at_root, in_docs) in [(apart, composed), (composed, apart)] {
+            let dir = project_with_pages();
+            let root = dir.path().join("app");
+            fs::write(root.join(at_root), "Root").unwrap();
+            fs::write(root.join("docs").join(in_docs), "Docs").unwrap();
+            // That at the root comes first, in either spelling.
+            for written in [apart, composed] {
+                let named = pages_from(&dir, "app/docs", &[written]);
+                assert_eq!(named, Ok(vec![page(composed, "Root")]), "{written:?}");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_whose_path_the_record_cannot_keep_is_refused() {
+        let dir = project_with_pages();
+        for written in ["a\u{1b}[31m.html", "a\nb.html", r"a\b.html"] {
+            fs::write(dir.path().join("app").join(written), "Menu").unwrap();
+            let refused = pages_from(&dir, "app", &[written]).unwrap_err();
+            let (_, why) = refused.message.split_once(": ").unwrap();
+            assert!(
+                why.starts_with("its path holds a control character"),
+                "{why}"
+            );
+        }
     }
 
     #[test]
@@ -750,14 +1099,15 @@ mod tests {
         let file = dir.path().join("app/src/../intlify.config.json");
         let config = read_config(&file, None).unwrap();
         let written = ["src/mian.ts".to_owned()];
-        let refused = Scope::read(&written, None, None, dir.path(), &file, &config).unwrap_err();
+        let refused =
+            Scope::read(&written, None, None, dir.path(), &file, &config, &[]).unwrap_err();
         assert_eq!(refused.suggestion.as_deref(), Some("src/main.ts"));
     }
 
     #[test]
     fn a_path_intlify_does_not_read_is_refused_with_why() {
         let dir = project();
-        let nothing = "Intlify reads nothing there. It reads the .ts, .mts, .js, and .mjs files under src, and index.html.";
+        let nothing = "Intlify reads nothing there. It reads the .ts, .mts, .js, and .mjs files under src, index.html, and each other page whose own path `intlify defer` was given; a build reads each page it serves.";
         for (written, why) in [
             (
                 "src/main.test.ts",
@@ -770,7 +1120,10 @@ mod tests {
             ("src/main.css", nothing),
             ("src/images", nothing),
             ("main.ts", nothing),
-            ("..", nothing),
+            (
+                "..",
+                "it is outside the project, which is the directory of the configuration file.",
+            ),
         ] {
             assert_eq!(
                 refused(&dir, written),
@@ -782,6 +1135,19 @@ mod tests {
         assert!(refused(&dir, "src/a b.css")
             .0
             .starts_with("Can't use --path \"src/a b.css\": "));
+    }
+
+    #[test]
+    fn what_is_not_read_is_there_in_either_spelling_of_its_letters() {
+        let (apart, composed) = ("src/e\u{301}te\u{301}.css", "src/\u{e9}t\u{e9}.css");
+        for there in [apart, composed] {
+            let dir = project();
+            fs::write(dir.path().join("app").join(there), "").unwrap();
+            for written in [apart, composed] {
+                let (why, _) = refused(&dir, written);
+                assert!(why.contains(": Intlify reads nothing there."), "{why}");
+            }
+        }
     }
 
     #[test]
@@ -986,7 +1352,8 @@ mod tests {
         let dir = project();
         let file = dir.path().join("app/intlify.config.json");
         let config = read_config(&file, None).unwrap();
-        let from = |place: &str| Scope::read(&[], None, Some(place), dir.path(), &file, &config);
+        let from =
+            |place: &str| Scope::read(&[], None, Some(place), dir.path(), &file, &config, &[]);
         for place in [
             // Its file may be there no more.
             "src/app.ts:3:25",
@@ -1032,7 +1399,15 @@ mod tests {
     fn started(dir: &tempfile::TempDir, app: &str, cwd: &str, from: &str) -> String {
         let file = dir.path().join(app).join("intlify.config.json");
         let config = read_config(&file, None).unwrap();
-        let scope = Scope::read(&[], None, Some(from), &dir.path().join(cwd), &file, &config);
+        let scope = Scope::read(
+            &[],
+            None,
+            Some(from),
+            &dir.path().join(cwd),
+            &file,
+            &config,
+            &[],
+        );
         scope.unwrap().start().unwrap().to_owned()
     }
 

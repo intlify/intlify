@@ -382,7 +382,9 @@ fn unexpected(command: &'static Command, word: &str) -> Misuse {
 
 /// An option `command` does not take, with one suggestion when there is
 /// one to make: the option that replaces it, the command that takes it,
-/// or the option whose name is closest to it.
+/// or the option whose name is closest to it. `intlify defer` is no command to
+/// suggest: whether to put a text off is for a person to decide, and one who
+/// asked for all of a list would put off all of it.
 fn unknown(command: &'static Command, option: &str) -> Misuse {
     let mut misuse = Misuse::new(
         command,
@@ -394,7 +396,7 @@ fn unknown(command: &'static Command, option: &str) -> Misuse {
         if let Some((_, new)) = REPLACED.iter().find(|(old, _)| *old == name) {
             let _ = write!(misuse.message, " Did you mean --{new}?");
             misuse.suggestion = Some(format!("--{new}"));
-        } else if let Some(owner) = table::owners(name).next() {
+        } else if let Some(owner) = table::owners(name).find(|owner| owner.path != ["defer"]) {
             let _ = write!(misuse.message, " It is an option of {}.", owner.name());
             misuse.suggestion = Some(format!("{} {option}", owner.name()));
         } else {
@@ -879,6 +881,20 @@ mod tests {
             (
                 "sync --project mail",
                 "Unknown option --project for intlify sync. It is an option of intlify init.",
+            ),
+            // To put texts off is no answer to a list that is not whole.
+            ("status --all", "Unknown option --all for intlify status."),
+            (
+                "registry update --all",
+                "Unknown option --all for intlify registry update.",
+            ),
+            (
+                "registry update --path src",
+                "Unknown option --path for intlify registry update. It is an option of intlify status.",
+            ),
+            (
+                "defer --unasked",
+                "Unknown option --unasked for intlify defer. It is an option of intlify status.",
             ),
         ] {
             assert_eq!(misuse(line), message, "{line}");

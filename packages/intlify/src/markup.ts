@@ -30,6 +30,19 @@ const START = /<[!/?a-z]/iu
 /** What a page may read otherwise in HTML: a `<`, which may part a text, or the start of a character reference. */
 const MARKUP = /<|&[#a-z]/iu
 
+/**
+ * What a text starts with that is HTML from within a tag on: the value of an
+ * attribute, the end of one with that of the tag right after it, or the end of
+ * a tag that a slash closes. What ends a value that came before may have names
+ * between it and the end of the tag. A `>` after anything else is no such end,
+ * since a plain text has one too, as `Settings > Privacy` and `> Privacy` do: a
+ * text of markup that has one comes with the start of its tag.
+ */
+const REST_OF_TAG = /^(?:[\s\0]*\/>|["'](?:\s[^<>"']*)?>|[^<>]*(?:=["']|["'](?:>|\s*\/>)))/u
+
+/** What may come before such a text in its tag: another attribute, or the start of a value. */
+const STARTS_OF_TAG = ['<x-x ', '<x-x title="', "<x-x title='"]
+
 /** What starts a text in a drawing in which a tag is text. */
 const CDATA = '<![CDATA['
 
@@ -38,9 +51,13 @@ const CDATA = '<![CDATA['
  * slash of one that ends an element and that letter apart; {@link CDATA}, or
  * what ends that; what starts a comment, or what a page takes for one, apart;
  * or a `<` that starts none of these, where Safari parts a text of a shadow
- * root written in HTML.
+ * root written in HTML. A U+0000 is the first letter of a name too, as the
+ * source may leave all of one to a value.
  */
-const TAG = /<(\/?)([A-Za-z])|<!\[CDATA\[|\]\]>|<\/>|<(!--|[!?]|\/[^A-Za-z>])?/gu
+const TAG = /<(\/?)([A-Za-z\0])|<!\[CDATA\[|\]\]>|<\/>|<(!--|[!?]|\/[^A-Za-z>])?/gu
+
+/** What the name of a tag has that may be one of an element of the page's own. */
+const OWN_NAME = /[-\0]/u
 
 /**
  * What parts two texts where happy-dom reads HTML, as it does in tests: a `<`
@@ -175,7 +192,7 @@ let refused: Document | undefined
 export function blank(value: string): string {
   // A part of a line at a time: a pattern that takes all of a line fails on
   // one of some millions, such as a picture in a URL.
-  return value.replace(/[^\r\n]{1,1000}/gu, part => ' '.repeat(part.length))
+  return value.replace(/[^\r\n\0]{1,1000}/gu, part => ' '.repeat(part.length))
 }
 
 /**
@@ -196,6 +213,19 @@ export function mayBeMarkup(text: string): boolean {
  */
 export function holdsTag(text: string): boolean {
   return START.test(text)
+}
+
+/**
+ * A text with the start of the tag it may be from within, as markup is that
+ * the code adds to what it has, such as the `">Open</b>` of `html += '">Open</b>'`.
+ * An element of the page's own stands for any other, since each text it may be
+ * told is one of an attribute.
+ *
+ * @param text - The text.
+ * @returns The HTML for each way the tag may have started, or none for a text that is from no tag.
+ */
+export function withTag(text: string): string[] {
+  return REST_OF_TAG.test(text) ? STARTS_OF_TAG.map(start => start + text) : []
 }
 
 /**
@@ -347,7 +377,7 @@ function* partsOf(source: string): Generator<Part, void> {
 
 /**
  * The values of a tag that a reader may be told. An element of the page's own
- * may tell each that any other does.
+ * may tell each that any other does, and so may one whose name is not known.
  *
  * Each sign that ends a part of the tag is looked for on its own, since a
  * value may be an image, and longer than what a pattern may match in Chromium.
@@ -362,9 +392,10 @@ function* valuesIn(source: string, name: string, from: number): Generator<Part, 
   const values = new Map<string, Part>()
   let at = placeOf(source, from, GAP, false)
   while (at < source.length && source[at] !== '>') {
-    // A name may start with any other sign.
+    // A name may start with any other sign. What the source does not spell
+    // right before one may be another attribute.
     const nameEnd = placeOf(source, at + 1, ATTRIBUTE_END)
-    const attribute = source.slice(at, nameEnd).toLowerCase()
+    const attribute = source.slice(at, nameEnd).toLowerCase().replace(/^\0/u, '')
     let start = placeOf(source, nameEnd, SPACES, false)
     let end = start
     at = end
@@ -393,7 +424,7 @@ function* valuesIn(source: string, name: string, from: number): Generator<Part, 
       return text && asHeld({ text, own: text }, 'value')[0].text
     }
     // A page makes an `<img>` of an `<image>`.
-    const told = name.includes('-')
+    const told = OWN_NAME.test(name)
       ? TOLD_ATTRIBUTES
       : toldOn(name === 'image' ? 'img' : name, read)
     for (const attribute of told) {

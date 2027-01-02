@@ -28,6 +28,7 @@ import {
   ownPath,
   pagePath,
   projectPath,
+  reportDeferred,
   reportUntranslated,
   reportWarnings,
   schedule,
@@ -85,12 +86,18 @@ function plugin(
       code: 'catalog',
       warnings: [],
       fallbacks: ''
-    }))
+    })),
+    // The text of each page, and each module, the binding's words aside.
+    outsideWarnings: vi.fn<Build['outsideWarnings']>((pages, modules) => [
+      ...pages.map(({ path, html }) => kind(PAGE_TEXT, `${path}:1:1  ${html}`)),
+      ...modules.map(({ path }) => kind(UNREAD, `${path}:1:1`))
+    ])
   }
   const production = {
     ...made,
     stopping: vi.fn<ProductionBuild['stopping']>(() => []),
     passing: vi.fn<ProductionBuild['passing']>(() => []),
+    deferred: vi.fn<ProductionBuild['deferred']>(() => ''),
     excludedBy: vi.fn<ProductionBuild['excludedBy']>(testPattern),
     check: vi.fn<ProductionBuild['check']>(),
     releaseManifest: vi.fn<ProductionBuild['releaseManifest']>(() => 'manifest')
@@ -105,16 +112,12 @@ function plugin(
       code: `script:${code}`
     })),
     untranslated: vi.fn<DevelopmentBuild['untranslated']>(() => '1 message:\n  a in ja'),
+    deferredTexts: vi.fn<DevelopmentBuild['deferredTexts']>(() => []),
     warnings: vi.fn<DevelopmentBuild['warnings']>(() => whole())
   }
   const native = {
     buildStart: vi.fn<NativeBinding['buildStart']>(() => production),
     serverStart: vi.fn<NativeBinding['serverStart']>(() => development),
-    // The text of each page, and each module, the binding's words aside.
-    outsideWarnings: vi.fn<NativeBinding['outsideWarnings']>((pages, modules) => [
-      ...pages.map(({ path, html }) => kind(PAGE_TEXT, `${path}:1:1  ${html}`)),
-      ...modules.map(({ path }) => kind(UNREAD, `${path}:1:1`))
-    ]),
     warningsText: vi.fn<NativeBinding['warningsText']>(worded),
     servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
     excludedBy: vi.fn<NativeBinding['excludedBy']>((_config, _profile, path) => testPattern(path)),
@@ -359,7 +362,7 @@ function stopped(project: WarningKind[], outside: WarningKind[] = []): string {
  * @returns All of them.
  */
 function whole(...kinds: WarningKind[]): ProjectWarnings {
-  return { kinds, whole: true, stopsCommands: false }
+  return { kinds, whole: true, stopsCommands: false, deferred: '' }
 }
 
 const PAGE_TEXT = 'page-text'
@@ -430,9 +433,13 @@ afterEach(() => {
  * A dev server that records what it was told.
  *
  * @param connection - What of its connection to the pages is turned off.
+ * @param checks - The modules it has served to check a page.
  * @returns The server, and what it logged, invalidated and sent.
  */
-function devServer(connection: { ws?: false; hmr?: false } = {}) {
+function devServer(
+  connection: { ws?: false; hmr?: false } = {},
+  checks: [id: string, module: string][] = []
+) {
   const logged: string[] = []
   const invalidated: unknown[] = []
   const sent: unknown[] = []
@@ -455,7 +462,8 @@ function devServer(connection: { ws?: false; hmr?: false } = {}) {
         ['\0virtual:intlify/locales', 'catalog-module'],
         ['\0virtual:intlify/locale/ja', 'ja-module'],
         [resolve(root, 'src/app.ts'), 'app-module'],
-        [resolve(root, 'index.html'), 'page-module']
+        [resolve(root, 'index.html'), 'page-module'],
+        ...checks
       ]),
       ssr: served([]),
       // One an application adds, such as for a worker at the edge.
@@ -872,6 +880,16 @@ describe('buildStart', () => {
     expect(build.said).toHaveLength(1)
   })
 
+  test('a build says where it begins how much is put off, and warns of nothing for it', () => {
+    const { production, hook } = plugin()
+    production.passing.mockReturnValue([MARKUP])
+    production.deferred.mockReturnValue('Deferred: 2 places in 1 file')
+    const build = context()
+    hook('buildStart').call(build)
+    hook('buildEnd').call(build)
+    expect(build.said).toEqual([warned([MARKUP]), 'info Deferred: 2 places in 1 file'])
+  })
+
   test('a build that warns of nothing says nothing where it begins', () => {
     const { hook } = plugin()
     const build = context()
@@ -919,6 +937,7 @@ describe('buildStart', () => {
     const { made, production, hook } = plugin({}, 'build', root, { isWorker: true })
     production.stopping.mockReturnValue([INBOX])
     production.passing.mockReturnValue([MARKUP])
+    production.deferred.mockReturnValue('Deferred: 2 places in 1 file')
     const build = context()
     hook('buildStart').call(build)
     hook('buildEnd').call(build)
@@ -1035,23 +1054,23 @@ describe('transformIndexHtml', () => {
   })
 
   test('a build stops once it has read its modules at the text of another page it serves', () => {
-    const { native, hook } = plugin()
+    const { hook, made } = plugin()
     expect(hook('transformIndexHtml')('<h1>About</h1>', { filename: about })).toBeUndefined()
     expect(thrown(() => hook('buildEnd')()).message).toBe(
       stopped([], [kind(PAGE_TEXT, 'about.html:1:1  <h1>About</h1>')])
     )
-    expect(native.outsideWarnings).toHaveBeenCalledWith(
+    expect(made.outsideWarnings).toHaveBeenCalledWith(
       [{ path: 'about.html', html: '<h1>About</h1>' }],
       []
     )
   })
 
   test('a page is given as it is, blank lines and all, for its places to be counted in', () => {
-    const { native, hook } = plugin()
+    const { hook, made } = plugin()
     const html = '\n\n<h1>About</h1>\n'
     hook('transformIndexHtml')(html, { filename: about })
     thrown(() => hook('buildEnd')())
-    expect(native.outsideWarnings).toHaveBeenCalledWith([{ path: 'about.html', html }], [])
+    expect(made.outsideWarnings).toHaveBeenCalledWith([{ path: 'about.html', html }], [])
   })
 
   test("a build stops once, naming the text of every page with the project's warnings", () => {
@@ -1067,33 +1086,33 @@ describe('transformIndexHtml', () => {
   test("the project's own index.html is left to the project's warnings", () => {
     const project = projectWith('export {}\n')
     writeFileSync(join(project, 'index.html'), '<h1>Inbox</h1>')
-    const { native, hook } = plugin({}, 'build', project)
+    const { hook, made } = plugin({}, 'build', project)
     // Vite and the plugins before this one may have changed what it holds.
     hook('transformIndexHtml')('<h1>Inbox</h1><script nonce="x"></script>', {
       filename: join(project, 'index.html')
     })
     hook('buildEnd')()
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('an index.html that no file of the project holds is a page of its own', () => {
-    const { native, hook } = plugin({}, 'build', projectWith('export {}\n'))
+    const { hook, made } = plugin({}, 'build', projectWith('export {}\n'))
     const filename = resolve(written[0], 'index.html')
     hook('transformIndexHtml')('<h1>Inbox</h1>', { filename })
     thrown(() => hook('buildEnd')())
-    expect(native.outsideWarnings).toHaveBeenCalledWith(
+    expect(made.outsideWarnings).toHaveBeenCalledWith(
       [{ path: 'index.html', html: '<h1>Inbox</h1>' }],
       []
     )
   })
 
   test('a build says nothing of another page without text', () => {
-    const { native, hook } = plugin()
-    native.outsideWarnings.mockReturnValue([])
+    const { hook, made } = plugin()
+    made.outsideWarnings.mockReturnValue([])
     hook('transformIndexHtml')('<p id="app"></p>', { filename: about })
     const build = context()
     hook('buildEnd').call(build)
-    expect(native.outsideWarnings).toHaveBeenCalledOnce()
+    expect(made.outsideWarnings).toHaveBeenCalledOnce()
     expect(build.said).toEqual([])
   })
 
@@ -1106,11 +1125,11 @@ describe('transformIndexHtml', () => {
   })
 
   test('a build of a watch says nothing of a page only the build before it served', () => {
-    const { native, hook } = plugin()
+    const { hook, made } = plugin()
     hook('transformIndexHtml')('<h1>About</h1>', { filename: about })
     hook('buildStart')()
     hook('buildEnd')()
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('a build told not to stop at warnings warns of another page and goes on', () => {
@@ -1122,24 +1141,37 @@ describe('transformIndexHtml', () => {
   })
 
   test('a build that failed says nothing more at its end', () => {
-    const { native, production, hook } = plugin()
+    const { hook, made, production } = plugin()
     production.stopping.mockReturnValue([INBOX])
     hook('buildStart')()
     hook('transformIndexHtml')('<h1>About</h1>', { filename: about })
     hook('buildEnd')(new Error('failed'))
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('the page of one environment stops no other', () => {
-    const { native, hook } = plugin()
+    const { hook, made } = plugin()
     const ssr = context({ environment: {} })
     const page = context()
     hook('buildStart').call(page)
     hook('buildStart').call(ssr)
     hook('transformIndexHtml').call(page, '<h1>About</h1>', { filename: about })
     hook('buildEnd').call(ssr)
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
     expect(thrown(() => hook('buildEnd').call(page)).message).toContain('about.html:1:1')
+  })
+
+  test('what a page holds is told by the build of its environment', () => {
+    const { native, production, hook } = plugin()
+    const [page, ssr] = [context({ environment: {} }), context({ environment: {} })]
+    native.buildStart.mockReturnValueOnce({
+      ...production,
+      outsideWarnings: () => [kind(PAGE_TEXT, 'about.html:1:1  Left by its author')]
+    })
+    hook('buildStart').call(page)
+    hook('buildStart').call(ssr)
+    hook('transformIndexHtml').call(page, '<h1>About</h1>', { filename: about })
+    expect(thrown(() => hook('buildEnd').call(page)).message).toContain('Left by its author')
   })
 
   test('a build tool that names no environment for a page means the build that began last', () => {
@@ -1174,23 +1206,37 @@ describe('generateBundle', () => {
   }
 
   test('a build stops at a module its bundle holds and no analysis reads', () => {
-    const { native, made, hook } = plugin()
+    const { hook, made } = plugin()
     expect(hook('transform')('code', banner)).toBeUndefined()
     // Which modules the bundle holds is not known before.
     hook('buildEnd')()
     const error = thrown(() => hook('generateBundle')({}, bundleOf(banner)))
     expect(error.message).toBe(stopped([], [kind(UNREAD, 'lib/banner.ts:1:1')]))
-    expect(native.outsideWarnings).toHaveBeenCalledOnce()
-    expect(native.outsideWarnings).toHaveBeenCalledWith([], [{ path: 'lib/banner.ts' }])
+    expect(made.outsideWarnings).toHaveBeenCalledOnce()
+    expect(made.outsideWarnings).toHaveBeenCalledWith([], [{ path: 'lib/banner.ts' }])
     expect(made.transformUnit).not.toHaveBeenCalled()
   })
 
+  test('a module is told of by the build of its environment', () => {
+    const { native, production, hook } = plugin()
+    const [page, ssr] = [context({ environment: {} }), context({ environment: {} })]
+    native.buildStart.mockReturnValueOnce({
+      ...production,
+      outsideWarnings: () => [kind(UNREAD, 'lib/banner.ts:1:1  As its build says')]
+    })
+    hook('buildStart').call(page)
+    hook('buildStart').call(ssr)
+    hook('transform').call(page, 'code', banner)
+    const error = thrown(() => hook('generateBundle').call(page, {}, bundleOf(banner)))
+    expect(error.message).toContain('As its build says')
+  })
+
   test('a build goes on when its bundle holds nothing of the module', () => {
-    const { native, hook } = plugin()
+    const { hook, made } = plugin()
     hook('transform')('code', banner)
     const build = context({ modules: { [banner]: "export const start = () => 'Dev'" } })
     hook('generateBundle').call(build, {}, bundleOf(label))
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('a build stops at a module whose constant the bundle holds elsewhere', () => {
@@ -1227,7 +1273,7 @@ describe('generateBundle', () => {
     ['for production', { DEV: false, PROD: true }, 'DEV'],
     ['that is not for production', { DEV: true, PROD: false }, 'PROD']
   ])('a build %s goes on past a constant that only another shows', (_kind, env, name) => {
-    const { native, hook } = plugin({}, 'build', root, { env })
+    const { hook, made } = plugin({}, 'build', root, { env })
     hook('transform')('code', label)
     const use = `if (import.meta.env.${name}) log(label)\ntitle.textContent = 'OK'`
     const build = context({
@@ -1238,15 +1284,15 @@ describe('generateBundle', () => {
       importers: { [label]: [banner] }
     })
     hook('generateBundle').call(build, {}, bundleOf(banner))
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('a build goes on when its bundle holds no constant of the module', () => {
-    const { native, hook } = plugin()
+    const { hook, made } = plugin()
     hook('transform')('code', label)
     const build = context({ modules: { [label]: "export const label = 'Dev panel'" } })
     hook('generateBundle').call(build, {}, bundleOf(banner))
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('a build told not to stop warns of the module once, however many formats it writes', () => {
@@ -1267,22 +1313,22 @@ describe('generateBundle', () => {
   })
 
   test('a build that read no such module asks for nothing', () => {
-    const { native, hook } = plugin()
+    const { hook, made } = plugin()
     hook('transform')('code', app)
     hook('generateBundle')({}, bundleOf(app))
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('a build of a watch says nothing of a module only the build before it read', () => {
-    const { native, hook } = plugin()
+    const { hook, made } = plugin()
     hook('transform')('code', banner)
     hook('buildStart')()
     hook('generateBundle')({}, bundleOf())
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
   })
 
   test('the module of one environment stops no other', () => {
-    const { native, hook } = plugin()
+    const { hook, made } = plugin()
     const ssr = context({ environment: {} })
     const page = context()
     hook('buildStart').call(page)
@@ -1290,16 +1336,16 @@ describe('generateBundle', () => {
     // It begins while the other is still being built.
     hook('buildStart').call(ssr)
     hook('generateBundle').call(ssr, {}, bundleOf(app))
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
     const error = thrown(() => hook('generateBundle').call(page, {}, bundleOf(banner)))
     expect(error.message).toContain('lib/banner.ts:1:1')
   })
 
   test('the dev server stops at no bundle', () => {
-    const { native, hook } = plugin({}, 'serve')
+    const { hook, made } = plugin({}, 'serve')
     hook('transform')('code', banner)
     hook('generateBundle')({}, bundleOf(banner))
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
   })
 })
 
@@ -1337,6 +1383,57 @@ describe('the log of the dev server', () => {
       'web-app'
     )
     expect(logged).toEqual([`warn [intlify] ${warned([MARKUP])}`])
+  })
+
+  test('it says how much is put off where it starts, and again once that changes', () => {
+    const { development, update, logged, at } = serving()
+    const after = (deferred: string) => {
+      development.warnings.mockReturnValue({ ...whole(), deferred })
+      update(join(at, 'src/app.ts'))
+      vi.advanceTimersByTime(100)
+      return logged.splice(0)
+    }
+    expect(after('Deferred: 2 places in 1 file')).toEqual([
+      'info [intlify] Deferred: 2 places in 1 file'
+    ])
+    expect(after('Deferred: 2 places in 1 file')).toEqual([])
+    expect(after('Deferred: 1 place in 1 file')).toEqual([
+      'info [intlify] Deferred: 1 place in 1 file'
+    ])
+    expect(after('')).toEqual(['info [intlify] No place is deferred any more'])
+    expect(after('')).toEqual([])
+  })
+
+  test('it says so once a page besides index.html changes too', () => {
+    const { development, update, logged, at } = serving()
+    development.warnings.mockReturnValue({ ...whole(), deferred: 'Deferred: 1 place' })
+    update(join(at, about))
+    vi.advanceTimersByTime(100)
+    expect(logged).toEqual(['info [intlify] Deferred: 1 place'])
+  })
+
+  test('what is put off is said after what is new to settle', () => {
+    const { development, update, logged, at } = serving()
+    development.warnings.mockReturnValue({ ...whole(MARKUP), deferred: 'Deferred: 1 place' })
+    update(join(at, 'src/app.ts'))
+    vi.advanceTimersByTime(100)
+    expect(logged).toEqual([
+      `warn [intlify] ${warned([MARKUP])}`,
+      'info [intlify] Deferred: 1 place'
+    ])
+  })
+
+  test('a server started again says how much is put off again', () => {
+    const { development, server, hook, logged } = serving()
+    development.warnings.mockReturnValue({ ...whole(), deferred: 'Deferred: 1 place' })
+    const started = () => {
+      hook('configureServer')(server)
+      hook('buildStart')()
+      vi.advanceTimersByTime(100)
+      return logged.splice(0)
+    }
+    expect(started()).toEqual(['info [intlify] Deferred: 1 place'])
+    expect(started()).toEqual(['info [intlify] Deferred: 1 place'])
   })
 
   test('each environment it starts is no news', () => {
@@ -1413,7 +1510,7 @@ describe('the log of the dev server', () => {
   })
 
   test('a module that becomes a source unit is told of again once it is none', () => {
-    const { native, made, hook, logged, at } = serving()
+    const { made, hook, logged, at } = serving()
     const load = (unit: boolean) => {
       made.transformUnit.mockReturnValue({ unit })
       hook('transform')('code', join(at, 'src/made.ts'))
@@ -1423,7 +1520,7 @@ describe('the log of the dev server', () => {
     const news = `warn [intlify] ${warned([], [kind(UNREAD, 'src/made.ts:1:1')])}`
     expect(load(false)).toEqual([news])
     expect(load(true)).toEqual([])
-    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [])
+    expect(made.outsideWarnings).toHaveBeenLastCalledWith([], [])
     expect(load(false)).toEqual([news])
   })
 
@@ -1450,14 +1547,14 @@ describe('the log of the dev server', () => {
   })
 
   test('a page whose file changed since is told of as that is now, and one that is gone is not', () => {
-    const { native, hook, update, logged, at } = serving()
+    const { made, hook, update, logged, at } = serving()
     const page = join(at, about)
     writeFileSync(page, '<h1>About</h1>')
     hook('transformIndexHtml')('<h1>About</h1>', { filename: page })
     const after = () => {
       update(join(at, 'src/app.ts'))
       vi.advanceTimersByTime(100)
-      return [native.outsideWarnings.mock.lastCall?.[0], logged.splice(0)]
+      return [made.outsideWarnings.mock.lastCall?.[0], logged.splice(0)]
     }
     const first = `warn [intlify] ${warned([], [kind(PAGE_TEXT, 'about.html:1:1  <h1>About</h1>')])}`
     expect(after()).toEqual([[{ path: about, html: '<h1>About</h1>' }], [first]])
@@ -1475,7 +1572,7 @@ describe('the log of the dev server', () => {
   })
 
   test('a page that is made of its file is told of as it was served, until that is gone', () => {
-    const { native, hook, update, at } = serving()
+    const { made, hook, update, at } = serving()
     const page = join(at, about)
     // Its file holds `source`, and another plugin makes `html` of that.
     const serve = (source: string, html: string) => {
@@ -1485,7 +1582,7 @@ describe('the log of the dev server', () => {
     const after = () => {
       update(join(at, 'src/app.ts'))
       vi.advanceTimersByTime(100)
-      return native.outsideWarnings.mock.lastCall?.[0].map(({ html }) => html)
+      return made.outsideWarnings.mock.lastCall?.[0].map(({ html }) => html)
     }
     serve('<h1><%= title %></h1>', '<h1>About</h1>')
     expect(after()).toEqual(['<h1>About</h1>'])
@@ -1498,7 +1595,7 @@ describe('the log of the dev server', () => {
   })
 
   test('whether a page is as its file holds it is known from when it was last served', () => {
-    const { native, hook, update, at } = serving()
+    const { made, hook, update, at } = serving()
     const page = join(at, about)
     const html = '<h1>About</h1>'
     const servedOf = (source: string) => {
@@ -1506,7 +1603,7 @@ describe('the log of the dev server', () => {
       hook('transformIndexHtml')(html, { filename: page })
       update(join(at, 'src/app.ts'))
       vi.advanceTimersByTime(100)
-      return native.outsideWarnings.mock.lastCall?.[0]
+      return made.outsideWarnings.mock.lastCall?.[0]
     }
     // The same page each time, though its file is not.
     for (const source of [html, `<%# Its title. %>${html}`, html]) {
@@ -1515,20 +1612,20 @@ describe('the log of the dev server', () => {
     writeFileSync(page, '<h1>About us</h1>')
     update(join(at, 'src/app.ts'))
     vi.advanceTimersByTime(100)
-    expect(native.outsideWarnings).toHaveBeenLastCalledWith(
+    expect(made.outsideWarnings).toHaveBeenLastCalledWith(
       [{ path: about, html: '<h1>About us</h1>' }],
       []
     )
   })
 
   test('a page no file holds is told of as it was served', () => {
-    const { native, hook, update, at } = serving()
+    const { made, hook, update, at } = serving()
     rmSync(join(at, 'index.html'), { force: true })
     hook('transformIndexHtml')('<h1>Inbox</h1>', { filename: join(at, 'index.html') })
     for (let asked = 0; asked < 2; asked += 1) {
       update(join(at, 'src/app.ts'))
       vi.advanceTimersByTime(100)
-      expect(native.outsideWarnings).toHaveBeenLastCalledWith(
+      expect(made.outsideWarnings).toHaveBeenLastCalledWith(
         [{ path: 'index.html', html: '<h1>Inbox</h1>' }],
         []
       )
@@ -1536,14 +1633,14 @@ describe('the log of the dev server', () => {
   })
 
   test('a module whose file is gone is told of no more, and one no file held is', () => {
-    const { native, hook, update, at } = serving()
+    const { made, hook, update, at } = serving()
     for (const file of [lib, 'lib/made.ts']) {
       hook('transform')('code', join(at, file))
     }
     const after = () => {
       update(join(at, 'src/app.ts'))
       vi.advanceTimersByTime(100)
-      return native.outsideWarnings.mock.lastCall?.[1].map(({ path }) => path)
+      return made.outsideWarnings.mock.lastCall?.[1].map(({ path }) => path)
     }
     expect(after()).toEqual([lib, 'lib/made.ts'])
     rmSync(join(at, lib))
@@ -1591,10 +1688,10 @@ describe('the log of the dev server', () => {
   })
 
   test('an address no file holds is no page of its own', () => {
-    const { native, hook, at } = serving()
+    const { made, hook, at } = serving()
     hook('transformIndexHtml')('<h1>Inbox</h1>', { filename: join(at, 'inbox/3') })
     vi.advanceTimersByTime(100)
-    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [])
+    expect(made.outsideWarnings).toHaveBeenLastCalledWith([], [])
   })
 
   test('while the project cannot be read, its modules show why, and nothing is told', () => {
@@ -1628,26 +1725,26 @@ describe('the log of the dev server', () => {
   })
 
   test('a script that is excluded no more is a unit, and no longer told of', () => {
-    const { native, hook, at } = serving()
+    const { native, hook, at, made } = serving()
     const load = () => {
       hook('transform')('code', join(at, 'src/app.test.ts'))
       vi.advanceTimersByTime(100)
     }
     load()
-    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [expect.anything()])
+    expect(made.outsideWarnings).toHaveBeenLastCalledWith([], [expect.anything()])
     native.excludedBy.mockReturnValue(null)
     load()
     hook('buildStart')()
     vi.advanceTimersByTime(100)
-    expect(native.outsideWarnings).toHaveBeenLastCalledWith([], [])
+    expect(made.outsideWarnings).toHaveBeenLastCalledWith([], [])
   })
 
   test('a script that another pattern excludes now is told of with that pattern', () => {
-    const { native, development, hook, at } = serving()
+    const { native, development, hook, at, made } = serving()
     const load = () => {
       hook('transform')('code', join(at, 'src/app.test.ts'))
       vi.advanceTimersByTime(100)
-      return native.outsideWarnings.mock.lastCall?.[1]
+      return made.outsideWarnings.mock.lastCall?.[1]
     }
     expect(load()).toEqual([{ path: 'src/app.test.ts', pattern: '**/*.test.*' }])
     native.excludedBy.mockReturnValue('src/*.test.ts')
@@ -1688,7 +1785,7 @@ describe('the log of the dev server', () => {
   })
 
   test('a test run logs neither the tests nor the pages it serves', () => {
-    const { native, development, hook, logged, at } = serving(
+    const { made, development, hook, logged, at } = serving(
       [MARKUP],
       [{}, { name: 'vite:css' }, { name: 'vitest:browser' }]
     )
@@ -1696,7 +1793,7 @@ describe('the log of the dev server', () => {
     hook('transformIndexHtml')('<title>Tests</title>', { filename: join(at, about) })
     vi.advanceTimersByTime(100)
     expect(development.warnings).not.toHaveBeenCalled()
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
     expect(logged).toEqual([])
   })
 
@@ -1759,40 +1856,78 @@ describe('transformIndexHtml', () => {
     const { hook } = plugin({}, 'serve')
     // Each time one is served, whether its HTML was read before or not.
     expect([...own, ...own].map(page => scriptOf(hook, page))).toEqual(
-      Array.from({ length: 4 }, () => doing('checkPage(true, import.meta.hot)'))
+      Array.from({ length: 4 }, () => doing('checkPage(true, [], import.meta.hot)'))
     )
   })
 
   test('the dev server has a page of another program checked as such', () => {
     const { hook } = plugin({}, 'serve')
     expect(other.map(page => scriptOf(hook, page))).toEqual([
-      doing('checkPage(false, import.meta.hot)'),
-      doing('checkPage(false, import.meta.hot)')
+      doing('checkPage(false, [], import.meta.hot)'),
+      doing('checkPage(false, [], import.meta.hot)')
     ])
   })
 
   test('a page is given no connection to a dev server that has none', () => {
     const { hook } = plugin({}, 'serve', root, { server: { ws: false, fs: { allow: [] } } })
-    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true)'))
-    expect(scriptOf(hook, other[0])).toBe(doing('checkPage(false)'))
+    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, [])'))
+    expect(scriptOf(hook, other[0])).toBe(doing('checkPage(false, [])'))
   })
 
   test('a page is given the connection of its own dev server, whatever another has', () => {
     const { hook } = plugin({}, 'serve')
     const { server } = devServer({ ws: false })
     hook('configureServer')(server)
-    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, import.meta.hot)'))
+    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, [], import.meta.hot)'))
     const page = context({ environment: server.environments.client })
-    expect(hook('load').call(page, '\0virtual:intlify/page/own')).toBe(doing('checkPage(true)'))
+    expect(hook('load').call(page, '\0virtual:intlify/page/own')).toBe(doing('checkPage(true, [])'))
+  })
+
+  test('the check of a page is given what is put off, as it is when the page asks', () => {
+    const { development, hook } = plugin({}, 'serve')
+    development.deferredTexts.mockReturnValue(['Inbox', `It's "new"`])
+    const given = `["Inbox","It's \\"new\\""]`
+    expect([own[0], other[0]].map(page => scriptOf(hook, page))).toEqual([
+      doing(`checkPage(true, ${given}, import.meta.hot)`),
+      doing(`checkPage(false, ${given}, import.meta.hot)`)
+    ])
+    development.deferredTexts.mockReturnValue([])
+    expect(scriptOf(hook, own[0])).toBe(doing('checkPage(true, [], import.meta.hot)'))
+  })
+
+  test.each([
+    { page: own[0], check: 'own' },
+    { page: own[1], check: 'own' },
+    { page: other[0], check: 'other' }
+  ])('the check of $page is made for each time it loads, on each server', ({ page, check }) => {
+    const { development, hook } = plugin({}, 'serve')
+    const servers = ['first', 'second'].map(name =>
+      devServer({}, [
+        ['\0virtual:intlify/page/own', `own of the ${name}`],
+        ['\0virtual:intlify/page/other', `other of the ${name}`]
+      ])
+    )
+    for (const { server } of servers) {
+      hook('configureServer')(server)
+    }
+    const invalidated = () => servers.flatMap(server => server.invalidated.splice(0))
+    invalidated()
+    for (let time = 0; time < 2; time++) {
+      // A look finds nothing, as it does while no build can be made.
+      scriptOf(hook, page)
+      expect(invalidated()).toEqual([`${check} of the first`, `${check} of the second`])
+    }
+    expect(development.lookAgain).toHaveReturnedWith(false)
   })
 
   test('with devCheck off, only what a page of another program holds is told apart', () => {
-    const { hook } = plugin({ devCheck: false }, 'serve')
+    const { development, hook } = plugin({ devCheck: false }, 'serve')
     expect(own.map(page => scriptOf(hook, page))).toEqual([undefined, undefined])
     expect(other.map(page => scriptOf(hook, page))).toEqual([
       doing('passPage()'),
       doing('passPage()')
     ])
+    expect(development.deferredTexts).not.toHaveBeenCalled()
   })
 
   test.each([true, false, undefined])('a build adds nothing with devCheck: %s', devCheck => {
@@ -2208,7 +2343,7 @@ describe('shouldTransformCachedModule', () => {
     mkdirSync(join(project, 'lib'))
     writeFileSync(join(project, 'lib/banner.ts'), 'export {}\n')
     symlinkSync(join(project, 'lib'), join(project, 'linked'), 'junction')
-    const { native, hook } = plugin({ stopOnWarnings: false }, 'build', project)
+    const { hook, made } = plugin({ stopOnWarnings: false }, 'build', project)
     const [banner, other] = ['linked/banner.ts', 'lib/other.ts'].map(path => join(project, path))
     for (const id of [banner, other]) {
       hook('shouldTransformCachedModule')({ id })
@@ -2219,14 +2354,14 @@ describe('shouldTransformCachedModule', () => {
       {},
       { 'index.js': { type: 'chunk', modules } }
     )
-    expect(native.outsideWarnings).toHaveBeenCalledWith(
+    expect(made.outsideWarnings).toHaveBeenCalledWith(
       [],
       [{ path: 'linked/banner.ts', file: 'lib/banner.ts' }]
     )
   })
 
   test('a module not read again is told of in its own environment', () => {
-    const { native, hook } = plugin({ stopOnWarnings: false })
+    const { hook, made } = plugin({ stopOnWarnings: false })
     const [page, ssr] = [context(), context({ environment: {} })]
     hook('buildStart').call(page)
     hook('buildStart').call(ssr)
@@ -2234,9 +2369,9 @@ describe('shouldTransformCachedModule', () => {
     hook('shouldTransformCachedModule').call(page, { id })
     const bundle = { 'index.js': { type: 'chunk', modules: { [id]: { renderedLength: 1 } } } }
     hook('generateBundle').call(ssr, {}, bundle)
-    expect(native.outsideWarnings).not.toHaveBeenCalled()
+    expect(made.outsideWarnings).not.toHaveBeenCalled()
     hook('generateBundle').call(page, {}, bundle)
-    expect(native.outsideWarnings).toHaveBeenCalledOnce()
+    expect(made.outsideWarnings).toHaveBeenCalledOnce()
   })
 
   test('whether a build of a watch reads a generated module again is left to other plugins', () => {
@@ -2257,14 +2392,14 @@ describe('transform', () => {
    * @returns The modules, none when the binding is not asked.
    */
   function unreadOf(project: string, ids: string[], read = (_path: string) => true) {
-    const { native, made, hook } = plugin({ stopOnWarnings: false }, 'build', project)
+    const { hook, made } = plugin({ stopOnWarnings: false }, 'build', project)
     made.transformUnit.mockImplementation(path => ({ unit: read(path) }))
     for (const id of ids) {
       hook('transform')('code', id)
     }
     const modules = Object.fromEntries(ids.map(id => [id, { renderedLength: 1 }]))
     hook('generateBundle')({}, { 'index.js': { type: 'chunk', modules } })
-    return native.outsideWarnings.mock.calls[0]?.[1] ?? []
+    return made.outsideWarnings.mock.calls[0]?.[1] ?? []
   }
 
   test('a dependency, a declaration, a module elsewhere and a generated one are not the project’s', () => {
@@ -2926,9 +3061,17 @@ describe('hotUpdate', () => {
     expect(sent).toEqual([])
   })
 
-  test('another file is left alone', () => {
+  test('a changed page is left to Vite, and its check is given what is put off of it now', () => {
     const { update, invalidated, sent } = plugin()
     expect(update(resolve(root, 'about.html'))).toBeUndefined()
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([])
+  })
+
+  test('another file is left alone', () => {
+    const { update, invalidated, sent } = plugin()
+    expect(update(resolve(root, 'README.md'))).toBeUndefined()
     expect(invalidated).toEqual([])
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([])
@@ -3500,6 +3643,38 @@ describe('reportUntranslated', () => {
 
   test('before the dev server is configured, nothing is reported', () => {
     expect(reportUntranslated(undefined, 'a in ja', '')).toBe('')
+  })
+})
+
+describe('reportDeferred', () => {
+  test('how much is put off is said, and becomes what was reported', () => {
+    const { server, logged } = devServer()
+    expect(reportDeferred(server, 'Deferred: 1 place', '')).toBe('Deferred: 1 place')
+    expect(logged).toEqual(['info [intlify] Deferred: 1 place'])
+  })
+
+  test('what was reported is not said again', () => {
+    const { server, logged } = devServer()
+    expect(reportDeferred(server, 'Deferred: 1 place', 'Deferred: 1 place')).toBe(
+      'Deferred: 1 place'
+    )
+    expect(logged).toEqual([])
+  })
+
+  test('a project where nothing is put off is told of nothing', () => {
+    const { server, logged } = devServer()
+    expect(reportDeferred(server, '', '')).toBe('')
+    expect(logged).toEqual([])
+  })
+
+  test('that nothing is put off any more is said', () => {
+    const { server, logged } = devServer()
+    expect(reportDeferred(server, '', 'Deferred: 1 place')).toBe('')
+    expect(logged).toEqual(['info [intlify] No place is deferred any more'])
+  })
+
+  test('before the dev server is configured, nothing is reported', () => {
+    expect(reportDeferred(undefined, 'Deferred: 1 place', '')).toBe('')
   })
 })
 

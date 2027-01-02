@@ -28,7 +28,9 @@ use intlify_authoring::{
 };
 
 use super::failure::ProducerFailure;
-use super::record::{Analyzed, KeptMarkup, KeptStrings, KeptText, UnaskedStrings, UnitRecord};
+use super::record::{
+    Analyzed, CoveredStrings, KeptMarkup, KeptStrings, KeptText, UnaskedStrings, UnitRecord,
+};
 use super::unit::{
     bounded, check_invocation, is_member, missing_member, sorted_by_unit, sorted_members,
     UnitMember,
@@ -76,7 +78,9 @@ pub struct AssembledInventory {
     kept_texts: Box<[KeptText]>,
     kept_markup: Box<[KeptMarkup]>,
     unasked: Box<[UnaskedStrings]>,
+    covered: Box<[CoveredStrings]>,
     diagnostics: Box<[Diagnostic]>,
+    put_off: Box<[Diagnostic]>,
 }
 
 impl AssembledInventory {
@@ -140,10 +144,25 @@ impl AssembledInventory {
         &self.unasked
     }
 
-    /// Borrow every unit's diagnostics, in reporting order.
+    /// Borrow the strings of each unit that nothing decides about and that are
+    /// in a value the unit reports, in unit order: none of a unit without any.
+    #[must_use]
+    pub fn covered(&self) -> &[CoveredStrings] {
+        &self.covered
+    }
+
+    /// Borrow every unit's diagnostics, in reporting order, but for those its
+    /// caller puts off.
     #[must_use]
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
+    }
+
+    /// Borrow every unit's diagnostics that its caller puts off, in reporting
+    /// order. They block nothing.
+    #[must_use]
+    pub fn put_off(&self) -> &[Diagnostic] {
+        &self.put_off
     }
 }
 
@@ -211,9 +230,9 @@ pub(crate) fn assemble<A: Analyzed>(
         completeness,
     )
     .map_err(|_| ProducerFailure::InvalidScope)?;
-    let mut diagnostics = Vec::new();
+    let (mut diagnostics, mut put_off) = (Vec::new(), Vec::new());
     let (mut kept, mut kept_texts) = (Vec::new(), Vec::new());
-    let (mut kept_markup, mut unasked) = (Vec::new(), Vec::new());
+    let (mut kept_markup, mut unasked, mut covered) = (Vec::new(), Vec::new(), Vec::new());
     for record in &read {
         builder.unit(UnitResult::new(record.source.clone(), record.outcome));
         let facts = &record.facts;
@@ -238,11 +257,19 @@ pub(crate) fn assemble<A: Analyzed>(
                 unasked: record.unasked.clone(),
             });
         }
+        if !record.covered.is_empty() {
+            covered.push(CoveredStrings {
+                source: record.source.clone(),
+                covered: record.covered.clone(),
+            });
+        }
         diagnostics.extend(record.diagnostics.iter().cloned());
+        put_off.extend(record.put_off.iter().cloned());
     }
     let inventory = builder.finish().map_err(ProducerFailure::Inventory)?;
     let artifact = InventoryArtifact::seal(inventory).map_err(ProducerFailure::Sealing)?;
     diagnostics.sort_by(Diagnostic::reporting_cmp);
+    put_off.sort_by(Diagnostic::reporting_cmp);
     let outcome = if read
         .iter()
         .all(|record| record.outcome == UnitOutcome::Checked)
@@ -258,7 +285,9 @@ pub(crate) fn assemble<A: Analyzed>(
         kept_texts: kept_texts.into_boxed_slice(),
         kept_markup: kept_markup.into_boxed_slice(),
         unasked: unasked.into_boxed_slice(),
+        covered: covered.into_boxed_slice(),
         diagnostics: diagnostics.into_boxed_slice(),
+        put_off: put_off.into_boxed_slice(),
     })
 }
 

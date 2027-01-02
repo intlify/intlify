@@ -57,6 +57,7 @@ use crate::analysis::{self, AnalysisFailure, Strings};
 use crate::build::Mode;
 use crate::command::DEFAULT_CONFIG;
 use crate::config::ProjectConfig;
+use crate::deferred::{Deferral, Deferred, RecordFailure, Unfound};
 use crate::describe;
 use crate::fit::{fitted_in, Form, ASIDE, FAILED};
 use crate::limits::{host_limits, identity_limits, CAPTURE_LIMITS, CONFIRMATIONS, STATE_LIMITS};
@@ -64,7 +65,7 @@ use crate::log;
 use crate::names::composed;
 use crate::place::{is_same, on_one_line, Former, Lines, Place, Places};
 use crate::project::{
-    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted,
+    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warned_and_noted, Survey,
     LAST_UPDATE, STATE_DIR,
 };
 use crate::remains::{Gone, Sources};
@@ -87,6 +88,11 @@ pub struct UpdateOutcome {
     pub report: UpdateReport,
     /// The diagnostics that stopped nothing, in reporting order.
     pub warnings: Vec<Warning>,
+    /// How much the author still puts off.
+    pub deferred: Deferred,
+    /// What the update took out of the record of that, as the sources hold it no
+    /// more; `None` where it left the record as it was.
+    pub removed: Option<Vec<Unfound>>,
 }
 
 /// What one update did.
@@ -381,6 +387,9 @@ pub enum About {
     Name(String),
     /// Other places, each as `path:line:column`, after what is said of them.
     Places(Cow<'static, str>, Vec<String>),
+    /// How many places of its file hold its text, and how many of them the
+    /// record of what is put off has, which are fewer.
+    Deferred { there: usize, put_off: usize },
 }
 
 impl About {
@@ -390,6 +399,14 @@ impl About {
         match self {
             Self::Name(name) => name.clone(),
             Self::Places(said, places) => format!("{said} {}", listing(places)),
+            Self::Deferred { there, put_off } => {
+                // None of them is, as nothing says which of them were.
+                let were = if *put_off == 1 { "was" } else { "were" };
+                format!(
+                    "{there} places hold the same text, and {put_off} of them {were} deferred: settle any {}",
+                    there - put_off
+                )
+            }
         }
     }
 
@@ -420,6 +437,7 @@ impl About {
                     listing(&places.iter().map(path).collect::<Vec<_>>())
                 )
             }
+            Self::Deferred { .. } => self.whole(),
         }
     }
 }
@@ -558,8 +576,16 @@ pub enum IdentityFailure {
     Analysis(AnalysisFailure),
     /// Some unit was not checked: these declarations block the analysis,
     /// and the warnings of the same analysis come with them, so that one
-    /// run names everything to fix.
-    Blocked(Vec<Blocking>, Vec<Warning>),
+    /// run names everything to fix. So does what the author put off.
+    Blocked(Vec<Blocking>, Vec<Warning>, Box<Deferral>),
+    /// The record of what the author put off cannot be used.
+    Deferral(RecordFailure),
+    /// The record of what the author put off cannot be written, so nothing was
+    /// put off.
+    Undeferred(RecordFailure),
+    /// The registry was updated, but the places that are there no more could not
+    /// be taken out of that record.
+    Unsettled(RecordFailure),
     /// An edit cannot be derived for a unit.
     Derive(String, DeriveFailure),
     /// The edits since the last update are more than one update may record,
@@ -634,6 +660,20 @@ impl fmt::Display for MostChanged {
         }
     }
 }
+
+/// What is put back where the registry is not as Intlify wrote it: the registry
+/// and the Store together, and not the record of what is put off, which a merge
+/// leaves whole. Of a project that has none it says no more than it has to.
+pub(crate) const fn put_back(has_deferred: bool) -> &'static str {
+    if has_deferred {
+        "all of .intlify but .intlify/deferred"
+    } else {
+        ".intlify"
+    }
+}
+
+/// The same, where it is not known whether the project has such a record.
+const ALL_BUT_ANY_DEFERRED: &str = "all of .intlify but any .intlify/deferred";
 
 /// To which state a file of the registry or the Store is put back that is
 /// not as Intlify wrote it. The copy committed last may be broken already.
@@ -784,9 +824,29 @@ impl fmt::Display for IdentityFailure {
             ),
             Self::Capture(failure) => write!(f, "{failure}"),
             Self::Analysis(failure) => write!(f, "{failure}"),
-            Self::Blocked(items, warnings) => {
-                f.write_str(&log::blocked(Mode::Production, items, warnings, &[]))
+            Self::Blocked(items, warnings, deferral) => {
+                let blocked = log::blocked(Mode::Production, items, warnings, deferral, &[]);
+                f.write_str(&blocked)
             }
+            Self::Deferral(failure) => {
+                write!(
+                    f,
+                    "which places are deferred cannot be read: {}",
+                    failure.said(slashed)
+                )?;
+                match failure.fix() {
+                    Some(fix) => write!(f, "; {fix}"),
+                    None => Ok(()),
+                }
+            }
+            Self::Undeferred(failure) => {
+                write!(f, "nothing was deferred: {}", failure.said(slashed))
+            }
+            Self::Unsettled(failure) => write!(
+                f,
+                "the identity registry was updated, but the deferred places that are gone could not be taken out of their record: {}",
+                failure.said(slashed)
+            ),
             Self::Derive(unit, failure) => write!(
                 f,
                 "no edit can be derived for {unit}: {}",
@@ -875,7 +935,7 @@ impl IdentityFailure {
                 changed_since_init("`projectId` and `selectionScope`", options)
             }
             damaged if damaged.is_damaged() => format!(
-                "put .intlify {BEFORE_IT_BROKE}, which loses {MADE_SINCE}, then run `{}`; only when {NO_COPY}, {}",
+                "put {ALL_BUT_ANY_DEFERRED} {BEFORE_IT_BROKE}, which loses {MADE_SINCE}, then run `{}`; only when {NO_COPY}, {}",
                 intlify_line("registry update", options.unwrap_or_default()),
                 made_anew(options)
             ),
@@ -888,7 +948,7 @@ impl IdentityFailure {
     /// operation, for a reader who is told of them elsewhere.
     pub(crate) fn without_warnings(self) -> Self {
         match self {
-            Self::Blocked(items, _) => Self::Blocked(items, Vec::new()),
+            Self::Blocked(items, _, deferral) => Self::Blocked(items, Vec::new(), deferral),
             other => other,
         }
     }
@@ -907,7 +967,9 @@ impl IdentityFailure {
     #[must_use]
     pub fn report_in(&self, mode: Mode, options: &[String]) -> String {
         match self {
-            Self::Blocked(items, warnings) => log::blocked(mode, items, warnings, options),
+            Self::Blocked(items, warnings, deferral) => {
+                log::blocked(mode, items, warnings, deferral, options)
+            }
             other => fitted_in(mode.room(), 0, 0, |form| other.text(form, options, &[])),
         }
     }
@@ -933,8 +995,8 @@ impl IdentityFailure {
                 dir.display(),
                 intlify_line("registry update", options)
             ),
-            Self::Blocked(items, warnings) => {
-                log::blocked(Mode::Production, items, warnings, options)
+            Self::Blocked(items, warnings, deferral) => {
+                log::blocked(Mode::Production, items, warnings, deferral, options)
             }
             Self::Capture(failure) => failure.text(form),
             Self::Unresolved(items, commented) => {
@@ -1520,6 +1582,8 @@ pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateOutcome, Id
             Ok(UpdateOutcome {
                 report: UpdateReport::Unchanged,
                 warnings: Vec::new(),
+                deferred: Deferred::default(),
+                removed: None,
             })
         }
         updated => updated,
@@ -1588,8 +1652,15 @@ fn update_within(
     }
     grant(&host)?;
 
-    let (units, analysis) = capture_and_analyze(config, &context)?;
-    let warnings = warned_and_noted(config, &units, &analysis);
+    let survey = capture_and_analyze(config, &context)?;
+    let warnings = warned_and_noted(config, &survey);
+    let Survey {
+        units,
+        analysis,
+        deferral,
+        ..
+    } = survey;
+    let deferred = deferral.count();
 
     let (edits, retained) = edits_from_kept(&kept, &units)?;
     let retained = RetainedSources::new(retained).map_err(IdentityFailure::RetainedSources)?;
@@ -1703,6 +1774,8 @@ fn update_within(
             return Ok(UpdateOutcome {
                 report: UpdateReport::Unchanged,
                 warnings,
+                deferred,
+                removed: settle_record(config, mode, deferral)?,
             });
         }
         Preparation::Unresolved(report) => {
@@ -1802,7 +1875,30 @@ fn update_within(
     Ok(UpdateOutcome {
         report: UpdateReport::Updated(changes),
         warnings,
+        deferred,
+        removed: settle_record(config, mode, deferral)?,
     })
+}
+
+/// Write the record of what the author put off as `deferral` says it is now,
+/// once an update made it into the registry, and give what that takes out;
+/// `None` where it leaves the record as it is. An update that a dev server makes
+/// does: a place may be back at the next save, as one that is commented out is.
+/// So does one of a record that another command wrote meanwhile, which may have
+/// places of files that this update did not look for them in.
+fn settle_record(
+    config: &ProjectConfig,
+    mode: UpdateMode,
+    deferral: Deferral,
+) -> Result<Option<Vec<Unfound>>, IdentityFailure> {
+    let (record, renewed) = (deferral.record(), deferral.renewed());
+    if mode == UpdateMode::Development || renewed == record {
+        return Ok(None);
+    }
+    let is_settled = record
+        .replaced_by(renewed, &config.root)
+        .map_err(IdentityFailure::Unsettled)?;
+    Ok(is_settled.then_some(deferral.gone))
 }
 
 /// One choice checked against the sources and the registry: the current
@@ -2742,6 +2838,7 @@ mod tests {
                 reason: "code-b".to_owned(),
                 explained: Some(explained("It is b.")),
             }],
+            Box::default(),
         );
         assert_eq!(
             failure.to_string(),
@@ -2757,7 +2854,7 @@ mod tests {
                 "    src/app.ts:4:3  'b'",
             )
         );
-        let unwarned = IdentityFailure::Blocked(vec![], vec![]);
+        let unwarned = IdentityFailure::Blocked(vec![], vec![], Box::default());
         assert_eq!(
             unwarned.to_string(),
             "the sources have 0 blocking diagnostic(s):"
@@ -3253,11 +3350,11 @@ mod tests {
     fn most_of(config: &ProjectConfig) -> Option<MostChanged> {
         let kept = read_kept(&state_dir(&config.root)).unwrap();
         let context = analysis::context_for(config).unwrap();
-        let (units, analysis) = capture_and_analyze(config, &context).unwrap();
-        let (edits, _) = edits_from_kept(&kept, &units).unwrap();
+        let survey = capture_and_analyze(config, &context).unwrap();
+        let (edits, _) = edits_from_kept(&kept, &survey.units).unwrap();
         let base = restored(&context, &kept).unwrap().registry;
-        let inventory = analysis.inventory.inventory();
-        most_changed(&edits, &base, inventory, &Places::new(&units))
+        let inventory = survey.analysis.inventory.inventory();
+        most_changed(&edits, &base, inventory, &Places::new(&survey.units))
     }
 
     /// A project of two units with four messages each, `a.ts` and `b.ts`,
@@ -4145,6 +4242,8 @@ mod tests {
             UpdateOutcome {
                 report: UpdateReport::Unchanged,
                 warnings: outcome.warnings,
+                deferred: Deferred::default(),
+                removed: None,
             }
         );
     }
@@ -5272,6 +5371,333 @@ mod tests {
                 let places: Vec<&Place> = messages.iter().map(|message| &message.place).collect();
                 assert_eq!(places, [&place(2, 21, "'save'")]);
             }
+        }
+    }
+
+    /// A value no one can translate as it is, which has a message in it, beside
+    /// another message and a string nothing decides about.
+    const IN_A_VALUE: &str = "\
+        import { intent, noIntent } from 'intlify'\n\
+        export function show(name: string, ok: boolean): void {\n\
+        \x20 const line = document.querySelector('#line')!\n\
+        \x20 line.textContent = name + ': ' + (ok ? intent('Approved') : name)\n\
+        \x20 line.title = intent('A line')\n\
+        }\n\
+        export const label = 'Save all'\n";
+
+    /// Put off each place of the project that can be.
+    fn put_all_off(config: &ProjectConfig) {
+        crate::defer::defer(config, &crate::scope::WHOLE, &[]).unwrap();
+    }
+
+    /// A project of one unit, `source`, which has each place put off that can
+    /// be, and whose registry is current, with the ID of each message by its
+    /// text.
+    fn deferring(source: &str) -> (tempfile::TempDir, ProjectConfig, BTreeMap<String, String>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(dir.path().join("src/app.ts"), source).unwrap();
+        let config =
+            crate::config::read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+        init(&config).unwrap();
+        put_all_off(&config);
+        let UpdateReport::Updated(changes) = update(&config).unwrap() else {
+            panic!("the first update allocates");
+        };
+        let ids = changes.allocated.into_iter();
+        (
+            dir,
+            config,
+            ids.map(|(id, place)| (place.text, id)).collect(),
+        )
+    }
+
+    /// The record of what the project at `dir` puts off, as it is written.
+    fn deferred_in(dir: &Path) -> String {
+        std::fs::read_to_string(dir.join(crate::deferred::RECORD)).unwrap()
+    }
+
+    #[test]
+    fn a_message_in_what_is_put_off_keeps_its_id_while_its_import_is_misspelt() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        let kept = kept_pointer(dir.path());
+        edit(dir.path(), "from 'intlify'", "from 'intlif'");
+        // Its text is a part of the value now, which is another one so.
+        assert!(matches!(update(&config), Err(IdentityFailure::Blocked(..))));
+        put_all_off(&config);
+        let Err(IdentityFailure::Undeclared(messages)) = update(&config) else {
+            panic!("the update stops");
+        };
+        let places: Vec<&Place> = messages.iter().map(|message| &message.place).collect();
+        assert_eq!(
+            places,
+            [&place(4, 49, "'Approved'"), &place(5, 23, "'A line'")]
+        );
+        assert_eq!(kept_pointer(dir.path()), kept);
+        edit(dir.path(), "from 'intlif'", "from 'intlify'");
+        assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
+    }
+
+    /// A project that shows a message as `statement` does, and puts off each
+    /// place that can be.
+    fn showing(statement: &str) -> (tempfile::TempDir, ProjectConfig, BTreeMap<String, String>) {
+        deferring(&format!(
+            "import {{ intent, noIntent }} from 'intlify'\n\
+             export function show(at: Element, name: string, ok: boolean): void {{\n\
+             \x20 const line = document.querySelector('#line')!\n\
+             \x20 {statement}\n\
+             }}\n"
+        ))
+    }
+
+    /// The ways to show a message where its text is reported once it is a string
+    /// again.
+    const SHOWING: [&str; 12] = [
+        "line.innerHTML = `<b>${ok ? intent('Approved') : name}</b>`",
+        "line.innerHTML = `<b title=\"${ok ? intent('Approved') : name}\"></b>`",
+        "line.innerHTML = '<b>' + intent('Approved') + '</b>'",
+        "line.innerHTML = intent('Approved')",
+        "line.insertAdjacentHTML('beforeend', `<p>Is ${intent('Approved')}</p>`)",
+        "line.textContent = name + ': ' + intent('Approved')",
+        "line.title = `${name}: ${intent('Approved')}`",
+        "line.append(intent('Approved'))",
+        "line.append(name + ': ', intent('Approved'))",
+        "document.title = ok ? intent('Approved') : name",
+        "at.textContent = intent('Approved')",
+        "alert(intent('Approved'))",
+    ];
+
+    #[test]
+    fn a_message_that_is_a_string_again_is_told_of_wherever_that_is_put_off() {
+        for statement in SHOWING {
+            let (dir, config, ids) = showing(statement);
+            edit(dir.path(), "intent('Approved')", "'Approved'");
+            assert!(
+                matches!(update(&config), Err(IdentityFailure::Blocked(..))),
+                "{statement}"
+            );
+            put_all_off(&config);
+            let at = statement.find("intent('Approved')").unwrap() + 3;
+            assert_eq!(
+                update(&config),
+                Err(IdentityFailure::Undeclared(vec![undeclared(
+                    place(4, at, "'Approved'"),
+                    &ids["'Approved'"]
+                )])),
+                "{statement}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_message_that_is_a_string_again_is_told_of_where_that_alone_is_put_off() {
+        let save = "export const save = (): string => intent('Save all')\n";
+        let (dir, config, ids) = deferring(&format!("{IMPORTS}{save}"));
+        edit(dir.path(), "intent('Save all')", "'Save all'");
+        put_all_off(&config);
+        assert_eq!(
+            update(&config),
+            Err(IdentityFailure::Undeclared(vec![undeclared(
+                place(2, 35, "'Save all'"),
+                &ids["'Save all'"]
+            )]))
+        );
+    }
+
+    #[test]
+    fn a_text_there_is_more_of_than_is_put_off_says_so_at_the_first_of_them() {
+        // One that stops an update, and one that does not.
+        let labels = "export const LABELS = ['Save', 'Save', 'Open', intent('Close')]\n";
+        let title = "document.title = name()\n";
+        let (dir, config, _) = deferring(&format!("{IMPORTS}{labels}{title}"));
+        edit(dir.path(), "'Open'", "'Open', 'Save'");
+        edit(dir.path(), title, &title.repeat(2));
+        let Err(IdentityFailure::Blocked(stopping, warned, _)) = update(&config) else {
+            panic!("a value that is not put off stops the update");
+        };
+        let about = |at: &Place, explained: &Option<Explained>| {
+            let about = explained.as_ref().unwrap().about.clone();
+            (at.line, at.column, about)
+        };
+        let of = |there, put_off| Some(About::Deferred { there, put_off });
+        let warned = warned.iter().map(|one| about(&one.place, &one.explained));
+        assert_eq!(
+            warned.collect::<Vec<_>>(),
+            [(2, 24, of(3, 2)), (2, 32, None), (2, 48, None)]
+        );
+        let stopping = stopping.iter().map(|one| about(&one.place, &one.explained));
+        assert_eq!(
+            stopping.collect::<Vec<_>>(),
+            [(3, 18, of(2, 1)), (4, 18, None)]
+        );
+    }
+
+    #[test]
+    fn a_message_is_gone_wherever_its_text_is_kept_as_written_in_what_is_put_off() {
+        for statement in SHOWING {
+            let (dir, config, ids) = showing(statement);
+            edit(
+                dir.path(),
+                "intent('Approved')",
+                "noIntent('Approved', 'A state of the server')",
+            );
+            put_all_off(&config);
+            let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+                panic!("{statement}: {:?}", update(&config));
+            };
+            assert_eq!(
+                retired(&changes),
+                [ids["'Approved'"].as_str()],
+                "{statement}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_message_in_what_is_put_off_is_retired_once_its_author_keeps_it_as_written() {
+        const STATE: &str = "/* @intlify { \"noIntent\": \"A state of the server\" } */";
+        for (written, above) in [
+            ("noIntent('Approved', 'A state of the server')", ""),
+            ("'Approved'", STATE),
+        ] {
+            let (dir, config, ids) = deferring(IN_A_VALUE);
+            edit(dir.path(), "intent('Approved')", written);
+            edit(
+                dir.path(),
+                "  line.textContent",
+                &format!("  {above}\n  line.textContent"),
+            );
+            put_all_off(&config);
+            let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+                panic!("{written}: {:?}", update(&config));
+            };
+            assert_eq!(retired(&changes), [ids["'Approved'"].as_str()], "{written}");
+            assert_eq!(changes.kept, 1, "{written}");
+        }
+    }
+
+    #[test]
+    fn a_string_an_annotation_kept_before_tells_nothing_of_a_message_in_what_is_put_off() {
+        // Its reason was there before, for another string of the value.
+        let source = IN_A_VALUE
+            .replace(
+                "  line.textContent",
+                "  /* @intlify { \"noIntent\": \"What the server says\" } */\n  line.textContent",
+            )
+            .replace(": name)", ": 'Sent back')");
+        let (dir, config, ids) = deferring(&source);
+        edit(dir.path(), "intent('Approved')", "'Approved'");
+        put_all_off(&config);
+        assert_eq!(
+            update(&config),
+            Err(IdentityFailure::Undeclared(vec![undeclared(
+                place(5, 42, "'Approved'"),
+                &ids["'Approved'"]
+            )]))
+        );
+    }
+
+    #[test]
+    fn a_development_session_takes_nothing_out_of_the_record_of_what_is_put_off() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        let record = deferred_in(dir.path());
+        edit(dir.path(), "export const label = 'Save all'\n", "");
+        let outcome = update_in_development(&config).unwrap();
+        assert_eq!(outcome.removed, None);
+        assert_eq!(deferred_in(dir.path()), record);
+        // An update its author runs does.
+        let outcome = super::update(&config).unwrap();
+        assert_eq!(
+            outcome.removed,
+            Some(vec![Unfound {
+                path: "src/app.ts".to_owned(),
+                kind: "text-undecided".to_owned(),
+                text: "'Save all'".to_owned(),
+                count: 1,
+            }])
+        );
+        assert_eq!(outcome.deferred.places, 1);
+        assert_ne!(deferred_in(dir.path()), record);
+    }
+
+    #[test]
+    fn an_update_leaves_the_record_that_another_command_wrote_meanwhile() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        edit(dir.path(), "export const label = 'Save all'\n", "");
+        let read = || crate::project::deferral(&config).unwrap().0;
+        let deferral = read();
+        assert_eq!(deferral.gone.len(), 1);
+        let settle = |deferral: Deferral| settle_record(&config, UpdateMode::Manual, deferral);
+        // As `intlify defer` may, once the update read the record.
+        std::fs::write(dir.path().join("index.html"), "<h1>Inbox</h1>\n").unwrap();
+        put_all_off(&config);
+        let record = deferred_in(dir.path());
+        assert_eq!(settle(deferral), Ok(None));
+        assert_eq!(deferred_in(dir.path()), record);
+        // The next one takes it out.
+        assert_eq!(settle(read()).unwrap().unwrap().len(), 1);
+        assert!(!deferred_in(dir.path()).contains("Save all"));
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_is_told_of_with_what_to_do() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        let record = dir.path().join(crate::deferred::RECORD);
+        let held = deferred_in(dir.path());
+        std::fs::write(&record, format!("<<<<<<< ours\n{held}")).unwrap();
+        let failure = update(&config).unwrap_err();
+        assert_eq!(
+            failure.to_string(),
+            format!(
+                "which places are deferred cannot be read: line 1 of {} is a mark that a merge left; take out each mark the merge left, and keep the lines between them",
+                slashed(&record)
+            )
+        );
+        std::fs::remove_file(&record).unwrap();
+        std::fs::create_dir(&record).unwrap();
+        assert_eq!(
+            update(&config).unwrap_err().to_string(),
+            format!(
+                "which places are deferred cannot be read: {} is not a regular file",
+                slashed(&record)
+            )
+        );
+    }
+
+    #[test]
+    fn what_is_put_off_stays_so_though_its_project_is_asked_about_no_string_now() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        let record = deferred_in(dir.path());
+        let silent = ProjectConfig {
+            text_check: false,
+            ..config.clone()
+        };
+        edit(dir.path(), "'A line'", "'One line'");
+        for config in [&silent, &config] {
+            let outcome = super::update(config).unwrap();
+            assert_eq!((outcome.removed, outcome.deferred.places), (None, 2));
+            assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
+            assert_eq!(deferred_in(dir.path()), record);
+        }
+        // What is gone is taken out all the same.
+        edit(dir.path(), "export const label = 'Save all'\n", "");
+        let outcome = super::update(&silent).unwrap();
+        assert_eq!(outcome.removed.map(|removed| removed.len()), Some(1));
+    }
+
+    #[test]
+    fn an_update_that_stops_leaves_the_record_of_what_is_put_off_as_it_is() {
+        let (dir, config, _) = deferring(IN_A_VALUE);
+        let record = deferred_in(dir.path());
+        edit(
+            dir.path(),
+            "export const label = 'Save all'\n",
+            "export const label = 'Save it'\nexport const broken = intent('{$x')\n",
+        );
+        for run in [update, develop] {
+            assert!(matches!(run(&config), Err(IdentityFailure::Blocked(..))));
+            assert_eq!(deferred_in(dir.path()), record);
         }
     }
 
@@ -7819,7 +8245,7 @@ mod tests {
         let options = ["--config".to_owned(), "my app.json".to_owned()];
         let recover = |given: &str, same: &str| {
             format!(
-                "; put .intlify back as it was before a merge, an editor, or a formatter broke it, such as from version control, which loses the IDs and translations made since, and those of the other side of a merge, then run `intlify registry update{given}`; only when no copy from before is left, remove the .intlify/registry directory beside the configuration file, then run `intlify registry init{given}` and `intlify registry update{given}`{same}, which give every message a new ID, so no translation in .intlify/store applies any more"
+                "; put all of .intlify but any .intlify/deferred back as it was before a merge, an editor, or a formatter broke it, such as from version control, which loses the IDs and translations made since, and those of the other side of a merge, then run `intlify registry update{given}`; only when no copy from before is left, remove the .intlify/registry directory beside the configuration file, then run `intlify registry init{given}` and `intlify registry update{given}`{same}, which give every message a new ID, so no translation in .intlify/store applies any more"
             )
         };
         for damaged in [

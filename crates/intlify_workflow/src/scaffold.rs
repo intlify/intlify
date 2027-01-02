@@ -617,7 +617,7 @@ fn as_written(path: &Path, text: &str) -> Option<fs::Permissions> {
 
 /// A file written beside the one at `path`, to replace it in one step. One
 /// that does not is removed.
-struct Beside<'p> {
+pub(crate) struct Beside<'p> {
     path: &'p Path,
     temporary: PathBuf,
 }
@@ -625,7 +625,11 @@ struct Beside<'p> {
 impl<'p> Beside<'p> {
     /// Write `text` beside the file at `path`, with `permissions` when there
     /// are any.
-    fn write(path: &'p Path, text: &str, permissions: Option<fs::Permissions>) -> io::Result<Self> {
+    pub(crate) fn write(
+        path: &'p Path,
+        text: &str,
+        permissions: Option<fs::Permissions>,
+    ) -> io::Result<Self> {
         use std::io::Write as _;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let temporary = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
@@ -644,7 +648,7 @@ impl<'p> Beside<'p> {
     }
 
     /// Replace the file.
-    fn place(self) -> io::Result<()> {
+    pub(crate) fn place(self) -> io::Result<()> {
         fs::rename(&self.temporary, self.path)
     }
 }

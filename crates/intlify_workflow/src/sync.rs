@@ -26,8 +26,9 @@ use intlify_sync::{
     SourceMessage, SyncFailure, WorkItem,
 };
 
-use crate::build::{listed, source_messages, BuildFailure, Listing};
+use crate::build::{declared, listed, BuildFailure, Listing};
 use crate::config::ProjectConfig;
+use crate::deferred::Deferred;
 use crate::place::{is_same, Place};
 use crate::report::refused_locales;
 use crate::text::echoed;
@@ -111,6 +112,8 @@ pub struct Synced {
     /// With no item left, the locales a build still stops for, as `Intl` does
     /// not accept them and no translation mends that.
     pub refused: Vec<String>,
+    /// How much of the project its author put off, which no item is of.
+    pub deferred: Deferred,
 }
 
 impl Synced {
@@ -128,7 +131,7 @@ impl Synced {
 /// work set there that cannot be read is not replaced, so nothing filled in
 /// it is lost.
 pub fn sync(config: &ProjectConfig, revise: &[String]) -> Result<Synced, SyncError> {
-    let messages = source_messages(config).map_err(SyncError::Build)?;
+    let (messages, deferred) = declared(config).map_err(SyncError::Build)?;
     let store = read_store(config).map_err(SyncError::Store)?;
     let path = work_set_path(&config.root);
     let (previous, existed) = match read_filled(&path) {
@@ -186,6 +189,7 @@ pub fn sync(config: &ProjectConfig, revise: &[String]) -> Result<Synced, SyncErr
         dropped: kept.dropped,
         removed: existed && items.is_empty(),
         refused,
+        deferred,
     })
 }
 
@@ -269,7 +273,7 @@ fn add_missing(items: &mut Vec<WorkItem>, others: Vec<WorkItem>) {
 /// work set in which nothing is filled, and nothing has to be, is kept as it
 /// is, and the Store too.
 pub fn import(config: &ProjectConfig) -> Result<Imported, SyncError> {
-    let messages = source_messages(config).map_err(SyncError::Build)?;
+    let (messages, deferred) = declared(config).map_err(SyncError::Build)?;
     let mut store = read_store(config).map_err(SyncError::Store)?;
     let path = work_set_path(&config.root);
     let filled = read_filled(&path).map_err(SyncError::Sync)?;
@@ -301,6 +305,7 @@ pub fn import(config: &ProjectConfig) -> Result<Imported, SyncError> {
             count,
             left: answered.left,
             warnings: Vec::new(),
+            deferred,
         });
     }
     store.select(answered.translations);
@@ -318,6 +323,7 @@ pub fn import(config: &ProjectConfig) -> Result<Imported, SyncError> {
         count,
         left: answered.left,
         warnings: answered.warnings,
+        deferred,
     })
 }
 
@@ -332,6 +338,8 @@ pub struct Imported {
     /// Each item whose translation asks something of a call, or is the same
     /// as its source, and which.
     pub warnings: Vec<(intlify_sync::Subject, intlify_store::CandidateWarning)>,
+    /// How much of the project its author put off, which has no translation.
+    pub deferred: Deferred,
 }
 
 /// The state of one message's translation into one requested locale.
@@ -426,14 +434,15 @@ pub struct Listed {
 
 /// Each message the sources declare, in the order they have them, with the
 /// state of its translations, the warnings of the analysis, the text the
-/// project keeps as written, and the strings that are not asked about, in the
-/// same order. Nothing is written.
+/// project keeps as written, the strings that are not asked about, in the same
+/// order, and what the author put off. Nothing is written.
 pub fn list(config: &ProjectConfig) -> Result<Listing<Listed>, SyncError> {
     let Listing {
         mut messages,
         warnings,
         mut kept,
         unasked,
+        deferral,
     } = listed(config).map_err(SyncError::Build)?;
     messages.sort_by(|left, right| place_key(&left.place).cmp(&place_key(&right.place)));
     kept.sort_by(|left, right| {
@@ -447,6 +456,7 @@ pub fn list(config: &ProjectConfig) -> Result<Listing<Listed>, SyncError> {
         warnings,
         kept,
         unasked,
+        deferral,
     })
 }
 
@@ -612,7 +622,7 @@ mod tests {
         let config = read_config(&config, None).unwrap();
         init(&config).unwrap();
         update(&config).unwrap();
-        let place = source_messages(&config).unwrap()[0].place.clone();
+        let place = declared(&config).unwrap().0[0].place.clone();
         let other = place.replace("src/cafe\u{301}", "src/caf\u{e9}");
         assert_ne!(place, other);
         // It is found, and has no translation yet that could be revised.

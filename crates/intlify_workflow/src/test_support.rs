@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::deferred::{Deferrable, Deferral, Record};
 use crate::identity::{Blocking, Explained, Retired, Warning};
 use crate::place::{Former, Place};
 use crate::project::state_dir;
@@ -77,6 +78,34 @@ pub(crate) fn warning(code: &str, path: &str, line: usize) -> Warning {
         reason,
         explained,
     }
+}
+
+/// What the author of a project put off: each of `places`, and as many more of
+/// each path in `gone` as it says, which the sources hold no more.
+pub(crate) fn put_off(places: Vec<Warning>, gone: &[(&str, usize)]) -> Deferral {
+    put_off_with(places, gone, &[])
+}
+
+/// The same, and as many more of each path in `unread` as it says, whose file
+/// cannot be read.
+pub(crate) fn put_off_with(
+    places: Vec<Warning>,
+    gone: &[(&str, usize)],
+    unread: &[(&str, usize)],
+) -> Deferral {
+    let mut record = Record::default();
+    for (path, count) in gone.iter().chain(unread) {
+        let there = vec![Deferrable::of_page("Gone"); *count];
+        record.add(path, &there, |_| true);
+    }
+    let unread = unread.iter().map(|(path, _)| ((*path).to_owned(), None));
+    Deferral::new(record, places, unread.collect())
+}
+
+/// Make `record` that of the project at `root`.
+pub(crate) fn write_record(record: &Record, root: &Path) {
+    let before = Record::read(root).unwrap();
+    assert_eq!(before.replaced_by(record, root), Ok(true));
 }
 
 /// Where the registry of the project at `root` keeps its copy of the source

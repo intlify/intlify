@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
-import { heldOf, holdsTag, mayBeMarkup } from '../src/markup.ts'
+import { heldOf, holdsTag, mayBeMarkup, withTag } from '../src/markup.ts'
 
 /**
  * The texts a page holds of HTML that is whole.
@@ -64,6 +64,43 @@ describe('holdsTag', () => {
 
 /** A value longer than Chromium matches with a pattern, with a letter that takes two bytes, as a photo in a page has. */
 const long = `’${'A'.repeat(9_000_000)}`
+
+describe('withTag', () => {
+  test.each([
+    { from: 'after a value that is one of an attribute', text: '">Open</b>', texts: ['Open'] },
+    { from: 'between two attributes', text: ' title="Later">Open', texts: ['Later', 'Open'] },
+    { from: 'in a value', text: ' items" alt="Later">Open', texts: [' items', 'Later', 'Open'] },
+    { from: 'in one between other quotes', text: " items'>Open", texts: [' items', 'Open'] },
+    { from: 'before another value', text: '" title="Later" class="', texts: ['Later'] },
+    { from: 'before one between other quotes', text: "' title='Later' id='", texts: ['Later'] },
+    { from: 'that a slash ends', text: '/>Open', texts: ['Open'] },
+    { from: 'that a slash ends after a value without quotes', text: '\0 />Open', texts: ['Open'] },
+    { from: 'that a slash ends after a space', text: '" />Open', texts: ['Open'] },
+    { from: 'that a slash ends after another value', text: 'a" />Open', texts: ['Open'] },
+    { from: 'that a name ends', text: '" checked>Open', texts: ['Open'] },
+    { from: 'that a value without quotes ends', text: "' value=\0>Open", texts: ['Open'] }
+  ])('a text from a tag $from is given with its start', ({ text, texts }) => {
+    expect(withTag(text).flatMap(textsOf)).toEqual(expect.arrayContaining(texts))
+  })
+
+  test.each([
+    'Save all',
+    'R & D = 3',
+    'Settings > Privacy',
+    'Settings /> Privacy',
+    '> Privacy',
+    '\0 > Privacy',
+    'a "b" > c',
+    '"Inbox" > Sent',
+    "'Tis late > wait",
+    '" or "stop" > wait',
+    'all</b> of "it"',
+    '</li><li title="Open">',
+    ''
+  ])('%j is from none', text => {
+    expect(withTag(text)).toEqual([])
+  })
+})
 
 describe('heldOf', () => {
   test('each text is given as it is written between two tags, and each value a reader is told', () => {
@@ -455,6 +492,29 @@ describe('heldOf', () => {
       { in: 'an element whose name only starts so', source: '<titles>Ada' }
     ])('one it writes after what stops in $in is none', ({ source }) => {
       expect(held(source)).toMatchObject({ texts: ['Ada'], takesTags: false })
+    })
+  })
+
+  describe('HTML the source spells a part of, with a U+0000 for each other', () => {
+    test.each([
+      { part: 'a value in quotes', source: '<b title="\0" lang="\0">Open</b>', texts: ['Open'] },
+      { part: 'one without quotes', source: '<img src=\0 alt="A cat">', texts: ['A cat'] },
+      {
+        part: 'what comes between two',
+        source: '<b \0 title="Later">Open</b>',
+        texts: ['Later', 'Open']
+      },
+      {
+        part: 'an attribute right before another',
+        source: '<b \0title="Later">Open</b>',
+        texts: ['Later', 'Open']
+      },
+      { part: 'the name of one', source: '<b \0="Later" a\0title="Sooner">', texts: [] },
+      { part: 'the name of a tag', source: '<\0 alt="Later">Open</\0>', texts: ['Later', 'Open'] },
+      { part: 'the end of one', source: '<h\0 alt="Later">Open</h\0>', texts: ['Later', 'Open'] },
+      { part: 'a text', source: '<b>Open \0</b>', texts: ['Open \0'] }
+    ])('it may be $part', ({ source, texts }) => {
+      expect(held(source)).toEqual({ texts, ends: [], takesTags: false })
     })
   })
 

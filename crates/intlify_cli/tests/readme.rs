@@ -238,6 +238,67 @@ fn the_steps_show_what_init_names_and_how_it_is_settled() {
 }
 
 #[test]
+fn places_are_put_off_as_the_section_that_the_commands_name_shows() {
+    let readme = readme();
+    let name = "Putting off what is not settled";
+    let section = section(&readme, &format!("\n### {name}\n"));
+    let shown = blocks(section);
+    let words = |line| str::split_whitespace(line).collect::<Vec<_>>();
+    let commands = shown[0].text.lines().map(words).collect::<Vec<_>>();
+    let [all, update] = commands.as_slice() else {
+        panic!("the section shows {commands:?}")
+    };
+    let [all, update] = [&all[1..], &update[1..]];
+    assert_eq!(all, ["defer", "--all"]);
+    // What it says to give in place of that.
+    let [path, kind] = ["--path src/legacy", "--kind text-undecided"].map(|part| {
+        assert!(section.contains(&format!("`{part}`")), "{part}");
+        [&all[..1], &words(part)].concat()
+    });
+    let rows = (1..=300).map(|at| format!("  'The row {at} of a list that a reader may see',"));
+    let rows = rows.collect::<Vec<_>>().join("\n");
+    for (defer, count) in [(all, 302), (&path[..], 300), (&kind[..], 301)] {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            &dir.path().join("src/legacy/rows.ts"),
+            &format!("export const rows = (): string[] => [\n{rows}\n]\n"),
+        );
+        write(
+            &dir.path().join("src/page.ts"),
+            "export function render(count: number): string {\n  \
+             document.querySelector('#status')!.textContent = `${count} rows`\n  \
+             return 'Shown somewhere'\n}\n",
+        );
+        // Each of the two says of so many where that is shown.
+        for said in [
+            init(dir.path(), &[]),
+            common::run_in(&["registry", "update"], dir.path()),
+        ] {
+            assert_eq!(said.exit_code, 1, "{}", said.stderr);
+            assert!(
+                said.stderr.contains(&format!("\"{name}\" in ")),
+                "{}",
+                said.stderr
+            );
+            assert!(said.stderr.contains("node_modules/intlify/README.md"));
+        }
+        let done = common::run_in(defer, dir.path());
+        assert_eq!(done.exit_code, 0, "{defer:?}: {}", done.stderr);
+        let status = common::run_in(&["status", "--deferred", "--json"], dir.path());
+        assert_eq!(
+            json_stdout(&status)["deferred"]["count"],
+            count,
+            "{defer:?}"
+        );
+        if defer == all {
+            let updated = common::run_in(&[update, &["--json"]].concat(), dir.path());
+            assert_eq!(updated.exit_code, 0, "{}", updated.stderr);
+            assert_eq!(said(&updated), [""; 0]);
+        }
+    }
+}
+
+#[test]
 fn the_small_application_passes_every_check() {
     let readme = readme();
     let blocks = blocks(section(&readme, "\n## A small application\n"));

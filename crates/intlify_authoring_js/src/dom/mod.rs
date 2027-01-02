@@ -70,7 +70,7 @@ use crate::producer::candidate::{Declared, Source, Target, Used};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::profile::TEXT_CONTENT_USAGE;
-use crate::span::SpanReporter;
+use crate::span::{Ranges, SpanReporter};
 
 /// What automatic recognition found in one unit.
 #[derive(Debug, Default)]
@@ -95,9 +95,14 @@ pub(crate) struct Places {
     /// Each string and each template that is written as markup, or in it, to a
     /// place that shows it.
     pub(crate) written: BTreeSet<Key>,
+    /// Those of them that hold some of a text that is reported, as nothing
+    /// localizes it.
+    pub(crate) left: BTreeSet<Key>,
     /// Each call of an intrinsic whose value is shown as text, whatever it
     /// reads as.
     pub(crate) plain: BTreeSet<Key>,
+    /// Each value that is written to one of them.
+    pub(crate) shown: BTreeSet<Key>,
 }
 
 /// What a unit's names are known to be.
@@ -180,13 +185,11 @@ where
     let candidates = survey.candidates.iter().map(|candidate| candidate.written);
     let unfollowed = survey.unfollowed.iter().map(|unfollowed| unfollowed.inner);
     let markup = survey.markup.iter().map(|markup| markup.inner);
-    let shown = candidates
-        .chain(unfollowed)
-        .chain(markup)
-        .map(key)
-        .collect();
+    let shown = candidates.chain(unfollowed).chain(markup);
+    found.places.shown = shown.map(key).collect();
     // A table a sink may read could be given any text there.
-    for (span, table_use) in table_uses(parsed.program, scoping, &traces, &shown) {
+    let uses = table_uses(parsed.program, scoping, &traces, &found.places.shown);
+    for (span, table_use) in uses {
         let reason = match table_use {
             TableUse::Written => detail::table_written(),
             TableUse::Stored => detail::table_stored(),
@@ -223,10 +226,11 @@ where
             reporter.at(ReasonFamily::AuthoringFormUnsupported, reason, span)?;
             found.places.markup.insert(range(span));
         }
-        found
-            .places
-            .written
-            .extend(markup.strings.iter().copied().map(key));
+        let texts = Ranges::new(markup.texts.iter().copied().map(range).collect());
+        let strings = || markup.strings.iter().copied();
+        let left = strings().filter(|string| texts.meet(*string));
+        found.places.left.extend(left.map(key));
+        found.places.written.extend(strings().map(key));
     }
     found.places.plain = survey.plain;
     Ok(found)

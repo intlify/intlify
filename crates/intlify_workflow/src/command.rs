@@ -31,19 +31,24 @@ use serde_json::json;
 
 use crate::args::{self, Asked, Given, Misuse};
 use crate::config::{read_config, ProjectConfig};
+use crate::defer::{self, Page};
+use crate::deferral;
+use crate::deferred::{is_deferrable, Record, DEFERRABLE, RECORD};
+use crate::diagnostics::codes;
 use crate::findings::{Findings, Onward};
 use crate::fit::{fitted, Form, MOST};
 use crate::help;
+use crate::html::is_page;
 use crate::identity::{
-    self, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
-    UpdateOutcome, UpdateReport, Warning,
+    self, intlify_line, option_words, shell_word, stops_a_check, Choice, ChoiceKind,
+    IdentityFailure, UpdateOutcome, UpdateReport, Warning,
 };
 use crate::place::Place;
-use crate::project::STATE_DIR;
+use crate::project::{self, STATE_DIR};
 use crate::release::{self, Verification, MANIFEST_FILE};
 use crate::report::{self, next_json, Context, Failure, InitAgain, Next};
 use crate::scaffold::{self, Request, SectionChange, AGENTS_FILE, CLAUDE_FILE, CLAUDE_IMPORT};
-use crate::scope::{NoScope, Scope, WHOLE};
+use crate::scope::{self, NoScope, Scope, WHOLE};
 use crate::sources::SOURCE_DIR;
 use crate::status::{check_failed, listed_json, listed_text, Shows};
 use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
@@ -79,7 +84,7 @@ impl CommandOutput {
     }
 
     /// The output of a command that ended with `exit_code` and has only
-    /// `stderr` to say.
+    /// `stderr` to say, for a reader.
     fn stopped(exit_code: i32, stderr: String) -> Self {
         Self {
             exit_code,
@@ -222,14 +227,18 @@ fn messages_at<'a>(
 
 /// The output of a command that succeeded, for a reader: `receipt` on
 /// standard error, and after it on standard output, when that is not a
-/// terminal, `identifier`, the file or directory the command wrote, if any.
-fn receipted(terminal: Terminal, identifier: Option<&str>, receipt: String) -> CommandOutput {
+/// terminal, each file or directory the command `wrote`, on a line of its own.
+fn receipted(terminal: Terminal, wrote: &[&str], receipt: String) -> CommandOutput {
+    let mut stdout = String::new();
+    if !terminal.stdout {
+        for path in wrote {
+            stdout.push_str(path);
+            stdout.push('\n');
+        }
+    }
     CommandOutput {
         exit_code: 0,
-        stdout: match identifier {
-            Some(identifier) if !terminal.stdout => format!("{identifier}\n"),
-            _ => String::new(),
-        },
+        stdout,
         stderr: receipt,
         stderr_first: true,
     }
@@ -281,10 +290,16 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         ["registry", "confirm"] => Operation::Confirm,
         ["sync"] => Operation::Sync,
         ["import"] => Operation::Import,
-        _ => match status_asked(given, reporter) {
-            Ok(operation) => operation,
-            Err(message) => return misused(&Misuse::new(command, message), reporter),
-        },
+        path => {
+            let asked = match path {
+                ["defer"] => defer_asked(given),
+                _ => status_asked(given, reporter),
+            };
+            match asked {
+                Ok(operation) => operation,
+                Err(message) => return misused(&Misuse::new(command, message), reporter),
+            }
+        }
     };
     let revise = given.list(&table::REVISE);
     let choices = if operation == Operation::Confirm {
@@ -294,10 +309,6 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         }
     } else {
         Vec::new()
-    };
-    let named = Named {
-        choices: &choices,
-        revise: &revise,
     };
     let config = match read_config(&config_path, profile) {
         Ok(config) => config,
@@ -309,9 +320,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
             )
         }
     };
-    let (paths, kind) = (given.list(&table::PATH), given.value(&table::KIND));
-    let from = given.value(&table::NEXT);
-    let scope = match Scope::read(&paths, kind, from, &root, &config_path, &config) {
+    let (scope, pages) = match scope_of(given, operation, &root, &config_path, &config) {
         Ok(scope) => scope,
         Err(NoScope {
             message,
@@ -324,6 +333,11 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
             return misused(&misuse, reporter);
         }
     };
+    let named = Named {
+        choices: &choices,
+        revise: &revise,
+        pages: &pages,
+    };
     let context = Context {
         scope: &scope,
         ..context
@@ -331,6 +345,67 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
     match reporter {
         Reporter::Json => execute_json(operation, &config, &named, &context),
         Reporter::Text => execute(operation, &config, &named, &context, terminal),
+    }
+}
+
+/// The part of the project of `config`, read from the file `config_file`, that
+/// `given` names for `operation`, which runs in `dir`, and the pages it names
+/// for that to put off besides `index.html`. Of such pages, a command knows
+/// those that the record has, and `intlify defer` those it is given as well.
+fn scope_of(
+    given: &Given,
+    operation: Operation,
+    dir: &Path,
+    config_file: &Path,
+    config: &ProjectConfig,
+) -> Result<(Scope, Vec<Page>), NoScope> {
+    let (paths, kind) = (given.list(&table::PATH), given.value(&table::KIND));
+    let from = given.value(&table::NEXT);
+    let pages = if operation == Operation::Defer {
+        scope::pages(&paths, &config.root, dir)?
+    } else {
+        Vec::new()
+    };
+    let known: Vec<String> = if paths.is_empty() && from.is_none() {
+        Vec::new()
+    } else {
+        let record = Record::read(&config.root).unwrap_or_default();
+        let named = pages.iter().map(|page| page.path.as_str());
+        let known = record.paths().filter(|path| is_page(path)).chain(named);
+        known.map(str::to_owned).collect()
+    };
+    let scope = Scope::read(&paths, kind, from, dir, config_file, config, &known)?;
+    Ok((scope, pages))
+}
+
+/// What `given` asks `intlify defer` to do. Nothing is put off unless a person
+/// said how much of the project to put off.
+fn defer_asked(given: &Given) -> Result<Operation, String> {
+    let all = given.switch(&table::ALL);
+    let part = [&table::PATH, &table::KIND];
+    let part = part
+        .into_iter()
+        .find(|option| given.value(option).is_some());
+    match (all, part) {
+        (false, None) => {
+            Err("Can't defer without a choice: give --all, a --path, or a --kind. Which text to ship as it is written is for a person to decide.".to_owned())
+        }
+        (true, Some(part)) => Err(format!(
+            "Can't use --all with --{}: --all puts off every place.",
+            part.name
+        )),
+        _ => match given.value(&table::KIND) {
+            Some(kind) if codes().contains(&kind) && !is_deferrable(kind) => {
+                let why = match kind {
+                    "text-undecided-rest" => "each string it stands for is put off as text-undecided, or as markup-text-undecided where it is markup",
+                    _ if stops_a_check(kind) => "it has to be fixed, and cannot be put off",
+                    _ => "it stops nothing, so there is nothing to put off",
+                };
+                let can = DEFERRABLE.join(", ");
+                Err(format!("Can't use --kind {kind}: {why}. These can be put off: {can}."))
+            }
+            _ => Ok(Operation::Defer),
+        },
     }
 }
 
@@ -352,27 +427,42 @@ fn status_asked(given: &Given, reporter: Reporter) -> Result<Operation, String> 
             ));
         }
     }
+    let deferred = given.switch(&table::DEFERRED);
+    if deferred && check {
+        return Err("Can't use --check with --deferred: run each by itself.".to_owned());
+    }
+    if deferred && is_given(&table::NEXT) && !is_given(&table::KIND) {
+        return Err("Can't use --next with --deferred without a --kind: only the places of one kind go on from a place.".to_owned());
+    }
+    let status = |shows: Shows| Operation::Status { check, shows };
     let lists = [
-        (&table::KIND, is_given(&table::KIND), Shows::Kind),
-        (&table::KEPT, given.switch(&table::KEPT), Shows::Kept),
+        // What is put off is listed by kind, one of them or each.
+        (
+            &table::KIND,
+            is_given(&table::KIND) && !deferred,
+            status(Shows::Kind),
+        ),
+        (
+            &table::KEPT,
+            given.switch(&table::KEPT),
+            status(Shows::Kept),
+        ),
         (
             &table::UNASKED,
             given.switch(&table::UNASKED),
-            Shows::Unasked,
+            status(Shows::Unasked),
         ),
+        (&table::DEFERRED, deferred, Operation::Deferred),
     ];
     let mut asked = lists.into_iter().filter(|(_, is_asked, _)| *is_asked);
-    let shows = match (asked.next(), asked.next()) {
-        (Some((one, ..)), Some((other, ..))) => {
-            return Err(format!(
-                "Can't use --{} with --{}: each is listed in place of the messages.",
-                one.name, other.name
-            ))
-        }
-        (Some((.., shows)), None) => shows,
-        _ => Shows::Messages,
-    };
-    Ok(Operation::Status { check, shows })
+    match (asked.next(), asked.next()) {
+        (Some((one, ..)), Some((other, ..))) => Err(format!(
+            "Can't use --{} with --{}: each is listed in place of the messages.",
+            one.name, other.name
+        )),
+        (Some((.., operation)), None) => Ok(operation),
+        _ => Ok(status(Shows::Messages)),
+    }
 }
 
 /// Check the output in the directory `given` names, `dist` unless it names
@@ -394,7 +484,7 @@ fn verify_release(
                 Reporter::Json => succeeded(&verified_json(directory, &verification)),
                 Reporter::Text => receipted(
                     terminal,
-                    Some(&verification.manifest.identity),
+                    &[verification.manifest.identity.as_str()],
                     verified_text(directory, &verification),
                 ),
             };
@@ -513,11 +603,11 @@ fn init(
         (Ok(outcome), Reporter::Text) => {
             let warnings = outcome.as_ref().map(|outcome| &outcome.warnings[..]);
             let found = Findings::new(&[], warnings.unwrap_or_default(), &WHOLE);
-            let onward = Onward::from(&found, context.located);
+            let onward = Onward::from(&found, context.located).before_steps();
             fitted(0, 0, |form| {
                 receipted(
                     terminal,
-                    Some(&config.display().to_string()),
+                    &[config.display().to_string().as_str()],
                     initialized(
                         dir,
                         config,
@@ -537,16 +627,16 @@ fn init(
         )),
         (Err(failure), Reporter::Text) => {
             let stopped = report::unregistered(&failure, &update);
-            let onward = Onward::from(&stopped.found, update.options);
+            let found = &stopped.found;
+            let onward = Onward::from(found, update.options).before_steps();
             fitted(0, 0, |form| {
                 let why = text::error(&stopped, form, Some(&update.as_json()), &onward);
-                let settles = stopped.found.warns_of_a_stop();
                 CommandOutput {
                     exit_code: stopped.exit_code(),
                     ..receipted(
                         terminal,
-                        Some(&config.display().to_string()),
-                        uninitialized(dir, config, &written, (&why, settles), update.options),
+                        &[config.display().to_string().as_str()],
+                        uninitialized(dir, config, &written, (&why, found), update.options),
                     )
                 }
             })
@@ -611,6 +701,8 @@ fn initialized_json(
 ) -> serde_json::Value {
     let warnings = outcome.map_or(&[][..], |outcome| &outcome.warnings);
     let mut document = written_json(config, written, outcome.map(|outcome| &outcome.report));
+    let deferred = outcome.map(deferral::updated_json);
+    document.insert("deferred".to_owned(), json!(deferred));
     document.insert("outcome".to_owned(), json!("created"));
     document.insert("warnings".to_owned(), json!(report::warnings(warnings)));
     let when = if outcome.is_none() {
@@ -756,18 +848,20 @@ fn initialized(
             );
         }
     }
-    for part in [found.warnings_text(form), onward.files_text(form)] {
+    let deferred = outcome.map_or_else(String::new, |outcome| {
+        deferral::after_update(outcome, options)
+    });
+    for part in [found.warnings_text(form), onward.below(form), deferred] {
         if !part.is_empty() {
             let _ = write!(out, "\n{part}");
         }
     }
     let more = onward.more(form);
-    let settles = found.warns_of_a_stop();
     out.push_str(&steps_after_init(
         dir,
         config,
         more.as_ref(),
-        settles,
+        found,
         options,
     ));
     out
@@ -775,13 +869,12 @@ fn initialized(
 
 /// What `intlify init`, run in `dir`, wrote before the update that followed it
 /// stopped, which stays, `why` that stopped, and what to do next, with how to
-/// settle its warnings when it `settles` some. Each command it suggests is given
-/// `options`.
+/// settle what it `found`. Each command it suggests is given `options`.
 fn uninitialized(
     dir: &Path,
     config: &Path,
     written: &scaffold::Report,
-    (why, settles): (&str, bool),
+    (why, found): (&str, &Findings),
     options: &[String],
 ) -> String {
     let mut out = created(config, written);
@@ -790,7 +883,7 @@ fn uninitialized(
         "Created an empty identity registry in {STATE_DIR}\nAll of this stays, so do not run intlify init again\n"
     );
     out.push_str(why);
-    out.push_str(&steps_after_init(dir, config, None, settles, options));
+    out.push_str(&steps_after_init(dir, config, None, found, options));
     out
 }
 
@@ -888,14 +981,14 @@ fn vite_config(dir: &Path) -> &'static str {
 }
 
 /// What to do after `intlify init`, which wrote `config` as named from `dir`,
-/// where it runs, and whose update gave a warning that stops a build when
-/// `settles`; `more` lists those it left out, and each command is given
-/// `options`.
+/// where it runs, and whose update told of what it `found`; `more` lists what
+/// that left out, and each command is given `options`. Whether to settle only a
+/// part now is for a person to decide, so no command that does it is named.
 fn steps_after_init(
     dir: &Path,
     config: &Path,
     more: Option<&Next>,
-    settles: bool,
+    found: &Findings,
     options: &[String],
 ) -> String {
     let command = |words: &str| intlify_line(words, options);
@@ -909,7 +1002,7 @@ fn steps_after_init(
     if let Some(more) = more {
         steps.push((more.when.clone(), vec![more.line()]));
     }
-    if settles {
+    if found.warns_of_a_stop() {
         steps.push((
             "Settle each warning as its fix says; this file helps decide about each string"
                 .to_owned(),
@@ -942,6 +1035,13 @@ fn steps_after_init(
             vec![],
         ),
     ]);
+    if found.may_be_put_off() {
+        steps.push((
+            "Whether to settle only a part of the text now is for a person to decide; \"Putting off what is not settled\" in this file shows how"
+                .to_owned(),
+            vec!["node_modules/intlify/README.md".to_owned()],
+        ));
+    }
     text::next_steps(&steps)
 }
 
@@ -997,6 +1097,9 @@ enum Operation {
         check: bool,
         shows: Shows,
     },
+    /// List each place whose author put it off.
+    Deferred,
+    Defer,
 }
 
 /// What the command line names for a command to work on.
@@ -1006,6 +1109,8 @@ struct Named<'a> {
     choices: &'a [Choice],
     /// The places of the messages whose translations a sync is to revise.
     revise: &'a [String],
+    /// The pages to put the text of off, besides `index.html`.
+    pages: &'a [Page],
 }
 
 /// One choice as the command line names it, before its parts are checked.
@@ -1105,7 +1210,7 @@ fn execute(
         Operation::Init => match identity::init(config) {
             Ok(_) => receipted(
                 terminal,
-                Some(STATE_DIR),
+                &[STATE_DIR],
                 format!(
                     "Created an empty identity registry in {STATE_DIR}\n{}",
                     text::next_steps(&[(
@@ -1137,6 +1242,20 @@ fn execute(
             Ok(listing) => listed_text(&listing, context, terminal, check, shows),
             Err(failure) => sync_failed(&failure),
         },
+        Operation::Deferred => match project::deferral(config) {
+            Ok((deferral, stopping)) => {
+                CommandOutput::stopped(0, deferral::listed_text(&deferral, stopping, context))
+            }
+            Err(failure) => failed_text(&report::identity_failure(&failure, context, &[]), context),
+        },
+        Operation::Defer => match defer::defer(config, context.scope, named.pages) {
+            Ok(put_off) => receipted(
+                terminal,
+                (put_off.added().places > 0).then_some(RECORD).as_slice(),
+                put_off.text(context),
+            ),
+            Err(failure) => failed_text(&report::identity_failure(&failure, context, &[]), context),
+        },
     }
 }
 
@@ -1149,15 +1268,21 @@ fn imported_output(
 ) -> CommandOutput {
     let written = (imported.count > 0).then_some(STORE_DIR);
     fitted(imported.warnings.len(), 0, |form| {
-        receipted(terminal, written, imported_text(imported, options, form))
+        receipted(
+            terminal,
+            written.as_slice(),
+            imported_text(imported, options, form),
+        )
     })
 }
 
-/// What an import took into the Store, what it left, and the translations its
-/// author is told something of, those told the same together, as many of them
-/// as a report in `form` has rows: as there is room for, as the import cannot
-/// be run again to show the rest. A command it names is given `options`.
+/// What an import took into the Store, what it left, how much is put off, and
+/// the translations its author is told something of, those told the same
+/// together, as many of them as a report in `form` has rows: as there is room
+/// for, as the import cannot be run again to show the rest. A command it names
+/// is given `options`.
 fn imported_text(imported: &sync::Imported, options: &[String], form: Form) -> String {
+    let deferred = deferral::after(imported.deferred, options);
     let left = text::count(imported.left, "optional item", "optional items");
     if imported.count == 0 {
         let rest = if imported.left > 0 {
@@ -1165,7 +1290,8 @@ fn imported_text(imported: &sync::Imported, options: &[String], form: Form) -> S
         } else {
             String::new()
         };
-        return format!("No candidate is filled in {WORK_SET}, so nothing was imported{rest}\n");
+        return format!("No candidate is filled in {WORK_SET}, so nothing was imported{rest}\n")
+            + &deferred;
     }
     let mut receipt = format!(
         "Imported {} into {STORE_DIR}\n",
@@ -1174,6 +1300,7 @@ fn imported_text(imported: &sync::Imported, options: &[String], form: Form) -> S
     if imported.left > 0 {
         let _ = writeln!(receipt, "Left {left} empty");
     }
+    receipt.push_str(&deferred);
     let mut asking = Vec::new();
     let mut unchanged = Vec::new();
     for (subject, warning) in &imported.warnings {
@@ -1230,13 +1357,17 @@ fn imported_text(imported: &sync::Imported, options: &[String], form: Form) -> S
 fn synced_output(synced: &sync::Synced, options: &[String], terminal: Terminal) -> CommandOutput {
     let written = (synced.items() > 0).then_some(WORK_SET);
     fitted(0, 0, |form| {
-        receipted(terminal, written, synced_text(synced, options, form))
+        receipted(
+            terminal,
+            written.as_slice(),
+            synced_text(synced, options, form),
+        )
     })
 }
 
-/// What a sync wrote, what it kept of the filled candidates before it, and
-/// what to do next, as a report in `form` says it; the command it suggests
-/// carries `options`.
+/// What a sync wrote, what it kept of the filled candidates before it, how
+/// much is put off, and what to do next, as a report in `form` says it; the
+/// command it suggests carries `options`.
 fn synced_text(synced: &sync::Synced, options: &[String], form: Form) -> String {
     let written = synced.items() > 0;
     let mut out = if written {
@@ -1274,6 +1405,7 @@ fn synced_text(synced: &sync::Synced, options: &[String], form: Form) -> String 
             text::count(synced.dropped, "filled candidate", "filled candidates")
         );
     }
+    out.push_str(&deferral::after(synced.deferred, options));
     if written {
         out.push_str(&text::next_steps(&[(
             to_fill(synced).to_owned(),
@@ -1364,6 +1496,7 @@ fn execute_json(
                     "imported": imported.count,
                     "left": imported.left,
                 },
+                "deferred": deferral::json(imported.deferred),
                 "outcome": if imported.count > 0 { "imported" } else { "unchanged" },
                 "warnings": report::import_warnings(&imported.warnings, options),
                 "next": [],
@@ -1376,6 +1509,14 @@ fn execute_json(
                 None => succeeded(&listed_json(&listing, context, shows)),
             },
             Err(failure) => failed(&report::sync_failure(&failure, context)),
+        },
+        Operation::Deferred => match project::deferral(config) {
+            Ok((deferral, _)) => succeeded(&deferral::listed_json(&deferral, context)),
+            Err(failure) => failed(&report::identity_failure(&failure, context, &[])),
+        },
+        Operation::Defer => match defer::defer(config, context.scope, named.pages) {
+            Ok(put_off) => succeeded(&put_off.json(context)),
+            Err(failure) => failed(&report::identity_failure(&failure, context, &[])),
         },
     }
 }
@@ -1408,6 +1549,7 @@ fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
             "kept": synced.kept,
             "dropped": synced.dropped,
         },
+        "deferred": deferral::json(synced.deferred),
         "outcome": if written {
             "written"
         } else if synced.removed {
@@ -1421,13 +1563,15 @@ fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
 }
 
 /// What an update did, as a JSON document: each change with its place, how
-/// many of each it made, and the warnings of the analysis.
+/// many of each it made, how much is put off, and the warnings of the analysis.
 fn updated_json(outcome: &UpdateOutcome) -> serde_json::Value {
     json!({
         "registry": registry_json(&outcome.report),
-        "outcome": match &outcome.report {
-            UpdateReport::Unchanged => "unchanged",
-            UpdateReport::Updated(_) => "updated",
+        "deferred": deferral::updated_json(outcome),
+        // The record of what is put off is a file it writes too.
+        "outcome": match (&outcome.report, &outcome.removed) {
+            (UpdateReport::Unchanged, None) => "unchanged",
+            _ => "updated",
         },
         "warnings": report::warnings(&outcome.warnings),
         "next": [],
@@ -1481,8 +1625,9 @@ fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
 
 /// What an update or a confirmation of `choices` printed: what it did and
 /// the warnings its analysis gave on standard error, and the registry on
-/// standard output when that is not a terminal. A command the report of a
-/// stopped one suggests is given the context's options first.
+/// standard output when that is not a terminal, with the record of what is put
+/// off where it took something out of that. A command the report of a stopped
+/// one suggests is given the context's options first.
 fn updated(
     result: Result<UpdateOutcome, IdentityFailure>,
     context: &Context<'_>,
@@ -1501,14 +1646,17 @@ fn updated(
                 let mut receipt = reported(&outcome.report, form, context.options);
                 for part in [
                     found.warnings_text(form),
-                    onward.files_text(form),
+                    onward.below(form),
+                    deferral::after_update(&outcome, context.options),
                     text::steps(onward.more(form).as_slice(), 1, form),
                 ] {
                     if !part.is_empty() {
                         let _ = write!(receipt, "\n{part}");
                     }
                 }
-                receipted(terminal, Some(STATE_DIR), receipt)
+                let record = outcome.removed.as_ref().map(|_| RECORD);
+                let wrote = [STATE_DIR].into_iter().chain(record);
+                receipted(terminal, &wrote.collect::<Vec<_>>(), receipt)
             })
         }
         Err(failure) => failed_text(
@@ -1581,7 +1729,10 @@ fn reported(report: &UpdateReport, form: Form, options: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
+    use crate::deferred::Deferred;
     use crate::fit::{FAILED, LINE};
     use crate::identity::About;
     use crate::limits::CAPTURE_LIMITS;
@@ -1731,6 +1882,8 @@ mod tests {
                         ),
                         warning(12, "the ja translation formats $count differently", None),
                     ],
+                    deferred: Deferred::default(),
+                    removed: None,
                 }),
                 context,
                 &[],
@@ -1767,6 +1920,8 @@ mod tests {
             Ok(UpdateOutcome {
                 report: UpdateReport::Unchanged,
                 warnings: vec![],
+                deferred: Deferred::default(),
+                removed: None,
             })
         };
         let output = in_context(|context| updated(outcome(), context, &[], Terminal::default()));
@@ -2094,6 +2249,7 @@ mod tests {
                 "Usage: intlify registry confirm",
             ),
             ("sync --help", "Usage: intlify sync"),
+            ("defer --help", "Usage: intlify defer"),
             ("import --help", "Usage: intlify import"),
             ("init --help --nonsense", "Usage: intlify init"),
             (
@@ -3094,6 +3250,8 @@ mod tests {
         let outcome = |report: &UpdateReport| UpdateOutcome {
             report: report.clone(),
             warnings: vec![],
+            deferred: Deferred::default(),
+            removed: None,
         };
         assert_eq!(
             updated_json(&outcome(&report))["registry"]["counts"],
@@ -4333,6 +4491,7 @@ mod tests {
         let imported = |count: usize, warned: usize| sync::Imported {
             count,
             left: 0,
+            deferred: Deferred::default(),
             warnings: (1..=warned)
                 .map(|n| {
                     (
@@ -4404,6 +4563,7 @@ mod tests {
         let imported = sync::Imported {
             count: 4,
             left: 0,
+            deferred: Deferred::default(),
             warnings: ["a", "b", "c", "d"].map(warned).to_vec(),
         };
         let last = |items: usize| {
@@ -4429,6 +4589,7 @@ mod tests {
             let imported = sync::Imported {
                 count: 4,
                 left: 0,
+                deferred: Deferred::default(),
                 warnings: warnings
                     .iter()
                     .map(|(n, warning)| {
@@ -5530,6 +5691,8 @@ mod tests {
         let outcome = UpdateOutcome {
             report: UpdateReport::Updated(changes),
             warnings,
+            deferred: Deferred::default(),
+            removed: None,
         };
         in_context(|context| updated(Ok(outcome), context, &[], Terminal::default()))
     }
@@ -5750,6 +5913,7 @@ mod tests {
         let imported = sync::Imported {
             count: 9,
             left: 0,
+            deferred: Deferred::default(),
             warnings: (1..=8)
                 .map(|n| (subject(n), if n % 2 == 0 { &asks } else { &same }.clone()))
                 .collect(),
@@ -5908,6 +6072,604 @@ mod tests {
             check.stderr
         );
         assert_eq!(output("status --next src/app.ts:1:1").exit_code, 0);
+    }
+
+    /// A project with text nothing decides about in two sources and in two
+    /// pages, with a value no one can translate, and with one message, whose
+    /// first update stops.
+    fn unsettled() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        for (path, text) in [
+            ("index.html", "<p>Welcome</p>"),
+            ("about.html", "<p>About us</p>"),
+            ("src/labels.ts", "export const SAVE = 'Save all'\nexport const OPEN = 'Open file'\n"),
+            (
+                "src/app.ts",
+                "export function render(name: () => string): void {\n  const heading = document.querySelector('h1')!\n  heading.textContent = 'Team inbox'\n  heading.title = name()\n}\n",
+            ),
+        ] {
+            std::fs::write(dir.path().join(path), text).unwrap();
+        }
+        let init = run(
+            &args("init --project mail --target-locale ja --no-agents"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(init.exit_code, 1, "{}", init.stderr);
+        dir
+    }
+
+    /// What `line` writes in the directory `dir`, which has to exit with `code`.
+    fn exits(dir: &Path, line: &str, code: i32) -> (String, String) {
+        let output = run(&args(line), dir).unwrap();
+        assert_eq!(
+            output.exit_code, code,
+            "{line}: {}{}",
+            output.stdout, output.stderr
+        );
+        (output.stdout, output.stderr)
+    }
+
+    #[test]
+    fn a_project_whose_text_is_put_off_goes_through_each_command() {
+        let dir = unsettled();
+        let ran = |line: &str| exits(dir.path(), line, 0);
+        let (path, said) = ran("defer --all");
+        assert_eq!(path, format!("{RECORD}\n"));
+        assert!(
+            said.starts_with(concat!(
+                "Deferred 4 places in 3 files, in .intlify/deferred/places.jsonl\n",
+                "  text-undecided           2\n",
+                "  attribute-value-dynamic  1\n",
+                "  page-text                1\n",
+            )),
+            "{said}"
+        );
+        let deferred = "Deferred: 4 places in 3 files are not settled yet; `intlify status --deferred` lists them\n";
+        let (_, told) = ran("registry update");
+        assert!(told.contains(deferred), "{told}");
+        // Nothing stops a command besides, which the list of them would say.
+        let (_, listed) = ran("status --deferred");
+        assert!(!listed.contains("not deferred"), "{listed}");
+        // Each says it, whatever it does.
+        assert!(ran("registry update").1.contains(deferred));
+        assert!(ran("sync").1.contains(deferred));
+        translate_all(dir.path());
+        assert_eq!(ran("sync").1.matches(deferred).count(), 1);
+        let (_, told) = ran("status --check");
+        assert!(
+            told.starts_with(
+                "Deferred: 4 places in 3 files are not settled yet; --deferred lists them\n"
+            ),
+            "{told}"
+        );
+        assert!(told.contains("; what is deferred has none\n"), "{told}");
+        assert!(!told.contains("Error:"), "{told}");
+    }
+
+    #[test]
+    fn an_import_says_how_much_is_put_off_whether_it_takes_any_translation() {
+        let dir = unsettled();
+        let ran = |line: &str| exits(dir.path(), line, 0);
+        ran("defer --all");
+        ran("registry update");
+        ran("sync");
+        let fill = || {
+            let path = dir.path().join(WORK_SET);
+            let mut work: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            work["items"][0]["candidate"] = json!("受信トレイ");
+            std::fs::write(&path, work.to_string()).unwrap();
+        };
+        let deferred = "Deferred: 4 places in 3 files are not settled yet; `intlify status --deferred` lists them\n";
+        fill();
+        let (_, told) = ran("import");
+        let taken = "Imported 1 translation into .intlify/store\n";
+        assert!(told.starts_with(&format!("{taken}{deferred}")), "{told}");
+        // Nothing is, where what is to be revised stays as it is.
+        ran("sync --revise src/app.ts:3:25");
+        let (_, told) = ran("import");
+        assert!(told.starts_with("No candidate is filled in "), "{told}");
+        assert!(told.ends_with(&format!("\n{deferred}")), "{told}");
+        fill();
+        let document: serde_json::Value = serde_json::from_str(&ran("import --json").0).unwrap();
+        assert_eq!(document["deferred"], json!({ "count": 4, "files": 3 }));
+    }
+
+    #[test]
+    fn a_confirmation_takes_out_what_is_settled_and_says_how_much_is_put_off() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        exits(dir.path(), "registry update", 0);
+        // One place is settled, and a message moves to another file, which
+        // stops an update until its ID is chosen.
+        let message = "  heading.textContent = 'Team inbox'\n";
+        let unit = std::fs::read_to_string(dir.path().join("src/app.ts")).unwrap();
+        assert!(unit.contains(message), "{unit}");
+        let other = format!(
+            "export function head(): void {{\n  const heading = document.querySelector('h1')!\n{message}}}\n"
+        );
+        for (path, text) in [
+            ("src/app.ts", unit.replace(message, "")),
+            ("src/head.ts", other),
+            ("index.html", String::new()),
+        ] {
+            std::fs::write(dir.path().join(path), text).unwrap();
+        }
+        let record = || std::fs::read_to_string(dir.path().join(RECORD)).unwrap();
+        let (_, told) = exits(dir.path(), "registry update", 2);
+        assert!(told.contains("1 declaration needs an ID chosen."), "{told}");
+        assert!(record().contains("index.html"), "{}", record());
+        let confirm = "registry confirm --allocate src/head.ts:3:25";
+        let (_, told) = exits(dir.path(), confirm, 0);
+        assert!(
+            told.contains(concat!(
+                "\nDeferred: 3 places in 2 files are not settled yet; `intlify status --deferred` lists them\n",
+                "Removed 1 deferred place from .intlify/deferred/places.jsonl, as it is gone from the sources\n",
+            )),
+            "{told}"
+        );
+        assert!(!record().contains("index.html"), "{}", record());
+    }
+
+    #[test]
+    fn each_document_of_a_command_has_how_much_is_put_off() {
+        let dir = unsettled();
+        let document = |line: &str| json_of(&run(&args(line), dir.path()).unwrap());
+        let put_off = json!({ "count": 4, "files": 3 });
+        let deferred = document("defer --all --json");
+        assert_eq!(
+            deferred["deferred"],
+            json!({ "path": ".intlify/deferred/places.jsonl", "count": 4, "files": 3 })
+        );
+        assert_eq!(deferred["outcome"], "deferred");
+        let updated = document("registry update --json");
+        assert_eq!(
+            updated["deferred"],
+            json!({ "count": 4, "files": 3, "removed": [] })
+        );
+        assert_eq!(document("sync --json")["deferred"], put_off);
+        translate_all(dir.path());
+        assert_eq!(
+            document("status --json")["deferred"],
+            json!({ "count": 4, "files": 3, "unread": [], "gone": [] })
+        );
+        assert_eq!(document("sync --json")["deferred"], put_off);
+        let listed = document("status --deferred --json");
+        assert_eq!(listed["deferred"]["count"], 4);
+        assert_eq!(listed["deferred"]["kinds"].as_array().unwrap().len(), 3);
+        // A project that is set up anew goes on with what it put off.
+        for (option, put_off) in [
+            (" --no-register", json!(null)),
+            ("", json!({ "count": 4, "files": 3, "removed": [] })),
+        ] {
+            std::fs::remove_file(dir.path().join("intlify.config.json")).unwrap();
+            std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
+            let init = format!("init --project mail --target-locale ja --no-agents{option} --json");
+            assert_eq!(document(&init)["deferred"], put_off, "{init}");
+        }
+    }
+
+    #[test]
+    fn a_command_names_the_record_where_it_put_a_place_off() {
+        let dir = unsettled();
+        let record = format!("{RECORD}\n");
+        // One place, none that is not put off yet, and three.
+        for (line, path) in [
+            ("defer --path index.html", record.as_str()),
+            ("defer --path index.html", ""),
+            ("defer --path src", &record),
+            ("defer --all", ""),
+        ] {
+            assert_eq!(exits(dir.path(), line, 0).0, path, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_part_has_what_is_put_off_of_it_where_another_file_stops_the_command_too() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        exits(dir.path(), "registry update", 0);
+        let line = args("status --path src/labels.ts --json");
+        let told = json_of(&run(&line, dir.path()).unwrap());
+        let (here, all) = (json!(2), json!(4));
+        assert_eq!(told["deferred"]["count"], here);
+        assert_eq!(told["totals"]["deferred"], all);
+        std::fs::write(dir.path().join("src/broken.ts"), "const broken = (;\n").unwrap();
+        let told = error_of(&run(&line, dir.path()).unwrap());
+        assert_eq!(told["data"]["deferred"]["count"], here, "{told}");
+        assert_eq!(told["data"]["totals"]["deferred"], all, "{told}");
+    }
+
+    #[test]
+    fn a_source_that_is_gone_is_no_part_of_a_project_though_a_place_of_it_is_put_off() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        for path in ["src/labels.ts", "index.html"] {
+            std::fs::remove_file(dir.path().join(path)).unwrap();
+        }
+        let (_, told) = exits(dir.path(), "status --deferred --path src/labels.ts", 2);
+        assert!(
+            told.starts_with(
+                "Error: Can't use --path src/labels.ts: there is no such file or directory.\n"
+            ),
+            "{told}"
+        );
+    }
+
+    #[test]
+    fn what_was_put_off_and_is_settled_is_taken_out_by_the_next_update() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        let (wrote, _) = exits(dir.path(), "registry update", 0);
+        assert_eq!(wrote, ".intlify/registry\n");
+        translate_all(dir.path());
+        // One is a message now, and the file of another is no more.
+        std::fs::write(
+            dir.path().join("src/labels.ts"),
+            "import { intent } from 'intlify'\nexport const save = (): string => intent('Save all')\n",
+        )
+        .unwrap();
+        let (wrote, told) = exits(dir.path(), "registry update", 0);
+        // A script commits each file it names.
+        assert_eq!(wrote, ".intlify/registry\n.intlify/deferred/places.jsonl\n");
+        assert!(
+            told.contains(concat!(
+                "\nDeferred: 2 places in 2 files are not settled yet; `intlify status --deferred` lists them\n",
+                "Removed 2 deferred places from .intlify/deferred/places.jsonl, as they are gone from the sources\n",
+            )),
+            "{told}"
+        );
+        let record = std::fs::read_to_string(dir.path().join(RECORD)).unwrap();
+        assert!(!record.contains("src/labels.ts"), "{record}");
+        // The last of them is said to be gone by a check, until an update.
+        std::fs::write(dir.path().join("index.html"), "").unwrap();
+        let (_, told) = exits(dir.path(), "status --check", 1);
+        assert!(
+            told.contains(concat!(
+                "1 deferred place is gone from the sources; `intlify registry update` takes it out of the record:\n",
+                "  index.html  Welcome\n",
+            )),
+            "{told}"
+        );
+        assert!(
+            told.ends_with(" and 1 deferred place is gone from the sources.\n"),
+            "{told}"
+        );
+        // An update that changes the record alone says what it wrote.
+        let updated = json_of(&run(&args("registry update --json"), dir.path()).unwrap());
+        assert_eq!(updated["outcome"], "updated");
+        assert_eq!(updated["registry"]["changes"], json!([]));
+        assert_eq!(
+            updated["deferred"]["removed"],
+            json!([{ "reason": "page-text", "path": "index.html", "text": "Welcome", "count": 1 }])
+        );
+        let updated = json_of(&run(&args("registry update --json"), dir.path()).unwrap());
+        assert_eq!(updated["outcome"], "unchanged");
+        assert_eq!(updated["deferred"]["removed"], json!([]));
+    }
+
+    #[test]
+    fn what_is_put_off_in_a_file_that_only_another_profile_reads_is_kept() {
+        let dir = unsettled();
+        // A file system may tell the two spellings of a letter apart.
+        let apart = dir.path().join("src/labels-e\u{301}.ts");
+        std::fs::write(apart, "export const LATER = 'Save it later'\n").unwrap();
+        exits(dir.path(), "defer --all", 0);
+        exits(dir.path(), "registry update", 0);
+        translate_all(dir.path());
+        let path = dir.path().join("intlify.config.json");
+        let written = std::fs::read_to_string(&path).unwrap();
+        let record = || std::fs::read_to_string(dir.path().join(RECORD)).unwrap();
+        let before = record();
+        // The project as it is, and as a smaller one that shares what is kept.
+        let mut config: serde_json::Value = serde_json::from_str(&written).unwrap();
+        let profiles = config["profiles"].as_object().unwrap();
+        let whole = profiles.values().next().unwrap().clone();
+        let mut small = whole.clone();
+        small["sources"] = json!({ "exclude": ["src/labels*.ts"] });
+        config["profiles"] = json!({ "small": small, "whole": whole });
+        std::fs::write(&path, config.to_string()).unwrap();
+        for profile in ["whole", "small"] {
+            let ran = |line: &str| exits(dir.path(), &format!("{line} --profile {profile}"), 0);
+            ran("status --check");
+            let listed = json_of(
+                &run(
+                    &args(&format!("status --deferred --json --profile {profile}")),
+                    dir.path(),
+                )
+                .unwrap(),
+            );
+            assert_eq!(listed["deferred"]["count"], 5, "{profile}");
+            assert_eq!(listed["deferred"]["gone"], json!([]));
+            let unread = match profile {
+                "small" => json!([
+                    { "path": "src/labels-\u{e9}.ts", "count": 1 },
+                    { "path": "src/labels.ts", "count": 2 },
+                ]),
+                _ => json!([]),
+            };
+            assert_eq!(listed["deferred"]["unread"], unread);
+            // What the other reads is no part of what is left to put off.
+            ran("defer --all");
+            ran("registry update");
+            assert_eq!(record(), before, "{profile}");
+        }
+        // Where none reads the file, its places are gone from the sources.
+        std::fs::remove_file(dir.path().join("src/labels.ts")).unwrap();
+        let (_, told) = exits(dir.path(), "status --check --profile small", 1);
+        assert!(told.contains("2 deferred places are gone"), "{told}");
+        std::fs::write(dir.path().join("src/labels.ts"), "").unwrap();
+        config["profiles"] = json!({ "small": small });
+        std::fs::write(&path, config.to_string()).unwrap();
+        let (_, told) = exits(dir.path(), "status --check", 1);
+        assert!(told.contains("3 deferred places are gone"), "{told}");
+        exits(dir.path(), "registry update", 0);
+        assert!(!record().contains("src/labels"), "{}", record());
+    }
+
+    #[test]
+    fn one_more_place_of_a_text_than_is_put_off_has_each_named() {
+        let line = |name: &str| format!("export const {name} = 'Save all'\n");
+        let dir = unsettled();
+        let labels = dir.path().join("src/labels.ts");
+        for (names, said) in [
+            (
+                "A B",
+                "src/labels.ts:1:18  (2 places hold the same text, and 1 of them was deferred: settle any 1)  'Save all'",
+            ),
+            (
+                "A B C D",
+                "src/labels.ts:1:18  (4 places hold the same text, and 2 of them were deferred: settle any 2)  'Save all'",
+            ),
+        ] {
+            let names: Vec<&str> = names.split(' ').collect();
+            let (held, all) = (&names[..names.len() / 2], &names);
+            std::fs::write(&labels, held.iter().map(|name| line(name)).collect::<String>())
+                .unwrap();
+            exits(dir.path(), "defer --all", 0);
+            std::fs::write(&labels, all.iter().map(|name| line(name)).collect::<String>())
+                .unwrap();
+            let (_, told) = exits(dir.path(), "registry update", 0);
+            assert!(told.contains(&format!("\n    {said}\n")), "{told}");
+            // Nothing tells which of them is new.
+            assert_eq!(told.matches("\n    src/labels.ts:").count(), all.len());
+        }
+    }
+
+    #[test]
+    fn what_is_left_of_another_page_with_something_put_off_is_listed() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        exits(dir.path(), "defer --path about.html", 0);
+        exits(dir.path(), "registry update", 0);
+        std::fs::write(
+            dir.path().join("about.html"),
+            "<p>About us</p>\n<p>Jobs</p>\n",
+        )
+        .unwrap();
+        for line in ["status", "status --path about.html"] {
+            let (_, told) = exits(dir.path(), line, 0);
+            assert!(told.contains("\n    about.html:2:4  'Jobs'\n"), "{told}");
+        }
+    }
+
+    #[test]
+    fn a_message_is_the_same_whether_another_place_is_put_off_or_settled() {
+        /// The revision and the text of each message by its ID.
+        fn messages(dir: &Path) -> BTreeMap<String, (String, String)> {
+            let listed = json_of(&run(&args("status --json"), dir).unwrap());
+            let messages = listed["messages"].as_array().unwrap().iter();
+            let of = |message: &serde_json::Value, name: &str| {
+                message[name].as_str().unwrap().to_owned()
+            };
+            let messages = messages.map(|message| {
+                let place = message["place"]["text"].as_str().unwrap().to_owned();
+                (of(message, "id"), (of(message, "revision"), place))
+            });
+            messages.collect()
+        }
+        let settle = |dir: &Path| {
+            let unit = std::fs::read_to_string(dir.join("src/app.ts")).unwrap();
+            let unit = unit.replace("name()\n", "intent('By {$name}', { name: name() })\n");
+            for (path, text) in [
+                ("index.html", String::new()),
+                ("src/labels.ts", "import { intent } from 'intlify'\nexport const save = (): string => intent('Save all')\n".to_owned()),
+                ("src/app.ts", format!("import {{ intent }} from 'intlify'\n{unit}")),
+            ] {
+                std::fs::write(dir.join(path), text).unwrap();
+            }
+            exits(dir, "registry update", 0);
+        };
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        exits(dir.path(), "registry update", 0);
+        let before = messages(dir.path());
+        assert_eq!(before.len(), 1);
+        settle(dir.path());
+        let after = messages(dir.path());
+        assert_eq!(after.len(), 3);
+        for (id, message) in &before {
+            assert_eq!(after.get(id), Some(message));
+        }
+        // So are those of a project that never put anything off.
+        let other = unsettled();
+        settle(other.path());
+        let of = |messages: BTreeMap<String, (String, String)>| -> BTreeSet<(String, String)> {
+            messages.into_values().collect()
+        };
+        assert_eq!(of(messages(other.path())), of(after));
+    }
+
+    #[test]
+    fn a_command_that_stops_counts_what_is_put_off_besides() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --path src/labels.ts", 0);
+        let (_, told) = exits(dir.path(), "registry update", 1);
+        assert!(
+            told.contains(
+                "\nAlready deferred, and not this one: 2 places in 1 file; `intlify status --deferred` lists them\n"
+            ),
+            "{told}"
+        );
+        let stopped = error_of(&run(&args("registry update --json"), dir.path()).unwrap());
+        assert_eq!(
+            stopped["data"]["deferred"],
+            json!({ "count": 2, "files": 1, "unread": [], "gone": [] })
+        );
+        // What is put off is listed all the same.
+        let (listed, told) = exits(dir.path(), "status --deferred", 0);
+        assert!(listed.is_empty());
+        assert!(
+            told.starts_with("Deferred: 2 places in 1 file are not settled yet\n"),
+            "{told}"
+        );
+        assert!(
+            told.contains(
+                "\n1 diagnostic that is not deferred stops a command; `intlify status` lists it\n"
+            ),
+            "{told}"
+        );
+    }
+
+    #[test]
+    fn another_page_is_put_off_and_listed_by_its_name() {
+        let dir = unsettled();
+        let (_, said) = exits(dir.path(), "defer --path about.html", 0);
+        assert!(
+            said.starts_with(
+                "Deferred 1 place in 1 file, in .intlify/deferred/places.jsonl\n  page-text  1\n"
+            ),
+            "{said}"
+        );
+        let (_, told) = exits(dir.path(), "status --deferred --path about.html", 0);
+        assert!(
+            told.starts_with("The project's one deferred place is in about.html\n"),
+            "{told}"
+        );
+        assert!(
+            told.contains("\n    about.html:1:4  'About us'\n"),
+            "{told}"
+        );
+        // It is no part of a project that has put nothing off there.
+        let dir = unsettled();
+        let (_, told) = exits(dir.path(), "status --deferred --path about.html", 2);
+        assert!(
+            told.starts_with("Error: Can't use --path about.html: "),
+            "{told}"
+        );
+    }
+
+    #[test]
+    fn what_to_put_off_is_said_in_one_way() {
+        let dir = unsettled();
+        for (line, why) in [
+            (
+                "defer",
+                "Can't defer without a choice: give --all, a --path, or a --kind. Which text to ship as it is written is for a person to decide.",
+            ),
+            (
+                "defer --all --path src",
+                "Can't use --all with --path: --all puts off every place.",
+            ),
+            (
+                "defer --all --kind text-undecided",
+                "Can't use --all with --kind: --all puts off every place.",
+            ),
+            (
+                "defer --kind text-undecide",
+                "Can't use --kind text-undecide: it is not the code of a diagnostic. Did you mean text-undecided?",
+            ),
+            (
+                "defer --path src/label.ts",
+                "Can't use --path src/label.ts: there is no such file or directory. Did you mean src/labels.ts?",
+            ),
+            (
+                "status --deferred --check",
+                "Can't use --check with --deferred: run each by itself.",
+            ),
+            (
+                "status --deferred --kept",
+                "Can't use --kept with --deferred: each is listed in place of the messages.",
+            ),
+            (
+                "status --deferred --unasked",
+                "Can't use --unasked with --deferred: each is listed in place of the messages.",
+            ),
+            (
+                "status --deferred --next src/app.ts:1:1",
+                "Can't use --next with --deferred without a --kind: only the places of one kind go on from a place.",
+            ),
+        ] {
+            let (_, told) = exits(dir.path(), line, 2);
+            let said = told.lines().next().unwrap_or_default();
+            assert_eq!(said, format!("Error: {why}"), "{line}");
+        }
+        for (kind, why) in [
+            (
+                "top-level-statement",
+                "it has to be fixed, and cannot be put off",
+            ),
+            (
+                "message-repeated",
+                "it stops nothing, so there is nothing to put off",
+            ),
+            (
+                "text-undecided-rest",
+                "each string it stands for is put off as text-undecided, or as markup-text-undecided where it is markup",
+            ),
+        ] {
+            let (_, told) = exits(dir.path(), &format!("defer --kind {kind}"), 2);
+            let said = format!("Error: Can't use --kind {kind}: {why}. These can be put off: ");
+            assert!(told.starts_with(&said), "{told}");
+        }
+        assert!(!dir.path().join(RECORD).exists());
+        // A kind of what is put off goes on from a place.
+        exits(dir.path(), "defer --all", 0);
+        let (_, told) = exits(
+            dir.path(),
+            "status --deferred --kind text-undecided --next src/labels.ts:2:1",
+            0,
+        );
+        assert!(
+            told.contains("'Open file'") && !told.contains("'Save all'"),
+            "{told}"
+        );
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_stops_each_command() {
+        let dir = unsettled();
+        exits(dir.path(), "defer --all", 0);
+        std::fs::write(dir.path().join(RECORD), "[]\n").unwrap();
+        for line in [
+            "registry update",
+            "status",
+            "status --deferred",
+            "sync",
+            "defer --all",
+        ] {
+            let stopped = run(&args(&format!("{line} --json")), dir.path()).unwrap();
+            assert_eq!(stopped.exit_code, 1, "{line}");
+            let stopped = error_of(&stopped);
+            assert_eq!(stopped["reason"], "deferred_unreadable", "{line}");
+            // What to do is said, and then the command is run again.
+            let again = format!("intlify {line}");
+            let argv: Vec<&str> = again.split(' ').collect();
+            assert_eq!(
+                stopped["next"],
+                json!([{ "command": again, "argv": argv, "when": "Once that is done" }])
+            );
+        }
+        // Nothing is said to do about a file that is none, so no command follows.
+        std::fs::remove_file(dir.path().join(RECORD)).unwrap();
+        std::fs::create_dir(dir.path().join(RECORD)).unwrap();
+        let (_, told) = exits(dir.path(), "registry update", 1);
+        assert_eq!(
+            told,
+            "Error: Couldn't read which places are deferred: .intlify/deferred/places.jsonl is not a regular file.\n"
+        );
     }
 
     /// A project whose one unit shows `count` values no one can translate.
@@ -6069,7 +6831,7 @@ mod tests {
         let stopping = paths
             .iter()
             .map(|path| crate::test_support::blocking("sink-value-dynamic", path, 1));
-        let failure = IdentityFailure::Blocked(stopping.collect(), Vec::new());
+        let failure = IdentityFailure::Blocked(stopping.collect(), Vec::new(), Box::default());
         in_context(|context| {
             let context = Context {
                 words: "status",
@@ -6222,13 +6984,27 @@ mod tests {
             )),
             "{init}"
         );
+        // That of settling only a part is said once, last here, and before the command
+        // that goes on in a report without steps.
+        let shows = "\"Putting off what is not settled\" in";
+        assert!(
+            init.ends_with(&format!(
+                "\n  Whether to settle only a part of the text now is for a person to decide; {shows} this file shows how:\n    node_modules/intlify/README.md\n"
+            )),
+            "{init}"
+        );
+        assert_eq!(init.matches(shows).count(), 1, "{init}");
         let update = output("registry update --cwd app");
         assert!(
             update.contains(&format!(
-                "{listed}To list what is left in the first file to settle, run:\n    intlify status --path src/b.ts --cwd app\n"
+                "{listed}Whether to settle only a part of this now is for a person to decide: {shows} node_modules/intlify/README.md shows how\n\nTo list what is left in the first file to settle, run:\n    intlify status --path src/b.ts --cwd app\n"
             )),
             "{update}"
         );
+        assert_eq!(update.matches(shows).count(), 1, "{update}");
+        // One who is shown all there is in a part has no such choice to make.
+        let part = output("status --cwd app --path src/b.ts");
+        assert!(!part.contains(shows), "{part}");
     }
 
     #[test]

@@ -23,7 +23,7 @@
 | Member | What it holds |
 | --- | --- |
 | `schemaVersion` | The string `"0"`. |
-| `profiles` | One profile under each ID. A command reads the only one, or the one `--profile` names. They share the registry and the Store beside the file, so they describe one project: `projectId`, `selectionScope`, and `defaultSourceLocale` are the same in each. |
+| `profiles` | One profile under each ID. A command reads the only one, or the one `--profile` names. They share the registry, the Store, and the record of the [places that are put off](./commands.md#places-that-are-put-off) beside the file, so they describe one project: `projectId`, `selectionScope`, and `defaultSourceLocale` are the same in each. Update the registry with one that reads every file, since an update retires each message of the files its profile leaves out. |
 | `projectId` | The project's ID, an identity: lowercase letters, digits, `.`, `_`, and `-`, starting and ending with a letter or a digit. The registry belongs to it. |
 | `selectionScope` | The part of the project the registry covers, an identity such as `mail.web`. |
 | `requestedLocales` | The locales the application is built for, each named once. The source locale is one of them, unless the application is never shown as it is written. |
@@ -58,7 +58,7 @@ A project may have 16,384 messages, a text that several places share with `mf2` 
 
 ## Asking about every string
 
-Intlify asks about each string of the source files that it cannot tell is text a reader sees (`text-undecided`), or about each text in it where it is markup (`markup-text-undecided`), but for one that reads as a name, as [the README](../README.md#strings-nothing-decides-about) shows, and a production build stops while one is undecided. `"sources": { "textCheck": "off" }` turns this off for the whole project, for one that finds such strings another way; `intlify init --no-register` writes it. Text nobody decided about is then shown as written without a word, but where Intlify knows text is shown, such as `textContent` or `alert()`, anything but a decided value still stops.
+Intlify asks about each string of the source files that it cannot tell is text a reader sees (`text-undecided`), or about each text in it where it is markup (`markup-text-undecided`), but for one that reads as a name, as [the README](../README.md#strings-nothing-decides-about) shows, and a production build stops while one is undecided that is not [put off](./commands.md#places-that-are-put-off). `"sources": { "textCheck": "off" }` turns this off for the whole project, for one that finds such strings another way; `intlify init --no-register` writes it. Text nobody decided about is then shown as written without a word, but where Intlify knows text is shown, such as `textContent` or `alert()`, anything but a decided value still stops. Where that is put off, a string written into it later is asked about all the same, since nothing else would tell of it. So `intlify defer` puts off each string that is there with it, and with that each other of the file that reads the same: the record would not tell one written later from it.
 
 ## Falling back to another locale
 

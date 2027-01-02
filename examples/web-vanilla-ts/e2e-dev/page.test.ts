@@ -7,6 +7,8 @@ import { chromium } from 'playwright'
 import { createLogger, createServer } from 'vite-plus'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vite-plus/test'
 
+import { adding, deferring } from './files'
+
 import type { UnlocalizedText } from 'intlify/dev'
 import type { IntlifyOptions } from 'intlify/vite'
 import type { Browser, Page } from 'playwright'
@@ -20,8 +22,8 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const closing: (() => Promise<void>)[] = []
 let browser: Browser
 
-/** The page, with the warnings of its console and of the server's log, and the errors of the log. */
-type Opened = { page: Page; said: string[]; logged: string[]; failed: string[] }
+/** The page, with the warnings of its console and of the server's log, the errors of the log, and what else it told. */
+type Opened = { page: Page; said: string[]; logged: string[]; failed: string[]; told: string[] }
 
 /**
  * Open the example on a dev server of its own.
@@ -41,12 +43,16 @@ async function opened(
   const { base = '/', bundledDev = false, forwardConsole = false } = serving
   const logged: string[] = []
   const failed: string[] = []
+  const told: string[] = []
   const logger = createLogger('warn')
   logger.warn = message => {
     logged.push(message)
   }
   logger.error = message => {
     failed.push(message)
+  }
+  logger.info = message => {
+    told.push(message)
   }
   const server = await createServer({
     root,
@@ -69,7 +75,7 @@ async function opened(
   })
   await page.goto(server.resolvedUrls?.local[0] ?? '')
   await page.waitForSelector('#save:not(:empty)')
-  return { page, said, logged, failed }
+  return { page, said, logged, failed, told }
 }
 
 /**
@@ -210,18 +216,74 @@ describe('the check of the running page', () => {
   })
 
   test('works on a page whose address has a space and letters of any script', async () => {
-    const file = join(root, '受信 箱.html')
-    writeFileSync(file, '<!doctype html><title translate="no">Inbox</title>')
-    try {
+    const inbox = '<!doctype html><title translate="no">Inbox</title>'
+    await adding({ '受信 箱.html': inbox }, async () => {
       const example = await opened()
       const { page, failed } = example
       await page.goto(new URL('受信 箱.html', page.url()).href)
       await writePast(page)
       await saidInBoth(example)
       expect(failed).toEqual([])
-    } finally {
-      rmSync(file, { force: true })
-    }
+    })
+  })
+
+  test('says nothing of what is put off, and names what is not', async () => {
+    const places = [
+      { kind: 'text-undecided', text: "'Put off'" },
+      { kind: 'text-undecided', text: '`${count} left`' },
+      { kind: 'markup-text', text: '`Read <a href="#${count}">the guide</a> first`' },
+      // Markup that goes on in a tag, and a text that starts with the sign that ends one.
+      { kind: 'markup-text-undecided', text: '>Close it' },
+      { kind: 'text-unfollowed', text: 'row' },
+      { kind: 'text-unfollowed', text: "'> Inbox'" }
+    ].map(place => ({ path: 'src/later.ts', ...place }))
+    const later = `export function show(count: number): void {
+  const status = document.createElement('p')
+  status.append('Put off', '. ', \`\${count} left\`, '. ', ['Forgotten'].join())
+  const note = document.createElement('p')
+  note.innerHTML = \`Read <a href="#\${count}">the guide</a> first\`
+  let row = '<button value=' + count
+  row += '>Close it</button>'
+  const list = document.createElement('p')
+  list.innerHTML = row
+  const [path, title] = [document.createElement('p'), document.createElement('p')]
+  path.append('> Inbox')
+  title.append(['Inbox'].join())
+  document.body.append(status, note, list, path, title)
+}
+`
+    await adding({ 'src/later.ts': later, ...deferring(places) }, async () => {
+      const example = await opened()
+      await expect
+        .poll(() => example.told.filter(line => line.includes('Deferred')))
+        .toEqual([
+          '[intlify] Deferred: 6 places in 1 file are not settled yet; `intlify status --deferred --profile web-app` lists them'
+        ])
+      // As text: a test runner may rewrite an \`import()\` in a function it runs.
+      await example.page.evaluate("import('/src/later.ts').then(({ show }) => show(3))")
+      await saidInBoth(example)
+      const [report] = reports(example.said)
+      expect(report).toContain("'Forgotten'")
+      expect(report).toContain("'Inbox'")
+      expect(report).not.toMatch(/Put off|left|Read|guide|first|Close|> Inbox/u)
+      // A test that asks is told of each.
+      const texts = (await unlocalizedText(example.page)).map(({ text }) => text)
+      expect(texts).toEqual(expect.arrayContaining(['Put off', '3 left', 'the guide', 'Forgotten']))
+    })
+  })
+
+  test('names of another page the text that is not put off alone, as the server does', async () => {
+    const about =
+      '<!doctype html>\n<html lang="en">\n  <body>\n    <h1>About us</h1>\n    <p>Our team</p>\n  </body>\n</html>\n'
+    const places = [{ path: 'about.html', kind: 'page-text', text: 'About us' }]
+    await adding({ 'about.html': about, ...deferring(places) }, async () => {
+      const example = await opened()
+      await example.page.goto(new URL('about.html', example.page.url()).href)
+      await saidInBoth(example)
+      await expect.poll(() => example.logged.join('\n')).toContain("about.html:5:8  'Our team'")
+      expect(reports(example.said)[0]).toContain("body > p  'Our team'")
+      expect([...example.said, ...example.logged].join('\n')).not.toContain('About us')
+    })
   })
 
   test.each([{ devCheck: true }, { devCheck: false }])(
@@ -250,27 +312,20 @@ describe('the check of the running page', () => {
     { kind: 'a script', options: '' },
     { kind: 'a module', options: ", { type: 'module' }" }
   ])('leaves a worker that is $kind running', async ({ options }) => {
-    const [starting, worker] = ['ready.ts', 'ready-worker.ts'].map(name => join(root, 'src', name))
-    writeFileSync(
-      starting,
-      `export const ready = new Promise((resolve, reject) => {
+    const starting = `export const ready = new Promise((resolve, reject) => {
   const worker = new Worker(new URL('./ready-worker.ts', import.meta.url)${options})
   worker.addEventListener('message', ({ data }) => resolve(data))
   worker.addEventListener('error', ({ message }) => reject(new Error(message)))
   worker.postMessage(3)
 })
 `
-    )
-    writeFileSync(
-      worker,
-      `import { noIntent } from 'intlify'
+    const worker = `import { noIntent } from 'intlify'
 
 addEventListener('message', ({ data }) => {
   postMessage(noIntent(\`\${data} items ready\`, 'data for the page'))
 })
 `
-    )
-    try {
+    await adding({ 'src/ready.ts': starting, 'src/ready-worker.ts': worker }, async () => {
       const { page } = await opened()
       // The page is loaded again if the server hears of the new files late.
       await expect
@@ -278,10 +333,7 @@ addEventListener('message', ({ data }) => {
           timeout: 5000
         })
         .toBe('3 items ready')
-    } finally {
-      rmSync(starting, { force: true })
-      rmSync(worker, { force: true })
-    }
+    })
   })
 
   test('says nothing with devCheck off, and a test may still ask', async () => {

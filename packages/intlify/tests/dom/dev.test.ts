@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import { unlocalizedText } from '../../src/dev.ts'
+import { checkPage } from '../../src/page.ts'
 import { kept, recorded } from '../../src/passed.ts'
 
 const { title } = document
@@ -57,6 +58,17 @@ describe('unlocalizedText', () => {
       { text: 'Saved', element: 'body > main > p:nth-of-type(1)', attribute: null },
       { text: 'Saved', element: 'body > main > p:nth-of-type(2)', attribute: null }
     ])
+  })
+
+  test('what is put off is given too, though the check of the page tells of none of it', () => {
+    const warn = vi.spyOn(console, 'warn')
+    main.innerHTML = `<h1>Inbox</h1><p>Open 3 items</p><p>${kept('Ada')} Loading</p>`
+    const stop = checkPage(true, ['Inbox', 'Open ', ' items', 'Loading'])
+    const texts = unlocalizedText().map(({ text }) => text)
+    stop()
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+    expect(texts).toEqual(['Inbox', 'Open 3 items', 'Ada Loading'])
   })
 
   test('a text of a locale the page showed before has passed, unless the page’s locale is named', () => {

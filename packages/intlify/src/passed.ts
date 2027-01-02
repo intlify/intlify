@@ -20,7 +20,7 @@
  * @module
  */
 
-import { holdsTag } from './markup.ts'
+import { holdsTag, withTag } from './markup.ts'
 import { add, holdMessage, holds, isMadeOf, noTexts, ownOf, readMarkup } from './texts.ts'
 
 import type { Texts } from './texts.ts'
@@ -33,6 +33,17 @@ type Passed = {
   /** The texts `noIntent()` keeps as written: for good, those the source holds. */
   readonly written: Texts
   /** The lines the page showed that are made of several texts, of whichever locale. */
+  readonly made: Texts
+}
+
+/**
+ * Texts that count besides those that passed for the one who asks with them,
+ * and for no other, such as those of what the project's author put off.
+ */
+export type Besides = {
+  /** The texts, for good. */
+  readonly texts: Texts
+  /** The lines the page showed that are made of several texts, of these or of those that passed. */
   readonly made: Texts
 }
 
@@ -66,6 +77,21 @@ export function recordOf(): Passed {
  */
 export function givenLocales(): string[] {
   return [...recordOf().given.keys()]
+}
+
+/**
+ * Texts to {@link hasPassed | ask with}, as the source spells them, each with
+ * a U+0000 for what it does not, such as a value.
+ *
+ * @param texts - The texts.
+ * @returns What to ask with.
+ */
+export function besides(texts: readonly string[]): Besides {
+  const held = { texts: noTexts(), made: noTexts() }
+  for (const text of texts.flatMap(text => [text, ...withTag(text)])) {
+    add(held.texts, text, true)
+  }
+  return held
 }
 
 /**
@@ -176,17 +202,28 @@ export function recorded(module: LocaleModule): LocaleModule {
  *
  * A text with a tag in it counts too where a tag of the page's own may be
  * text, once HTML that passed {@link Texts.takesTags | stopped in one}: that
- * may have taken it in.
+ * may have taken it in. HTML that only counts besides has not, as the source
+ * spells all of it.
+ *
+ * Of the texts that count besides, a letter alone that has a case only ends a
+ * word: with some of them, most words in capitals would be made of them.
  *
  * @param text - The text.
  * @param locale - The locale whose texts count, besides those that stay as written; the texts of every locale without it.
  * @param mayHoldTag - Whether a tag in HTML may be text where the page holds the text.
+ * @param beside - The texts that count besides, if any.
  * @returns Whether it is.
  */
-export function hasPassed(text: string, locale?: string, mayHoldTag = false): boolean {
-  const { given, written, made } = recordOf()
+export function hasPassed(
+  text: string,
+  locale?: string,
+  mayHoldTag = false,
+  beside?: Besides
+): boolean {
+  const { given, written } = recordOf()
+  const { made } = beside ?? recordOf()
   const all = [...given.values()]
-  const counted = locale === undefined ? all : [given.get(locale) ?? noTexts()]
+  const asked = locale === undefined ? all : [given.get(locale) ?? noTexts()]
   if (locale !== undefined) {
     // What another locale gave is told from what is kept in HTML too.
     all.forEach(readMarkup)
@@ -194,16 +231,17 @@ export function hasPassed(text: string, locale?: string, mayHoldTag = false): bo
   // Asked of a line that none of those holds.
   const isLeft = (line: number): boolean =>
     !written.lasting.has(line) && all.some(texts => holds(texts, line))
-  const among = [written, ...counted]
+  const passed = [written, ...asked]
   return (
     isMadeOf(
       text,
-      among,
-      line =>
-        counted.some(texts => holds(texts, line) || holds(texts, -line)) ||
+      beside === undefined ? passed : [...passed, beside.texts],
+      (line, isInWord) =>
+        asked.some(texts => holds(texts, line) || holds(texts, -line)) ||
+        (beside !== undefined && !isInWord && holds(beside.texts, line)) ||
         (holds(written, line) && !isLeft(line)),
       locale === undefined ? made : undefined
     ) ||
-    (mayHoldTag && holdsTag(text) && among.some(({ takesTags }) => takesTags))
+    (mayHoldTag && holdsTag(text) && passed.some(({ takesTags }) => takesTags))
   )
 }

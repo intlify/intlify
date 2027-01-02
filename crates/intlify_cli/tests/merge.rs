@@ -4,7 +4,8 @@
 //! What Git makes of the sources of a project whose registry is kept beside
 //! them, where a branch that moved a source and one that changed it come
 //! together. The registry holds a copy of each source, which Git must not take
-//! for the place the source went to.
+//! for the place the source went to. And what it makes of the record of what each
+//! branch put off, which it merges itself.
 
 use std::env;
 use std::fs;
@@ -18,6 +19,7 @@ mod common;
 use common::{read, write};
 
 const REGISTRY: &str = ".intlify/registry/artifacts/registry.json";
+const DEFERRED: &str = ".intlify/deferred/places.jsonl";
 
 /// Run Git in `dir`, with none of the settings of whoever runs the tests, nor
 /// what a hook that runs them says of its own repository.
@@ -278,7 +280,31 @@ fn what_a_branch_wrote_in_an_empty_source_is_applied_where_another_moved_it() {
     );
 }
 
-/// The way back from a conflict in the registry, with the command the README
+/// Settle a merge that stopped at the registry with the commands that the README
+/// gives, once the conflicts of the sources are settled.
+fn settle_the_merge(dir: &Path) {
+    let readme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/intlify/README.md");
+    let readme = read(&readme);
+    let commands = readme
+        .split("```sh\n")
+        .find(|block| block.starts_with("git restore "))
+        .and_then(|block| block.split("```").next())
+        .expect("the README gives the commands");
+    for command in commands.lines() {
+        // A quoted word of them has no space in it.
+        let words = command.split(' ').map(|word| word.trim_matches('"'));
+        let words: Vec<&str> = words.collect();
+        if words[0] == "git" {
+            git(dir, &words[1..]);
+        } else {
+            assert_eq!(words[0], "intlify", "{command}");
+            let done = intlify_cli::run(words[1..].iter().copied(), dir);
+            assert_eq!(done.exit_code, 0, "{command}: {}", done.stderr);
+        }
+    }
+}
+
+/// The way back from a conflict in the registry, with the commands the README
 /// gives.
 #[test]
 fn the_registry_is_restored_where_one_side_has_no_copy_of_a_source() {
@@ -300,15 +326,144 @@ fn the_registry_is_restored_where_one_side_has_no_copy_of_a_source() {
     assert!(!run_git(dir, &["merge", "--no-edit", "changed"])
         .status
         .success());
-    let readme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/intlify/README.md");
-    let readme = read(&readme);
-    let restore = readme
-        .lines()
-        .find_map(|line| line.strip_prefix("git restore "))
-        .expect("the README gives the command");
-    let args: Vec<&str> = ["restore"].into_iter().chain(restore.split(' ')).collect();
-    git(dir, &args);
     // The conflict of the source is settled as this side has it.
     git(dir, &["rm", "--quiet", "src/help.ts"]);
+    settle_the_merge(dir);
     assert_kept(dir, &before);
+}
+
+/// A source with `count` functions that each return a string of `name` nothing
+/// says a reader sees.
+fn unsettled(name: &str, count: usize) -> String {
+    let functions = (0..count).map(|at| {
+        format!("export function a{at}(): string {{\n  return 'Row {at} of {name}'\n}}\n")
+    });
+    functions.collect::<Vec<_>>().join("\n")
+}
+
+/// Settle the string in the function `at` of the `file` with some.
+fn settle(dir: &Path, file: &str, at: usize) {
+    let path = dir.join(file);
+    let source = read(&path);
+    let own = source
+        .lines()
+        .find(|line| line.starts_with(&format!("  return 'Row {at} ")));
+    let own = own.expect("it is there");
+    let text = own.strip_prefix("  return ").unwrap();
+    let import = "import { intent } from 'intlify'\n";
+    let rest = source.strip_prefix(import).unwrap_or(&source);
+    let settled = rest.replace(own, &format!("  return intent({text})"));
+    fs::write(path, format!("{import}{settled}")).unwrap();
+}
+
+/// Run `intlify` with `args`, which is to do what it is asked.
+fn done(dir: &Path, args: &[&str]) {
+    let ran = intlify_cli::run(args.iter().copied(), dir);
+    assert_eq!(ran.exit_code, 0, "{args:?}: {}", ran.stderr);
+}
+
+/// Check that `count` places are deferred in `dir`, that nothing else is left to
+/// settle, and that the record has no more than those.
+fn assert_deferred(dir: &Path, count: usize) {
+    let status = intlify_cli::run(["status", "--json"], dir);
+    assert_eq!(status.exit_code, 0, "{}", status.stderr);
+    let status: Value = serde_json::from_str(&status.stdout).unwrap();
+    assert_eq!(status["warnings"].as_array().map(Vec::len), Some(0));
+    assert_eq!(status["deferred"]["count"], count);
+    assert_eq!(status["deferred"]["gone"].as_array().map(Vec::len), Some(0));
+}
+
+/// Merge the branch `other` into the one that is checked out. It stops at the
+/// registry, and not at the record of what is put off.
+fn merge_up_to_the_registry(dir: &Path, other: &str) {
+    assert!(!run_git(dir, &["merge", "--no-edit", other])
+        .status
+        .success());
+    let left = run_git(dir, &["diff", "--name-only", "--diff-filter=U"]).stdout;
+    let left = String::from_utf8(left).unwrap();
+    assert!(
+        left.lines()
+            .all(|file| file.starts_with(".intlify/registry/")),
+        "{left}"
+    );
+    assert!(!read(&dir.join(DEFERRED)).contains("<<<<<<<"));
+}
+
+#[test]
+fn what_each_branch_puts_off_stays_so_where_they_are_merged() {
+    let project = repository([
+        ("src/help.ts", source("help")),
+        ("src/page.ts", source("page")),
+        ("src/names.ts", unsettled("names", 5)),
+        ("src/lists.ts", unsettled("lists", 7)),
+    ]);
+    let dir = project.path();
+    for (branch, changed, file) in [
+        ("names", "src/help.ts", "src/names.ts"),
+        ("lists", "src/page.ts", "src/lists.ts"),
+    ] {
+        git(dir, &["checkout", "--quiet", "-b", branch, "main"]);
+        let source = read(&dir.join(changed)).replace("'The one of", "'The first of");
+        write(&dir.join(changed), &source);
+        done(dir, &["defer", "--path", file]);
+        done(dir, &["registry", "update"]);
+        commit(dir, "change a message, and put places off");
+    }
+    merge_up_to_the_registry(dir, "names");
+    settle_the_merge(dir);
+    commit(dir, "merge");
+    assert_deferred(dir, 12);
+}
+
+#[test]
+fn what_either_branch_settles_is_deferred_no_more_where_they_are_merged() {
+    let project = repository([
+        ("src/names.ts", unsettled("names", 6)),
+        ("src/lists.ts", unsettled("lists", 6)),
+    ]);
+    let dir = project.path();
+    done(dir, &["defer", "--all"]);
+    done(dir, &["registry", "update"]);
+    commit(dir, "put places off");
+    for (branch, settled) in [
+        ("first", [("src/names.ts", 0), ("src/lists.ts", 5)]),
+        ("last", [("src/names.ts", 5), ("src/lists.ts", 0)]),
+    ] {
+        git(dir, &["checkout", "--quiet", "-b", branch, "main"]);
+        for (file, at) in settled {
+            settle(dir, file, at);
+        }
+        done(dir, &["registry", "update"]);
+        commit(dir, "settle two places");
+        assert_deferred(dir, 10);
+    }
+    merge_up_to_the_registry(dir, "first");
+    settle_the_merge(dir);
+    // Both are staged with the rest, so nothing is left to add.
+    git(dir, &["commit", "--quiet", "--no-edit"]);
+    let left = run_git(dir, &["status", "--porcelain"]).stdout;
+    assert_eq!(String::from_utf8(left).unwrap(), "");
+    assert_deferred(dir, 8);
+}
+
+#[test]
+fn a_merge_that_is_given_up_leaves_what_was_deferred_as_it_was() {
+    let project = repository([
+        ("src/names.ts", unsettled("names", 6)),
+        ("src/lists.ts", unsettled("lists", 6)),
+    ]);
+    let dir = project.path();
+    for (branch, file) in [("names", "src/names.ts"), ("lists", "src/lists.ts")] {
+        git(dir, &["checkout", "--quiet", "-b", branch, "main"]);
+        settle(dir, file, 0);
+        done(dir, &["defer", "--path", file]);
+        done(dir, &["registry", "update"]);
+        commit(dir, "settle one place, and put the others off");
+    }
+    let before = read(&dir.join(DEFERRED));
+    merge_up_to_the_registry(dir, "names");
+    settle_the_merge(dir);
+    assert_ne!(read(&dir.join(DEFERRED)), before);
+    git(dir, &["merge", "--abort"]);
+    assert_eq!(read(&dir.join(DEFERRED)), before);
 }

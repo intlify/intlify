@@ -23,14 +23,16 @@
 
 use std::borrow::Cow;
 use std::fs;
-use std::io::{self, Read as _};
+use std::io::Read as _;
 use std::path::Path;
 
 use intlify_authoring::explanation::Explanation;
 use intlify_authoring_js::markup::{collapsed, held_in, Held, Run};
 
-use crate::identity::Warning;
+use crate::deferred::{Answer, Deferrable, Record};
+use crate::identity::{About, Warning};
 use crate::kept::{Kept, KeptBy};
+use crate::names::{self, Directories};
 use crate::place::{on_one_line, Lines, Place};
 use crate::sources::MODULE_UNREAD;
 
@@ -54,55 +56,105 @@ pub const PAGE_TEXT: Explanation = Explanation {
 /// to do about it.
 pub const PAGE_UNREAD: Explanation = Explanation {
     code: "page-unread",
-    meaning: "`index.html` is not read, so its text is not checked; a page is read when it is a regular file of UTF-8 text of at most 1 MiB in the project.",
-    fix: "Keep `index.html` a regular file of UTF-8 text of at most 1 MiB in the project, with its UI text written in source files.",
+    meaning: "The page is not read, so its text is not checked; a page is read when its path names one regular file of UTF-8 text of at most 1 MiB in the project.",
+    fix: "Keep the page a regular file of UTF-8 text of at most 1 MiB in the project, with its UI text written in source files.",
 };
 
-/// The warnings of the page of the project at `root`, as
-/// [`warnings_in_page`] gives them; none without a page, and one that says
-/// why for a page that is there and not read.
-pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
-    let source = match read_page(root) {
-        Ok(Some(source)) => source,
-        Ok(None) => return Vec::new(),
-        Err(why) => {
-            return vec![Warning::explained_by(
-                Place {
-                    path: PAGE.to_owned(),
-                    line: 1,
-                    column: 1,
-                    text: why.to_owned(),
-                },
-                &PAGE_UNREAD,
-                None,
-            )];
-        }
-    };
-    warnings_in_page(PAGE, &source)
+/// What is told of a page.
+#[derive(Debug, Default)]
+pub struct Told {
+    /// A warning for each run of text a reader sees and each attribute a reader
+    /// is told, outside an element marked `translate="no"`; and one for each
+    /// module written in it.
+    pub warnings: Vec<Warning>,
+    /// Those whose author put them off, which are not among the others.
+    pub put_off: Vec<Warning>,
+    /// The places whose author may put them off, those that did among them;
+    /// `None` of a page that could not be read.
+    pub(crate) found: Option<Vec<Deferrable>>,
+    /// The text of each place that is put off, as the page holds it.
+    pub(crate) texts: Vec<String>,
 }
 
-/// A warning for each run of text a reader sees in the page at `path`, which
-/// holds `source`, and each attribute a reader is told, outside an element
-/// marked `translate="no"`; and one for each module written in it.
+/// What is told of the page of the project at `root`, as [`told_once_read`]
+/// gives it.
+pub(crate) fn told_of_page(root: &Path, record: &Record) -> Option<Told> {
+    told_once_read(PAGE, read_page(root), record)
+}
+
+/// What is told of each page of the project at `root` besides `index.html` that
+/// `record` names, as [`told_once_read`] gives it, with its path. Only a build
+/// knows which pages it serves, so a command knows of one once its author named
+/// it to `intlify defer`.
+pub(crate) fn told_of_others(root: &Path, record: &Record) -> Vec<(String, Told)> {
+    let mut directories = Directories::default();
+    let others = record.paths().filter(|path| is_other_page(path));
+    let told = others.filter_map(|path| {
+        let page = read_page_at(&mut directories, root, path);
+        Some((path.to_owned(), told_once_read(path, page, record)?))
+    });
+    told.collect()
+}
+
+/// What is told of the `page` at `path`, as [`told_of`] gives it, or a warning
+/// that says why for one that is there and not read; `None` where there is
+/// none.
+fn told_once_read(path: &str, page: PageRead, record: &Record) -> Option<Told> {
+    let why = match page {
+        Ok(Some(source)) => return Some(told_of(path, &source, record)),
+        Ok(None) => return None,
+        Err(why) => why,
+    };
+    let place = Place {
+        path: path.to_owned(),
+        line: 1,
+        column: 1,
+        text: why.to_owned(),
+    };
+    Some(Told {
+        warnings: vec![Warning::explained_by(place, &PAGE_UNREAD, None)],
+        ..Told::default()
+    })
+}
+
+/// What is told of the page at `path`, which holds `source`, whose author put
+/// off what `record` has.
 #[must_use]
-pub fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
+pub fn told_of(path: &str, source: &str, record: &Record) -> Told {
     let lines = Lines::of(Cow::Borrowed(source));
-    let warned = |at: usize, text: String, explanation: &Explanation| {
-        let place = place_of(&lines, path, at, &text);
-        (at, Warning::explained_by(place, explanation, None))
+    let warned = |at: usize, text: &str, explanation: &Explanation, about: Option<About>| {
+        let place = place_of(&lines, path, at, text);
+        (at, Warning::explained_by(place, explanation, about))
     };
     let Held { runs, modules } = held_in(source);
-    let mut found: Vec<(usize, Warning)> = runs
-        .into_iter()
-        .filter(|run| !run.kept)
-        .map(|run| warned(run.at, quoted(&run.text), &PAGE_TEXT))
-        .chain(modules.into_iter().map(|(start, end)| {
-            let tag = source[start..end].split_whitespace().collect::<Vec<_>>();
-            warned(start, shortened(&tag.join(" ")), &MODULE_UNREAD)
-        }))
+    let runs: Vec<Run> = runs.into_iter().filter(|run| !run.kept).collect();
+    let found: Vec<Deferrable> = runs
+        .iter()
+        .map(|run| Deferrable::of_page(&run.text))
         .collect();
-    found.sort_by_key(|(at, _)| *at);
-    found.into_iter().map(|(_, warning)| warning).collect()
+    let mut warnings: Vec<(usize, Warning)> = Vec::new();
+    let (mut put_off, mut texts) = (Vec::new(), Vec::new());
+    for (run, answer) in runs.into_iter().zip(record.answers(path, &found)) {
+        let (at, warning) = warned(run.at, &quoted(&run.text), &PAGE_TEXT, answer.about());
+        match answer {
+            Answer::PutOff => {
+                put_off.push(warning);
+                texts.push(run.read);
+            }
+            Answer::Told | Answer::TooMany { .. } => warnings.push((at, warning)),
+        }
+    }
+    warnings.extend(modules.into_iter().map(|(start, end)| {
+        let tag = source[start..end].split_whitespace().collect::<Vec<_>>();
+        warned(start, &shortened(&tag.join(" ")), &MODULE_UNREAD, None)
+    }));
+    warnings.sort_by_key(|(at, _)| *at);
+    Told {
+        warnings: warnings.into_iter().map(|(_, warning)| warning).collect(),
+        put_off,
+        found: Some(found),
+        texts,
+    }
 }
 
 /// The text the page of the project at `root` keeps as written on purpose:
@@ -169,25 +221,52 @@ fn quoted(text: &str) -> String {
 
 /// Whether the project at `root` has a page, whether that can be read or not.
 pub(crate) fn has_page(root: &Path) -> bool {
-    let found = fs::symlink_metadata(root.join(PAGE));
-    !matches!(found, Err(error) if error.kind() == io::ErrorKind::NotFound)
+    names::is_there(&root.join(PAGE))
 }
 
 /// What the page of a project holds, when there is one, or why it cannot be
 /// read.
 pub(crate) type PageRead = Result<Option<String>, &'static str>;
 
-/// The page of the project at `root`: none when there is none, and why it
-/// is not read when it is not a regular file of UTF-8 text of at most
-/// [`MAX_PAGE_BYTES`] in the project. A link is read where it leads, when
-/// that is in the project.
+/// The page of the project at `root`, as [`read_page_at`] reads another.
 pub(crate) fn read_page(root: &Path) -> PageRead {
+    read(root, &root.join(PAGE))
+}
+
+/// Whether the file at `path` is a page, by its name.
+pub(crate) fn is_page(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|name| name == "html")
+}
+
+/// Whether the file at `path` is a page that a build may serve besides that of
+/// the project.
+pub(crate) fn is_other_page(path: &str) -> bool {
+    is_page(path) && path != PAGE
+}
+
+/// The page at `path`, which is composed, in the project at `root`: none when
+/// there is none, and why it is not read when there are two, or when it is not a
+/// regular file of UTF-8 text of at most [`MAX_PAGE_BYTES`] in the project. A
+/// link is read where it leads, when that is in the project.
+pub(crate) fn read_page_at(directories: &mut Directories, root: &Path, path: &str) -> PageRead {
+    const TWO: &str = "another page has the same path but for how a letter with a mark, such as `é`, is spelled, and the record of what is deferred cannot tell the two apart; rename one";
+    match &*directories.all_at(root, path) {
+        [] => Ok(None),
+        [at] => read(root, at),
+        _ => Err(TWO),
+    }
+}
+
+/// The page that is `at` a path below `root`, as [`read_page_at`] reads it.
+fn read(root: &Path, at: &Path) -> PageRead {
     const UNREADABLE: &str = "it cannot be read";
     const TOO_LARGE: &str = "it is larger than 1 MiB";
-    if !has_page(root) {
+    if !names::is_there(at) {
         return Ok(None);
     }
-    let (Ok(real), Ok(base)) = (fs::canonicalize(root.join(PAGE)), fs::canonicalize(root)) else {
+    let (Ok(real), Ok(base)) = (fs::canonicalize(at), fs::canonicalize(root)) else {
         return Err(UNREADABLE);
     };
     if !real.starts_with(&base) {
@@ -225,6 +304,17 @@ fn shortened(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The warnings of a page at `path` that holds `source`.
+    fn warnings_in_page(path: &str, source: &str) -> Vec<Warning> {
+        super::told_of(path, source, &Record::default()).warnings
+    }
+
+    /// The warnings of the page of the project at `root`.
+    fn page_warnings(root: &Path) -> Vec<Warning> {
+        let told = told_of_page(root, &Record::default());
+        told.map(|told| told.warnings).unwrap_or_default()
+    }
 
     /// Each warning of a page as its code, its place, and the text there.
     fn told_of(source: &str) -> Vec<String> {
@@ -532,6 +622,63 @@ mod tests {
             .iter()
             .map(|warning| warning.place.to_string())
             .collect()
+    }
+
+    #[test]
+    fn a_page_is_gone_where_its_directory_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = || read_page_at(&mut Directories::default(), dir.path(), "about/index.html");
+        assert_eq!(read(), Ok(None));
+        // Another file may have the name of the directory since.
+        fs::write(dir.path().join("about"), "").unwrap();
+        assert_eq!(read(), Ok(None));
+    }
+
+    #[test]
+    fn a_page_that_goes_while_others_are_read_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["about.html", "menu.html"] {
+            fs::write(dir.path().join(name), name).unwrap();
+        }
+        let mut directories = Directories::default();
+        let mut read = |path| read_page_at(&mut directories, dir.path(), path);
+        assert_eq!(read("about.html"), Ok(Some("about.html".to_owned())));
+        fs::remove_file(dir.path().join("menu.html")).unwrap();
+        assert_eq!(read("menu.html"), Ok(None));
+    }
+
+    #[test]
+    fn a_page_that_is_put_off_is_not_read_beside_another_of_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let (apart, composed) = ("e\u{301}te\u{301}.html", "\u{e9}t\u{e9}.html");
+        fs::write(dir.path().join(apart), "<p>Menu</p>").unwrap();
+        let mut record = Record::default();
+        let found = [Deferrable::of_page("Menu")];
+        assert_eq!(record.add(composed, &found, |_| true).len(), 1);
+        let told = || {
+            let others = told_of_others(dir.path(), &record).into_iter();
+            let others = others.map(|(path, told)| {
+                let why = told.warnings.first();
+                let why = why.map(|warning| (warning.reason.clone(), warning.place.to_string()));
+                (path, told.found.is_some(), told.put_off.len(), why)
+            });
+            others.collect::<Vec<_>>()
+        };
+        let as_it_was = vec![(composed.to_owned(), true, 1, None)];
+        assert_eq!(told(), as_it_was);
+        // One file system tells the two apart, and another has one file.
+        fs::write(dir.path().join(composed), "<p>Menu</p>").unwrap();
+        let (reads, others) = (told(), fs::read_dir(dir.path()).unwrap().count());
+        if others == 1 {
+            assert_eq!(reads, as_it_was);
+            return;
+        }
+        let [(_, false, 0, Some((reason, place)))] = reads.as_slice() else {
+            panic!("{reads:?}");
+        };
+        assert_eq!(reason, PAGE_UNREAD.code);
+        let why = format!("{composed}:1:1  another page has the same path but for how");
+        assert!(place.starts_with(&why), "{place}");
     }
 
     #[cfg(unix)]

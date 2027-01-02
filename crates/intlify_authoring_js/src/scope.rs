@@ -4,9 +4,11 @@
 //! One scope's inventory: assembled from the analyses a caller ran, or read
 //! in one call by a caller with nothing to do between the steps.
 
+use std::collections::BTreeSet;
+
 use intlify_authoring::{
-    AuthoringContext, AuthoringLimitKind, Completeness, DeclarationFacts, Diagnostic, Occurrence,
-    UnitOutcome,
+    AuthoringContext, AuthoringLimitKind, ByteRange, Completeness, DeclarationFacts, Diagnostic,
+    Occurrence, SourceSnapshot, UnitOutcome,
 };
 
 use crate::analysis::{analyze_linked_unit, UnitAnalysis};
@@ -15,6 +17,7 @@ use crate::linked::{linked, Linked, Resolve};
 use crate::producer::assembly::{assemble, AssembledInventory};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::hand_over::{established_facts, settle_uses, warn_unassembled, Outputs};
+use crate::producer::record::UnitRecord;
 use crate::producer::unit::{admit_units, SourceUnit, UnitMember};
 use crate::profile::JsAuthoringProfile;
 use crate::workspace::JsAnalysisWorkspace;
@@ -72,8 +75,79 @@ pub fn analyze_scope(
         },
         limits,
         &|_, _| None,
+        &|_| BTreeSet::new(),
     )
 }
+
+/// All that is reported of one unit, for a caller that may put some of it off.
+#[derive(Debug, Clone, Copy)]
+pub struct Reported<'r> {
+    source: &'r SourceSnapshot,
+    diagnostics: &'r [Diagnostic],
+    settled: &'r [ByteRange],
+    forms: &'r [ByteRange],
+    covered: &'r [ByteRange],
+    shown: &'r [ByteRange],
+    comments: &'r [ByteRange],
+}
+
+impl<'r> Reported<'r> {
+    /// Borrow the unit.
+    #[must_use]
+    pub const fn source(&self) -> &'r SourceSnapshot {
+        self.source
+    }
+
+    /// Borrow its diagnostics, in reporting order.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &'r [Diagnostic] {
+        self.diagnostics
+    }
+
+    /// Borrow where its author decided about the text there, in source order:
+    /// each call of an intrinsic and each `mf2` tag, established or refused,
+    /// each string an annotation keeps, and each text that an element marked
+    /// `translate="no"` does. One may be in another.
+    #[must_use]
+    pub const fn settled(&self) -> &'r [ByteRange] {
+        self.settled
+    }
+
+    /// Borrow where each call of an intrinsic and each `mf2` tag is, in source
+    /// order, established or refused: those of [`Self::settled`] whose text is
+    /// Intlify's to show.
+    #[must_use]
+    pub const fn forms(&self) -> &'r [ByteRange] {
+        self.forms
+    }
+
+    /// Borrow where each string is, in source order, that nothing decides about
+    /// and that is in a value a diagnostic is about: it is told of there, and
+    /// of none of them on its own, whether one would be asked about anywhere
+    /// else or reads as a name. None where the profile asks about none.
+    #[must_use]
+    pub const fn covered(&self) -> &'r [ByteRange] {
+        self.covered
+    }
+
+    /// Borrow where each value is, in source order, that is written to a place
+    /// that shows it. Of two parts of one that are left as written, its
+    /// diagnostics may be about the first alone. One may be in another.
+    #[must_use]
+    pub const fn shown(&self) -> &'r [ByteRange] {
+        self.shown
+    }
+
+    /// Borrow where each of its comments is, in source order.
+    #[must_use]
+    pub const fn comments(&self) -> &'r [ByteRange] {
+        self.comments
+    }
+}
+
+/// Given what is reported of a unit, the places in its list of diagnostics of
+/// those the caller puts off.
+pub type PutOff<'p> = dyn Fn(&Reported<'_>) -> BTreeSet<usize> + 'p;
 
 /// The units of one scope: the scope, whether it is complete, its members,
 /// and their source units, as [`admit_units`] and [`assemble_inventory`]
@@ -96,12 +170,19 @@ pub struct ScopeUnits<'s> {
 /// a sink is then traced through the names a unit imports from another, as
 /// that unit exports them, and a use may name an `mf2` declaration another
 /// unit exports, which stays that unit's one declaration.
+///
+/// `put_off` is asked of each unit that could be read, once all that is
+/// reported of it is known. What it names is set aside, and blocks its unit no
+/// more, if that is about a text, or a value, which is shown as it is written.
+/// Anything else that blocks a unit tells of what the unit then lacks, such as a
+/// message, or a use of one, so the unit stays blocked by it.
 pub fn analyze_linked_scope(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
     units: &ScopeUnits<'_>,
     limits: &JsAuthoringLimits,
     resolve: &Resolve<'_>,
+    put_off: &PutOff<'_>,
 ) -> Result<AssembledInventory, ProducerFailure> {
     let admitted = admit_units(
         context,
@@ -131,6 +212,21 @@ pub fn analyze_linked_scope(
     }
     settle_across(&mut analyses, limits)?;
     warn_undecided(&mut analyses, limits)?;
+    for UnitAnalysis { record, .. } in &mut analyses {
+        if record.outcome == UnitOutcome::Failed {
+            continue;
+        }
+        let places = put_off(&Reported {
+            source: &record.source,
+            diagnostics: &record.diagnostics,
+            settled: &record.settled(),
+            forms: &record.forms,
+            covered: &record.covered.all(),
+            shown: &record.shown,
+            comments: &record.comments,
+        });
+        record.put_off(&places);
+    }
     assemble_inventory(
         context,
         profile,
@@ -166,19 +262,23 @@ fn settle_across(
             .collect();
         established.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
         let facts_of = |occurrence: &Occurrence| established_facts(&established, occurrence);
+        let blocking = |record: &UnitRecord| {
+            let reported = record.diagnostics.iter();
+            reported.filter(|one| one.is_blocking()).count()
+        };
         for analysis in analyses.iter_mut() {
             let deferred = std::mem::take(&mut analysis.deferred);
             if deferred.is_empty() {
                 continue;
             }
             let record = &mut analysis.record;
+            let before = blocking(record);
             let settled = record.report(budget, |reporter| {
                 settle_uses(deferred, facts_of, reporter, &|| false)
             });
             let (references, outputs) =
                 settled.map_err(|failure| failure.in_unit(record.source.unit()))?;
-            let blocks = record.diagnostics.iter().any(Diagnostic::is_blocking);
-            if blocks && record.outcome == UnitOutcome::Checked {
+            if blocking(record) > before {
                 record.outcome = UnitOutcome::Blocked;
             }
             record.facts.add_references(references);
@@ -252,13 +352,14 @@ mod tests {
     }
 
     fn supplied<'b>(units: &[(&str, &'b str)]) -> Vec<SourceUnit<'b>> {
+        supplied_as(Grammar::JsModule, units)
+    }
+
+    fn supplied_as<'b>(grammar: Grammar, units: &[(&str, &'b str)]) -> Vec<SourceUnit<'b>> {
         units
             .iter()
             .map(|(unit, text)| {
-                SourceUnit::new(
-                    snapshot(unit, Grammar::JsModule, text.as_bytes()),
-                    text.as_bytes(),
-                )
+                SourceUnit::new(snapshot(unit, grammar, text.as_bytes()), text.as_bytes())
             })
             .collect()
     }
@@ -404,6 +505,7 @@ mod tests {
                 },
                 &limits,
                 &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+                &|_| BTreeSet::new(),
             )?;
             let mut asked: Vec<String> = Vec::new();
             for (unit, detail) in reported(&assembled) {
@@ -546,9 +648,28 @@ mod tests {
     /// Read `units`, which import each other by `./name`, as one complete
     /// scope under `profile`.
     fn linked_with(profile: &JsAuthoringProfile, units: &[(&str, &str)]) -> AssembledInventory {
+        putting_off(profile, units, &|_| BTreeSet::new())
+    }
+
+    /// Read `units` as [`linked_with`] does, but for the diagnostics that
+    /// `put_off` names.
+    fn putting_off(
+        profile: &JsAuthoringProfile,
+        units: &[(&str, &str)],
+        put_off: &PutOff<'_>,
+    ) -> AssembledInventory {
+        putting_off_as(Grammar::JsModule, profile, units, put_off)
+    }
+
+    fn putting_off_as(
+        grammar: Grammar,
+        profile: &JsAuthoringProfile,
+        units: &[(&str, &str)],
+        put_off: &PutOff<'_>,
+    ) -> AssembledInventory {
         let names: Vec<&str> = units.iter().map(|(unit, _)| *unit).collect();
         let membership = members(&names);
-        let supplied = supplied(units);
+        let supplied = supplied_as(grammar, units);
         analyze_linked_scope(
             &context(),
             profile,
@@ -560,6 +681,7 @@ mod tests {
             },
             &generous(),
             &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+            put_off,
         )
         .expect("the scope is read")
     }
@@ -855,6 +977,7 @@ mod tests {
             },
             &limits,
             &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+            &|_| BTreeSet::new(),
         )
         .expect("the scope warns of nothing");
         assert_eq!(reported(&assembled), []);
@@ -1102,6 +1225,7 @@ mod tests {
             },
             &limits,
             &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+            &|_| BTreeSet::new(),
         );
         let exhausted = AuthoringFailure::Limit(AuthoringLimitKind::Diagnostics);
         assert_eq!(
@@ -1130,6 +1254,7 @@ mod tests {
             },
             &limits,
             &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+            &|_| BTreeSet::new(),
         );
         let exhausted = AuthoringFailure::Limit(AuthoringLimitKind::Diagnostics);
         assert_eq!(
@@ -1181,6 +1306,517 @@ mod tests {
         assert_eq!(
             (region.range().start(), region.range().end()),
             (start, start + 8)
+        );
+    }
+
+    /// A profile under which a value written where text is shown stops its
+    /// unit, and a string nothing decides about is warned of.
+    fn asking() -> JsAuthoringProfile {
+        profile()
+            .with_dom_globals([crate::profile::DomGlobal::Document])
+            .with_text_check(true)
+    }
+
+    /// Read `units` under [`asking`], putting off each diagnostic whose detail
+    /// is one of `details`.
+    fn without(units: &[(&str, &str)], details: &[&str]) -> AssembledInventory {
+        putting_off(&asking(), units, &|reported| {
+            let diagnostics = reported.diagnostics().iter();
+            let places = diagnostics.enumerate().filter(|(_, diagnostic)| {
+                let detail = diagnostic.detail();
+                detail.is_some_and(|detail| details.contains(&detail.as_str()))
+            });
+            places.map(|(place, _)| place).collect()
+        })
+    }
+
+    /// The detail of each of `diagnostics`.
+    fn details(diagnostics: &[Diagnostic]) -> Vec<&str> {
+        let details = diagnostics.iter().filter_map(Diagnostic::detail);
+        details.map(intlify_authoring::Detail::as_str).collect()
+    }
+
+    const SHOWS: &str = "document.querySelector('p').textContent = name\n";
+
+    #[test]
+    fn what_is_put_off_blocks_its_unit_no_more() {
+        let units = [("app", SHOWS)];
+        let blocked = without(&units, &[]);
+        assert_eq!(blocked.outcome(), Outcome::Blocked);
+        assert_eq!(details(blocked.diagnostics()), ["sink-value-dynamic"]);
+        assert_eq!(blocked.put_off(), []);
+        let assembled = without(&units, &["sink-value-dynamic"]);
+        assert_eq!(assembled.outcome(), Outcome::Checked);
+        assert!(assembled.checked_inventory().is_some());
+        assert_eq!(assembled.diagnostics(), []);
+        assert_eq!(assembled.put_off(), blocked.diagnostics());
+    }
+
+    #[test]
+    fn a_unit_stays_blocked_by_what_is_not_put_off() {
+        let app = format!("{SHOWS}alert(name)\n");
+        let assembled = without(&[("app", &app)], &["sink-value-dynamic"]);
+        assert_eq!(assembled.outcome(), Outcome::Blocked);
+        assert_eq!(details(assembled.diagnostics()), ["text-unfollowed"]);
+        assert_eq!(details(assembled.put_off()), ["sink-value-dynamic"]);
+    }
+
+    #[test]
+    fn a_warning_that_is_put_off_is_set_aside() {
+        let units = [("app", "export const LABELS = ['Primary', 'Secondary']\n")];
+        let assembled = putting_off(&asking(), &units, &|_| BTreeSet::from([1]));
+        assert_eq!(assembled.outcome(), Outcome::Checked);
+        assert_eq!(details(assembled.diagnostics()), ["text-undecided"]);
+        assert_eq!(details(assembled.put_off()), ["text-undecided"]);
+        let place = |diagnostic: &Diagnostic| match diagnostic.location() {
+            Location::Occurrence(at) => at.range().start(),
+            Location::Region(at) => at.range().start(),
+            Location::Unit(_) => panic!("a string is somewhere in its unit"),
+        };
+        assert!(place(&assembled.diagnostics()[0]) < place(&assembled.put_off()[0]));
+    }
+
+    #[test]
+    fn what_is_put_off_is_given_in_reporting_order() {
+        // The first unit has what is reported once all units are read.
+        let app = text("intent('Read {#b}this{/b}')");
+        let units = [("app", app.as_str()), ("show", SHOWS)];
+        let all = |reported: &Reported<'_>| (0..reported.diagnostics().len()).collect();
+        let order = ["sink-value-dynamic", "markup-not-assembled"];
+        let reported = putting_off(&asking(), &units, &|_| BTreeSet::new());
+        assert_eq!(details(reported.diagnostics()), order);
+        let put_off = putting_off(&asking(), &units, &all);
+        assert_eq!(put_off.put_off(), reported.diagnostics());
+        assert_eq!(put_off.diagnostics(), []);
+    }
+
+    #[test]
+    fn a_unit_with_a_refused_declaration_stays_blocked_whatever_is_put_off() {
+        let app = text("intent('Hello {$name}!')");
+        let units = [("app", app.as_str())];
+        let refused = without(&units, &[]);
+        assert_eq!(refused.outcome(), Outcome::Blocked);
+        let assembled = putting_off(&asking(), &units, &|all| {
+            (0..all.diagnostics().len()).collect()
+        });
+        assert_eq!(assembled.outcome(), Outcome::Blocked);
+        assert_eq!(assembled.diagnostics(), []);
+        assert_eq!(assembled.put_off(), refused.diagnostics());
+    }
+
+    #[test]
+    fn a_unit_lacks_nothing_by_what_is_shown_as_it_is_written() {
+        let module = Grammar::JsModule;
+        for (detail, grammar, app) in [
+            (
+                "attribute-value-dynamic",
+                module,
+                "document.createElement('p').title = name",
+            ),
+            (
+                "markup-text",
+                module,
+                "document.createElement('p').innerHTML = '<b>Save</b>'",
+            ),
+            (
+                "markup-value",
+                module,
+                "document.createElement('p').innerHTML = `<b>${name}</b>`",
+            ),
+            (
+                "origin-argument-unsupported",
+                module,
+                "document.createElement(tag).textContent = 'Save'",
+            ),
+            (
+                "origin-scope-dynamic",
+                Grammar::JsScript,
+                "function show() {\n  eval(code)\n  document.createElement('p').textContent = 'Save'\n}",
+            ),
+            (
+                "receiver-binding-unsupported",
+                module,
+                "let shown = document.createElement('p')\nshown.textContent = 'Save'",
+            ),
+            (
+                "receiver-captured",
+                module,
+                "const shown = document.createElement('p')\nconst show = () => { shown.textContent = 'Save' }",
+            ),
+            (
+                "receiver-evidence-invalidated",
+                module,
+                "const shown = document.createElement('p')\nrender(shown)\nshown.textContent = 'Save'",
+            ),
+            (
+                "receiver-unproven",
+                module,
+                "const show = (row) => { row.textContent = 'Save' }",
+            ),
+            (
+                "sink-compound-assignment",
+                module,
+                "document.createElement('p').textContent += name",
+            ),
+            (
+                "sink-value-dynamic",
+                module,
+                "document.createElement('p').textContent = name",
+            ),
+            ("text-unfollowed", module, "alert(name)"),
+        ] {
+            let read = |put_off: &PutOff<'_>| {
+                putting_off_as(grammar, &asking(), &[("app", app)], put_off)
+            };
+            let blocked = read(&|_| BTreeSet::new());
+            assert_eq!(blocked.outcome(), Outcome::Blocked, "{detail}");
+            assert_eq!(details(blocked.diagnostics()), [detail]);
+            let assembled = read(&|_| BTreeSet::from([0]));
+            assert_eq!(assembled.outcome(), Outcome::Checked, "{detail}");
+            assert_eq!(assembled.put_off(), blocked.diagnostics());
+        }
+    }
+
+    #[test]
+    fn a_unit_stays_blocked_by_what_it_lacks_whatever_is_put_off() {
+        for (app, detail) in [
+            ("intent(name)", "message-dynamic"),
+            (
+                "// @intlify { \"description\": \"The button\" }\nintent('Save')",
+                "metadata-comment-form",
+            ),
+            (
+                "const greeting = mf2`Hello {$name}!`\nintent(greeting, { nom: 'Ada' })",
+                "parameter-missing",
+            ),
+            (
+                "document.createElement('p').textContent = mf2`Save`",
+                "sink-descriptor",
+            ),
+            (
+                "document.createElement('p').textContent = 'Save \\ud800'",
+                "surrogate-escape",
+            ),
+        ] {
+            let app = text(app);
+            let units = [("app", app.as_str())];
+            let refused = without(&units, &[]);
+            assert_eq!(refused.outcome(), Outcome::Blocked, "{app}");
+            let refusal = details(refused.diagnostics());
+            assert!(refusal.contains(&detail), "{app}: {refusal:?}");
+            let assembled = putting_off(&asking(), &units, &|all| {
+                (0..all.diagnostics().len()).collect()
+            });
+            assert_eq!(assembled.outcome(), Outcome::Blocked, "{app}");
+            assert_eq!(assembled.put_off(), refused.diagnostics(), "{app}");
+        }
+    }
+
+    #[test]
+    fn a_unit_with_a_refused_use_of_an_import_stays_blocked_whatever_is_put_off() {
+        let app = text("import { greeting } from './messages'\nintent(greeting, { nom: 'Ada' })");
+        let units = [("app", app.as_str()), ("messages", MESSAGES)];
+        let assembled = putting_off(&asking(), &units, &|all| {
+            (0..all.diagnostics().len()).collect()
+        });
+        assert_eq!(assembled.outcome(), Outcome::Blocked);
+        assert_eq!(assembled.diagnostics(), []);
+        assert!(!assembled.put_off().is_empty());
+    }
+
+    /// The text at each range that `ranges` gives of what is reported of `app`,
+    /// the one unit of a scope read under `profile`.
+    fn told_of(
+        profile: &JsAuthoringProfile,
+        app: &str,
+        ranges: fn(&Reported<'_>) -> Vec<ByteRange>,
+    ) -> Vec<String> {
+        let told = std::cell::RefCell::new(Vec::new());
+        putting_off(profile, &[("app", app)], &|reported| {
+            told.borrow_mut().extend(ranges(reported));
+            BTreeSet::new()
+        });
+        let told = told.into_inner().into_iter();
+        told.map(|range| written_at(app, range)).collect()
+    }
+
+    /// The text of `app` at `range`.
+    fn written_at(app: &str, range: ByteRange) -> String {
+        let [start, end] = [range.start(), range.end()].map(|at| usize::try_from(at).unwrap());
+        app[start..end].to_owned()
+    }
+
+    #[test]
+    fn a_caller_is_told_where_the_author_decided_about_a_text() {
+        // The call of `intent()` in the third is a part of what is kept, and
+        // the fourth is refused. The name in the last text is a part of that.
+        let app = text(concat!(
+            "export const one = () => intent('Save')\n",
+            "export const two = mf2`Hello`\n",
+            "export const three = () => noIntent(pick(intent('Pick')), 'A name')\n",
+            "export const four = () => intent(choose())\n",
+            "/* @intlify { \"noIntent\": \"Names\" } */\n",
+            "export const five = ['Ada', 'Grace', intent]\n",
+            "export const six = ['Read more']\n",
+            "export const seven = '<p translate=\"no\">Acme</p>'\n",
+            "export const eight = '<p>Ask <b translate=\"no\">Bob</b> today</p>'\n",
+            "export const nine = () => intent('Close')\n",
+        ));
+        assert_eq!(
+            told_of(&asking(), &app, |reported| reported.settled().to_vec()),
+            [
+                "intent('Save')",
+                "mf2`Hello`",
+                "noIntent(pick(intent('Pick')), 'A name')",
+                "intent('Pick')",
+                "intent(choose())",
+                "'Ada'",
+                "'Grace'",
+                "Acme",
+                "intent('Close')",
+            ]
+        );
+        // Of those, what an annotation or markup keeps is no form.
+        assert_eq!(
+            told_of(&asking(), &app, |reported| reported.forms().to_vec()),
+            [
+                "intent('Save')",
+                "mf2`Hello`",
+                "noIntent(pick(intent('Pick')), 'A name')",
+                "intent('Pick')",
+                "intent(choose())",
+                "intent('Close')",
+            ]
+        );
+        let none = "export const none = 1\n";
+        let settled = told_of(&asking(), none, |reported| reported.settled().to_vec());
+        assert_eq!(settled, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_caller_is_told_where_each_value_that_is_shown_is() {
+        let app = text(concat!(
+            "const title = document.createElement('h1')\n",
+            "title.textContent = (ok ? 'Saved' : name)\n",
+            "title.setAttribute('aria-label', 'Title')\n",
+            "title.title += kind\n",
+            "title.innerHTML = `<b>${name}</b>`\n",
+            "title.append('Less', name, intent('More'))\n",
+            "document.title = noIntent(name, 'A name')\n",
+            "title.id = 'title'\n",
+            "log('Done')\n",
+        ));
+        let shown = |reported: &Reported<'_>| reported.shown().to_vec();
+        // What is decided about by itself leaves nothing to tell of, and the
+        // name may hold an element.
+        let expected = [
+            "(ok ? 'Saved' : name)",
+            "'Title'",
+            "kind",
+            "`<b>${name}</b>`",
+            "'Less'",
+        ];
+        assert_eq!(told_of(&asking(), &app, shown), expected);
+        // So it is where nothing asks about strings.
+        let silent = asking().with_text_check(false);
+        assert_eq!(told_of(&silent, &app, shown), expected);
+        assert_eq!(told_of(&asking(), "log('Done')\n", shown), [""; 0]);
+    }
+
+    /// A unit that shows a value which is reported, and that has other strings.
+    fn with_strings_in_a_value() -> String {
+        text(concat!(
+            "export const LABELS = ['Primary']\n",
+            "document.querySelector('p').textContent = [\n",
+            "  busy ? 'Still copying' : kind ?? 'copied',\n",
+            "  noIntent('Acme', 'A name'),\n",
+            "  intent('Copied by {$name}', { name: name ?? 'Nobody' }),\n",
+            "].join(' ')\n",
+        ))
+    }
+
+    #[test]
+    fn a_caller_is_told_of_each_string_in_a_value_that_is_reported() {
+        let app = with_strings_in_a_value();
+        let covered = |reported: &Reported<'_>| reported.covered().to_vec();
+        // Neither a message nor what is kept is one. What reads as a name is,
+        // as nothing else would say that it is there.
+        assert_eq!(
+            told_of(&asking(), &app, covered),
+            ["'Still copying'", "'copied'", "'Nobody'"]
+        );
+        // Nothing is asked about, so nothing decides about none of them.
+        let silent = asking().with_text_check(false);
+        assert_eq!(told_of(&silent, &app, covered), Vec::<String>::new());
+        // One that is a message there is none of them.
+        let app = text(concat!(
+            "document.querySelector('p').textContent = rows.map((row) => {\n",
+            "  document.querySelector('h1').textContent = 'Title'\n",
+            "  return row ? 'Is there' : 'Is not'\n",
+            "}).join(' ')\n",
+        ));
+        assert_eq!(
+            told_of(&asking(), &app, covered),
+            ["'Is there'", "'Is not'"]
+        );
+    }
+
+    #[test]
+    fn the_strings_in_a_value_that_is_reported_are_given_by_the_unit_they_are_in() {
+        let app = with_strings_in_a_value();
+        let units = [
+            ("app", app.as_str()),
+            ("labels", "export const LABELS = ['Primary']\n"),
+        ];
+        let assembled = linked_with(&asking(), &units);
+        let [covered] = assembled.covered() else {
+            panic!("one unit has any: {:?}", assembled.covered());
+        };
+        assert_eq!(covered.source().unit().as_str(), "app");
+        let strings = covered.strings().map(|range| written_at(&app, *range));
+        // One that reads as a name is told of after those asked about.
+        assert_eq!(
+            strings.collect::<Vec<_>>(),
+            ["'Still copying'", "'Nobody'", "'copied'"]
+        );
+    }
+
+    /// Where it is shown, markup with a text that is a string of its own, one
+    /// that an element keeps, and a message.
+    const SHOWN_MARKUP: &str = concat!(
+        "document.querySelector('p').innerHTML =\n",
+        "  `<h1>${busy ? 'Still copying' : 'copied'}</h1>` +\n",
+        "  `<b translate=\"no\">${busy ? 'Acme' : 'Bob'}</b><i>${intent('Hello')}</i>`\n",
+    );
+
+    #[test]
+    fn the_strings_of_a_text_that_is_reported_in_markup_are_given() {
+        let app = text(SHOWN_MARKUP);
+        let assembled = linked_with(&asking(), &[("app", &app)]);
+        assert_eq!(
+            details(assembled.diagnostics()),
+            ["markup-text", "markup-text"]
+        );
+        let [covered] = assembled.covered() else {
+            panic!("one unit has any: {:?}", assembled.covered());
+        };
+        // So is the template that they are in, and nothing else of the markup.
+        let strings = covered.strings().map(|range| written_at(&app, *range));
+        assert_eq!(
+            strings.collect::<Vec<_>>(),
+            [
+                "`<h1>${busy ? 'Still copying' : 'copied'}</h1>`",
+                "'Still copying'",
+                "'copied'",
+            ]
+        );
+        // None of them is one that no diagnostic names.
+        assert_eq!(assembled.unasked(), []);
+    }
+
+    #[test]
+    fn a_string_of_a_text_in_markup_that_an_annotation_is_about_is_given_apart() {
+        let app = text(&format!(
+            "/* @intlify {{ \"noIntent\": \"Names\" }} */\n{SHOWN_MARKUP}"
+        ));
+        let assembled = linked_with(&asking(), &[("app", &app)]);
+        let [kept] = assembled.kept() else {
+            panic!("one annotation: {:?}", assembled.kept());
+        };
+        let of = |ranges: &[ByteRange]| -> Vec<String> {
+            let ranges = ranges.iter();
+            ranges.map(|range| written_at(&app, *range)).collect()
+        };
+        assert_eq!(of(kept.strings()), Vec::<String>::new());
+        assert_eq!(
+            of(kept.covered()),
+            [
+                "`<h1>${busy ? 'Still copying' : 'copied'}</h1>`",
+                "'Still copying'",
+                "'copied'"
+            ]
+        );
+        assert_eq!(assembled.covered(), []);
+    }
+
+    #[test]
+    fn a_string_an_annotation_keeps_in_a_value_that_is_reported_is_given_apart() {
+        let app = text(concat!(
+            "/* @intlify { \"noIntent\": \"Names\" } */\n",
+            "const names = (document.querySelector('p').textContent = name ?? 'Ada', 'Grace')\n",
+        ));
+        let assembled = linked_with(&asking(), &[("app", &app)]);
+        assert_eq!(details(assembled.diagnostics()), ["sink-value-dynamic"]);
+        let [kept] = assembled.kept() else {
+            panic!("one annotation: {:?}", assembled.kept());
+        };
+        let of = |ranges: &[ByteRange]| -> Vec<String> {
+            let ranges = ranges.iter();
+            ranges.map(|range| written_at(&app, *range)).collect()
+        };
+        assert_eq!(of(kept.strings()), ["'Grace'"]);
+        assert_eq!(of(kept.covered()), ["'Ada'"]);
+        // The annotation decides about it, so it is none of the others.
+        assert_eq!(assembled.covered(), []);
+    }
+
+    #[test]
+    fn a_caller_is_told_of_each_comment() {
+        let app = text(concat!(
+            "// One.\n",
+            "export const none = [1 /* Two. */, '/* A string. */', `// ${1 /* Three. */}`]\n",
+        ));
+        assert_eq!(
+            told_of(&asking(), &app, |reported| reported.comments().to_vec()),
+            ["// One.", "/* Two. */", "/* Three. */"]
+        );
+    }
+
+    #[test]
+    fn nothing_is_put_off_of_a_unit_that_cannot_be_read() {
+        let units = [("app", "let = ;\n"), ("other", "export const one = 1\n")];
+        let asked = std::cell::RefCell::new(Vec::new());
+        let assembled = putting_off(&asking(), &units, &|all| {
+            let unit = all.source().unit().as_str().to_owned();
+            asked.borrow_mut().push(unit);
+            (0..all.diagnostics().len()).collect()
+        });
+        assert_eq!(asked.into_inner(), ["other"]);
+        assert_eq!(assembled.outcome(), Outcome::Blocked);
+        let units = assembled.inspection_inventory().body().units().iter();
+        assert_eq!(
+            units
+                .map(intlify_authoring::UnitResult::outcome)
+                .collect::<Vec<_>>(),
+            [UnitOutcome::Failed, UnitOutcome::Checked]
+        );
+    }
+
+    #[test]
+    fn the_caller_is_asked_of_each_unit_with_all_that_is_reported_of_it() {
+        // A use of an import, compared with its declaration once both units
+        // are read, and a string nothing decides about.
+        let app = text(
+            "import { greeting } from './messages'\n\
+             intent(greeting, { nom: 'Ada' })\n\
+             export const LABELS = ['Primary']",
+        );
+        let units = [("app", app.as_str()), ("messages", MESSAGES)];
+        let asked = std::cell::RefCell::new(Vec::new());
+        let assembled = putting_off(&asking(), &units, &|reported| {
+            let of = details(reported.diagnostics())
+                .into_iter()
+                .map(str::to_owned);
+            let unit = reported.source().unit().as_str().to_owned();
+            asked.borrow_mut().push((unit, of.collect::<Vec<_>>()));
+            BTreeSet::new()
+        });
+        let of_app = details(assembled.diagnostics());
+        assert!(of_app.contains(&"parameter-missing") && of_app.contains(&"text-undecided"));
+        let of_app = of_app.into_iter().map(str::to_owned).collect();
+        assert_eq!(
+            asked.into_inner(),
+            [("app".to_owned(), of_app), ("messages".to_owned(), vec![])]
         );
     }
 }

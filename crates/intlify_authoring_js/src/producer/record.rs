@@ -3,6 +3,8 @@
 
 //! What one unit established, whatever host syntax it was read from.
 
+use std::collections::BTreeSet;
+
 use intlify_authoring::{
     AuthoringBasis, ByteRange, DeclarationFacts, Diagnostic, Exclusion, ReferenceFacts,
     SourceSnapshot, UnitOutcome,
@@ -10,6 +12,7 @@ use intlify_authoring::{
 
 use super::failure::ProducerFailure;
 use super::report::Reporter;
+use crate::detail;
 use crate::profile::JsAuthoringProfile;
 
 /// What analyzing one unit established, apart from what reading its host
@@ -21,9 +24,20 @@ pub(crate) struct UnitRecord {
     pub(crate) source: SourceSnapshot,
     pub(crate) outcome: UnitOutcome,
     pub(crate) facts: UnitFacts,
+    /// Where each explicit form of the unit is written, whether it was
+    /// established or refused.
+    pub(crate) forms: Box<[ByteRange]>,
+    /// Where each comment of the unit is, in source order.
+    pub(crate) comments: Box<[ByteRange]>,
+    /// Where each value is that is written to a place that shows it, in source
+    /// order.
+    pub(crate) shown: Box<[ByteRange]>,
     pub(crate) kept: Keeps,
     pub(crate) unasked: Unasked,
+    pub(crate) covered: Covered,
     pub(crate) diagnostics: Box<[Diagnostic]>,
+    /// Those of its diagnostics that its caller puts off, in reporting order.
+    pub(crate) put_off: Box<[Diagnostic]>,
     /// What the unit was read under, so that an inventory is never assembled
     /// from units read under different contexts or profiles.
     pub(crate) basis: AuthoringBasis,
@@ -49,6 +63,36 @@ impl UnitRecord {
         let reported = report(&mut reporter)?;
         self.diagnostics = reporter.into_diagnostics();
         Ok(reported)
+    }
+
+    /// Where the unit's author decided about the text there, in source order:
+    /// each explicit form, each string an annotation keeps, and each text that
+    /// an element of markup does.
+    pub(crate) fn settled(&self) -> Vec<ByteRange> {
+        let strings = self.kept.strings.iter().flat_map(KeptStrings::strings);
+        let kept = strings.chain(&self.kept.translate);
+        let mut settled: Vec<ByteRange> = self.forms.iter().chain(kept).copied().collect();
+        settled.sort_unstable();
+        settled
+    }
+
+    /// Set aside the diagnostics at `places` in the list of them. The unit is
+    /// checked once none that is left blocks it, unless the unit lacks
+    /// something that one set aside tells of.
+    pub(crate) fn put_off(&mut self, places: &BTreeSet<usize>) {
+        let all = std::mem::take(&mut self.diagnostics).into_vec();
+        let all = all.into_iter().enumerate();
+        let (put_off, left): (Vec<_>, Vec<_>) = all.partition(|(at, _)| places.contains(at));
+        let each = |list: Vec<(usize, Diagnostic)>| list.into_iter().map(|(_, one)| one).collect();
+        self.put_off = each(put_off);
+        self.diagnostics = each(left);
+        let lacks = |one: &Diagnostic| {
+            one.is_blocking() && !one.detail().is_some_and(detail::leaves_nothing_out)
+        };
+        let is_stopped = self.diagnostics.iter().any(Diagnostic::is_blocking);
+        if !is_stopped && !self.put_off.iter().any(lacks) {
+            self.outcome = UnitOutcome::Checked;
+        }
     }
 }
 
@@ -90,6 +134,29 @@ pub(crate) struct Unasked {
 impl Unasked {
     pub(crate) fn is_empty(&self) -> bool {
         self.names.is_empty() && self.markup.is_empty()
+    }
+}
+
+/// The strings of a unit that nothing decides about and that are in a value
+/// the unit reports, each list in source order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Covered {
+    /// Where each is that would be asked about anywhere else.
+    pub(crate) asked: Box<[ByteRange]>,
+    /// Where each other is: one that reads as a name, or as markup.
+    pub(crate) others: Box<[ByteRange]>,
+}
+
+impl Covered {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.asked.is_empty() && self.others.is_empty()
+    }
+
+    /// Where each of them is, in source order.
+    pub(crate) fn all(&self) -> Vec<ByteRange> {
+        let mut all = [&*self.asked, &*self.others].concat();
+        all.sort_unstable();
+        all
     }
 }
 
@@ -135,6 +202,7 @@ impl KeptText {
 pub struct KeptStrings {
     pub(crate) source: SourceSnapshot,
     pub(crate) strings: Box<[ByteRange]>,
+    pub(crate) covered: Box<[ByteRange]>,
     pub(crate) reason: Box<str>,
 }
 
@@ -149,6 +217,14 @@ impl KeptStrings {
     #[must_use]
     pub const fn strings(&self) -> &[ByteRange] {
         &self.strings
+    }
+
+    /// Borrow where each string of the statement is that is in a value the unit
+    /// reports, in source order. The annotation keeps the string, and does not
+    /// decide about the value.
+    #[must_use]
+    pub const fn covered(&self) -> &[ByteRange] {
+        &self.covered
     }
 
     /// Borrow the author's reason.
@@ -213,6 +289,30 @@ impl UnaskedStrings {
     }
 }
 
+/// The strings of one unit that nothing decides about and that are in a value
+/// the unit reports: a diagnostic names the value, and none names them.
+///
+/// They are for what looks for a text that is a message no more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoveredStrings {
+    pub(crate) source: SourceSnapshot,
+    pub(crate) covered: Covered,
+}
+
+impl CoveredStrings {
+    /// Borrow the unit they are written in.
+    #[must_use]
+    pub const fn source(&self) -> &SourceSnapshot {
+        &self.source
+    }
+
+    /// Iterate over where each of them is: those that would be asked about
+    /// anywhere else, then the others, each in source order.
+    pub fn strings(&self) -> impl Iterator<Item = &ByteRange> {
+        self.covered.asked.iter().chain(&self.covered.others)
+    }
+}
+
 /// The facts one unit established, each list in canonical occurrence order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UnitFacts {
@@ -265,9 +365,14 @@ mod tests {
             source: snapshot(UNIT, Grammar::JsModule, b"intent('Pay')\n"),
             outcome: UnitOutcome::Checked,
             facts: UnitFacts::default(),
+            forms: Box::default(),
+            comments: Box::default(),
+            shown: Box::default(),
             kept: Keeps::default(),
             unasked: Unasked::default(),
+            covered: Covered::default(),
             diagnostics: Box::default(),
+            put_off: Box::default(),
             basis: context().basis().clone(),
             profile: profile(),
         }

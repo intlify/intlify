@@ -93,6 +93,13 @@ impl Ranges {
         let after = self.0.partition_point(|range| range.0 <= start);
         after > 0 && end <= self.0[after - 1].1
     }
+
+    /// Whether one of them holds any of `span`.
+    pub(crate) fn meet(&self, span: Span) -> bool {
+        let (start, end) = (u64::from(span.start), u64::from(span.end));
+        let next = self.0.partition_point(|range| range.1 <= start);
+        self.0.get(next).is_some_and(|range| range.0 < end)
+    }
 }
 
 #[cfg(test)]
@@ -198,6 +205,23 @@ mod tests {
             (10, 11, false),
         ] {
             assert_eq!(ranges.hold(Span::new(start, end)), held, "{start}..{end}");
+        }
+    }
+
+    #[test]
+    fn a_range_meets_a_span_that_has_a_byte_of_it() {
+        let ranges = Ranges::new(vec![(2, 6), (8, 10)]);
+        for (start, end, met) in [
+            (0, 2, false),
+            (0, 3, true),
+            (3, 5, true),
+            (5, 7, true),
+            (6, 8, false),
+            (6, 9, true),
+            (0, 20, true),
+            (10, 11, false),
+        ] {
+            assert_eq!(ranges.meet(Span::new(start, end)), met, "{start}..{end}");
         }
     }
 }

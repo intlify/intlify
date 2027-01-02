@@ -45,7 +45,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use intlify_authoring::{Exclusion, Occurrence, OccurrenceRole, ParameterBinding, ReasonFamily};
+use intlify_authoring::{
+    ByteRange, Exclusion, Occurrence, OccurrenceRole, ParameterBinding, ReasonFamily,
+};
 use oxc_ast::ast::{
     Argument, BindingPattern, CallExpression, Expression, IdentifierReference, ImportExpression,
     ModuleExportName, Program, Statement, TaggedTemplateExpression, VariableDeclarationKind,
@@ -78,12 +80,14 @@ use crate::syntax::{is_blank, static_literal, static_string, transparent};
 pub(crate) const PROBE_INTERVAL: u32 = 1024;
 
 /// What recognizing the explicit forms of one unit gave: the candidates,
-/// the unit's intrinsic bindings, and where it reads a declaration as a
-/// value, which is reported there already.
+/// the unit's intrinsic bindings, where it reads a declaration as a value,
+/// which is reported there already, and where each form is written, whether
+/// it was established or refused.
 pub(crate) struct Explicit {
     pub(crate) recognized: Recognized,
     pub(crate) intrinsics: IntrinsicSymbols,
     pub(crate) declaration_reads: BTreeSet<(u32, u32)>,
+    pub(crate) forms: Vec<ByteRange>,
 }
 
 /// Recognize the explicit authoring forms of one accepted unit, whose
@@ -124,6 +128,7 @@ where
         messages: Vec::new(),
         reads: Vec::new(),
         declaration_reads: BTreeSet::new(),
+        forms: Vec::new(),
         found: Recognized::default(),
     };
     recognizer.visit_program(parsed.program);
@@ -137,6 +142,7 @@ where
     Ok(Explicit {
         recognized: recognizer.found,
         declaration_reads: recognizer.declaration_reads,
+        forms: recognizer.forms,
         intrinsics,
     })
 }
@@ -220,6 +226,8 @@ struct Recognizer<'r, 'p, C: ?Sized> {
     reads: Vec<(SymbolId, Span)>,
     /// Where a declaration is read as a value, as reported.
     declaration_reads: BTreeSet<(u32, u32)>,
+    /// Where each call of an intrinsic and each `mf2` tag is written.
+    forms: Vec<ByteRange>,
     found: Recognized,
 }
 
@@ -239,6 +247,13 @@ where
         if let Err(failure) = result {
             self.failure.get_or_insert(failure);
         }
+    }
+
+    /// Keep where an explicit form is written.
+    fn is_written(&mut self, span: Span) {
+        let range = self.reporter.range(span);
+        let result = range.map(|range| self.forms.push(range));
+        self.record(result);
     }
 
     fn report(
@@ -933,6 +948,7 @@ where
                 reference,
             )) => {
                 self.allowed.insert(reference);
+                self.is_written(call.span);
                 if !self.claimed.contains(&key(call.span)) {
                     let result = match intrinsic {
                         Intrinsic::Intent => self.intent(call, false),
@@ -955,6 +971,7 @@ where
         }
         if let Some((Intrinsic::Mf2, reference)) = self.intrinsic(&tag.tag) {
             self.allowed.insert(reference);
+            self.is_written(tag.span);
             if !self.claimed.contains(&key(tag.span)) {
                 // A tag not used where it is written is still a declaration;
                 // it keeps its identity until a later change retires it.

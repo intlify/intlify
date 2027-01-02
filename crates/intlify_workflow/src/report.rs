@@ -27,11 +27,13 @@ use crate::analysis::AnalysisFailure;
 use crate::args::Misuse;
 use crate::build::{BuildFailure, Uncovered};
 use crate::config::ConfigFailure;
+use crate::deferral;
+use crate::deferred::RECORD;
 use crate::describe;
 use crate::findings::Findings;
 use crate::fit::{Form, REPEATED};
 use crate::identity::{
-    intlify_line, option_words, settlement, shell_line, shell_line_but, stops_a_check,
+    intlify_line, option_words, put_back, settlement, shell_line, shell_line_but, stops_a_check,
     too_many_choices, uncomment_first, About, Choice, ChoiceFailure, IdentityFailure, Settle,
     Undeclared, Unestablished, Warning, BEFORE_IT_BROKE, CANDIDATES_IN_BRIEF, CANDIDATES_SHOWN,
     IMPORTED_SINCE, MADE_SINCE, NAMED_PLACES, NO_COPY, OF_SEVERAL,
@@ -252,6 +254,9 @@ pub(crate) struct Failure {
     pub(crate) found: Findings,
     /// A sentence the error ends with, for a reader.
     pub(crate) note: Option<String>,
+    /// How much its author put off besides what stopped it, as a line for a
+    /// reader; empty where nothing is.
+    pub(crate) aside: String,
 }
 
 impl Failure {
@@ -269,6 +274,7 @@ impl Failure {
             brief: Vec::new(),
             found: Findings::default(),
             note: None,
+            aside: String::new(),
         }
     }
 
@@ -409,6 +415,12 @@ fn by_kind(kinds: &[Kind], unexplained: &str) -> Vec<Value> {
 /// Each kind of `warnings`, which the analysis or the build gave.
 pub(crate) fn warnings(warnings: &[Warning]) -> Vec<Value> {
     warned(&kinds(warnings))
+}
+
+/// Each kind of what is told of at `places`, which stop nothing as they are
+/// put off.
+pub(crate) fn places_by_kind(places: &[Warning]) -> Vec<Value> {
+    by_kind(&kinds(places), reason::BUILD_WARNING)
 }
 
 /// Each of `kinds`, which are of warnings, and whether it stops a production
@@ -989,7 +1001,49 @@ pub(crate) fn identity_failure(
                 &format!("Failed to analyze the sources: {}.", clause(&why)),
             )
         }
-        IdentityFailure::Blocked(items, warnings) => {
+        IdentityFailure::Deferral(record) => {
+            let (path, line) = record.place();
+            let fix = record.fix().map_or_else(String::new, |fix| {
+                format!(" {}.", sentence(&fix))
+            });
+            let failure = Failure::new(
+                &reason::DEFERRED_UNREADABLE,
+                &format!(
+                    "Couldn't read which places are deferred: {}.{fix}",
+                    clause(&record.said(|path| context.path(path)))
+                ),
+            )
+            .with("path", context.path(path))
+            .with("line", line);
+            if fix.is_empty() {
+                failure
+            } else {
+                failure.then(context.again(context.options, "Once that is done"))
+            }
+        }
+        IdentityFailure::Undeferred(record) => Failure::new(
+            &reason::IO_FAILED,
+            &format!(
+                "Couldn't defer anything: {}.",
+                clause(&record.said(|path| context.path(path)))
+            ),
+        )
+        .with("path", context.path(record.place().0))
+        .then(context.again(context.options, "Once that file can be written")),
+        IdentityFailure::Unsettled(record) => Failure::new(
+            &reason::IO_FAILED,
+            &format!(
+                "Updated the identity registry, but couldn't take the deferred places that are gone out of their record: {}.",
+                clause(&record.said(|path| context.path(path)))
+            ),
+        )
+        .with("path", context.path(record.place().0))
+        .then(Next::of(
+            "registry update",
+            context.options,
+            "Once that file can be written",
+        )),
+        IdentityFailure::Blocked(items, warnings, deferral) => {
             let found = Findings::new(items, warnings, context.scope);
             let mut failure = Failure::new(
                 &reason::BLOCKING_DIAGNOSTICS,
@@ -1004,12 +1058,18 @@ pub(crate) fn identity_failure(
             let (issues, warnings) = found.totals();
             failure.data.extend(part(
                 context.scope,
-                json!({ "issues": issues, "warnings": warnings }),
+                json!({
+                    "issues": issues,
+                    "warnings": warnings,
+                    "deferred": deferral.count().places,
+                }),
             ));
             failure.issues = by_kind(&found.here().stopping, reason::BUILD_ERROR);
             failure.warnings = warned(&found.here().warned);
             failure.found = found;
-            failure
+            failure.aside = deferral::besides(items.len(), deferral, context.options);
+            let part = deferral.within(context.scope);
+            failure.with("deferred", deferral::json_of_each(&part))
         }
         IdentityFailure::TooMuchChanged(most) => {
             let part = most
@@ -1090,7 +1150,8 @@ pub(crate) fn identity_failure(
         }
     };
     if failure.is_damaged() {
-        let when = format!("After putting .intlify {BEFORE_IT_BROKE}, which loses {MADE_SINCE}");
+        let all = put_back(context.root.join(RECORD).exists());
+        let when = format!("After putting {all} {BEFORE_IT_BROKE}, which loses {MADE_SINCE}");
         made_anew(
             said.then(Next::of("registry update", context.options, &when)),
             Some(NO_COPY),
@@ -2473,7 +2534,7 @@ mod tests {
         };
         let failure = within("sync", |context| {
             identity_failure(
-                &IdentityFailure::Blocked(vec![blocked], Vec::new()),
+                &IdentityFailure::Blocked(vec![blocked], Vec::new(), Box::default()),
                 context,
                 &[],
             )
@@ -2923,6 +2984,57 @@ mod tests {
     }
 
     #[test]
+    fn the_record_of_what_is_put_off_stays_where_the_rest_is_put_back() {
+        let root = tempfile::tempdir().unwrap();
+        let record = root.path().join(RECORD);
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        std::fs::write(&record, "").unwrap();
+        within("status", |context| {
+            let context = Context {
+                root: root.path(),
+                ..*context
+            };
+            let damaged = IdentityFailure::State(StateFailure::Unreadable(record, "a merge"));
+            let failure = identity_failure(&damaged, &context, &[]);
+            assert!(
+                failure.next[0].when.starts_with(
+                    "After putting all of .intlify but .intlify/deferred back as it was "
+                ),
+                "{}",
+                failure.next[0].when
+            );
+        });
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_written_says_which_and_what_to_run_then() {
+        within("defer", |context| {
+            let record = || root().join(RECORD);
+            let denied = crate::deferred::RecordFailure::Unwritten(
+                record(),
+                io::ErrorKind::PermissionDenied,
+            );
+            let failure = identity_failure(&IdentityFailure::Undeferred(denied), context, &[]);
+            assert_eq!((failure.reason.name, failure.exit_code()), ("io_failed", 1));
+            assert_eq!(
+                failure.message,
+                "Couldn't defer anything: cannot write .intlify/deferred/places.jsonl: permission denied."
+            );
+            assert_eq!(failure.data["path"], RECORD);
+            assert_eq!(
+                commands(&failure),
+                ["intlify defer --cwd app --config web.json --profile web"]
+            );
+            assert_eq!(failure.next[0].when, "Once that file can be written");
+            let busy = IdentityFailure::Undeferred(crate::deferred::RecordFailure::InUse(record()));
+            assert_eq!(
+                identity_failure(&busy, context, &[]).message,
+                "Couldn't defer anything: another command goes on writing .intlify/deferred/places.jsonl."
+            );
+        });
+    }
+
+    #[test]
     fn more_choices_than_one_update_confirms_are_made_after_a_part_of_the_change() {
         within("registry confirm", |context| {
             let failure = identity_failure(
@@ -3011,8 +3123,9 @@ mod tests {
                 }),
             })
             .collect();
+        let blocked = IdentityFailure::Blocked(items, Vec::new(), Box::default());
         let failure = within("registry update", |context| {
-            identity_failure(&IdentityFailure::Blocked(items, Vec::new()), context, &[])
+            identity_failure(&blocked, context, &[])
         });
         let onward = Onward::from(&failure.found, &[]);
         let shown = crate::text::error(&failure, Form::WHOLE, None, &onward);
@@ -3048,6 +3161,7 @@ mod tests {
                         reason: "intent-value-unfollowed".to_owned(),
                         explained: explained(),
                     }],
+                    Box::default(),
                 ),
                 context,
                 &[],
@@ -3073,7 +3187,7 @@ mod tests {
             1,
         )];
         let confirm = identity_failure(
-            &IdentityFailure::Blocked(stopping, Vec::new()),
+            &IdentityFailure::Blocked(stopping, Vec::new(), Box::default()),
             &Context {
                 words: "registry confirm",
                 root: &root,
@@ -3100,7 +3214,8 @@ mod tests {
         };
         let stopped = |path: &str| {
             let scope = Scope::of(&[path], None);
-            let failure = IdentityFailure::Blocked(vec![blocked.clone()], Vec::new());
+            let failure =
+                IdentityFailure::Blocked(vec![blocked.clone()], Vec::new(), Box::default());
             within("status", |context| {
                 let context = Context {
                     scope: &scope,

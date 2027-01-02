@@ -61,7 +61,7 @@ export interface WarnedPlace {
 export interface Telling {
   /** Those of the project, of which `intlify status` lists each that has a code. */
   readonly listed: readonly WarningKind[]
-  /** Those of {@link NativeBinding.outsideWarnings}, which no command lists. */
+  /** Those of {@link Build.outsideWarnings}, which no command lists. */
   readonly outside: readonly WarningKind[]
   /** All the project has in the files of those `listed`, or none where they are all. */
   readonly beside: readonly WarningKind[]
@@ -103,6 +103,12 @@ export interface ProjectWarnings {
   readonly whole: boolean
   /** Whether a command stops too at what keeps one from being made. */
   readonly stopsCommands: boolean
+  /**
+   * What to say of what the author of the project put off, for one log entry:
+   * how much there is, and how much is gone from the sources. Empty where there
+   * is neither.
+   */
+  readonly deferred: string
 }
 
 /**
@@ -205,6 +211,16 @@ export interface Build {
    * @returns The module's code, the warnings, and what falls back.
    */
   catalogModule(): CatalogModule
+  /**
+   * Give as warnings what only the build tool finds: what each page it
+   * serves besides `index.html` holds, but for the places its author put
+   * off, and each module it bundles that no analysis reads.
+   *
+   * @param pages - The pages, by their path below the project root.
+   * @param modules - The modules.
+   * @returns The warnings, each of which stops a production build.
+   */
+  outsideWarnings(pages: readonly ServedPage[], modules: readonly UnreadModule[]): WarningKind[]
 }
 
 /**
@@ -223,6 +239,13 @@ export interface ProductionBuild extends Build {
    * @returns The others.
    */
   passing(): WarningKind[]
+  /**
+   * Say how much of the project its author put off, which the build ships as
+   * it is written, and how much is gone from the sources, for one log entry.
+   *
+   * @returns How many places there are of each, and the commands for them; empty where there is neither.
+   */
+  deferred(): string
   /**
    * Find the pattern that excludes a file from the source units, as
    * {@link NativeBinding.excludedBy} does, in the configuration as the build
@@ -292,6 +315,13 @@ export interface DevelopmentBuild extends Build {
    */
   untranslated(): string
   /**
+   * List the texts of what the project's author put off, for the check of a
+   * page not to tell of them again.
+   *
+   * @returns The texts, as far as the project's files spell them, each with a U+0000 for what they do not, such as a value. Markup that goes on in a tag another string starts is there with the start of one too. While it cannot be built, those of its source units are of the last build.
+   */
+  deferredTexts(): string[]
+  /**
    * List what the dev server warns of, which stops at none of it.
    *
    * @returns The warnings of the build, and those of the project alone while something keeps one from being made.
@@ -320,16 +350,6 @@ export interface NativeBinding {
    * @returns What the dev server serves the modules from.
    */
   serverStart(config: string, profile: string | null): DevelopmentBuild
-  /**
-   * Give as warnings what only the build tool finds: what each page it
-   * serves besides `index.html` holds, and each module it bundles that no
-   * analysis reads.
-   *
-   * @param pages - The pages, by their path below the project root.
-   * @param modules - The modules.
-   * @returns The warnings, each of which stops a production build.
-   */
-  outsideWarnings(pages: readonly ServedPage[], modules: readonly UnreadModule[]): WarningKind[]
   /**
    * Word warnings for one log entry, or for the error of a build: how many
    * there are, then each kind, with what it means, how to fix it, and its

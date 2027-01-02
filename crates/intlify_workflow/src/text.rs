@@ -48,14 +48,19 @@ pub(crate) fn sentence(text: &str) -> String {
 /// them: at most `most` by name, those that hold the most, and how many others
 /// there are.
 pub(crate) fn files<'a>(paths: impl Iterator<Item = &'a str>, most: usize) -> String {
+    files_of(paths.map(|path| (path, 1)), most)
+}
+
+/// The same of `paths`, each with how many of the items are there.
+pub(crate) fn files_of<'a>(paths: impl Iterator<Item = (&'a str, usize)>, most: usize) -> String {
     let mut files: Vec<(&str, usize)> = Vec::new();
     let mut seen: HashMap<&str, usize> = HashMap::new();
-    for path in paths {
+    for (path, items) in paths {
         let index = *seen.entry(path).or_insert(files.len());
         if index == files.len() {
             files.push((path, 0));
         }
-        files[index].1 += 1;
+        files[index].1 += items;
     }
     files.sort_by_key(|(_, items)| std::cmp::Reverse(*items));
     let (first, others) = files.split_at(files.len().min(most));
@@ -118,11 +123,17 @@ pub(crate) fn indented(items: &[String]) -> String {
 /// it shows none, what it is about says how many there are.
 pub(crate) fn shown(items: &[String], all: Option<&Next>, form: Form) -> String {
     let (first, others) = items.split_at(items.len().min(form.items));
+    first_of(first, others.len(), all, form)
+}
+
+/// The `first` items of a list, indented, with so many `others` after them, and
+/// `all`, as [`shown`] has them.
+pub(crate) fn first_of(first: &[String], others: usize, all: Option<&Next>, form: Form) -> String {
     let mut out = indented(first);
-    if others.is_empty() {
+    if others == 0 {
         return out;
     }
-    let more = (!first.is_empty()).then(|| format!("and {} more", others.len()));
+    let more = (!first.is_empty()).then(|| format!("and {others} more"));
     let all = all.map(|all| match all.in_words(form) {
         Some(words) => format!("{}, {words}", all.when),
         None => format!("{}, run:\n    {}", all.when, all.line()),
@@ -139,9 +150,15 @@ pub(crate) fn shown(items: &[String], all: Option<&Next>, form: Form) -> String 
 /// `headline` with `items` below it, as many as a report in `form` shows, and
 /// `all`, the command that shows them all, if one does.
 pub(crate) fn above(headline: &str, items: &[String], all: Option<&Next>, form: Form) -> String {
-    match shown(items, all, form) {
-        none if none.is_empty() => format!("{headline}.\n"),
-        list => format!("{headline}:\n{list}"),
+    headed(headline, &shown(items, all, form))
+}
+
+/// `headline` with `list` below it; a sentence of its own where that is empty.
+pub(crate) fn headed(headline: &str, list: &str) -> String {
+    if list.is_empty() {
+        format!("{headline}.\n")
+    } else {
+        format!("{headline}:\n{list}")
     }
 }
 
@@ -187,10 +204,10 @@ pub(crate) fn steps(next: &[Next], limit: usize, form: Form) -> String {
 
 /// `failure` as an error for a reader, in `form`: its headline, the
 /// diagnostics that stopped it, its details with the command `all` that shows
-/// them all, the commands that recover, the sentence it ends with, and the
-/// warnings it gave. Where that leaves some out, what to run comes last, and
-/// the command that lists what is left out, which `onward` names, is the first
-/// of it.
+/// them all, how much is put off besides, the commands that recover, the
+/// sentence it ends with, and the warnings it gave. Where that leaves some out,
+/// what to run comes last, and the command that lists what is left out, which
+/// `onward` names, is the first of it.
 pub(crate) fn error(
     failure: &Failure,
     form: Form,
@@ -212,12 +229,13 @@ pub(crate) fn error(
     if let Some(note) = &failure.note {
         let _ = writeln!(commands, "{note}");
     }
+    let aside = failure.aside.clone();
     let warnings = found.warnings_text(form);
-    let files = onward.files_text(form);
+    let files = onward.below(form);
     let parts = if form.is_whole() {
-        [commands, warnings, files]
+        [aside, commands, warnings, files]
     } else {
-        [warnings, files, commands]
+        [warnings, files, aside, commands]
     };
     let mut out = format!("Error: {}\n", failure.headline(places_named(form)));
     out.push_str(&found.stopping_text(form));
@@ -542,6 +560,12 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_named_by_how_many_items_it_has() {
+        let many = [("a.ts", 2), ("b.ts", 1_000_000_000), ("a.ts", 1)];
+        assert_eq!(files_of(many.into_iter(), SHOWN), ", in b.ts and a.ts");
+    }
+
+    #[test]
     fn names_are_as_many_as_a_sentence_has_room_for() {
         let of = |count: usize, length: usize| -> Vec<String> {
             (0..count).map(|n| format!("{n:0length$}")).collect()
@@ -599,6 +623,8 @@ mod tests {
                 "Files to settle first, by their diagnostics, then their warnings:",
                 "  src/a.ts  9 diagnostics",
                 "  src/b.ts  8 warnings",
+                "",
+                "Whether to settle only a part of this now is for a person to decide: \"Putting off what is not settled\" in node_modules/intlify/README.md shows how",
                 "",
                 "To list what is left in the first 2 files to settle, run:",
                 "    intlify status --path src/a.ts --path src/b.ts",
