@@ -940,6 +940,20 @@ fn an_append_of_an_import_may_show_each_argument() {
 }
 
 #[test]
+fn a_value_that_the_unit_declares_by_the_name_of_an_import_is_its_own() {
+    let asked = |declared: &str| {
+        let text = format!(
+            "import {{ list }} from 'elsewhere'\n{declared}\n\
+             export function render() {{\n  list.append('key', 'Two')\n}}\n"
+        );
+        undecided_as(Grammar::TsModule, &text)
+    };
+    assert_eq!(asked(""), ["'key'", "'Two'"]);
+    assert_eq!(asked("interface list {}"), ["'key'", "'Two'"]);
+    assert_eq!(asked("const list = new FormData()"), ["'Two'"]);
+}
+
+#[test]
 fn a_function_of_a_module_that_takes_no_text_is_given_none() {
     let text = "import { createLocalizer, other as renamed } from 'fixture-runtime'\n\
                 import { create } from 'elsewhere'\n\
@@ -955,6 +969,17 @@ fn a_function_of_a_module_that_takes_no_text_is_given_none() {
         records(&analysis, text, Severity::Warning),
         [("text-undecided".to_owned(), "'Shown'".to_owned())]
     );
+    // One that the unit declares by the name of such a function is another.
+    for (declared, asked) in [
+        ("interface show {}", &[][..]),
+        ("function show(text: string) {}", &["'Shown'"]),
+    ] {
+        let text = format!("import {{ show }} from 'fixture-runtime'\n{declared}\nshow('Shown')\n");
+        let analysis = try_analyze(Grammar::TsModule, &text, &profile, &limits()).unwrap();
+        let found = records(&analysis, &text, Severity::Warning).into_iter();
+        let found: Vec<String> = found.map(|(_, text)| text).collect();
+        assert_eq!(found, asked, "{declared}");
+    }
 }
 
 #[test]

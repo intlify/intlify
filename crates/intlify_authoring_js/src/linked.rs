@@ -38,7 +38,7 @@ use crate::producer::report::Reporter;
 use crate::producer::unit::AdmittedUnit;
 use crate::profile::JsAuthoringProfile;
 use crate::span::SpanReporter;
-use crate::syntax::transparent;
+use crate::syntax::{is_imported, transparent};
 
 /// The most times each unit is read, taken over all of them, to find what its
 /// names hold as far as text is made of it. Only units that import from each
@@ -120,8 +120,8 @@ struct Module<'u> {
     exported: Vec<Exported>,
 }
 
-impl Module<'_> {
-    fn identity(&self) -> &str {
+impl<'u> Module<'u> {
+    fn identity(&self) -> &'u str {
         self.unit.snapshot().unit().as_str()
     }
 }
@@ -150,6 +150,9 @@ struct Shared {
     renamed_imports: BTreeMap<String, String>,
     uses: Vec<MappingUse>,
     used: BTreeMap<String, Use>,
+    /// The names of imports under which it declares a value of its own, which
+    /// is what each of them reads.
+    hidden: BTreeSet<String>,
     /// The methods it has of its own, and the specifiers of what it loads
     /// when that is used.
     methods: BTreeSet<String>,
@@ -174,24 +177,24 @@ pub(crate) fn linked(
     resolve: &Resolve<'_>,
 ) -> Result<BTreeMap<String, Linked>, ProducerFailure> {
     let modules = units.iter().filter_map(module_of).enumerate();
-    let modules: Vec<Module<'_>> = modules
+    let mut modules: Vec<Module<'_>> = modules
         .map(|(place, module)| Module { place, ..module })
         .collect();
     if units.len() < 2 {
         return Ok(BTreeMap::new());
+    }
+    let mut shared = BTreeMap::new();
+    for module in &mut modules {
+        let own = local_shared(profile, module.unit, limits)?;
+        let imported = &mut module.imported;
+        imported.retain(|import| !own.hidden.contains(&import.local));
+        shared.insert(module.identity(), own);
     }
     let names = names(&modules, resolve);
     let none = |_: BTreeMap<String, Traced>| None;
     let traces = settle(&modules, &names, none, |module, imported| {
         local_traces(profile, module.unit, imported, limits)
     })?;
-    let mut shared = BTreeMap::new();
-    for module in &modules {
-        shared.insert(
-            module.identity(),
-            local_shared(profile, module.unit, limits)?,
-        );
-    }
     // What a unit declares does not depend on what it imports, so a unit is
     // asked for it twice at most, and only where units import from each other.
     let none = |_: BTreeMap<String, Occurrence>| None;
@@ -691,10 +694,13 @@ fn local_shared(
                 }
             }
             let root = scoping.root_scope_id();
-            let imports: BTreeSet<SymbolId> = scoping
-                .iter_bindings_in(root)
-                .filter(|symbol| scoping.symbol_flags(*symbol).contains(SymbolFlags::Import))
-                .collect();
+            let bound = scoping.iter_bindings_in(root);
+            let bound =
+                bound.filter(|symbol| scoping.symbol_flags(*symbol).contains(SymbolFlags::Import));
+            let (imports, hidden): (BTreeSet<SymbolId>, BTreeSet<SymbolId>) =
+                bound.partition(|symbol| is_imported(*symbol, scoping));
+            let names = hidden.iter().map(|symbol| scoping.symbol_name(*symbol));
+            shared.hidden = names.map(str::to_owned).collect();
             let survey = Survey::of(
                 parsed.program,
                 scoping,

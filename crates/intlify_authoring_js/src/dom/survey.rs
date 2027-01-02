@@ -33,7 +33,7 @@ use oxc_ast::ast::{
     WithStatement,
 };
 use oxc_ast_visit::{walk, Visit};
-use oxc_semantic::{ScopeFlags, Scoping, SymbolFlags, SymbolId};
+use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 use oxc_span::{GetSpan, Span};
 
 use crate::binding::{Intrinsic, IntrinsicSymbols};
@@ -45,7 +45,7 @@ use crate::profile::{
     markup_property, shown_attribute, shown_property, sink_attribute, sink_property,
     TEXT_CONTENT_USAGE,
 };
-use crate::syntax::{shows_no_text, static_literal, static_string, transparent};
+use crate::syntax::{is_imported, shows_no_text, static_literal, static_string, transparent};
 use crate::undecided::{quiet_attribute, COMPOSITIONS};
 
 use super::traced::Traces;
@@ -925,9 +925,9 @@ impl Surveyor<'_> {
         matches!(
             transparent(expression),
             Expression::Identifier(identifier)
-                if self.symbol(identifier).is_some_and(|symbol| {
-                    self.scoping.symbol_flags(symbol).contains(SymbolFlags::Import)
-                })
+                if self
+                    .symbol(identifier)
+                    .is_some_and(|symbol| is_imported(symbol, self.scoping))
         )
     }
 

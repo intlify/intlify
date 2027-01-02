@@ -71,7 +71,7 @@ use crate::producer::candidate::{overlapping, Declared, Recognized, Source, Targ
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::span::SpanReporter;
-use crate::syntax::{is_blank, static_literal, static_string, transparent};
+use crate::syntax::{is_blank, is_imported, static_literal, static_string, transparent};
 
 /// How many nodes the walk enters between two cancellation probes.
 ///
@@ -600,9 +600,7 @@ where
                 .scoping
                 .iter_bindings_in(root)
                 .filter(|symbol| {
-                    self.scoping
-                        .symbol_flags(*symbol)
-                        .contains(SymbolFlags::Import)
+                    is_imported(*symbol, self.scoping)
                         && self
                             .linked
                             .mappings
@@ -862,11 +860,7 @@ where
         }
         if self.intrinsics.get(symbol).is_some() {
             Named::Intrinsic
-        } else if self
-            .scoping
-            .symbol_flags(symbol)
-            .contains(SymbolFlags::Import)
-        {
+        } else if is_imported(symbol, self.scoping) {
             match self
                 .linked
                 .declarations
@@ -887,10 +881,7 @@ where
         let exported = exported_names(self.program);
         for (symbol, span) in std::mem::take(&mut self.reads) {
             let declared = matches!(self.constants.get(&symbol), Some(Initializer::Mf2(_)));
-            let imported = self
-                .scoping
-                .symbol_flags(symbol)
-                .contains(SymbolFlags::Import)
+            let imported = is_imported(symbol, self.scoping)
                 && self
                     .linked
                     .declarations

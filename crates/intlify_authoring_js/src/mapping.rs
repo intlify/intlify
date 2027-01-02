@@ -137,7 +137,9 @@ impl Survey {
     /// Each binding renames one other at most, so the bindings that reach an
     /// object through renamings form a tree under it, which one pass from the
     /// object visits once each. A binding whose renamings end in a cycle, or
-    /// at a binding that holds no object, is under none.
+    /// at a binding that holds no object, is under none. An import is in a
+    /// cycle too where the unit declares a `const` by its name that renames it,
+    /// and that cycle is left where it is entered.
     fn resolved(
         objects: BTreeMap<SymbolId, Object>,
         imports: BTreeSet<SymbolId>,
@@ -152,8 +154,9 @@ impl Survey {
         for object in objects.keys().chain(&imports) {
             let mut pending = vec![*object];
             while let Some(binding) = pending.pop() {
-                holders.insert(binding, *object);
-                pending.extend(renamers.get(&binding).into_iter().flatten());
+                if holders.insert(binding, *object).is_none() {
+                    pending.extend(renamers.get(&binding).into_iter().flatten());
+                }
             }
         }
         let mut written: BTreeMap<SymbolId, Vec<Span>> = BTreeMap::new();
@@ -763,6 +766,42 @@ mod tests {
             "const elements = { a }\nfunction f(elements) { elements.a = b }\nuse(elements)\n";
         let (_, _, _, writes) = followed_js(text).expect("the object is held");
         assert_eq!(writes, Vec::<Range>::new());
+    }
+
+    #[test]
+    fn an_import_that_a_const_by_its_name_renames_is_reached_once() {
+        for (text, holders) in [
+            ("const save = save\n", &["save"][..]),
+            (
+                "const one = save\nconst save = one\nconst two = save\n",
+                &["one", "save", "two"],
+            ),
+        ] {
+            let text = format!("import {{ save }} from './words'\n{text}");
+            let arena = Allocator::default();
+            let parsed = parse(&arena, &text, Grammar::TsModule);
+            let scoping = parsed.semantic.scoping();
+            let root = scoping.root_scope_id();
+            let import = scoping.find_binding(root, "save".into()).unwrap();
+            let survey = Survey::of(
+                parsed.program,
+                scoping,
+                &text,
+                &generous(),
+                reporter(&text).source(),
+                &BTreeSet::from([import]),
+                &|| false,
+            )
+            .unwrap();
+            let mut held: Vec<&str> = Vec::new();
+            for symbol in scoping.iter_bindings_in(root) {
+                if survey.import(symbol) == Some(import) {
+                    held.push(scoping.symbol_name(symbol));
+                }
+            }
+            held.sort_unstable();
+            assert_eq!(held, holders, "{text}");
+        }
     }
 
     #[test]

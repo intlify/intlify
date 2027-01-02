@@ -625,6 +625,38 @@ mod tests {
     }
 
     #[test]
+    fn the_first_of_the_units_that_exhaust_a_bound_is_named() {
+        let more = ";".repeat(100);
+        let importing = |unit: &str| format!("import {{ x }} from './{unit}'\n{more}");
+        let mut small = generous();
+        small.ast_nodes = 100;
+        // Whichever of the two imports from the other.
+        for (a, b) in [
+            (importing("b"), more.clone()),
+            (more.clone(), importing("a")),
+        ] {
+            let units = [("b", b.as_str()), ("a", a.as_str())];
+            let failure = analyze_linked_scope(
+                &context(),
+                &profile(),
+                &ScopeUnits {
+                    scope: SCOPE,
+                    completeness: Completeness::Complete,
+                    membership: &members(&["a", "b"]),
+                    units: &supplied(&units),
+                },
+                &small,
+                &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+                &|_| BTreeSet::new(),
+            );
+            assert_eq!(
+                failure,
+                Err(ProducerFailure::Limit(JsLimitKind::AstNodes).in_unit(&unit_name("a")))
+            );
+        }
+    }
+
+    #[test]
     fn a_refused_assembly_stops_the_run() {
         // Each unit declares one message, within the bound on its own; the
         // scope declares two.
@@ -1153,6 +1185,70 @@ mod tests {
         );
         let units = [("messages", MESSAGES), ("app", app.as_str())];
         assert_eq!(reported(&linked(&units)), []);
+    }
+
+    /// What is reported of the unit `m`, which is `text` in TypeScript and is
+    /// read with the unit `other`, which is `words`.
+    fn beside(other: &str, words: &str, text: &str) -> Vec<String> {
+        let units = [(other, words), ("m", text)];
+        let read = putting_off_as(Grammar::TsModule, &asking(), &units, &|_| BTreeSet::new());
+        let reported = reported(&read).into_iter();
+        let reported = reported.filter(|(unit, _)| unit == "m");
+        reported.map(|(_, detail)| detail).collect()
+    }
+
+    #[test]
+    fn a_name_its_unit_declares_a_value_by_is_not_what_it_imports() {
+        let words = text("export function label() { return intent('Hi') }");
+        let plain = text("export function label() { return Math.random() }");
+        // Whichever of the two units is read first.
+        for other in ["a", "z"] {
+            let shown = |words: &str, declared: &str| {
+                let text = format!(
+                    "import {{ label }} from './{other}'\n{declared}\ndocument.title = label()"
+                );
+                beside(other, words, &self::text(&text))
+            };
+            for declared in ["", "interface label {}", "type label = () => string"] {
+                assert_eq!(shown(&words, declared), [""; 0], "{declared}");
+                assert_eq!(shown(&plain, declared), ["text-unfollowed"], "{declared}");
+            }
+            for words in [&words, &plain] {
+                for (declared, details) in [
+                    ("function label() { return intent('Bye') }", &[][..]),
+                    ("export const label = () => intent('Bye')", &[]),
+                    (
+                        "function label() { return Math.random() }",
+                        &["text-unfollowed"],
+                    ),
+                    ("let label = () => intent('Bye')", &["text-unfollowed"]),
+                    ("const label = label", &["text-unfollowed"]),
+                ] {
+                    assert_eq!(shown(words, declared), details, "{other}: {declared}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_by_the_name_of_an_import_is_the_one_its_unit_declares() {
+        let used = |declared: &str| {
+            let text = format!(
+                "import {{ greeting }} from './messages'\n{declared}\n\
+                 intent(greeting, {{ name }})\nshow(greeting)"
+            );
+            beside("messages", MESSAGES, &self::text(&text))
+        };
+        // It is the import's, which is read as a value too.
+        assert_eq!(used(""), ["declaration-read"]);
+        assert_eq!(used("interface greeting {}"), ["declaration-read"]);
+        // It is a message of the unit, which has no parameter.
+        assert_eq!(
+            used("const greeting = mf2`Bye`"),
+            ["declaration-read", "parameter-extra"]
+        );
+        // It is no message.
+        assert_eq!(used("function greeting() {}"), ["message-dynamic"]);
     }
 
     #[test]
